@@ -49,7 +49,7 @@ These land before any of them.
 - [ ] **SEC-15**: `chrono` is carried under a governed unmaintained-crate exception (owner, review trigger, compensating control) mirrored in `deny.toml`
 - [ ] **SEC-16**: `chrono-tz` is either replaced in `crates/paladin-storage/src/cron.rs` (timeboxed `croner` 5 + `jiff` spike) or, if the spike does not compile cleanly, carried under a governed exception with a stale-tzdata note
 - [ ] **SEC-17**: The unsound-crate warnings (`event-listener`, `rustix`, `scc`) are cleared by lockfile bumps or governed, and OSV-Scanner alerts 23-25 each have a fix or a governing exception
-- [ ] **SEC-18**: Each of the twelve exception rows lapsing on 2026-12-31 is retired or re-dated with a written reason
+- [x] **SEC-18**: Each of the twelve exception rows lapsing on 2026-12-31 is retired or re-dated with a written reason
 - [ ] **SEC-19**: Dependency major versions that appear in public signatures (`from_pool` pools, `OpenApiRouter`, `utoipa::openapi::OpenApi`, the rmcp types on `MCPClient`) each have a manual `MIGRATION.md` row
 - [ ] **SEC-20**: `make security` and `scripts/check-advisory-register.sh` pass with none of the seven interim exceptions added 2026-11-20 remaining
 
@@ -223,7 +223,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | SEC-15 | Phase 64 | Pending |
 | SEC-16 | Phase 64 | Pending |
 | SEC-17 | Phase 64 | Pending |
-| SEC-18 | Phase 59 | Pending |
+| SEC-18 | Phase 59 | Complete |
 | SEC-19 | Phase 64 | Pending |
 | SEC-20 | Phase 64 | Pending |
 | FIXES-04 | Phase 61 | Pending |

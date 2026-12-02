@@ -632,6 +632,35 @@ assert_silent "${DIR14C}" "a lookup-200 re-run reuses the release without ever f
 unset PALADIN_RELEASE_BODY_LIMIT
 assert_call_count "${DIR14C}" "a lookup-200 re-run makes no create call" 0
 
+# --- Case 15 (GATE-05, T-59-13): an unwritable fitted-body path fails the run.
+#     The script's own `mktemp` is the only seam that chooses the fit output
+#     path, so a `mktemp` shim on PATH hands back a path under a directory that
+#     does not exist (not chmod: the sandbox runs as uid 0). The fit runs under
+#     `if !`, where errexit is off, so release_body_fit_for_create must return
+#     non-zero by itself. Expect a nonzero exit, a named error and no create
+#     call. ---------------------------------------------------------------------
+DIR15="${SCRATCH}/case15"
+new_create_case "${DIR15}"
+mkdir -p "${DIR15}/shim"
+cat > "${DIR15}/shim/mktemp" <<SHIM
+#!/usr/bin/env bash
+echo "${DIR15}/no-such-dir/fitted.md"
+SHIM
+chmod +x "${DIR15}/shim/mktemp"
+gen_body_file 500 "${DIR15}/body.md"
+ASSERTIONS=$((ASSERTIONS + 1))
+LAST_OUTPUT="$(PATH="${DIR15}/shim:${PATH}" GH_BIN="${DIR15}/gh-stub.sh" GITHUB_OUTPUT="${DIR15}/github_output" GITHUB_REPOSITORY="" \
+    "${GUARD}" --tag v1.2.3 --repo test/repo --body-file "${DIR15}/body.md" 2>&1)"
+LAST_STATUS=$?
+if [ "${LAST_STATUS}" -ne 0 ] && grep -qF -- "ERROR: release_body_fit_for_create: cannot write ${DIR15}/no-such-dir/fitted.md" <<<"${LAST_OUTPUT}"; then
+    echo "PASS (fire): case 15 an unwritable fitted-body path fails the run with a named error"
+else
+    echo "FAIL: case 15 expected non-zero exit and a 'cannot write' error (got ${LAST_STATUS})"
+    echo "${LAST_OUTPUT}" | sed 's/^/  | /'
+    FAILED=$((FAILED + 1))
+fi
+assert_call_count "${DIR15}" "an unwritable fitted-body path makes no create call" 0
+
 # --- Missing --tag: usage error. -------------------------------------------
 DIR_MISSING_TAG="${SCRATCH}/case-missing-tag"
 mkdir -p "${DIR_MISSING_TAG}"

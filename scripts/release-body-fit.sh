@@ -272,7 +272,12 @@ release_body_fit_for_create() {
     original="$(release_body_length "${in_file}")" || return 1
 
     if [ "${original}" -le "${limit}" ]; then
-        cp -- "${in_file}" "${out_file}"
+        # This runs under `if !` in create-or-reuse-release.sh, where errexit is
+        # off: an unchecked `cp` would report success with no body written.
+        if ! cp -- "${in_file}" "${out_file}"; then
+            echo "ERROR: release_body_fit_for_create: cannot write ${out_file}" >&2
+            return 1
+        fi
         return 0
     fi
 

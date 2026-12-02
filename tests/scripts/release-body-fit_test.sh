@@ -355,6 +355,27 @@ CLI_STATUS=$?
 assert "a missing --in exits 2" test "${CLI_STATUS}" -eq 2
 reset_limits
 
+# --- Case L (GATE-05, T-59-12): a write failure fails the call. -------------
+# Under `if !` (the create-or-reuse-release.sh call context) errexit is off, so
+# an unchecked write used to report success with no body written. The output
+# path sits under a directory that does not exist (not chmod: the sandbox runs
+# as uid 0, which ignores file modes).
+set_limits 2000 500
+MISSING_DIR="${SCRATCH}/no-such-dir"
+RELEASE_BODY_FIT_LIB_ONLY=1 bash -c '
+    source "$1"
+    if ! release_body_fit_for_create "$2" "$3" v1.2.3 o/r; then
+        exit 1
+    fi
+    exit 0
+' _ "${HELPER}" "${DIR_A}/in2000.md" "${MISSING_DIR}/out.md" 2>"${SCRATCH}/write_fail_err"
+WRITE_FAIL_STATUS=$?
+assert "an unwritable output for a body that fits fails inside if-not (nonzero)" test "${WRITE_FAIL_STATUS}" -ne 0
+assert "an unwritable output for a body that fits names the failure on stderr" \
+    grep -q -F "ERROR: release_body_fit_for_create: cannot write ${MISSING_DIR}/out.md" "${SCRATCH}/write_fail_err"
+refute "the unwritable output was not created" test -e "${MISSING_DIR}/out.md"
+reset_limits
+
 # --- The real tree must never be mutated by this test. ----------------------
 ASSERTIONS=$((ASSERTIONS + 1))
 AFTER_STATUS="$(cd "${WORKSPACE_ROOT}" && git status --porcelain -- "${MUTATION_WATCH_PATHS[@]}")"

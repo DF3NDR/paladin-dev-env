@@ -56,6 +56,22 @@
 #      outside the phrase list: `rustc 1.88.0 (...)` tool-output transcripts,
 #      `Rust 1.95 compiler improvements`, devcontainer prose, `VS Code 1.85+`,
 #      and dependency pins such as `async-trait = "0.1.88"`.
+#   6. MSRV manifest literals (equality): the `[package].rust-version` of the root
+#      and of every crates/*/Cargo.toml, parsed structurally. A string must equal
+#      the MSRV; `rust-version.workspace = true` is an agreeing site; a manifest
+#      with no `rust-version` (crates/doc-examples) is not a site.
+#   7. MSRV CI job (equality): .github/workflows/ci.yml is loaded with the YAML
+#      loader scripts/check-workflow-triggers.sh uses (PyYAML; comments are never
+#      matched) and only job id `msrv` is read: its `name` (`Rust <v>`),
+#      `env.RUSTUP_TOOLCHAIN`, every step `name` containing `Rust <v>`, every
+#      `uses: dtolnay/rust-toolchain@<ref>` and any `with.key` of the form
+#      `msrv-<v>`. The job's own rename is Phase 63's, not this gate's.
+#   8. Toolchain floor (at least the MSRV): every `FROM rust:<v>[-...]` in
+#      Dockerfile* and .devcontainer/Dockerfile*, and `channel` in
+#      rust-toolchain.toml. A tag with no `major.minor` (`rust:slim`, `rust:1-slim`,
+#      `channel = "stable"`) is not a site. A value below the MSRV is
+#      `MSRV_BELOW_FLOOR: <path>:<line>: <v> is below rust-version <msrv>`: an
+#      image that cannot build the workspace once the MSRV is raised.
 #
 # Never vacuous: besides MISMATCH and OK there are five named failures.
 # NO_VERSION (the root Cargo.toml carries no version string), MSRV_SOURCE_MISSING
@@ -120,8 +136,11 @@ CLASS_NAMES = {
     3: "k8s labels and image tags",
     4: "openapi.json info.version",
     5: "MSRV phrases",
+    6: "MSRV manifest literals",
+    7: "MSRV CI msrv job",
+    8: "MSRV toolchain floor",
 }
-MSRV_CLASSES = (5,)  # not evaluated when the MSRV source is missing
+MSRV_CLASSES = (5, 6, 7, 8)  # not evaluated when the MSRV source is missing
 
 
 def rel(path):
@@ -339,6 +358,135 @@ if msrv is not None:
                     seen.add(match.start(1))
                     record_msrv(5, path, lineno, label, match.group(1))
 
+# --- Class 6: manifest rust-version literals. ---
+def table_key_line(path, table, key):
+    """1-based line of `key` inside `[table]` of the manifest at `path` (1 if not found)."""
+    current = None
+    try:
+        with open(os.path.join(root, path), "r", encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+    except (OSError, UnicodeDecodeError):
+        return 1
+    for lineno, line in enumerate(lines, start=1):
+        header = re.match(r"^\s*\[([^\[\]]+)\]\s*(?:#.*)?$", line)
+        if header:
+            current = header.group(1).strip()
+        elif current == table and re.match(r"^\s*" + re.escape(key) + r"\b", line):
+            return lineno
+    return 1
+
+
+if msrv is not None:
+    manifest_paths = ["Cargo.toml"] + sorted(
+        rel(p) for p in glob.glob(os.path.join(root, "crates", "*", "Cargo.toml")))
+    for path in manifest_paths:
+        manifest = load_manifest(os.path.join(root, path))
+        package_table = manifest.get("package") if manifest is not None else None
+        if not isinstance(package_table, dict) or "rust-version" not in package_table:
+            continue  # no rust-version: not a site
+        value = package_table["rust-version"]
+        lineno = table_key_line(path, "package", "rust-version")
+        if isinstance(value, dict) and value.get("workspace") is True:
+            counts[6] += 1  # inherits the workspace value: an agreeing site
+        elif isinstance(value, str):
+            record_msrv(6, path, lineno, "manifest rust-version", value)
+        else:
+            record_msrv(6, path, lineno, "manifest rust-version", repr(value))
+
+# --- Class 7: the ci.yml msrv job. ---
+CI_PATH = ".github/workflows/ci.yml"
+ci_note = ""
+if msrv is not None and os.path.isfile(os.path.join(root, CI_PATH)):
+    try:
+        import yaml
+    except ImportError:
+        print("ERROR: PyYAML is required to parse .github/workflows/ci.yml "
+              "(the same loader scripts/check-workflow-triggers.sh uses).", file=sys.stderr)
+        sys.exit(1)
+    try:
+        with open(os.path.join(root, CI_PATH), "r", encoding="utf-8") as fh:
+            ci_text = fh.read()
+        ci_data = yaml.safe_load(ci_text)
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+        ci_data, ci_text = None, ""
+        ci_note = f" ({CI_PATH} did not parse: {exc})"
+    ci_lines = ci_text.splitlines()
+    job = None
+    if isinstance(ci_data, dict) and isinstance(ci_data.get("jobs"), dict):
+        job = ci_data["jobs"].get("msrv")
+    if isinstance(job, dict):
+        job_at = next((i for i, text in enumerate(ci_lines) if re.match(r"^\s*msrv:\s*$", text)), 0)
+
+        def ci_line(needle):
+            """1-based line of the first `needle` inside the msrv job (the job header if absent)."""
+            return next((i + 1 for i in range(job_at, len(ci_lines)) if needle in ci_lines[i]),
+                        job_at + 1)
+
+        RUST_V = re.compile(r"Rust " + V)
+        job_name = job.get("name")
+        if isinstance(job_name, str) and RUST_V.search(job_name):
+            record_msrv(7, CI_PATH, ci_line(job_name), "msrv job name",
+                        RUST_V.search(job_name).group(1))
+        job_env = job.get("env")
+        if isinstance(job_env, dict) and "RUSTUP_TOOLCHAIN" in job_env:
+            env_line = ci_line("RUSTUP_TOOLCHAIN")
+            raw = re.search(r"RUSTUP_TOOLCHAIN:\s*[\"']?([^\s\"'#]+)", ci_lines[env_line - 1]) \
+                if env_line <= len(ci_lines) else None
+            record_msrv(7, CI_PATH, env_line, "msrv job RUSTUP_TOOLCHAIN",
+                        raw.group(1) if raw else str(job_env["RUSTUP_TOOLCHAIN"]))
+        for step in job.get("steps") or []:
+            if not isinstance(step, dict):
+                continue
+            step_name = step.get("name")
+            if isinstance(step_name, str) and RUST_V.search(step_name):
+                record_msrv(7, CI_PATH, ci_line(step_name), "msrv job step name",
+                            RUST_V.search(step_name).group(1))
+            uses = step.get("uses")
+            if isinstance(uses, str) and uses.startswith("dtolnay/rust-toolchain@"):
+                ref = uses.split("@", 1)[1]
+                record_msrv(7, CI_PATH, ci_line(uses), "msrv job toolchain pin", ref)
+            step_with = step.get("with")
+            if isinstance(step_with, dict) and isinstance(step_with.get("key"), str):
+                cache_key = re.fullmatch(r"msrv-(.+)", step_with["key"])
+                if cache_key:
+                    record_msrv(7, CI_PATH, ci_line(step_with["key"]), "msrv job cache key",
+                                cache_key.group(1))
+
+# --- Class 8: the toolchain floor (version >= MSRV). ---
+FROM_RE = re.compile(r"^\s*FROM\s+(?:--\S+\s+)*rust:(\d+\.\d+)(?:\.\d+)?(?=[-@\s]|$)", re.I)
+
+
+def record_floor(path, lineno, found):
+    """Count one toolchain site; report it when its major.minor is below the MSRV."""
+    counts[8] += 1
+    if major_minor(found) < msrv_key:
+        msrv_findings.append((
+            "MSRV_BELOW_FLOOR", path, lineno,
+            f"MSRV_BELOW_FLOOR: {path}:{lineno}: {found} is below rust-version {msrv}"))
+
+
+if msrv is not None:
+    image_files = sorted({
+        rel(p)
+        for pattern in ("Dockerfile*", os.path.join(".devcontainer", "Dockerfile*"))
+        for p in glob.glob(os.path.join(root, pattern)) if os.path.isfile(p)})
+    for path in image_files:
+        try:
+            with open(os.path.join(root, path), "r", encoding="utf-8") as fh:
+                image_lines = fh.read().splitlines()
+        except (UnicodeDecodeError, OSError):
+            continue
+        for lineno, line in enumerate(image_lines, start=1):
+            image = FROM_RE.match(line)
+            if image:
+                record_floor(path, lineno, image.group(1))
+    toolchain = load_manifest(os.path.join(root, "rust-toolchain.toml"))
+    channel = toolchain.get("toolchain", {}).get("channel") if toolchain is not None else None
+    if isinstance(channel, str) and major_minor(channel) is not None:
+        found = ".".join(channel.strip().split(".")[:2])
+        record_floor("rust-toolchain.toml", table_key_line("rust-toolchain.toml", "toolchain",
+                                                           "channel"), found)
+
 findings.sort(key=lambda f: (f[0], f[1]))
 msrv_findings.sort(key=lambda f: (f[1], f[2], f[0]))
 
@@ -369,7 +517,8 @@ for klass in sorted(CLASS_NAMES):
     if counts[klass] == 0:
         named.append(("CLASS_UNMATCHED",
                       f"CLASS_UNMATCHED: class {klass} ({CLASS_NAMES[klass]}) "
-                      f"matched nothing in {len(texts)} scanned file(s)"))
+                      f"matched nothing in {len(texts)} scanned file(s)"
+                      + (ci_note if klass == 7 else "")))
 
 if named or findings or msrv_findings:
     if named:

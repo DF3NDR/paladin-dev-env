@@ -55,8 +55,12 @@ make_tree() {
         "${d}/docs/src/api-reference" "${d}/docs/src/user-guides" "${d}/k8s/server"
     printf '[package]\nname = "paladin-ai"\nversion = "1.2.3"\n\n[workspace.package]\nrust-version = "1.88"\n' \
         >"${d}/Cargo.toml"
-    printf '[package]\nname = "paladin-ai-core"\nversion.workspace = true\n' \
+    printf '[package]\nname = "paladin-ai-core"\nversion.workspace = true\nrust-version.workspace = true\n' \
         >"${d}/crates/paladin-core/Cargo.toml"
+    # A member with no rust-version at all (crates/doc-examples) is not a site.
+    mkdir -p "${d}/crates/doc-examples"
+    printf '[package]\nname = "doc-examples"\nversion = "0.0.0"\n' \
+        >"${d}/crates/doc-examples/Cargo.toml"
     printf '[package]\nname = "paladin-llm"\nversion.workspace = true\n' \
         >"${d}/crates/paladin-llm/Cargo.toml"
     printf '# paladin-ai\n\n[![MSRV](https://img.shields.io/badge/rust-1.88%%2B-orange.svg)](https://www.rust-lang.org)\n\n```toml\npaladin-ai = "1.2.3"\n```\n\nCurrent version: **1.2.3**.\n' \
@@ -69,8 +73,34 @@ make_tree() {
         >"${d}/docs/src/api-reference/migration-guide.md"
     printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  labels:\n    version: v1.2.3\nspec:\n  containers:\n    - name: s\n      image: paladin-server:1.2.3\n' \
         >"${d}/k8s/server/deployment.yaml"
+    # The CI workflow: a msrv job at the MSRV and an unrelated job on other
+    # toolchains that the MSRV classes must ignore.
+    mkdir -p "${d}/.github/workflows"
+    printf '%s\n' 'name: CI' 'on: push' 'jobs:' '  test:' '    name: Test (Rust 1.97)' \
+        '    runs-on: ubuntu-latest' '    steps:' '      - uses: dtolnay/rust-toolchain@stable' \
+        '      - uses: dtolnay/rust-toolchain@1.80' \
+        '  msrv:' '    name: MSRV (Rust 1.88)' '    runs-on: ubuntu-latest' '    env:' \
+        '      RUSTUP_TOOLCHAIN: "1.88"' '    steps:' \
+        '      - name: Checkout code' '        uses: actions/checkout@v5' \
+        '      - name: Install Rust 1.88 toolchain' '        uses: dtolnay/rust-toolchain@1.88' \
+        '      - name: Rust cache' '        uses: Swatinem/rust-cache@v2' '        with:' \
+        '          key: msrv-1.88' '      - run: cargo check --workspace' \
+        >"${d}/.github/workflows/ci.yml"
+    # Build-toolchain images and the pinned dev toolchain: floor, not equality.
+    printf 'FROM rust:1.93-slim-bookworm AS builder\nRUN true\nFROM debian:12-slim\n' >"${d}/Dockerfile"
+    mkdir -p "${d}/.devcontainer"
+    printf 'FROM rust:1.97.1-slim-bookworm\n' >"${d}/.devcontainer/Dockerfile.dev"
+    printf '[toolchain]\nchannel = "1.97.1"\n' >"${d}/rust-toolchain.toml"
     printf '{\n  "openapi": "3.1.0",\n  "info": {\n    "title": "x",\n    "version": "1.2.3"\n  }\n}\n' \
         >"${d}/crates/paladin-web/openapi.json"
+}
+
+# set_msrv V -> moves every MSRV literal of the current fixture from 1.88 to V.
+set_msrv() {
+    replace_in Cargo.toml 'rust-version = "1.88"' "rust-version = \"$1\""
+    replace_in README.md 'rust-1.88%2B' "rust-$1%2B"
+    replace_in docs/src/guide.md 'Rust 1.88 or later' "Rust $1 or later"
+    replace_in .github/workflows/ci.yml '1.88' "$1"
 }
 
 # fresh NAME -> builds SCRATCH/NAME and sets $FX to it.
@@ -333,6 +363,81 @@ printf '# Guide\n\n```toml\npaladin-llm = { version = "1.2.3" }\n```\n' >"${FX}/
 assert_fire "${FX}" "no MSRV phrase anywhere gives CLASS_UNMATCHED for the phrase class" \
     "CLASS_UNMATCHED" "class 5"
 
+# --- MSRV manifest, CI msrv job and toolchain-floor classes (GATE-09) ---------
+
+fresh msrv-manifest-literal
+plant crates/paladin-llm/Cargo.toml 'rust-version = "1.87"'
+assert_fire "${FX}" "class 6: a member manifest rust-version = \"1.87\" literal" \
+    "MSRV_MISMATCH: crates/paladin-llm/Cargo.toml:${PLANT_LINE}: manifest rust-version states 1.87, workspace rust-version is 1.88"
+
+fresh msrv-ci-pin
+replace_in .github/workflows/ci.yml 'uses: dtolnay/rust-toolchain@1.88' 'uses: dtolnay/rust-toolchain@1.80'
+assert_fire "${FX}" "class 7: the msrv job's dtolnay/rust-toolchain pin at 1.80" \
+    "MSRV_MISMATCH: .github/workflows/ci.yml:$(grep -nF 'rust-toolchain@1.80' "${FX}/.github/workflows/ci.yml" | tail -n1 | cut -d: -f1): msrv job toolchain pin states 1.80, workspace rust-version is 1.88"
+
+fresh msrv-ci-name
+replace_in .github/workflows/ci.yml 'name: MSRV (Rust 1.88)' 'name: MSRV (Rust 1.87)'
+assert_fire "${FX}" "class 7: the msrv job name MSRV (Rust 1.87)" \
+    "MSRV_MISMATCH: .github/workflows/ci.yml:$(line_of .github/workflows/ci.yml 'MSRV (Rust 1.87)'): msrv job name states 1.87, workspace rust-version is 1.88"
+
+fresh msrv-ci-env
+replace_in .github/workflows/ci.yml 'RUSTUP_TOOLCHAIN: "1.88"' 'RUSTUP_TOOLCHAIN: "1.86"'
+assert_fire "${FX}" "class 7: the msrv job RUSTUP_TOOLCHAIN at 1.86" \
+    "MSRV_MISMATCH: .github/workflows/ci.yml:$(line_of .github/workflows/ci.yml 'RUSTUP_TOOLCHAIN'): msrv job RUSTUP_TOOLCHAIN states 1.86, workspace rust-version is 1.88"
+
+fresh msrv-ci-step-name
+replace_in .github/workflows/ci.yml 'name: Install Rust 1.88 toolchain' 'name: Install Rust 1.85 toolchain'
+assert_fire "${FX}" "class 7: a msrv job step name naming Rust 1.85" \
+    "MSRV_MISMATCH: .github/workflows/ci.yml:$(line_of .github/workflows/ci.yml 'Install Rust 1.85'): msrv job step name states 1.85, workspace rust-version is 1.88"
+
+fresh msrv-ci-cache-key
+replace_in .github/workflows/ci.yml 'key: msrv-1.88' 'key: msrv-1.84'
+assert_fire "${FX}" "class 7: the msrv job cache key msrv-1.84" \
+    "MSRV_MISMATCH: .github/workflows/ci.yml:$(line_of .github/workflows/ci.yml 'msrv-1.84'): msrv job cache key states 1.84, workspace rust-version is 1.88"
+
+fresh msrv-dockerfile-floor
+replace_in Dockerfile 'FROM rust:1.93-slim-bookworm' 'FROM rust:1.80-slim'
+assert_fire "${FX}" "class 8: a Dockerfile FROM rust:1.80-slim below the MSRV" \
+    "MSRV_BELOW_FLOOR: Dockerfile:1: 1.80 is below rust-version 1.88"
+
+fresh msrv-devcontainer-floor
+replace_in .devcontainer/Dockerfile.dev 'rust:1.97.1-slim-bookworm' 'rust:1.70.0-slim-bookworm'
+assert_fire "${FX}" "class 8: a .devcontainer Dockerfile image below the MSRV" \
+    "MSRV_BELOW_FLOOR: .devcontainer/Dockerfile.dev:1: 1.70 is below rust-version 1.88"
+
+fresh msrv-toolchain-file-floor
+replace_in rust-toolchain.toml 'channel = "1.97.1"' 'channel = "1.80.0"'
+assert_fire "${FX}" "class 8: rust-toolchain.toml channel below the MSRV" \
+    "MSRV_BELOW_FLOOR: rust-toolchain.toml:2: 1.80 is below rust-version 1.88"
+
+# The Phase 63 scenario: the MSRV is raised and the images were left behind.
+fresh msrv-raised-images-left-behind
+set_msrv 1.94
+assert_fire "${FX}" "raising the MSRV to 1.94 with the 1.93 image left behind fails the floor" \
+    "MSRV_BELOW_FLOOR: Dockerfile:1: 1.93 is below rust-version 1.94"
+
+# Never vacuous: a class with no site is a named failure.
+fresh msrv-floor-unmatched
+rm "${FX}/Dockerfile" "${FX}/.devcontainer/Dockerfile.dev" "${FX}/rust-toolchain.toml"
+assert_fire "${FX}" "no Dockerfile and no toolchain file gives CLASS_UNMATCHED for the floor class" \
+    "CLASS_UNMATCHED" "class 8"
+
+fresh msrv-ci-unmatched
+rm "${FX}/.github/workflows/ci.yml"
+assert_fire "${FX}" "no ci.yml msrv job gives CLASS_UNMATCHED for the CI class" \
+    "CLASS_UNMATCHED" "class 7"
+
+fresh msrv-ci-no-msrv-job
+printf '%s\n' 'name: CI' 'jobs:' '  test:' '    runs-on: ubuntu-latest' '    steps:' \
+    '      - uses: dtolnay/rust-toolchain@1.88' >"${FX}/.github/workflows/ci.yml"
+assert_fire "${FX}" "a ci.yml without a msrv job gives CLASS_UNMATCHED for the CI class" \
+    "CLASS_UNMATCHED" "class 7"
+
+fresh msrv-manifest-unmatched
+printf '[package]\nname = "paladin-ai-core"\nversion.workspace = true\n' >"${FX}/crates/paladin-core/Cargo.toml"
+assert_fire "${FX}" "no member manifest carrying rust-version gives CLASS_UNMATCHED for the manifest class" \
+    "CLASS_UNMATCHED" "class 6"
+
 # Ordering and determinism: three stale strings in two files, all reported,
 # sorted by path then line.
 fresh ordering
@@ -429,6 +534,39 @@ plant docs/src/guide.md '| `msrv` | MSRV (Rust 1.88) | cargo check |'
 plant docs/src/guide.md 'We require Rust 1.88 or later.'
 plant docs/src/guide.md '- **Current MSRV**: Rust 1.88 (stable)'
 assert_silent "${FX}" "every anchored MSRV phrase form at the workspace value passes" "OK:"
+
+# Traps and agreeing sites that must stay green.
+fresh msrv-manifest-traps
+plant crates/paladin-llm/Cargo.toml 'async-trait = "0.1.88"'
+plant crates/paladin-llm/Cargo.toml 'serde = { version = "1.88" }'
+plant docs/src/guide.md '  ✓ Rust Toolchain: rustc 1.88.0 (6b00bc388 2025-06-23)'
+assert_silent "${FX}" "a 0.1.88 dependency pin and a rustc 1.88.0 transcript are not MSRV claims" "OK:"
+
+fresh msrv-manifest-inherit
+plant crates/paladin-llm/Cargo.toml 'rust-version = { workspace = true }'
+assert_silent "${FX}" "an inline-table workspace = true rust-version counts as an agreeing site" "OK:"
+
+fresh msrv-manifest-equal-literal
+plant crates/paladin-llm/Cargo.toml 'rust-version = "1.88.0"'
+assert_silent "${FX}" "a member literal 1.88.0 agrees with rust-version 1.88 on major.minor" "OK:"
+
+fresh msrv-ci-other-jobs
+assert_silent "${FX}" "other ci.yml jobs on stable and 1.80 toolchains are ignored" "OK:"
+
+fresh msrv-numeric-floor
+set_msrv 1.94
+replace_in Dockerfile 'FROM rust:1.93-slim-bookworm' 'FROM rust:1.100-slim'
+assert_silent "${FX}" "rust:1.100-slim is above MSRV 1.94 (numeric, not lexical, compare)" "OK:"
+
+fresh msrv-floor-equal
+replace_in Dockerfile 'FROM rust:1.93-slim-bookworm' 'FROM rust:1.88-slim-bookworm'
+assert_silent "${FX}" "an image exactly at the MSRV satisfies the floor" "OK:"
+
+fresh msrv-floor-unversioned
+plant Dockerfile 'FROM rust:slim-bookworm AS other'
+plant Dockerfile 'FROM rust:1-slim AS another'
+printf '[toolchain]\nchannel = "stable"\n' >"${FX}/rust-toolchain.toml"
+assert_silent "${FX}" "unversioned rust:slim, rust:1-slim and channel stable are not floor sites" "OK:"
 
 # Documented limits (PD-07-3): two shapes are deliberately not matched.
 fresh limit-table-header

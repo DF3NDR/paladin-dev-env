@@ -8,7 +8,7 @@
 # awk copy that used to live in the `semver` job was deleted), and the same
 # script backs `make check-migration-allowlist` and `make check-gates`, so a
 # local run and CI produce exactly the same pair sets. It is offline: awk,
-# grep, comm, sort and diff only.
+# grep, comm, sort and diff, plus python3's tomllib for the manifest mirror.
 #
 # ROW-LEVEL (D-04): the comparison is the SET of `crate | type` PAIRS, not
 # just crate names -- a §12.2 row and an allowlist entry naming DIFFERENT
@@ -28,9 +28,11 @@
 #
 # CRATE-WIDE ALLOW MIRROR (CI runs it as part of this same step): after the
 # pair comparison, every lint id a crate allows crate-wide in its
-# `[package.metadata.cargo-semver-checks.lints]` table (value "allow") must
-# appear in at least one allowlist `[[entry]]` for that same crate. Without
-# it the Cargo.toml allows -- which silence the tool for the whole crate,
+# `[package.metadata.cargo-semver-checks.lints]` table (any value, any TOML
+# spelling -- read with tomllib) must appear in at least one allowlist
+# `[[entry]]` for that same crate; a workspace-level lints table is the named
+# failure WORKSPACE_LINT_OVERRIDE and an unparseable manifest MANIFEST_PARSE_ERROR.
+# Without it the Cargo.toml allows -- which silence the tool for the whole crate,
 # not for one item -- are a convention, not a gate. Manifests are read from
 # `${MANIFEST_ROOT}/Cargo.toml` and `${MANIFEST_ROOT}/crates/*/Cargo.toml`;
 # MANIFEST_ROOT defaults to the workspace root and is overridable for the
@@ -207,7 +209,7 @@ fi
 
 # Crate-wide allows side (the crate-wide-allow mirror, see the header). The
 # allowlist side is every `crate | lint` pair named by an [[entry]]; the
-# manifest side is every `crate | lint` pair a Cargo.toml allows in its
+# manifest side is every `crate | lint` pair a Cargo.toml sets in its
 # cargo-semver-checks lints table. A manifest lint with no allowlist pair is
 # unmirrored. Entries are flushed at the next [[entry]] header (or EOF) so
 # the order of `crate` and `lint` inside an entry does not matter, and
@@ -224,23 +226,84 @@ awk '
     END { flush() }
 ' "${ALLOWLIST_FILE}" | sort -u > "${ALLOWLIST_LINTS}"
 
-: > "${MANIFEST_LINTS}"
-for manifest in "${MANIFEST_ROOT}/Cargo.toml" "${MANIFEST_ROOT}"/crates/*/Cargo.toml; do
-    [ -f "${manifest}" ] || continue
-    awk -v file="${manifest}" '
-        /^[ \t]*\[/ { sec = $0; gsub(/[ \t]/, "", sec); sub(/#.*$/, "", sec); next }
-        sec == "[package]" && /^[ \t]*name[ \t]*=/ { split($0, a, "\""); pkg = a[2]; next }
-        sec == "[package.metadata.cargo-semver-checks.lints]" && /^[ \t]*[A-Za-z0-9_]+[ \t]*=[ \t]*"allow"/ {
-            key = $0; sub(/^[ \t]*/, "", key); sub(/[ \t]*=.*$/, "", key); lints[key] = 1
-        }
-        END {
-            for (key in lints) {
-                if (pkg == "") { print "ERROR: " file " allows lints but has no [package] name" > "/dev/stderr"; exit 2 }
-                print pkg " | " key
-            }
-        }
-    ' "${manifest}" >> "${MANIFEST_LINTS}"
-done
+# Manifest side (GATE-04): tomllib, not awk. A line-oriented read only saw the
+# `[package.metadata.cargo-semver-checks.lints]` section spelling with a
+# double-quoted "allow"; a `warn`/`deny` value, a single-quoted literal, a dotted
+# key, an inline table or a `{ level = ... }` value each silenced or re-levelled
+# a lint without being mirrored. tomllib normalises every one of those spellings
+# into the same dict, so EVERY key under
+# package.metadata."cargo-semver-checks".lints is a crate-wide override whatever
+# its value, and is emitted as `crate | lint` for the same comm -23 comparison.
+# A workspace-level `workspace.metadata."cargo-semver-checks".lints` table is the
+# named failure WORKSPACE_LINT_OVERRIDE (it is not expanded per member: the
+# allowlist forbids wildcards, and none exists today). A manifest tomllib cannot
+# parse, or whose lints table has an unexpected shape, is MANIFEST_PARSE_ERROR --
+# never a skip. The interpreter runs isolated (-I), parses only, and evals nothing.
+if ! command -v python3 >/dev/null 2>&1; then
+    echo "ERROR: python3 (3.11+, for tomllib) is required to read the crate manifests." >&2
+    exit 1
+fi
+if ! python3 -I - "${MANIFEST_ROOT}" > "${MANIFEST_LINTS}" <<'PY'
+import sys
+import tomllib
+from pathlib import Path
+
+root = Path(sys.argv[1])
+manifests = [root / "Cargo.toml"] + sorted(root.glob("crates/*/Cargo.toml"))
+KEY = "cargo-semver-checks"
+failed = False
+
+
+def fail(token, message):
+    global failed
+    failed = True
+    print(f"ERROR: {token}: {message}", file=sys.stderr)
+
+
+lines = set()
+for manifest in manifests:
+    if not manifest.is_file():
+        continue
+    try:
+        with manifest.open("rb") as handle:
+            data = tomllib.load(handle)
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError, OSError) as err:
+        fail("MANIFEST_PARSE_ERROR", f"{manifest} could not be parsed: {err}")
+        continue
+
+    workspace_meta = data.get("workspace", {}).get("metadata", {})
+    ws_checks = workspace_meta.get(KEY) if isinstance(workspace_meta, dict) else None
+    if isinstance(ws_checks, dict) and "lints" in ws_checks:
+        fail(
+            "WORKSPACE_LINT_OVERRIDE",
+            f"{manifest} sets workspace.metadata.{KEY}.lints; a workspace-wide "
+            "lint override cannot be mirrored one crate at a time -- move it to "
+            "the member crates' own tables and mirror each in the allowlist",
+        )
+
+    package = data.get("package")
+    package_meta = package.get("metadata", {}) if isinstance(package, dict) else {}
+    checks = package_meta.get(KEY) if isinstance(package_meta, dict) else None
+    if not isinstance(checks, dict) or "lints" not in checks:
+        continue
+    table = checks["lints"]
+    if not isinstance(table, dict):
+        fail("MANIFEST_PARSE_ERROR", f"{manifest} package.metadata.{KEY}.lints is not a table")
+        continue
+    name = package.get("name") if isinstance(package, dict) else None
+    if not isinstance(name, str) or not name:
+        fail("MANIFEST_PARSE_ERROR", f"{manifest} sets crate-wide lints but has no [package] name")
+        continue
+    for lint in table:
+        lines.add(f"{name} | {lint}")
+
+for line in sorted(lines):
+    print(line)
+sys.exit(1 if failed else 0)
+PY
+then
+    exit 1
+fi
 sort -u -o "${MANIFEST_LINTS}" "${MANIFEST_LINTS}"
 
 comm -23 "${MANIFEST_LINTS}" "${ALLOWLIST_LINTS}" > "${UNMIRRORED_LINTS}"

@@ -549,6 +549,91 @@ else
     FAILED=$((FAILED + 1))
 fi
 
+# --- 14. GATE-04: the crate-wide-allow mirror reads manifests structurally
+#         (tomllib), so every spelling of a lint override is seen. Each red case
+#         uses an EMPTY register and an EMPTY allowlist, so only the manifest
+#         mirror can fire; the unmirrored `paladin-fixture | enum_missing` pair
+#         must be named. -------------------------------------------------------
+
+# write_manifest_raw ROOT CRATE BODY -> ROOT/crates/CRATE/Cargo.toml with a
+# [package] header followed by BODY verbatim (the spelling under test).
+write_manifest_raw() {
+    local root="$1" crate="$2" body="$3"
+    mkdir -p "${root}/crates/${crate}"
+    {
+        echo "[package]"
+        echo "name = \"${crate}\""
+        echo "version = \"0.0.0\""
+        echo ""
+        printf '%s\n' "${body}"
+    } > "${root}/crates/${crate}/Cargo.toml"
+}
+
+# mirror_case LABEL DESC BODY -> red case: BODY is a manifest spelling of the
+# lint `enum_missing` that nothing mirrors.
+mirror_case() {
+    local label="$1" desc="$2" body="$3"
+    local m="${SCRATCH}/case14${label}-migration.md" a="${SCRATCH}/case14${label}-allowlist.toml" r="${SCRATCH}/case14${label}-root"
+    write_migration "${m}" ""
+    write_allowlist "${a}" ""
+    write_manifest_raw "${r}" paladin-fixture "${body}"
+    assert_fire "${m}" "${a}" "${desc}" "${r}"
+    assert_token "paladin-fixture | enum_missing" "${desc}: the unmirrored crate | lint is named"
+}
+
+mirror_case a "a crate-wide lint set to \"warn\" is not mirrored" '[package.metadata.cargo-semver-checks.lints]
+enum_missing = "warn"'
+mirror_case b "a crate-wide lint spelled with a single-quoted literal 'allow' is not mirrored" "[package.metadata.cargo-semver-checks.lints]
+enum_missing = 'allow'"
+mirror_case c "a crate-wide lint spelled as a dotted key is not mirrored" '[package.metadata.cargo-semver-checks]
+lints.enum_missing = "allow"'
+mirror_case d "a crate-wide lint spelled in an inline table is not mirrored" '[package.metadata.cargo-semver-checks]
+lints = { enum_missing = "allow" }'
+mirror_case e "a crate-wide lint set through a { level = ... } table is not mirrored" '[package.metadata.cargo-semver-checks.lints]
+enum_missing = { level = "warn" }'
+
+# --- 14f. A workspace-level cargo-semver-checks lints table -> the named
+#          WORKSPACE_LINT_OVERRIDE (not expanded per member: the allowlist
+#          forbids wildcards). ----------------------------------------------------
+f_mig="${SCRATCH}/case14f-migration.md"
+f_allow="${SCRATCH}/case14f-allowlist.toml"
+f_root="${SCRATCH}/case14f-root"
+write_migration "${f_mig}" ""
+write_allowlist "${f_allow}" ""
+mkdir -p "${f_root}"
+cat > "${f_root}/Cargo.toml" <<'TOML'
+[workspace]
+members = ["crates/*"]
+
+[workspace.metadata.cargo-semver-checks.lints]
+enum_missing = "allow"
+TOML
+assert_fire "${f_mig}" "${f_allow}" "a workspace-level cargo-semver-checks lints table" "${f_root}"
+assert_token "WORKSPACE_LINT_OVERRIDE" "the workspace lints table failure names WORKSPACE_LINT_OVERRIDE"
+
+# --- 14g. A manifest tomllib cannot parse -> the named MANIFEST_PARSE_ERROR,
+#          never a skip. ----------------------------------------------------------
+f_mig="${SCRATCH}/case14g-migration.md"
+f_allow="${SCRATCH}/case14g-allowlist.toml"
+f_root="${SCRATCH}/case14g-root"
+write_migration "${f_mig}" ""
+write_allowlist "${f_allow}" ""
+mkdir -p "${f_root}/crates/paladin-broken"
+printf '[package\nname = "paladin-broken"\nthis is = = not toml\n' > "${f_root}/crates/paladin-broken/Cargo.toml"
+assert_fire "${f_mig}" "${f_allow}" "an unparseable crate manifest" "${f_root}"
+assert_token "MANIFEST_PARSE_ERROR" "the unparseable manifest failure names MANIFEST_PARSE_ERROR"
+
+# --- 14h. The same dotted-key override, mirrored by an allowlist entry for its
+#          own crate -> 0 (the structural read still honours the mirror). ---------
+f_mig="${SCRATCH}/case14h-migration.md"
+f_allow="${SCRATCH}/case14h-allowlist.toml"
+f_root="${SCRATCH}/case14h-root"
+write_migration "${f_mig}" "$(migration_row paladin-fixture Widget Y)"
+write_allowlist "${f_allow}" "$(allowlist_entry paladin-fixture Widget)"
+write_manifest_raw "${f_root}" paladin-fixture '[package.metadata.cargo-semver-checks]
+lints.struct_missing = "allow"'
+assert_silent "${f_mig}" "${f_allow}" "a dotted-key crate-wide lint mirrored for its own crate" "${f_root}"
+
 # --- 11. The REAL tree -> exit 0 with ZERO pairs on both sides (live evidence:
 #         the §12.2 register and the allowlist are both empty, and no
 #         crate-wide allow survives in any Cargo.toml). -----------------------

@@ -14,6 +14,7 @@ files:
   - SECURITY-EXCEPTIONS.md
 owner: v0.12.0 milestone
 dispositioned_by: quick task 261117-t5c follow-up (owner decision 2026-11-18, security upgrade is part of v0.12.0)
+resolves_phase: 64
 ---
 
 ## Problem

@@ -197,6 +197,21 @@ jobs:
       - name: Check tracked tree for credential key shapes (GATE-08)
         run: ./scripts/check-key-shapes.sh
 
+      # Phase 59 GATE-08: static probe over the startup path of every binary
+      # (src/main.rs, src/bin/*.rs, src/config/setup.rs). A log or print macro
+      # that renders a whole config with Debug is how v0.11.0 printed every API
+      # key at startup (DF-07). CI runs each gate script itself and does not
+      # call `make check-gates`, so the gate needs its own step.
+      - name: Check startup logging renders no configuration (GATE-08)
+        run: ./scripts/check-first-log-line.sh
+
+      # Phase 59 GATE-08 / DF-18: check-doc-models was a member of
+      # `make check-gates` but no CI step ran it, so a deprecated model id in
+      # docs, examples/ or the README could not fail a pull request. A gate
+      # that never runs on a PR cannot fail one.
+      - name: Check docs carry no deprecated model ids (DF-18)
+        run: ./scripts/check-doc-models.sh
+
       # Phase 52 D-06 / CIREL-03: scripts/check-migration-allowlist.sh is the
       # single implementation of the semver-allowlist set-equality gate (the
       # inline awk copy that used to live in the `semver` job was deleted). It

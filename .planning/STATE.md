@@ -1,19 +1,19 @@
 ---
 gsd_state_version: 1.0
 milestone: v0.12.0
-milestone_name: Hardening, Provider Completion and Local Embeddings
-current_phase_name: Owner Decisions & Gate Repair
+milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-71) — in progress
+current_phase: 59
 status: planning
-stopped_at: Roadmap for milestone v0.12.0 created (Phases 59-71, 92/92 requirements mapped); Phase 59 not started; awaiting orchestrator approval and commit
-last_updated: "2026-12-02T15:31:00.000Z"
+stopped_at: Phase 59 context gathered
+last_updated: "2026-12-02T16:06:25.717Z"
 last_activity: 2026-12-02
 last_activity_desc: Roadmap created (13 phases, 92/92 requirements mapped)
 progress:
-  total_phases: 13
+  total_phases: 1
   completed_phases: 0
   total_plans: 0
   completed_plans: 0
-  percent: 0
+current_phase_name: Owner Decisions & Gate Repair
 ---
 
 # Project State
@@ -1022,9 +1022,9 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-02
-Stopped at: Roadmap for milestone v0.12.0 created (Phases 59-71, 92/92 requirements mapped); Phase 59 not started; awaiting orchestrator approval and commit
-Resume file: None
+Last session: 2026-12-02T16:06:25.692Z
+Stopped at: Phase 59 context gathered
+Resume file: .planning/phases/59-owner-decisions-gate-repair/59-CONTEXT.md
 
 ## Operator Next Steps
 

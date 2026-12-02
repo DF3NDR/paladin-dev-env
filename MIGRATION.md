@@ -1,6 +1,49 @@
 # Upgrading Paladin
 
-> **Scope note:** this file is the root migration guide and has three parts, newest first. **Section 11**, "Upgrading from v0.11.0 to v0.11.1", is the newest part, released as `v0.11.1`. **Section 10**, "Upgrading from v0.10.1 to v0.11.0", carries what a consumer or operator moving from the published `v0.10.1` to `v0.11.0` needs, and **Section 9**, "Upgrading from v0.9.0 to v0.10.0", is the v0.10 record; both are frozen and kept as they shipped. The part and section numbers, the row identifiers (`M-B-NN`, `DR-NN`) and the section 10.2 register keys are cited by the CHANGELOG, the ADRs and the consumer muster, so a later release adds a new part above section 11 rather than renumbering any part.
+> **Scope note:** this file is the root migration guide and has four parts, newest first. **Section 12**, "Upgrading from v0.11.1 to v0.12.0", is the newest part and the only one still open: it is written phase by phase while the v0.12.0 milestone ("Hardening, Provider Completion and Local Embeddings", Phases 59 to 71) lands. **Section 11**, "Upgrading from v0.11.0 to v0.11.1", is the released `v0.11.1` record. **Section 10**, "Upgrading from v0.10.1 to v0.11.0", carries what a consumer or operator moving from the published `v0.10.1` to `v0.11.0` needs, and **Section 9**, "Upgrading from v0.9.0 to v0.10.0", is the v0.10 record; sections 11, 10 and 9 are frozen and kept as they shipped. The part and section numbers, the row identifiers (`M-B-NN`, `DR-NN`) and the section 10.2 register keys are cited by the CHANGELOG, the ADRs and the consumer muster, so a later release adds a new part above section 12 rather than renumbering any part.
+
+> **Freeze note:** section 11 is the released `v0.11.1` record. The deliberate-break gate (`scripts/check-migration-allowlist.sh`) no longer reads section 11.2; it reads the section 12.2 register only, so a `Y` row in section 11.2 has no effect on the gate.
+
+# 12. Upgrading from v0.11.1 to v0.12.0
+
+v0.12.0 is the Hardening, Provider Completion and Local Embeddings release (milestone opened 2026-11-07, Phases 59 to 71). This part records what a consumer or operator moving from the published `v0.11.1` to `v0.12.0` must act on. It is written as each phase lands; a subsection with no entry yet says so, and it is the open part of this file until the `v0.12.0` tag.
+
+## 12.1 Behavioral changes (user-visible without code changes)
+
+No behavioral change is recorded yet since `v0.11.1`.
+
+## 12.2 Rust API changes (compile-affecting; the X-10 register)
+
+Columns: **Crate · Type/Trait · Change · Mitigation (`#[non_exhaustive]` / default method / new trait / `#[serde(default)]`) · Deliberate-breaking? (Y/N, justification) · Requirement ID**.
+
+This section is the v0.12.0 register. The `semver` CI gate (`scripts/check-migration-allowlist.sh`) reads only this table's `Y` rows against `.cargo/semver-checks-allowlist.toml`, and fails with a named error if this heading, the section 12.3 heading that ends the window, or the table header row below is missing, renamed, duplicated or out of order. The **Crate** cell of every `Y` row is the crate's published crates.io package name. A deliberate break of the public API adds a row here and an allowlist entry in the same commit.
+
+| Crate | Type / Trait | Change | Mitigation | Deliberate-breaking? | Req |
+|---|---|---|---|---|---|
+
+## 12.3 Toolchain & dependencies
+
+No toolchain or dependency change is recorded yet since `v0.11.1`.
+
+## 12.4 Persistence & schema migrations
+
+No persistence or schema change is recorded yet since `v0.11.1`.
+
+## 12.5 Configuration & environment
+
+No configuration or environment change is recorded yet since `v0.11.1`.
+
+## 12.6 HTTP API
+
+No HTTP API change is recorded yet since `v0.11.1`.
+
+## 12.7 Deprecations
+
+No item is marked `#[deprecated]` yet since `v0.11.1`.
+
+## 12.8 Upgrade checklist
+
+No upgrade step is recorded yet for v0.11.1 -> v0.12.0.
 
 # 11. Upgrading from v0.11.0 to v0.11.1
 

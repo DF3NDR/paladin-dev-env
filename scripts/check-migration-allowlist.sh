@@ -11,9 +11,9 @@
 # grep, comm, sort and diff only.
 #
 # ROW-LEVEL (D-04): the comparison is the SET of `crate | type` PAIRS, not
-# just crate names -- a §11.2 row and an allowlist entry naming DIFFERENT
+# just crate names -- a §12.2 row and an allowlist entry naming DIFFERENT
 # types under the SAME crate must fail. The set is a DEDUPLICATED set, never
-# a row count against an entry count: two `Y` rows under §11.2 that name the
+# a row count against an entry count: two `Y` rows under §12.2 that name the
 # same crate and type legitimately mirror the SAME allowlist entry -- they
 # must collapse to one set member.
 #
@@ -52,6 +52,16 @@ MIGRATION_FILE="${MIGRATION_FILE:-${WORKSPACE_ROOT}/MIGRATION.md}"
 ALLOWLIST_FILE="${ALLOWLIST_FILE:-${WORKSPACE_ROOT}/.cargo/semver-checks-allowlist.toml}"
 MANIFEST_ROOT="${MANIFEST_ROOT:-${WORKSPACE_ROOT}}"
 
+# The ONE place the open register's section number lives. Edited once per
+# milestone, when MIGRATION.md gains the next part above the current one and the
+# previous part is frozen (v0.12.0 reads section 12). It is a named constant and
+# not derived from the workspace version on purpose: the version stays 0.11.1
+# until the release phase, and a derived value would read an absent section. A
+# missing or renamed heading is a named failure either way (HEADING_MISSING).
+OPEN_REGISTER="12"
+OPEN_HEADING="## ${OPEN_REGISTER}.2 "
+TERM_HEADING="## ${OPEN_REGISTER}.3 "
+
 if [ ! -f "${MIGRATION_FILE}" ]; then
     echo "ERROR: MIGRATION.md not found at ${MIGRATION_FILE}" >&2
     exit 1
@@ -67,17 +77,27 @@ trap 'rm -rf "${SCRATCH}"' EXIT
 MIGRATION_PAIRS="${SCRATCH}/migration-deliberate-pairs.txt"
 ALLOWLIST_PAIRS="${SCRATCH}/allowlist-pairs.txt"
 
-# Register side: scoped to the §11.2 section only. MIGRATION.md is a
-# three-part guide, newest first. §11.2 is the open v0.11.0 -> v0.11.1
+# Register side: scoped to the §12.2 section only. MIGRATION.md is a
+# four-part guide, newest first. §12.2 is the open v0.11.1 -> v0.12.0
 # register and the only one this gate reads: a deliberate break landing in
-# v0.11.1 must add a §11.2 row and an allowlist entry in the same commit.
-# §10.2 (v0.10.1 -> v0.11.0) and §9.2 (v0.9.0 -> v0.10.0) are frozen records
-# of breaks already shipped against older baselines, which the published
-# 0.11.0 now contains, so they are no longer read; a `Y` there, or anywhere
-# else outside the window, can't leak in. The window ends at the `## 11.3 `
+# v0.12.0 must add a §12.2 row and an allowlist entry in the same commit.
+# §11.2, §10.2 and §9.2 are frozen records of breaks already shipped against
+# older baselines, so they are no longer read; a `Y` there, or anywhere
+# else outside the window, can't leak in. The window ends at the `## 12.3 `
 # heading, which is its terminator and MUST exist: without it the awk range
-# would run on through §10 and §9 and read the frozen registers as if they
-# were open (the harness pins this). Data rows are selected by a leading pipe
+# would run on through the frozen parts and read them as if they were open
+# (the harness pins this).
+#
+# HEADING CONTRACT (GATE-02): a gate that reads an absent window compares two
+# empty sets and is green for the wrong reason. So before extraction the
+# opener and the terminator are each counted OUTSIDE triple-backtick fences
+# (a heading that exists only inside a code fence is not a heading) and the run
+# fails with a named error when: either is absent (HEADING_MISSING), either
+# appears more than once (HEADING_DUPLICATE), or the terminator does not come
+# after the opener (HEADING_ORDER). Heading matching is a literal prefix test
+# (awk index), not a regex, so the constant never needs escaping.
+#
+# Data rows are selected by a leading pipe
 # immediately followed by a backtick, which excludes the table header and
 # its `---` separator row. Field 2 is the crate (trimmed of
 # spaces/tabs/backticks); field 3's FIRST backtick-quoted identifier is the
@@ -94,7 +114,38 @@ ALLOWLIST_PAIRS="${SCRATCH}/allowlist-pairs.txt"
 # register or an empty allowlist is a legal state -- both empty is the
 # set-equal baseline this check shipped with) while still failing on exit 2
 # (a real error).
-awk '/^## 11\.2 /{flag=1; next} /^## 11\.3 /{flag=0} flag' "${MIGRATION_FILE}" \
+HEADING_COUNTS="$(awk -v open="${OPEN_HEADING}" -v term="${TERM_HEADING}" '
+    /^[ \t]*```/ { fence = !fence; next }
+    fence { next }
+    index($0, open) == 1 { oc++; if (!ol) ol = NR }
+    index($0, term) == 1 { tc++; if (!tl) tl = NR }
+    END { print oc + 0, tc + 0, ol + 0, tl + 0 }
+' "${MIGRATION_FILE}")"
+read -r OPEN_COUNT TERM_COUNT OPEN_LINE TERM_LINE <<<"${HEADING_COUNTS}"
+if [ "${OPEN_COUNT}" -eq 0 ]; then
+    echo "ERROR: HEADING_MISSING: no '${OPEN_HEADING}' register heading outside a code fence in ${MIGRATION_FILE}" >&2
+    exit 1
+fi
+if [ "${TERM_COUNT}" -eq 0 ]; then
+    echo "ERROR: HEADING_MISSING: no '${TERM_HEADING}' terminator heading outside a code fence in ${MIGRATION_FILE}" >&2
+    exit 1
+fi
+if [ "${OPEN_COUNT}" -gt 1 ] || [ "${TERM_COUNT}" -gt 1 ]; then
+    echo "ERROR: HEADING_DUPLICATE: '${OPEN_HEADING}' appears ${OPEN_COUNT} time(s) and '${TERM_HEADING}' ${TERM_COUNT} time(s) in ${MIGRATION_FILE} (exactly one of each is required)" >&2
+    exit 1
+fi
+if [ "${TERM_LINE}" -le "${OPEN_LINE}" ]; then
+    echo "ERROR: HEADING_ORDER: '${TERM_HEADING}' (line ${TERM_LINE}) does not come after '${OPEN_HEADING}' (line ${OPEN_LINE}) in ${MIGRATION_FILE}" >&2
+    exit 1
+fi
+
+awk -v open="${OPEN_HEADING}" -v term="${TERM_HEADING}" '
+    /^[ \t]*```/ { fence = !fence; next }
+    fence { next }
+    index($0, term) == 1 { flag = 0 }
+    index($0, open) == 1 { flag = 1; next }
+    flag
+' "${MIGRATION_FILE}" \
     | { grep -E '^\| `' || test $? -eq 1; } \
     | awk -F'|' '{
         crate=$2; gsub(/^[ \t`]+|[ \t`]+$/, "", crate);
@@ -125,14 +176,14 @@ awk '/^## 11\.2 /{flag=1; next} /^## 11\.3 /{flag=0} flag' "${MIGRATION_FILE}" \
       }' \
     | sort -u > "${ALLOWLIST_PAIRS}"
 
-echo "MIGRATION.md §11.2 deliberate-breaking crate|type pairs:"
+echo "MIGRATION.md §${OPEN_REGISTER}.2 deliberate-breaking crate|type pairs:"
 cat "${MIGRATION_PAIRS}"
 echo "Allowlist crate|type pairs:"
 cat "${ALLOWLIST_PAIRS}"
 
 STATUS=0
 if ! diff -u "${MIGRATION_PAIRS}" "${ALLOWLIST_PAIRS}"; then
-    echo "::error::Allowlist and MIGRATION.md §11.2 deliberate-breaking crate|type pairs are not set-equal (see diff above)."
+    echo "::error::Allowlist and MIGRATION.md §${OPEN_REGISTER}.2 deliberate-breaking crate|type pairs are not set-equal (see diff above)."
     STATUS=1
 fi
 
@@ -185,5 +236,5 @@ fi
 if [ "${STATUS}" -ne 0 ]; then
     exit 1
 fi
-echo "Allowlist is set-equal to the MIGRATION.md §11.2 deliberate-breaking register (crate|type pairs)."
+echo "Allowlist is set-equal to the MIGRATION.md §${OPEN_REGISTER}.2 deliberate-breaking register (crate|type pairs)."
 echo "Every crate-wide cargo-semver-checks allow is mirrored by an allowlist entry (crate|lint pairs)."

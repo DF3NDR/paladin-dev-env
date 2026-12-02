@@ -375,7 +375,13 @@ compose_release_body() {
                 printf '%s\n' "${size_section}"
             fi
         fi
-    } > "${output}"
+    } > "${output}" || {
+        # compose_release_body runs under `if !` / `|| rc=$?` callers, where
+        # errexit is off: name the failed write rather than rely on the group's
+        # status being the last one seen.
+        echo "ERROR: compose_release_body: cannot write ${output}" >&2
+        return 1
+    }
 }
 
 # _frb_load_fit_lib -> loads the shared release-body size helper
@@ -426,7 +432,12 @@ _frb_fit_composed_body_in() {
     curated_file="${work}/curated.md"
     fitted_file="${work}/curated-fitted.md"
     err_file="${work}/fit.err"
-    printf '%s' "${curated_out}" > "${curated_file}"
+    # Every write and read below runs under suppressed errexit (the caller is
+    # `_frb_fit_composed_body_in ... || rc=$?`), so each is checked by hand.
+    if ! printf '%s' "${curated_out}" > "${curated_file}"; then
+        echo "ERROR: _frb_fit_composed_body_in: cannot write ${curated_file}" >&2
+        return 1
+    fi
     curated_chars="$(release_body_length "${curated_file}")" || return 1
 
     artifact_chars=$((total - curated_chars))
@@ -447,15 +458,25 @@ _frb_fit_composed_body_in() {
         fi
         return 1
     fi
-    cat "${err_file}" >&2
+    if ! cat -- "${err_file}" >&2; then
+        echo "ERROR: _frb_fit_composed_body_in: cannot read ${err_file}" >&2
+        return 1
+    fi
 
     # Read the fitted text without letting command substitution strip its
     # trailing newline, then rebuild the whole body from the same artifact
     # inputs so the artifact part is byte-identical to the unfitted one.
-    fitted="$(cat "${fitted_file}"; printf x)"
+    # `&&` (not `;`) so a failed read fails the substitution: with `;` the
+    # trailing printf's status would mask it and an empty curated section
+    # would be published.
+    if ! fitted="$(cat -- "${fitted_file}" && printf x)"; then
+        echo "ERROR: _frb_fit_composed_body_in: cannot read ${fitted_file}" >&2
+        return 1
+    fi
     fitted="${fitted%x}"
+    # compose_release_body names its own write failure.
     compose_release_body "${fitted}" "${digest}" "${image_ref}" "${size_mb}" \
-        "${asset_list}" "${sums_name}" "${sbom_asset}" "${output}"
+        "${asset_list}" "${sums_name}" "${sbom_asset}" "${output}" || return 1
 
     total="$(release_body_length "${output}")" || return 1
     if [ "${total}" -gt "${limit}" ]; then

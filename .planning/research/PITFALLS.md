@@ -1,1019 +1,771 @@
 # Pitfalls Research
 
-**Domain:** Adding cross-run spend governance (pricing, allowances, ledger, rate pacing) and
-related clean-break/infra debt to an existing durable Rust multi-agent runtime — Milestone 14
-"Treasurer" / v0.11.0
-**Researched:** 2026-09-24
-**Confidence:** HIGH (grounded directly in this repo's shipped code, PRD, ADRs and PROJECT.md —
-not generic industry pitfalls) except where noted MEDIUM/LOW (RustFS specifics, which are
-externally sourced)
+**Domain:** Hardening an existing, published Rust multi-agent framework (12 crates, Trusted Publishing,
+required semver/deny/audit/api-surface/coverage gates) through three major-version dependency
+migrations, a deliberate semver break, an offline-embedding feature rebased from a stale branch, a new
+OpenAI wire protocol, and durable-runtime correctness fixes. Milestone v0.12.0 "Hardening, Provider
+Completion and Local Embeddings".
+**Researched:** 2026-12-02
+**Confidence:** HIGH for upstream version facts and for every repo fact (each was read from the tree,
+crates.io's API, the RustSec advisory-db clone or the upstream changelogs, and is cited). MEDIUM for
+behaviour I could infer but not run (nothing was built or tested in this session). LOW where marked
+(OpenAI Responses specifics: `platform.openai.com` and `rustsec.org` were unreachable from this
+session, so those claims rest on a stale OpenAPI snapshot plus prior knowledge).
 
-This research is scoped narrowly to *this* codebase adding *these* features, not general "billing
-system" advice. Every pitfall below cites the concrete file(s)/pattern already in the tree that
-make the mistake likely, or the concrete PRD/ADR clause that constrains the fix.
+Confidence tags: **[HIGH]** read from a primary source in this session; **[MED]** inferred from primary
+sources, not executed; **[LOW]** prior knowledge or unverified, must be probed before it is relied on.
+
+## The five findings that change the roadmap
+
+1. **`sqlx` 0.9.1 requires rustc 1.94.0; the workspace MSRV is 1.88.** [HIGH] The bump is therefore an MSRV
+   decision, not a dependency bump. It also breaks `Dockerfile`, `Dockerfile.chef` and `Dockerfile.server`
+   (all `FROM rust:1.93-slim-bookworm`) and the devcontainers' `cargo install --locked sqlx-cli`.
+2. **Moving to `sqlx` 0.9.1 does not lift `libsqlite3-sys` out of the advisory range.** [HIGH] `sqlx-sqlite`
+   0.9.1 accepts `>=0.30.1, <0.41.0`; Cargo keeps the locked 0.30.1. RUSTSEC-2026-0459 stays live until the
+   lockfile is explicitly moved to >= 0.39.0.
+3. **Replacing `chrono` retires nothing.** [HIGH] 25 packages in `Cargo.lock` depend on it; 12 are not
+   Paladin crates (`croner`, `tokio-cron-scheduler`, `serde_with`, `schemars`, `atom_syndication`,
+   `diligent-date-parser`, `sqlx-*`, `rmcp`). RUSTSEC-2026-0543 would still fail `cargo-deny`. The
+   disposition is a governed long-term exception. `chrono-tz` is the only separable half.
+4. **The deliberate `LlmConfig` break cannot be gated today.** [HIGH] `check-migration-allowlist.sh` reads only
+   MIGRATION.md section 11.2, and it passes silently when that heading is missing or renamed (todo R-35).
+   Re-pointing it at a new section 12 without fixing R-35 first yields a gate that cannot fail.
+5. **`rmcp` 3.9.0's fix is a hard-coded cap with a new error variant, and the cap exists only in rmcp's own
+   client.** [HIGH] 16 MiB for JSON bodies, 64 KiB for non-2xx bodies, `StreamableHttpError::ResponseBodyTooLarge`.
+   Replacing the transport with a custom `StreamableHttpClient`, or enabling the `auth` feature with the
+   permissive constructors, re-introduces exactly the two advisories being closed.
 
 ## Critical Pitfalls
 
-### Pitfall 1: `cost_estimate` is already a public `f64` — currency math done in floating point
+### Pitfall 1: The `sqlx` bump is silently an MSRV bump to 1.94 [HIGH]
 
-**What goes wrong:**
-`ExecutionMetadata.cost_estimate: Option<f64>` (`crates/paladin-core/src/platform/container/herald.rs:505`)
-already ships as a public field on a `#[non_exhaustive]`-free struct, with a builder method
-`cost_estimate(mut self, cost_estimate: f64)`. If the Treasurer computes `prompt_tokens *
-price_per_token + completion_tokens * price_per_token + ...` in `f64` and writes the sum straight
-into this field, every accumulation is subject to binary floating-point rounding error. Summed
-across a campaign's many runs into a rolling allowance total, or persisted and re-read from a
-ledger, these errors compound and a per-key allowance can drift out of sync with what a human
-audit of raw token counts × published prices would compute — sometimes refusing a draw that
-should be allowed, sometimes allowing one that should be refused.
+**What goes wrong:** `sqlx` 0.9.1 and `sqlx-sqlite` 0.9.1 declare `rust-version = 1.94.0` (crates.io API;
+CHANGELOG: "supported Rust version for the cycle is 1.94.0"). The workspace declares 1.88 once, in
+`Cargo.toml:18`, inherited by every manifest. The `msrv` job (`ci.yml:349`) runs
+`cargo check --workspace --all-features --all-targets` on 1.88 and goes red. `rust-toolchain.toml` pins
+1.97.1, so every local build and the `stable`/`beta` matrix stay green and hide it. The facade depends on
+`paladin-memory` and `paladin-storage` with the `sqlite` feature unconditionally (`Cargo.toml:95-96`), so
+every consumer inherits sqlx and therefore the new floor.
 
-**Why it happens:**
-The field type was chosen (Phase 30, VOCAB-05) purely as a *reservation* — nobody was solving the
-money-precision problem yet, they were writing rustdoc naming a future producer. `f64` was the
-obvious "it's a number" choice and nobody revisited it because the field had no producer to force
-the question. Now that this milestone builds the producer, the type is already semver-locked
-public API, so the field itself cannot be silently swapped for a decimal/integer type without a
-breaking change — and `cargo semver-checks` will catch a public field type change (X-10) even if a
-human reviewer misses it.
+**Why it happens:** `resolver = "3"` is MSRV-aware, but it only prefers compatible versions when one exists.
+No `sqlx 0.9.x` is compatible with 1.88, so Cargo falls back to the incompatible release with a warning.
+MIGRATION.md section 9.3 records the 1.88 floor as measured and single-sourced, so the temptation is to
+hold 1.88 and "just pin something".
 
 **How to avoid:**
-- Do currency math internally in integer minor-units (e.g. micro-cents, or a fixed-point decimal
-  type such as `rust_decimal::Decimal`) and only convert to `f64` at the `cost_estimate` boundary
-  for display/serialization — never accumulate in `f64`.
-- Decide explicitly, and document in the pricing config: is a unit price "currency per token" or
-  "currency per 1K/1M tokens"? Get this wrong and every cost is off by 3-6 orders of magnitude
-  silently (no panic, no error — just a wrong number that "looks plausible" at small scale).
-- The **allowance ledger and enforcement decision must never be made in `f64`.** Even if
-  `cost_estimate` stays `f64` for backward compatibility, the Treasurer's internal running total
-  against an allowance cap should be integer/decimal arithmetic, converted to `f64` only for the
-  herald-facing field.
-- If precision requirements make `f64` genuinely unacceptable for the public field, that is a
-  deliberate breaking-change decision to surface early (own ADR, own MIGRATION row) — not
-  something to discover after R2 ships.
+- Treat it as a recorded decision before any code: raise `workspace.package.rust-version` to 1.94 (the only
+  forward path that retires RUSTSEC-2026-0459), with an ADR, a MIGRATION.md section 9.3-style row and a
+  CHANGELOG entry. Do not keep 1.88 by adding a new exception, which is the option section 9.3 rejected for
+  RUSTSEC-2026-0009.
+- Change every place that holds the literal, not just the manifest: `ci.yml` (job name `MSRV (Rust 1.88)`,
+  `RUSTUP_TOOLCHAIN`, `dtolnay/rust-toolchain@1.88`, cache key `msrv-1.88`); the three Dockerfiles
+  (`rust:1.93-slim-bookworm` is below 1.94); `Cargo.toml` lines 13-17 (the explanatory chain); README.md and
+  at least ten `docs/src` pages (`installation.md`, `development-setup.md`, `stable-api.md`, `cicd.md`,
+  `overview.md`, and others). `check-version-strings.sh` does not gate the MSRV literal, so drift will not
+  fail CI.
+- The MSRV job is not a required ruleset context (v0.10.0 audit row 5), so renaming it is free. Do not
+  rename the required `Semver Checks` context in the same change (Pitfall 9).
+- Re-evaluate the `fastembed =7.1.0` / `ort =2.0.0-rc.13` pin (Pitfall 8): its stated reason is "7.7.x needs
+  `ort` rc.15 which needs rustc 1.92". Raising the floor to 1.94 removes that reason.
+- Note that resolver 3 re-targets `cargo update` at the new floor: expect many unrelated patch bumps (for
+  example `zip` jumps from 9.7.x to 9.9.0, whose `rust-version` is 1.89). Review the lock diff.
 
-**Warning signs:**
-- A test asserting `cost_estimate == 0.1` after summing `0.1` three times fails intermittently.
-- Allowance enforcement tests pass with round numbers (10000 tokens, $0.01/1K) but fail with
-  irregular per-model prices (e.g. $0.0000027/token) — the classic floating-point smell.
-- No dedicated newtype/decimal wrapper anywhere in `paladin-core`'s pricing module; raw `f64`
-  arithmetic scattered across the pricing function and the ledger.
+**Warning signs:** `error: package sqlx v0.9.1 cannot be built because it requires rustc 1.94.0`; the
+`MSRV` and `Docker Build` jobs red while `Unit Tests` are green.
 
-**Phase to address:**
-The pricing/cost phase (R1/R2, FUT-08) — this is a foundational decision that every later phase
-(allowances, ledger) depends on. Fix the internal representation before Treasurer/allowance
-enforcement is built on top of it.
+**Phase to address:** an opening decision phase (ADR plus gate/doc edits), before the sqlx migration phase.
 
----
+### Pitfall 2: `libsqlite3-sys` stays at 0.30.1 after the `sqlx` upgrade [HIGH]
 
-### Pitfall 2: Allowance check-then-act races across concurrent workers (double-spend)
-
-**What goes wrong:**
-The worker pool already runs multiple concurrent workers pulling from the Redis/in-memory run
-queue (`crates/paladin-storage/src/run_queue/`) — that's the whole point of Phase 27's platform
-API. If the Treasurer's admission check ("does this tenant/key still have allowance headroom?")
-is implemented as a plain read-then-write against the ledger — `SELECT current_spend FROM
-ledger WHERE key = ? ; if current_spend + estimated_cost <= allowance { INSERT/UPDATE }` — two
-workers admitting two runs for the same key at nearly the same instant can both read the same
-"headroom remaining" value, both decide to admit, and the allowance is oversubscribed. This is
-structurally the same TOCTOU bug the Redis run-queue module went out of its way to avoid by
-moving every claim/extend/ack/nack into one atomic Lua `EVAL` (module docs, `redis.rs:44-64`:
-"never a multi-round-trip read/decide/write from this process, which two concurrent replicas
-could otherwise interleave").
-
-**Why it happens:**
-The natural first implementation of "check an allowance" reads as ordinary application code (load
-balance, compare, act) because that is how a single-process, single-writer prototype would work.
-The multi-worker, multi-replica reality of this runtime (already proven adversarial in
-`redis_run_queue_two_instances_sharing_one_prefix_never_double_claim`) is easy to forget when
-writing a *new* subsystem that "just" reads a number and compares it.
+**What goes wrong:** the todo step is "bump `sqlx` and confirm the lockfile resolves `libsqlite3-sys`
+>= 0.39.0". `sqlx-sqlite` 0.9.1 depends on `libsqlite3-sys >=0.30.1, <0.41.0` (crates.io dependency API),
+and the 0.9.0 changelog says the minimum rises only in major releases. A lockfile that already holds 0.30.1
+satisfies the range, so `cargo update -p sqlx` leaves it. The three SQLite-backed crates keep bundling the
+vulnerable SQLite and the exception row for RUSTSEC-2026-0459 is still needed, while the upgrade PR looks
+complete. The advisory-db entry says 0.39.0 bundles SQLite 3.54.0 (and 0.39.1 bundles 3.54.1) and that 0.39
+declares Rust 1.88.
 
 **How to avoid:**
-- Model the allowance draw as **reserve-then-settle**, not check-then-spend: at admission,
-  atomically reserve the *estimated* cost against the allowance (decrementing headroom
-  immediately, in the same atomic operation as the check) — do not separately "check" and then
-  later "write." At completion, settle the reservation against the *actual* cost (refund the
-  delta if actual < estimate, or — per R3 — halt the in-flight run cleanly if actual would exceed
-  what remains).
-- For the SQLite/Postgres ledger, reuse the existing `RunRepositoryPort` pattern's discipline:
-  transactional check-and-write in one statement (e.g. `UPDATE ledger SET reserved = reserved +
-  ? WHERE key = ? AND reserved + ? <= allowance` and inspect the row-count, the same idiom used
-  for optimistic concurrency elsewhere in this codebase) rather than a separate `SELECT` +
-  `UPDATE`.
-- For the in-memory adapter, an `Arc<Mutex<...>>` (or per-key sharded lock) around the whole
-  reserve operation is sufficient — but it must cover read+decide+write as one critical section,
-  not just the write.
-- Write the concurrency contract test first (TDD, per CLAUDE.md): N concurrent tasks each try to
-  draw against an allowance sized for exactly N-1 of them; assert exactly N-1 succeed and one is
-  refused, mirroring `redis_run_queue_concurrent_workers_each_message_exactly_once`'s shape.
+- Run `cargo update -p libsqlite3-sys` (or `--precise 0.39.1`/the newest MSRV-compatible 0.40.x) in the same
+  commit, and assert the result: `cargo tree -i libsqlite3-sys` must show >= 0.39.0.
+- Make it durable so a regenerated lockfile cannot regress: add a lower bound that excludes < 0.39 (a direct
+  `libsqlite3-sys = ">=0.39"` dependency in `paladin-storage`/`paladin-memory`, or a `deny.toml` `[bans]`
+  entry with a version requirement; verify cargo-deny's exact syntax, [LOW]). `links = "sqlite3"` means only
+  one version can exist in a graph, so check that no other workspace crate or consumer pulls `rusqlite`.
+- Delete the exception row only when `cargo audit` and `cargo deny check` are green without it.
 
-**Warning signs:**
-- A ledger port trait method named `check_allowance()` that is separate from
-  `record_spend()`/`reserve()`, invoked from two different call sites (admission vs. completion)
-  with no shared atomic operation between them.
-- No concurrent-draw contract test exists (the "N-1 of N succeed" shape above) in the new ledger's
-  test suite before it is wired into admission.
-- The Postgres/SQLite adapter implements the reservation as two round trips instead of one
-  UPDATE/RETURNING or equivalent.
+**Warning signs:** `cargo audit` still printing RUSTSEC-2026-0459 after the bump; `libsqlite3-sys` unchanged
+in the `Cargo.lock` diff.
 
-**Phase to address:**
-The Treasurer/allowances phase (R3) and the spend-ledger phase (R5) together — the ledger's write
-API shape (reserve/settle, not check/record) must be designed jointly with the admission logic
-that calls it, not designed ledger-first and retrofitted.
+**Phase to address:** the sqlx migration phase; verification step is the exception removal.
 
----
-
-### Pitfall 3: Charging twice after lease loss / redelivery (no idempotent settle)
+### Pitfall 3: `sqlx` 0.9 feature-surface changes that fail to compile or quietly change behaviour [HIGH unless marked]
 
 **What goes wrong:**
-Phase 27 already documents the exact failure mode the ledger must survive: a worker claims a run
-via `RunQueuePort::dequeue`, the lease expires (worker crash, GC pause, network partition) before
-it acks, and the run queue redelivers the same run to a different worker with `attempt`
-incremented (`RUN_QUEUE_CLAIM_LUA`'s reclaim path). PROJECT.md calls this "resume-not-restart
-redelivery." If the Treasurer settles spend against the ledger as a side effect of each execution
-*attempt* rather than each *run's actual token usage exactly once*, a redelivered run that
-re-executes some already-billed work (or whose original worker was merely slow, not dead, and
-also eventually finishes and settles) can settle the same tokens against the ledger twice —
-directly analogous to a payment-processor double-charge from a retried webhook.
+- `runtime-tokio-rustls` no longer exists. The 0.9.1 feature map has `runtime-tokio` plus `tls-rustls`
+  (= `tls-rustls-ring`); the changelog says combined runtime+TLS features were deleted. The workspace
+  declares `features = ["runtime-tokio-rustls", ...]` (`Cargo.toml:44`), so resolution fails.
+- The `sqlite` feature now expands to `sqlite-bundled` + `sqlite-deserialize` + `sqlite-load-extension` +
+  `sqlite-unlock-notify`. Three new capabilities arrive through the meta-feature. `unlock-notify` changes how
+  `SQLITE_LOCKED` contention is waited on [MED], which can alter timing in the concurrent SQLite stores
+  (Waypoint, Run, Treasury, Garrison). Prefer `sqlite-bundled` explicitly in `paladin-storage` and
+  `paladin-memory`; a plain `sqlx/sqlite` in their features also needs the change.
+- MySQL: `rsa` is now optional behind `mysql-rsa`; sqlx-mysql 0.9.1 takes `rsa ^0.10.0-rc.18`, a prerelease.
+  Without it, MySQL 8's `caching_sha2_password` over a non-TLS connection can no longer complete RSA key
+  exchange [MED, per changelog "connections needing RSA encryption now need to enable `mysql-rsa`"]. Enabling
+  it re-adds `rsa` to the lock and keeps RUSTSEC-2023-0071 live. Decide explicitly; do not enable it
+  reflexively to make a test pass. The MySQL adapter (`mysql_content_repository.rs`) has no CI job that
+  talks to MySQL (no `mysql` in `ci.yml`), so a regression would not be seen.
+- MySQL text columns now infer `String` instead of `Vec<u8>` and `SET NAMES utf8mb4` is sent (changelog).
+  `mysql_content_repository.rs` reads typed columns by name, so likely fine, but unexercised.
+- `cargo install --locked sqlx-cli` no longer works (changelog). `.devcontainer/Dockerfile` and
+  `Dockerfile.dev` (lines 105 and 155) run exactly that and will fail the devcontainer build.
+- `rsa` leaves the lockfile when `mysql-rsa` stays off (`Cargo.lock`: `rsa` is reached only via
+  `sqlx-mysql`). The RUSTSEC-2023-0071 row then becomes stale (see Pitfall 5).
 
-**Why it happens:**
-The engine's checkpoint/resume model (Waypoint) is specifically designed so that resumed work
-does *not* re-execute already-completed supersteps — but a naive Treasurer integration that hooks
-"settle spend" onto "an LLM call returned `TokenUsage`" rather than onto "this specific,
-idempotency-keyed unit of usage was recorded for the first time" will double-count exactly the
-LLM calls that *did* execute more than once (e.g., a call whose response never reached the
-original worker before its lease expired, so it re-executes on redelivery) or will double-settle
-if the ledger write and the run's terminal state transition are not the same atomic operation.
+**De-risked by measurement (do not spend plan time on these):**
+- No `sqlx::query!`/`query_as!` macros and no `.sqlx` directory, so offline query metadata is not in play
+  (grep of `crates/` and `src/`, plus `ls -a`). `sqlx::migrate!` (13 sites) and `macros` (for `migrate!`)
+  remain.
+- The new `impl SqlSafeStr` requirement on `query*()` is a no-op here: all 249 call sites pass a string
+  literal or a `const &str` (one test-local variable at `run/postgres.rs:1503` to confirm by compiling).
+  No `AnyPool`, `RawSql` or `Migrate` trait use was found.
 
-**How to avoid:**
-- Give every ledger-settling write an idempotency key derived from something stable across
-  redelivery — e.g. `(run_id, superstep_seq, node_attempt)` from the existing `Waypoint`/attempt
-  model, or a dedicated `ledger_entry_id` computed deterministically rather than a fresh UUID per
-  settle call. Use `INSERT ... ON CONFLICT DO NOTHING` (Postgres/SQLite) or an equivalent
-  upsert-once guard, not a bare `INSERT`.
-- Settle spend as part of the *same* transaction/operation that records the terminal Waypoint or
-  the trace's `RunFinished` event — not as an independent side effect that can happen once, twice,
-  or (on a crash between LLM call and ledger write) zero times.
-- Explicitly test the "worker crashes after LLM call succeeds but before ledger settle" case and
-  the "lease expires, run redelivered, original worker's settle arrives late" case — these are the
-  same class of bug Phase 27's cross-instance cancellation and redelivery tests already exist to
-  catch for run state; the ledger needs its own version of that test.
+**Still unverified [LOW]:** that a database created by sqlx 0.8.6 migrates cleanly under 0.9.1
+(`_sqlx_migrations` checksums, the new `no_tx` marker handling). Add one test that opens a 0.8-era SQLite
+fixture file with the 0.9 `MIGRATOR` for each of the nine storage migrators and the memory migrator. The
+contract suites (13-function `WaypointPort`, 14-clause `RunRepositoryPort`) already exist and should run
+unchanged against 0.9; they are the acceptance bar, plus the Postgres Tier-2 job.
 
-**Warning signs:**
-- Ledger settle logic lives inside the same code path as the LLM call itself (fire-and-forget
-  write after receiving `TokenUsage`) with no correlation to the run's `attempt` counter.
-- No idempotency key/unique constraint on the ledger's settle table.
-- A chaos-style test that kills a worker mid-run and asserts on final ledger totals does not exist.
+**Phase to address:** the sqlx migration phase.
 
-**Phase to address:**
-The spend-ledger phase (R5), designed jointly with whatever hooks the Treasurer phase (R3) adds
-into the existing worker-pool/lease/resume machinery from Phase 27.
-
----
-
-### Pitfall 4: Rolling-window allowance math breaks on clock skew, DST, and worker-vs-DB clock disagreement
+### Pitfall 4: `rmcp` 2 to 3 re-introducing the two advisories through configuration [HIGH unless marked]
 
 **What goes wrong:**
-"Rolling per-tenant/per-API-key allowances" that "reset over rolling periods" (R3) require
-comparing "now" against a window boundary. The run-queue Redis adapter already had to solve
-almost this exact problem for lease expiry and deliberately chose the **server's own `TIME`
-command** as the single clock source specifically because "two `RedisRunQueue` replicas never
-disagree about whether a lease has expired" (D-08, `redis.rs:50-52`). If the Treasurer's rolling
-window instead compares each worker's own local wall clock against a window boundary computed
-once elsewhere (or against a stored `window_start` timestamp using a different clock), workers on
-hosts with skewed clocks can disagree about whether a window has rolled over — one worker admits a
-draw believing the window reset, another refuses believing it hasn't. Naive `"rolling 30 days"`
-math built on local calendar/timezone arithmetic (rather than a fixed duration from a UTC anchor)
-also breaks across DST transitions in whatever timezone a human-readable "resets at midnight"
-requirement implies, and "midnight" is itself ambiguous across tenants in different timezones.
+- **The cap lives in rmcp's own client.** RUSTSEC-2026-0462 (advisory-db): fixed in 3.9.0 by capping
+  successful JSON bodies at 16 MiB and non-success bodies at 64 KiB, counted after decompression, rejecting an
+  oversized `Content-Length` early, returning `StreamableHttpError::ResponseBodyTooLarge`. The advisory's own
+  workaround is "write a custom `StreamableHttpClient` that enforces a limit". Any later change that swaps
+  `StreamableHttpClientTransport::<reqwest_mcp::Client>` (`mcp_protocol.rs:209`) for a custom client (to add
+  redirect, proxy, SSRF or timeout policy) drops the cap unless it re-implements it. The exposure works during
+  `initialize`, before auth.
+- **The cap is not configurable.** A tool returning more than 16 MiB of JSON now fails. Paladin's
+  `resource_controls.rs` bounds time and concurrency only, never size, so rmcp's cap is the only size bound.
+  The new error arrives as `ServiceError::TransportSend` and is mapped by `err.to_string()` into
+  `ArsenalError::TransportError` (`mcp_protocol.rs:381`); a non-2xx body up to 64 KiB can now ride along in that
+  text. The house rule "redact, then bound" (`paladin_llm::redaction`, already applied in
+  `tool_result_formatter.rs`) is not applied on this path today. Pass the string through it.
+- **The OAuth SSRF fix is feature-gated and has escape hatches.** RUSTSEC-2026-0457 (advisory-db): affected
+  2.0.0 to < 3.7.0; fixed by a resolving DNS policy in `AuthorizationManager::new`. Clients created with
+  `new_with_oauth_http_client` "don't get the resolved-address checks"; `new_allowing_private_addresses`
+  disables the policy. Paladin does not enable the `auth` feature (SECURITY-EXCEPTIONS.md row, measured
+  2026-11-20). The trap is enabling `auth` during the migration "because 3.x supports it", then using either
+  escape hatch to get a test server on loopback to work. The row's revisit condition already says enabling
+  `auth` before the upgrade "must block the change"; keep that rule for the permissive constructors after it.
+- **MCP URLs must stay operator-supplied.** The partial compensating control for -0462 is that "no paladin-web
+  route and no model output selects an MCP server URL". A v0.12.0 feature that lets a run or tenant name an
+  MCP server (the HTTP surface is documented as deliberately narrower than the embedded one) turns every
+  property above into an SSRF/DoS surface. Add a test that fails if any web DTO gains an MCP URL field.
+- **Redirects with credential headers [MED].** `from_config` builds a default `reqwest` client, and the
+  security instructions require that a client sending a credential header never follow redirects. rmcp 3.6.0
+  changed the default client to follow same-origin 307/308 (#1367, changelog). reqwest strips `Authorization`
+  across origins but not arbitrary `custom_headers` (for example `X-Api-Key`). Add a wiremock test: a 3xx to a
+  different origin must not receive the bearer token or any custom header, and a same-origin 307 must not
+  forward headers the operator did not name.
+- **Deprecations become CI failures.** rmcp 3.4.0 deprecated the `ServerInfo` and `ClientInfo` aliases (#1156,
+  changelog). `mcp_protocol.rs:33,210` uses `ClientInfo::default().serve(...)` and
+  `tests/integration/mcp_streamable_http_test.rs:29,60` uses `ServerInfo::new(...)`; CI runs
+  `cargo clippy --all-targets --all-features -- -D warnings` (`ci.yml:71`). Migrate to `ClientConfig` /
+  `ServerConfig`, do not `#[allow(deprecated)]` (the repo removed its crate-wide allows in v0.11.1).
+- **Error classification is string matching.** `looks_like_auth_failure` (`mcp_protocol.rs:365`) matches
+  `"auth"`, `"401"`, `"forbidden"` etc. in `e.to_string()`. rmcp 3.7.0 (keeps 401/403 when the body is a
+  JSON-RPC error), 3.8.0 (body-free HTTP status errors) and 3.11.0 (auth challenge on `TransportSend`) all
+  change that text. Assert on the typed variant, then keep the heuristic as a fallback.
+- **The hermetic test server drifts.** The fixture uses `StreamableHttpServerConfig::default()` with
+  `LocalSessionManager` (`tests/integration/mcp_streamable_http_test.rs:180-185`). 3.0.0-beta.1 renamed
+  `stateful_mode` to `legacy_session_mode` and the 2026-07-28 protocol revision adds server discovery with
+  sessionless fallbacks (3.2.0, 3.4.1). The "never-responding" and "malformed" fixtures (lines 211, 304) assert
+  specific failure shapes and the 30 s handshake bound; re-prove each red-then-green rather than adjusting
+  assertions until they pass.
+- **rmcp types are in the public API.** `MCPClient::server_capabilities()` returns
+  `Option<Arc<rmcp::model::InitializeResult>>` (`mcp_protocol.rs:225`). `cargo-semver-checks` cannot see a
+  dependency's major bump, so a MIGRATION.md row is manual (Pitfall 9).
+- **Exact pin policy.** `=2.1.0` was chosen deliberately (D-06) but rmcp shipped 3.9.0 to 3.12.0 in 21 days.
+  An exact pin in a published facade makes every future rmcp advisory a Paladin release. Decide caret-plus-lock
+  versus exact pin once, in the ADR. The `reqwest_mcp` alias must keep unifying with rmcp's `reqwest ^0.13.2`
+  (still true for 3.11.0 per crates.io); `otel_sink.rs` depends on the same alias.
+- **Version choice.** The todo says ">= 3.9.0 (latest seen 3.11.0)"; 3.12.0 (2026-11-26) exists and makes
+  `chrono` an optional default feature (#1474). With `default-features = false` (as Paladin has it) rmcp then
+  drops `chrono`. Target 3.12.x, not 3.9.0.
+- Also new in the lock: rmcp 3 brings `sha2 ^0.11`, `base64 ^0.23`, `process-wrap ^10`; the workspace has
+  `sha2 0.10`. Expect duplicate-version warnings (`multiple-versions = "warn"` is not a failure).
 
-**Why it happens:**
-"Rolling window" sounds like calendar arithmetic (a month, a day) and pulls the mind toward
-`chrono`'s local-time/DST-aware types, especially since the PRD doesn't specify units. In a
-distributed, multi-worker system, though, the correct mental model is "a fixed duration relative
-to a UTC instant," identical in spirit to the lease-expiry problem this repo already solved once.
+**Warning signs:** `ResponseBodyTooLarge` appearing as an opaque `TransportError`; a custom client in a
+diff; `features = ["auth"]` in any manifest; `#[allow(deprecated)]`; a bearer token visible in a wiremock
+request after a redirect.
 
-**How to avoid:**
-- Store everything in UTC; define "rolling period" as a fixed `Duration` (e.g. sliding N-day
-  window from each draw's timestamp, or a fixed-boundary window recomputed from a UTC epoch) —
-  never local-calendar arithmetic.
-- For the SQLite/Postgres ledger, use the database's own clock for window-boundary comparisons in
-  the same statement that reserves/settles (mirroring the Redis adapter's "read the server's own
-  now" pattern) rather than a value computed in the calling worker process and passed in.
-- For the in-memory adapter (single process, so cross-replica skew is moot) still use
-  `Utc::now()`, never `Local::now()`, and never mix the two within the same comparison.
-- Decide and document explicitly whether "rolling" means a sliding window (recomputed relative to
-  each draw) or a fixed-boundary window (resets at a scheduled instant) — the PRD's "resets over
-  rolling periods, with an optional lifetime cap" is ambiguous between the two, and the choice
-  changes both the math and the ledger query shape.
-- Write a table test across DST-transition dates and leap-second-adjacent dates asserting window
-  boundaries land where the fixed-duration model predicts, not where naive calendar math would put
-  them.
+**Phase to address:** the rmcp phase, first in the milestone (RUSTSEC-2026-0462 is the only live exposure).
+Verification: a size-cap test (a server streaming whitespace forever must fail bounded) and `cargo tree -e
+features -i rmcp --all-features` showing no `auth`.
 
-**Warning signs:**
-- `chrono::Local` or any timezone-aware "start of day"/"start of month" helper appears anywhere in
-  the allowance-window code.
-- Window-boundary computation happens in the calling worker process using that process's own
-  `Instant`/`SystemTime` rather than the ledger backend's clock.
-- No test exercises the ledger across a real DST transition or a window boundary under simulated
-  clock skew between two "workers."
-
-**Phase to address:**
-The Treasurer/allowances phase (R3), same phase as Pitfall 2 — window semantics and the atomic
-reserve/settle operation are two aspects of the same design and should be specified together.
-
----
-
-### Pitfall 5: Streaming responses settle spend on a value that doesn't exist until the stream ends
-
-**What goes wrong:**
-Phase 31 (lossless token accounting) already established the "terminal-chunk `usage` contract" —
-`StreamingResponse`/`ChunkMetadata` are `#[non_exhaustive]` and usage is only guaranteed complete
-on the *final* chunk, proven by a shared conformance case across eight adapters. If the Treasurer
-tries to make an admission decision, or worse, an early *refusal* decision, based on token usage
-that is not yet known (because the response is still streaming), it either has nothing to check
-against (usage is `None`/zero until the terminal chunk) or — if it naively uses a running partial
-count from intermediate chunks — under- or over-estimates against models where prompt tokens
-aren't reported until the end either. A run that streams a large completion could blow well past
-an allowance before the Treasurer ever sees a `TokenUsage` to check against, because the *check*
-can only happen with real numbers after the stream (and the cost) is already fully incurred with
-the provider.
-
-**Why it happens:**
-Non-streaming request/response is the natural model to design against first, and it makes
-"check-before-spend" trivially well-defined (call hasn't happened yet). Streaming inherently
-inverts the timing: for admission you only have an *estimate* (context length, model, a
-configured or historical per-token-count heuristic), and the *actual* cost is only knowable after
-the provider has already been charged in the real world. The PRD's own text acknowledges this
-implicitly by requiring "a run in flight halts cleanly ... when a draw would overspend" rather
-than promising pre-flight exactness.
-
-**How to avoid:**
-- Admission-time checks against an allowance must be based on an **estimate** (e.g. the
-  Commissary's own context-window/prompt-size accounting, which already exists and is
-  synchronous/pre-call) — never on completion tokens, which cannot exist yet.
-  - **Cross-check against ADR-0050:** the Treasurer *installs* `TokenBudget`, and `TokenBudget`
-    already caps a run's accumulated `total_tokens` mid-run and finishes gracefully with
-    `StopReason::TokenBudget` — that per-run mid-stream cutoff mechanism is exactly the shape R3's
-    "resumable mid-run halt" should reuse for streaming, rather than inventing a second one.
-  - For streaming specifically, drive the mid-run halt off the same node-level mechanism
-    `TokenBudget` already uses to interrupt an in-progress run (which necessarily tolerates that
-    the *exact* final count isn't known until the model stops), not off a single post-hoc
-    admission check.
-- Settle spend against the ledger only from the terminal chunk's `usage` (Phase 31's contract),
-  never from a running estimate during the stream — that avoids the ledger ever recording a
-  provisional number as final.
-- Document explicitly (mdBook Treasurer page, R6) that pre-flight refusal is necessarily
-  estimate-based and a rolling allowance can technically be driven negative by an in-flight
-  streaming run that overshoots its estimate before the mid-run halt lands — this is expected
-  behavior, not a bug, and should be stated as such rather than discovered by a confused operator.
-
-**Warning signs:**
-- Any code path treats a non-terminal `ChunkMetadata`'s `usage` field as authoritative for a
-  ledger settle.
-- The mid-run halt mechanism is built as new code parallel to `TokenBudget`'s existing
-  `StopReason::TokenBudget` cutoff rather than composed with/reusing it, duplicating a
-  fault-injection surface Phase 26 already built and tested.
-- No test simulates a streaming run whose estimate undershoots reality and verifies the halt still
-  produces a clean, resumable checkpoint (not a mid-stream panic or a silently unbounded overspend).
-
-**Phase to address:**
-The Treasurer/allowances phase (R3) for the mid-run halt mechanism; the pricing/cost phase (R1/R2)
-for making sure the estimate function used at admission is clearly distinguished (in naming and
-in code) from the settle function used at completion.
-
----
-
-### Pitfall 6: Unknown/unpriced models silently produce `cost_estimate: None` where callers expect a number — or, worse, a model matched to the wrong price
+### Pitfall 5: Exception rows left behind, removed early, or never actually retired [HIGH]
 
 **What goes wrong:**
-R1/R2 state plainly: "It stays `None` for a model with no configured price." That's the right
-default, but two related mistakes are easy to make in the surrounding code:
-1. **Downstream consumers treat `None` as `0`.** A herald, CLI summary, or (critically) an
-   allowance-enforcement path that does `spend += cost_estimate.unwrap_or(0.0)` silently treats an
-   unpriced model's usage as *free*, which for an allowance system means a caller can exhaust
-   real budget on an unpriced/mis-keyed model with zero ledger impact and no refusal — the exact
-   opposite of the governance this milestone exists to add.
-2. **Model-name matching in the pricing table is looser than the model strings LLM adapters
-   actually emit**, so a *priced* model silently falls through to the unpriced path. This
-   codebase already has nine-plus provider adapters (OpenAI, Anthropic, DeepSeek, Gemini, Ollama,
-   Grok, Kimi, Qwen, the generic OpenAI-compatible adapter) each free to report its own
-   model-string format (aliases, date-suffixed snapshots like `gpt-4-0613`, vendor-prefixed IDs).
-   A pricing table keyed on exact string match against one canonical spelling will silently miss
-   every alias/snapshot variant a provider actually returns.
+- **Rows that retire for free and are not on the todo's list.** `paste` 1.0.15 is reached only via
+  `utoipa-axum` (lock analysis), and utoipa-axum 0.3.0 and utoipa-gen 6.0.0 replace it with `pastey` (#1452). The
+  RUSTSEC-2024-0436 row (`SECURITY-EXCEPTIONS.md`, `deny.toml`) goes stale on the utoipa PR. Likewise `rsa`
+  0.9.10 is reached only via `sqlx-mysql`; unless `mysql-rsa` is enabled, RUSTSEC-2023-0071 goes stale on the
+  sqlx PR. `scripts/check-advisory-register.sh` fails a row whose crate left `Cargo.lock`, so the next PR goes
+  red with a message that does not mention the migration. Count the rows to remove: seven interim rows, plus
+  `paste`, plus `rsa` conditionally.
+- **The liveness check is crate-level, not version-level.** A row passes while the crate is in the lock even
+  when the locked version is already patched. All six `zip` rows (0367, 0368, 0369, 0429, 0545, 0548) share
+  one lift, and RUSTSEC-2026-0548 needs `zip >= 9.0.5`. `utoipa-swagger-ui` 10.0.2 requires `zip ^9.0`, so a
+  conservative `cargo update` can legally keep an affected 9.0.x. Assert the locked version, not just the
+  crate.
+- **A fix that lands without its row removal, or the reverse.** Removing a row before the lock moves turns
+  `Security Audit` and `License & Dependency Policy` red, both required with no bypass
+  (`protect-main-branch.json`); that is the failure that forced the seven interim rows on 2026-11-20. Remove
+  each row in the same commit that moves the lock, in three places (`SECURITY-EXCEPTIONS.md`,
+  `.cargo/audit.toml`, `deny.toml`) plus the register's count prose ("23 live suppressions" heading and the
+  dated banners).
+- **Review dates are decorative.** The guard only requires non-empty fields (`check-advisory-register.sh:155`);
+  nothing compares `review_date` to today. Twelve rows carry `review_date = "2026-12-31"` (rsa, tokio-tar,
+  lopdf, two quick-xml, smartstring, dotenv, fxhash, number_prefix, rustls-pemfile, paste, unsafe-libyaml),
+  and the rmcp rows say "first planning day of the v0.12.0 milestone, whichever is earlier", which is
+  2026-12-02. All lapse during this milestone with no failure. This is the v0.8.0 lesson ("a gate that cannot
+  fail") recurring. Re-review each deliberately and either re-date with a reason or retire.
+- **More advisories will land mid-milestone.** CI installs `cargo-audit` and `cargo-deny` unpinned
+  (`ci.yml:116,238`), and seven new advisories forced the interim rows within days of the lettre bump. Budget a
+  late "advisory sweep" step in every dependency phase; do not read the state of 2026-11-20 as final.
+- **The OSV-Scanner alerts 23-25 todo** (`event-listener` 5.4.1 via `sqlx-core`, `scc` 2.4.0 via dev-only
+  `serial_test`) is partly solved for free by the sqlx bump; do not add a row for something a `cargo update -p`
+  clears. `rustix` 1.1.4 is also in the todo's step 5.
 
-**Why it happens:**
-`Option<f64>::unwrap_or(0.0)` is the path of least resistance anywhere a plain number is wanted
-for arithmetic, and it type-checks cleanly, so it's easy to write without thinking through the
-governance implication. Model-string drift across nine adapters is an existing, already-observed
-class of problem in this codebase (the shared LLM conformance suite exists specifically because
-adapters diverge in subtle ways), not a new risk this milestone introduces — but pricing is the
-first place a *silent* divergence (falls through to `None`/free) has a financial consequence
-rather than just a herald cosmetic difference.
+**How to avoid:** one acceptance check per retiring plan: `grep -c <id> SECURITY-EXCEPTIONS.md deny.toml
+.cargo/audit.toml` is 0 for each retired id, `make security` and `make check-advisory-register` are green, and
+the locked version of the named crate is printed in the plan summary. Extend the register guard to compare the
+locked version to the advisory's patched range, and make an expired `review_date` a failure, in the first plan
+that touches the register (proving each red on a planted defect, the v0.11.1 house shape).
 
-**How to avoid:**
-- Distinguish, in both API and tests, "no price configured for a known model" (accept: cost stays
-  `None`, herald shows "cost unknown," documented as R2's `None` default) from "an allowance
-  admission/settle path saw a run whose model has no price." For the *ledger and allowance* path
-  specifically, treat `None` as "unknown, flag it" — not as "zero" — e.g. log/trace a distinct
-  event, and/or make the operator's config explicitly choose a policy (refuse admission for
-  unpriced models under governance, vs. allow-and-don't-meter) rather than silently defaulting to
-  free.
-- Never `unwrap_or(0.0)` a `cost_estimate` in ledger/allowance code; make the "no price" case an
-  explicit, named branch everywhere spend is aggregated for enforcement purposes.
-- Normalize the pricing table's model-key lookup through whatever mechanism the codebase already
-  uses for provider/model identification consistently (check whether `paladin_llm::window`'s
-  model-window resolution — the Phase 32 shared precedence walk — has a reusable
-  normalization/alias step; if so, reuse it rather than inventing a second, divergent model-name
-  matcher for pricing).
-- Test the pricing lookup against the *actual* model-string literals each adapter's own test
-  fixtures/conformance suite already uses, not synthetic canonical names invented for the pricing
-  tests alone.
+**Phase to address:** every dependency phase for its own rows; a gate-repair step in the opening phase.
 
-**Warning signs:**
-- `cost_estimate.unwrap_or(0.0)` or `cost_estimate.unwrap_or_default()` anywhere in allowance or
-  ledger code (fine in a herald purely for display; not fine where it feeds an enforcement
-  decision).
-- The pricing table's key type is a bare `String` compared with `==` rather than going through a
-  shared normalization function.
-- No test cross-references the pricing table's expected keys against the model strings the shared
-  LLM conformance suite (Phase 26) actually exercises across all nine adapters.
+### Pitfall 6: Planning a `chrono` migration that cannot achieve its goal [HIGH]
 
-**Phase to address:**
-The pricing/cost phase (R1/R2) for the lookup/normalization and the `None`-vs-zero distinction in
-the type/API; the Treasurer/allowances phase (R3) for making sure enforcement code never silently
-launders `None` into `0`.
+**What goes wrong:** the todo offers "a governed exception or a replacement date library". Measured:
+`chrono` is imported in 283 `.rs` files across every library crate and the facade, appears in 168 public
+`DateTime` fields (for example `Entity` timestamps in `paladin-core`, `Garrison` timestamps, `Notification`),
+in 32 files of `paladin-ports` (public trait signatures) and 24 lines of the facade's public-API snapshot.
+Rows are persisted as RFC 3339 text (`to_rfc3339`/`parse_from_rfc3339` in `sqlite_user_repository.rs`,
+`sqlite_workflow_repository.rs`) or read through sqlx's `chrono` feature (`row.try_get::<DateTime<Utc>>` in
+`run/sqlite.rs:270`). And even a perfect workspace migration leaves `chrono` in the lock through `croner`,
+`tokio-cron-scheduler`, `serde_with`, `schemars`, `atom_syndication`, `diligent-date-parser` and `sqlx-core`
+(lock analysis). RUSTSEC-2026-0543 would still fail `cargo-deny`, so the exception row cannot be deleted.
 
----
+**Why it matters beyond effort:** swapping the type changes the wire/persisted format. `time`'s serde default
+is not RFC 3339; `jiff::Timestamp` and chrono differ on offset spelling (`Z` vs `+00:00`) and fractional-second
+trimming. SQLite stores timestamps as text and the repositories compare them in SQL, so a mixed-format table
+sorts and filters wrongly. `Entity` JSON is read-aliased and persisted since ADR-0060; the v0.9.0 OpenAPI
+golden pins serialized shapes. It is also a public break of nearly every crate.
 
-### Pitfall 7: Retries and fallback models double-count spend
+**How to avoid:** record the disposition as a governed unmaintained-crate exception (owner, review date,
+compensating control "unmaintained notice, vulnerability-class advisories still scanned", mirrored in
+`deny.toml`), with a concrete trigger (an advisory upgraded to vulnerability class, or `croner` and sqlx moving
+off chrono). It is the existing row's own revisit condition. Do not start a migration "to retire the row".
+`chrono-tz` is the only separable half: it is used only by `paladin-storage/src/cron.rs` and nothing else in
+the lock depends on it, but `croner` is generic over chrono's `TimeZone`, so replacing it means a custom
+`TimeZone` or replacing `croner`; treat that as its own scoped decision with the same exception fallback.
+Timebox the decision in the opening phase.
 
-**What goes wrong:**
-Phase 25 already built `FallbackLlmAdapter` (Transient/Unknown-only hops) and per-node retry with
-`AttemptRecord` history. Both mechanisms mean a single logical "one LLM call the user asked for"
-can correspond to *multiple* real provider calls under the hood — a retried request that failed
-transiently and succeeded on attempt 2, or a request that fell back from model A to model B after
-A returned a transient/unknown error. If the Treasurer sums `TokenUsage` (and therefore cost)
-across *every* `AttemptRecord`/fallback hop rather than only the attempt whose result was actually
-used, a single logical call gets billed for every failed attempt too — inflating spend beyond what
-actually happened at the provider (a failed attempt that returned an error before any tokens were
-generated costs nothing at most providers; one that failed after partial generation may cost
-something; a successful fallback to model B should bill model B's price, not model A's, and should
-not double-bill both A and B for the same logical unit of work).
+**Phase to address:** the opening decision phase (ADR). The code consequence is a one-row edit.
 
-**Why it happens:**
-Retry/fallback trace events (`AttemptRecord`, per-attempt trace events from Phase 25) already
-exist and are easy to iterate over — "just sum every `TokenUsage` seen for this node" is the
-naive aggregation and will over-count whenever more than one attempt occurred. The correct
-behavior (bill only the attempt(s) that actually incurred provider cost, at the price of the model
-that actually served them) requires deliberately reading transience/outcome per attempt, not just
-summing everything.
+### Pitfall 7: `utoipa` 6 output drift hitting the committed spec, the v0.9 golden, and the release-time regeneration [HIGH facts, drift itself unmeasured]
 
-**How to avoid:**
-- Settle spend per *attempt*, priced at that attempt's actual model, but base allowance/ledger
-  accounting on the true provider-incurred cost: a transient failure with zero tokens returned
-  costs nothing and should settle for `0`; a transient failure that did return partial usage
-  before erroring should still bill that partial usage (the provider did the work); a successful
-  fallback bills the model that actually served the final, used result plus any prior attempts
-  that themselves incurred provider cost.
-- Reuse `PaladinResult.served_by` (already added in Phase 25 specifically to record which model
-  actually served a fallback) as the authoritative source for "which model's price applies to the
-  successful attempt" rather than re-deriving it.
-- Write a table test enumerating: (a) single attempt success, (b) N transient retries then
-  success, (c) fallback A→B success, (d) all attempts exhausted/failed — asserting the expected
-  ledger settle amount for each, cross-referenced against each attempt's actual `TokenUsage`.
+**What goes wrong:** utoipa 6.0.0 (2026-09-23) changed generated output in ways that touch this repo
+(changelogs): `Option<_>` fields that are non-nullable now emit `title`/`default` on `RefBuilder` instead of
+wrapping in `oneOf` (#1380); `OneOfBuilder` emits `nullable_item` last (#1299); "min properties" generation was
+fixed (#1623, 6.0.1); header generation changed for optional schemas (#1555); expression `ignore` support was
+removed from `ToSchema`/`IntoParams` (#1619); `serde_norway` replaced by `yaml_serde`. OpenAPI 3.2 is opt-in:
+the default serialises `3.1.0` (`utoipa/src/openapi.rs`, `Version31` is `#[default]`), so the version string
+will not move. The crate has 156 `utoipa::`/`ToSchema`/`IntoParams`/`routes!` references and a 161 KB committed
+`crates/paladin-web/openapi.json`.
+- `openapi_matches_committed_baseline` regenerates with `UPDATE_OPENAPI=1`. The release recipe
+  (`Makefile:719-725`) regenerates the baseline automatically at the version bump. Any unreviewed drift present
+  at that moment is blessed into the "version bump" commit and never read.
+- `crates/paladin-web/tests/openapi_golden_v0_9.rs` compares the live spec to a frozen v0.9.0 fixture for six
+  `/v1/agents` paths, with narrowly documented per-phase normalisations. A changed `Option<$ref>` rendering
+  fails it. The fixture has no regeneration path by design. The wrong fix is to loosen the comparison or
+  regenerate the fixture; the house pattern is one named, documented strip function per sanctioned divergence.
+- `ci.yml:1254-1315` generates a Python client from `openapi.json` with
+  `openapitools/openapi-generator-cli:v7.25.0` and a documented npm fallback; `scripts/sdk-smoke/smoke-http.sh`
+  consumes it. Changed nullability can change generated types without touching the Rust.
+- `paladin_web::openapi_spec()`/`build_openapi()` return `utoipa::openapi::OpenApi` (`openapi.rs:66,84`), a
+  third-party type in public signatures. The facade snapshot (`.project/current-exports.txt`) covers only the
+  root crate, and semver-checks cannot see a dependency major, so this break is invisible to every gate.
+- `utoipa-swagger-ui` 10.0.2 needs `utoipa ^6.0.0`, `utoipa-axum` 0.3.0 needs `utoipa ^6.0.0`: all three move
+  together or not at all. `zip` must resolve >= 9.0.5 (Pitfall 5).
 
-**Warning signs:**
-- Ledger settle code does `for attempt in attempt_history { total += price(attempt) }` with no
-  distinction between attempts that incurred provider cost and ones that didn't, or without using
-  `served_by`.
-- No test exercises spend accounting through a fallback or a multi-attempt retry path — only
-  through a single, successful, non-retried call.
+**How to avoid:** first plan of the phase is measurement, not editing: build the migrated tree, run
+`UPDATE_OPENAPI=1` into a scratch path, and classify every hunk of the diff against the changelog entries
+above (expected: nullable shape; anything else is a finding). Commit the regenerated baseline inside the
+utoipa PR, reviewed, so the release-time regeneration changes only `info.version`. Keep the v0.9 golden
+unchanged and add a named normalisation only if a hunk is proven to be the sanctioned `Option` rendering. Run
+the SDK-smoke job against the new spec. Add a MIGRATION.md row for the `OpenApi` public type. Verify the
+served Swagger UI still mounts (`docs_router`) in the e2e job.
 
-**Phase to address:**
-The spend-ledger phase (R5) in close coordination with the pricing/cost phase (R1/R2) — this is
-where the "which `TokenUsage` counts" question must be answered, since it sits exactly at the
-Aegis (Phase 25 fault-tolerance) / Token Economy (Phase 31 accounting) integration seam this
-milestone is the first to actually spend money against.
+**Warning signs:** a diff in `openapi.json` larger than `info.version`; edits to
+`tests/fixtures/openapi-v0.9.0.json`; `check-advisory-register.sh` failing on `paste`.
 
----
+**Phase to address:** the utoipa phase. Run after the sqlx phase if a single lockfile rebase is wanted.
 
-### Pitfall 8: Cache-token pricing gets the discount direction or inclusion backwards
+### Pitfall 8: Incorporating PR #68 (`local-embeddings`) - stale branch, prerelease native dependency, and gates that go green without testing it [HIGH facts, MED consequences]
 
-**What goes wrong:**
-Phase 31 added `cache_read_tokens`/`cache_write_tokens` as separate, optional fields on
-`TokenUsage`, and specifically corrected an "Anthropic cache-inclusive `prompt_tokens`" bug — i.e.
-this codebase has already discovered, once, that different providers report cache tokens with
-different inclusion semantics (some report `prompt_tokens` as already including cached tokens,
-some report them separately/additively). A pricing function keyed naively on
-`prompt_tokens * prompt_price + cache_read_tokens * cache_read_price + ...` will silently
-double-count cache-read tokens for a provider whose `prompt_tokens` already includes them (paying
-full prompt price *and* cache price for the same tokens), or under-price a provider where they are
-genuinely additive. Cache-write tokens are also typically priced *more expensively* than a normal
-prompt token (it's extra work to populate a cache), and cache-read tokens *less* — a pricing table
-that applies one flat "cache" price to both write and read, rather than the PRD's stated
-"prompt/completion/cache/reasoning" granularity, will misprice by provider-specific ratios that
-can be a large fraction of total cost for heavy-cache workloads.
+State of the PR (`gh api`): open, `mergeable: false`, `mergeable_state: dirty`, 3 commits, head `976364a`,
+base `70657919` (v0.11.0). CI on the head was green (MSRV, Crate Isolation (paladin-llm), clippy, Docker,
+Postgres), but against v0.11.0's CI, not today's.
 
-**Why it happens:**
-The natural mental model of "sum the fields, multiply by their price" is exactly right *if and
-only if* the fields are already mutually exclusive/additive — and Phase 31's own history shows
-that was not a safe assumption to make about the raw provider data without adapter-level
-correction. The correction already happened once for `prompt_tokens` inclusion; there's no
-guarantee every future provider or provider-version keeps behaving the same way, and pricing adds
-a second place (beyond the accounting fix) where the same inclusion-semantics bug can resurface.
+**8a. Rebase mechanics.**
+- Never hand-merge `Cargo.lock` (the PR adds 327 lines for 27 packages: `fastembed 7.1.0`, `ort`, `ort-sys`,
+  `tokenizers`, `onig`/`onig_sys`, `ndarray`, `libloading`, `safetensors`, `monostate`, `esaxx-rs`,
+  `base64 0.13.1` and others). Take `main`'s lock after the dependency migrations, apply the manifest change and
+  let Cargo add only the new packages. The PR's `paladin-llm` manifest says `version = "0.11.0"` on
+  `paladin-ai-core` and `paladin-ports` (path dependencies); main is 0.11.1. A mismatched version on a sibling
+  path dependency is a v0.10.0-class publish failure (3 of 12 crates published); `check-publish-order.sh` and
+  `check-release-consistency.sh` should catch it, so run them, not a workspace-overlay dry run.
+- Landing order: three major migrations rewrite most of `Cargo.lock`; land them first, then re-derive the PR's
+  additions on the result. The MSRV decision (Pitfall 1) decides whether `fastembed` stays at `=7.1.0`.
+- Preserve authorship and PR linkage (rebase and push to the PR branch, or `cherry-pick -x`); do not close #68
+  without a merge reference. Root and crate CHANGELOGs have an `[Unreleased]` entry that conflicts with the
+  0.11.1 finalisation (`check-changelogs.sh`, `finalize-crate-changelogs.sh`).
+- `make api-surface` (never run on the PR) will report no difference: `extract-public-api.sh` runs
+  `cargo public-api --simplified` with default features, and the new `pub use ... local::embedding::*` is
+  feature-gated. A green api-surface here is not evidence. Pin the new surface some other way (a compile-time
+  muster under the feature, or a feature-enabled extraction) and say so in the plan.
 
-**How to avoid:**
-- Price against the *already-corrected*, adapter-normalized `TokenUsage` fields Phase 31
-  guarantees are mutually exclusive (the "inclusive `total_tokens` contract" the milestone
-  established) — never re-derive or re-infer inclusion from raw provider response bytes in the
-  pricing function itself.
-- Require the pricing table to carry distinct prices for `cache_read`/`cache_write`/`reasoning` as
-  the PRD specifies (R1: "prompt/completion/cache/reasoning") — resist the temptation to
-  special-case "if no cache price configured, fall back to prompt price," which quietly reproduces
-  the "treat cache as regular prompt tokens" bug the schema was designed to avoid.
-- Reuse the same per-adapter conformance-suite pattern Phase 31 used (a shared test case run
-  across all provider adapters) to prove the pricing function's per-field summation matches a
-  hand-computed expected cost for each adapter's actual `TokenUsage` shape, including the
-  Anthropic case that was previously wrong.
+**8b. Prerelease and exact pins in a published crate.**
+- `ort 2.0.0-rc.13` and `fastembed =7.1.0` are exact-pinned optional dependencies of `paladin-llm`. crates.io
+  accepts prerelease dependencies, so the publish succeeds, but a consumer who also depends on `fastembed` or
+  `ort` cannot unify with exact pins and gets a hard resolution error only when they enable the feature.
+  `fastembed` is already at 7.8.0 (2026-11-22; 7.1.0 is 8 releases old) and `ort` is at rc.15, which declares
+  rustc 1.92 (rc.13 declares 1.88). The pin exists only because of the MSRV floor.
+- rc releases carry no stability promise; the next `ort` rc can change the minimum ONNX Runtime version, and the
+  PR pins one runtime library (`libonnxruntime.so.1.31.0`, size and sha256). Bumping `ort` means re-pinning the
+  library hash in lockstep, or a runtime `load` error that CI will never show [MED].
+- `scripts/publish-crates.sh`/`cargo publish` verify with default features, so the publish path does not compile
+  the feature at all. The v0.10.0 lesson applies: a green dry run does not exercise it. Rehearse the real
+  publish path on a throwaway `v0.12.0-rc.N` tag (v0.9.0 pattern) because this release changes the MSRV, adds
+  prerelease optional dependencies and moves three major dependencies at once.
+- Record the new dependencies in MIGRATION.md section 9.3 as every previous dependency phase did (X-11.4).
 
-**Warning signs:**
-- The pricing function reads `total_tokens` and re-splits it heuristically instead of consuming
-  the already-split `prompt_tokens`/`completion_tokens`/`cache_read_tokens`/
-  `cache_write_tokens`/`reasoning_tokens` fields directly.
-- Only one "cache price" exists in the pricing config schema instead of separate read/write
-  prices.
-- No pricing test exists per-adapter; only a single synthetic `TokenUsage` fixture is used across
-  all pricing tests.
+**8c. `--all-features` and `full` legs compile it everywhere.** `ci.yml:71` (clippy `-D warnings`), `:82`
+(`cargo doc --workspace --all-features` with `-D warnings`, ADR-0033's second bar), `:366` (MSRV
+`--all-features --all-targets`), the Crate Isolation `paladin-llm --all-features` build and test, and
+`feature-flags.yml` (`--all-features`, `--features full`) all pull it in. The PR also adds
+`local-embeddings` to `full`, against the `otel`/`storage-postgres`/`redis-cache` precedent recorded in
+`Cargo.toml` (kept out of `full`). Decide explicitly; leaving it out removes it from the `full` leg and the
+Example Muster. The PR's rustdoc was written before v0.11.1 removed all eight crate-level rustdoc suppressions,
+so run the second doc bar after the rebase. `onig_sys` needs a C compiler; the sandbox has hit
+`No space left on device` on workspace builds in three milestones, and this adds 27 packages.
 
-**Phase to address:**
-The pricing/cost phase (R1/R2) — this must be validated against Phase 31's actual per-adapter
-`TokenUsage` conformance fixtures, not invented fresh.
+**8d. What cannot run in CI, and the coverage floor.**
+- The 970-line adapter has a mock `EmbedBackend` seam, so orchestration (batching, sorting, error mapping,
+  telemetry refusal, size/sha256 refusal) runs hermetically in the Crate Isolation job. The real-weights tests
+  (`local_embedding_real.rs`) are `#[ignore]` and need a 133 MB model plus the runtime library. `load_backend`
+  and the `fastembed`/`ort` glue is therefore never executed anywhere in CI. State this in the plan; do not
+  claim it is verified.
+- The `coverage` job runs `--features integration-tests,llm-all` (`scripts/coverage.sh:101`), so the feature is
+  never compiled there: it neither counts toward nor dilutes the 82% floor. Do not "fix" the denominator by
+  adding the feature to the coverage run; the model files are absent and the glue would drag the figure down.
+- `local_embedding_deps.rs` shells out to `cargo tree --offline`; it needs a populated registry cache and can
+  fail on a clean runner. It is the only guard that `hf-hub`, `ureq` and `reqwest` stay out of the feature's
+  tree; keep it and make it fail clearly.
+- Human-only evidence: the real-weights run needs the operator to place the model and library (the setup step
+  is the maintainer's). Name it as a `human_needed` backstop with the exact command (v0.9.0 lesson).
 
----
+**8e. Platform and security properties of the pinned spec.** The spec pins a single Linux file name and hash
+(`libonnxruntime.so.1.31.0`); on macOS, Windows or arm64 (a stated deploy target is multi-arch amd64+arm64) the
+adapter refuses. Document the Linux-x86_64-only scope or add per-platform entries from measured hashes. The
+model is hashed and its bytes handed over, but the shared library is hashed and then loaded by path with
+`ort::init_from`, so a check-then-load window exists between hash and `dlopen` [MED]; the manual
+credential-handling review in `security.instructions.md` should name it. `ORT_DISABLE_TELEMETRY=1`
+must already be set (the crate cannot call `set_var` under edition 2024), so a deployment manifest, not code,
+carries the requirement; add it to the k8s examples and the docs. Release binaries are built with
+`--features cli,web-server` (`release.yml:336,338`), so the feature is source-build-only; say so.
 
-### Pitfall 9: Redis-shared rate pacing — thundering herd, lock expiry races, and fail-open-vs-closed left undecided
+**8f. Dependency policy for the new crates.** `deny.toml` runs `all-features = true`, so every new crate is
+licence-checked. All new names are permissive types already on the allow list (`libloading` is ISC, allowed).
+No advisory exists for any of the 27 new package names in a fresh advisory-db clone (checked by directory name
+only, [MED]); neither `cargo-deny` nor `cargo-audit` is installed in this sandbox, so the real run is CI's.
+`base64 0.13.1` adds yet another `base64` version; `multiple-versions = "warn"` will not fail.
 
-**What goes wrong:**
-R4 requires "pacing shared across workers through Redis, and a distributed cache-stampede lock."
-Unlike the run-queue's Lua-script atomicity (a proven, existing pattern in this codebase) or the
-node-cache Redis adapter, **there is no existing stampede-lock precedent in this tree to copy** —
-`grep` across `node_cache/redis.rs` for lock-acquisition patterns (`SET ... NX`) returns nothing.
-This is genuinely new surface, and the classic failure modes are:
-- **Thundering herd on backoff release:** if every worker computes the same `Retry-After` delay
-  from the same 429 and all resume simultaneously, pacing does nothing to prevent a second
-  synchronized burst — jitter must be added deliberately, per-worker, not just a shared flat delay.
-- **Lock expiry race:** a `SET key value NX PX ttl`-style stampede lock that expires while the
-  lock holder is still doing the protected work (e.g. TTL too short relative to actual backoff
-  duration, or a slow worker/GC pause) lets a second worker acquire the "same" lock and both
-  proceed simultaneously — the exact bug class the Redis run-queue's atomic Lua scripts and
-  server-side `TIME` read exist to prevent for leases; a rate-pacing lock needs the equivalent
-  discipline (server-time-based, or a fencing token / compare-and-delete-on-owner-match release,
-  not a blind `DEL`).
-- **Redis unavailable — fail-open vs fail-closed is an explicit design decision the PRD does not
-  make and this codebase has already made *differently* in two other places:** the run queue
-  (`RunQueuePort`) has an in-memory *fallback adapter*, i.e. Redis absence degrades to a
-  functioning single-process queue (fail through, differently, not fail-open on the safety
-  property); the webhook SSRF guard (`security.instructions.md`) fails *closed* (a bad target is
-  always rejected, never defaults to "allow"). Rate pacing needs its own explicit answer: if Redis
-  is unreachable, does pacing become purely in-process/per-worker (safe direction — may over-pace
-  under legitimate concurrent capacity, but never allows an uncoordinated thundering herd against
-  the provider) or does it silently stop pacing entirely (dangerous — could hammer a
-  rate-limited/paying provider harder than the shared design intended)? Left unspecified, whichever
-  branch is easiest to write under time pressure (usually: catch the Redis error and proceed as if
-  unpaced) becomes the accidental default.
+**Performance traps (MED, from reading the adapter):** inference runs on `spawn_blocking` behind one `Mutex`, so N
+concurrent callers occupy N blocking-pool threads while one runs; loading holds the verified bytes of a 133 MB
+model in memory alongside the runtime's copy (budget roughly 2-3x model size at startup against the pod startup
+budget of 30 s and the memory limit).
 
-**Why it happens:**
-This is the one requirement in the milestone with no adjacent in-tree adapter to imitate line for
-line (unlike the ledger, which can mirror `RunRepositoryPort`, or the queue-adjacent locking,
-which can mirror `RunQueuePort`'s Lua scripts). Without a pattern to copy, it's easy to reach for
-`redis::AsyncCommands::set` with `NX`/`EX` options ad hoc rather than deliberately porting the
-run-queue module's "everything atomic, server clock, explicit expiry semantics" discipline.
+**Phase to address:** a dedicated embeddings phase, after the dependency majors and the MSRV decision.
 
-**How to avoid:**
-- Explicitly reuse the run-queue Redis adapter's proven idioms: a Lua script for
-  acquire-with-fencing-token and release-only-if-owner (never a bare `DEL`), server-side `TIME`
-  for all expiry math (never the calling process's clock), and the same
-  `ConnectionManager`/redaction-on-`Debug` construction pattern already established in
-  `crate::node_cache::redis::RedisNodeCache` and `RedisRunQueue` — "no second Redis client type,"
-  per the run-queue module's own stated convention, should extend to the pacing adapter too.
-  Consider whether pacing's shared-rate-limit state can literally live in the same
-  `paladin-storage` Redis surface (a fourth key namespace) rather than inventing a new module
-  layout.
-  - **`crate::node_cache::redis::redis_reachable`'s cheap-TCP-probe-before-connect pattern** is
-    also directly reusable for pacing's own tests, for the same reason it exists there: avoiding a
-    slow connect-timeout hang when the test Redis instance is absent.
-- Add jitter (randomized, per-worker) on top of any shared `Retry-After`-derived delay, not just a
-  single shared deterministic delay — this is the standard fix for synchronized-release thundering
-  herd and costs little to add.
-- Make the fail-open-vs-fail-closed decision *explicitly*, write it down (own ADR or at minimum an
-  explicit line in the pacing design doc/PATTERNS), and test it: simulate Redis unavailable mid-run
-  and assert the chosen behavior (recommended: degrade to conservative per-process pacing, never to
-  "no pacing at all" — mirroring the webhook SSRF guard's fail-closed posture on the safety-critical
-  side, while accepting the run-queue's precedent that Redis absence should degrade rather than
-  hard-fail the whole subsystem).
-- Set stampede-lock TTL with real headroom over the longest expected backoff, and prefer a
-  heartbeat/extend pattern (exactly like `RUN_QUEUE_EXTEND_LUA`) over a single fixed TTL for any
-  lock held across a variable-duration operation.
+### Pitfall 9: The deliberate `LlmConfig` break, the semver baseline re-pin, and gates that cannot see either [HIGH]
 
-**Warning signs:**
-- Lock release uses a bare `DEL` rather than a compare-and-delete-on-owner Lua script.
-- Lock/pacing state expiry math uses `Instant::now()`/`SystemTime::now()` in the calling process
-  rather than Redis's own clock.
-- No test simulates two-or-more concurrent workers racing to acquire the same pacing lock (the
-  `redis_run_queue_two_instances_sharing_one_prefix_never_double_claim` shape, adapted).
-- No test simulates "Redis unreachable" for the pacing path and asserts a specific, intentional
-  fallback behavior.
-- All computed backoff delays are byte-identical across workers with no jitter term.
+**What goes wrong (the interactions):**
+- **The gate cannot see the break it must permit.** CI's `semver` job runs `cargo semver-checks check-release
+  --release-type patch` against a pinned baseline, one package at a time, with a zero-check tripwire
+  (`scripts/check-semver.sh`). Adding `LlmConfig.zai` (public, constructible, not `#[non_exhaustive]`; 39
+  literal sites in the repo) fires a struct-field lint (read the exact id from the first red run) in `paladin-llm` and again in the facade `paladin-ai`,
+  which re-exports `LlmConfig` (`src/lib.rs:225`). Permitting it needs a crate-wide
+  `[package.metadata.cargo-semver-checks.lints]` allow per crate, a mirrored `[[entry]]` in
+  `.cargo/semver-checks-allowlist.toml`, and a `Y` row in MIGRATION.md. `check-migration-allowlist.sh` reads only
+  section 11.2 (the frozen v0.11.1 record) and passes when that heading is absent (todo R-35). Re-pointing it to
+  a new section 12 while R-35 is open means a typo in the heading silently disables the gate. Fix R-35 (exactly
+  one window-opening heading, plus a harness case) and R-36 (the allow mirror sees only the exact string `"allow"`
+  in one metadata table) before adding the entry, and prove the repaired gate red on a planted defect.
+- **A crate-wide allow is a blanket.** One `allow` for the field-added lint silences that lint for every item in
+  `paladin-llm` for the whole development window, so a second accidental break of the same class is invisible.
+  Land the break as late and as small as the plan allows, and retire the allow and the entry in the same plan as
+  the baseline re-pin to 0.12.0 after the tag (the header of the allowlist file describes exactly this
+  retirement; Phase 52 did it).
+- **Make it the last such break.** Add `#[non_exhaustive]` plus a constructor/builder in the same release so the
+  next provider block is not another break; this is a second break, so do it deliberately once or not at all,
+  with a MIGRATION.md row. The consumer-surface muster uses `..LlmConfig::default()` (`tests/consumer_surface_muster.rs:383`),
+  which survives an added field, so it will not go red; do not read a green muster as proof the consumer is
+  unaffected, file the break to the consumer as the v0.11.0 handoff pattern did.
+- **Re-pin and rename.** The baseline is `SEMVER_BASELINE_VERSION="0.11.0"` in `check-semver.sh:86` and the job
+  name `Semver Checks (vs v0.11.0)` is a required ruleset context (`protect-main-branch.json:159`). Renaming
+  the job without the ruleset makes every PR unmergeable; renaming the ruleset first strands open PRs. The
+  ruleset change is the maintainer's act. Sequence: maintainer adds the new context alongside the old, the job
+  is renamed, the maintainer removes the old context. Do not try to drive the ruleset from a plan.
+- **Do not make the gate pass by changing the release type.** With a manifest at 0.12.0 and no flag the tool
+  infers a 0.x-minor (breaking-allowed) release and skips every breaking lint (`0 checks: 0 pass, 254 skip`,
+  exit 0; the script header documents it). Keep `--release-type patch` and enumerate each break.
+- **Breaks the tool cannot see.** `sqlx` (`SqliteContentRepository::from_pool(SqlitePool)`), `rmcp`
+  (`InitializeResult`), `utoipa` (`OpenApi`) and `chrono` types appear in public signatures; a dependency major
+  bump is a consumer break that no gate reports. Each needs a manual MIGRATION.md row. The raised MSRV is a
+  consumer-visible break too.
+- A baseline of 0.11.1 requires every crate to be published at 0.11.1 (they are: 12/12).
 
-**Phase to address:**
-The rate-pacing phase (R4, FUT-09) — flag this sub-item for **deeper phase-specific research**
-before planning, per this milestone's own research-flag convention: unlike every other pitfall
-above, this one has no adjacent in-tree pattern to lean on and the fail-open/fail-closed decision
-is a genuine open design question the PRD does not resolve.
+**Phase to address:** the opening gate-repair phase (R-35, R-36, re-pin sequence), then the provider phase for the
+z.ai break, then the release phase for retirement.
 
----
+### Pitfall 10: OpenAI Responses API - the wire differs in ways the Chat Completions adapter's assumptions do not survive [facts MED; marked LOW where only recalled]
 
-### Pitfall 10: Per-caller `GET /runs*` scoping leaks across tenants/keys via an overlooked route or filter bypass
+`platform.openai.com` was unreachable. Verified from the OpenAI OpenAPI snapshot on GitHub (older than today's
+models, so treat absent fields as unknown rather than absent): `store` defaults to `true`; `max_output_tokens`
+"includes visible output tokens and reasoning tokens"; usage is `input_tokens`, `input_tokens_details.cached_tokens`,
+`output_tokens`, `output_tokens_details.reasoning_tokens`, `total_tokens`; `previous_response_id` and `instructions`
+semantics ("instructions from a previous response will not be carried over"); the streaming type list has
+`response.created/in_progress/completed/failed/incomplete`, `response.output_item.added/done`,
+`response.output_text.delta/done`, `response.function_call_arguments.delta/done`, `response.reasoning_summary_*`
+and `response.refusal.*`, and no `[DONE]` sentinel.
 
-**What goes wrong:**
-WINDOWS.md row 32 already flags this as a **known, currently-open gap**: "single-tenant scoping of
-the run-inspection routes" is carried forward, unresolved, from Phase 27 (WR-03). PROJECT.md
-records the interim mitigation for the analogous thread-resume issue (Phase 24 CR-01: "any
-authenticated role could resume any thread — now `require_admin` on resume, interim narrowing")
-was itself only a stopgap pending this exact PLAT-06/row-32 fix. The obvious way to "fix" this is
-to add a `WHERE tenant_id = ? AND api_key_id = ?` filter to the primary `list_runs`/`get_run`
-handler — but historically, in systems with more than one entry point into "read a run" (the list
-endpoint, the get-by-id endpoint, the SSE stream endpoint, the webhook-triggering internal lookup,
-any admin/debug route), it's exactly the *secondary* entry point that gets missed, because the
-primary list view is what gets tested and the single-record `GET /runs/{id}` or the SSE
-subscribe-by-id path is checked separately (or not at all) for "does this caller's tenant/key
-actually own this run_id."
+**What goes wrong, in order of money at risk:**
+1. **A retried pro call is a second invoice.** Pro models run for minutes. A client read-timeout on a
+   non-streaming call is classified transient by the Aegis taxonomy and retried while OpenAI may have finished
+   and billed the first attempt. The ledger is idempotent by `request.key` (D-06), but a retry is a new call with
+   a new key, so Treasurer double-charges and the allowance drains. Decide per-model timeouts and a
+   no-retry-on-timeout rule for the pro wire; `background` mode with polling by response id [LOW, recalled] is the
+   documented answer to long pro calls and needs its own probe. Do not assume an idempotency-key header is
+   honoured [LOW].
+2. **Usage lost on the terminal event.** Usage arrives on the terminal event. `response.incomplete` (budget hit)
+   and `response.failed` are terminal states that can still be billed; only treating `response.completed` as
+   terminal under-settles exactly the long, truncated, expensive runs. Reuse `usage_reconcile.rs`
+   (`USAGE_UNRECONCILED_METADATA_KEY`) and treat EOF without a terminal event as an error, never success.
+3. **Reasoning tokens counted twice.** `output_tokens` includes reasoning tokens
+   (`output_tokens_details.reasoning_tokens`); mapping `reasoning_tokens` as an additive field double-prices them
+   in the six-field `TokenUsage`. Copy the Chat Completions `map_usage` reconciliation (`openai/adapter.rs:973`)
+   and pin it with a vendor-total check.
+4. **Pro models unpriced.** The price table is operator-supplied, nothing is bundled, and an unpriced reachable
+   model only draws a boot/admission warning (v0.11.1 B4; todo `pricing-coverage-check-at-graph-registration`).
+   The pro tier is the most expensive thing Paladin will ever call. Land the pricing check, or fail closed for
+   the four pro ids, in the same plan that makes them reachable.
+5. **`store` defaults to true.** Every prompt is retained server-side unless the request says `store: false`.
+   Send it explicitly for every call. Paladin's loop is client-state (Garrison, Waypoint, fork-as-resume), so do
+   not use `previous_response_id`: server-side conversation state breaks replay and fork. With `store: false`,
+   multi-turn tool loops on reasoning models need the reasoning items round-tripped, which in turn needs
+   `include: ["reasoning.encrypted_content"]` and re-sending the items [LOW, recalled; the snapshot's `include`
+   enum predates it]. Probe it; the symptom of getting it wrong is a vendor 400 on the second tool turn.
+6. **Parser reuse.** `sse.rs` and the adapter's chunk handling assume `data: {choices[...]}` frames and a
+   `[DONE]` terminator. Responses frames are typed by a `type` field; a shared parser that waits for `[DONE]`
+   hangs or ends silently on EOF. Text lives in `output[].content[].text` (`output_text`), refusals in a
+   separate content type, reasoning in separate `reasoning` items; `choices[0].message.content` does not exist.
+7. **Request shape.** `max_completion_tokens` becomes `max_output_tokens`, `reasoning_effort` becomes
+   `reasoning: {effort}`, system becomes `instructions`, tools are a flat `function` shape with `call_id`
+   round-trips, and sampling parameters pro/reasoning models refuse must stay governed by the exact-or-refuse
+   rule (ADR-0062). Do not widen what the profile admits from memory; seed only from a committed, scrubbed probe
+   (ADR-0061).
+8. **Probe first.** v0.11.0 lesson 1: three of four Phase 50 defects were remembered vendor defaults that had
+   changed, found by a probe that ran as plan 17 of 18. The first plan is the dated probe of the four pro ids
+   on the operator's key (`live_vendor_smoke --probe` extended to the Responses wire), with a spend ceiling
+   because pro calls are costly. The same applies to the z.ai block: the live smoke needs a human-supplied
+   `ZAI_API_KEY`, so it is a named `human_needed` item, and until seeded "every z.ai model is unprofiled and
+   explicit reasoning effort is refused" (todo), so do not mark z.ai complete on the config block alone.
 
-**Why it happens:**
-Scoping-by-filter on a list query is the intuitive, visible fix; scoping-by-ownership-check on a
-direct-lookup-by-ID route is a different code shape (an authorization check, not a query filter)
-and is easy to forget precisely because the direct-lookup handler "already worked" (returned data)
-before this fix and continues to "work" (returns data — just for the wrong caller) after a
-list-only fix ships.
+**Phase to address:** a provider phase whose first plan is the probe; the wire change goes behind the existing
+`LlmPort` with a per-model registry flag, so consumers see no API change.
 
-**How to avoid:**
-- Enumerate every route that can return run data by ID or by any filter — not just the primary
-  list endpoint — before fixing: `GET /v1/runs`, `GET /v1/runs/{id}`, the SSE stream endpoint(s),
-  and any webhook/notification path that echoes run details back to a caller-supplied target.
-- Prefer a single, shared authorization check function (`assert_caller_owns_run(caller, run) ->
-  Result<(), ApiError>`) invoked at the top of *every* run-data-returning handler, over duplicating
-  a `WHERE` clause in each query — the same "one shared function everyone must call" discipline
-  the webhook SSRF guard already uses ("a single table-tested function, never duplicated logic," per
-  `security.instructions.md`), specifically because that discipline is what prevents exactly this
-  class of "fixed the list view, missed the detail view" bug.
-- Add a negative-path test per route: authenticate as tenant/key A, attempt to read a run that
-  belongs to tenant/key B, assert `404`/`403` (not `200` with someone else's data) — for every
-  route enumerated above, not just the list endpoint.
-- Re-check whether `require_admin`'s interim narrowing on thread-resume (Phase 24 CR-01) should be
-  relaxed once this fix lands, or whether it's actually a separate, still-needed control — don't
-  assume fixing row 32 automatically also closes the Phase 24 interim mitigation's rationale.
+### Pitfall 11: Fixing at-least-once outcome loss without introducing double settlement [HIGH on the defect, MED on the fix]
 
-**Warning signs:**
-- The fix touches only the list-endpoint's SQL/query-builder code, with no corresponding change to
-  a by-ID lookup handler or the SSE subscription handler.
-- No negative-path ("caller B cannot see caller A's run") test exists per route.
-- Authorization logic is duplicated (slightly differently) across more than one handler rather than
-  centralized in one function.
+**The defect (`src/application/services/run/worker.rs`, the completion block near line 1800 and `persist_failure` near line 2090):** the worker
+writes `update_status(Running -> Completed)` and then `record_outcome`. If the second write fails, the run is
+`nack`ed with a delay and redelivered, but the row is already `Completed`, so the redelivered run cannot be
+re-claimed and the output is lost; the status-first order is unchanged per the re-proof in the todo.
 
-**Phase to address:**
-The platform-deviations phase (row 32 disposition) — this is explicitly named in the milestone
-scope as work to close, and should be planned with the "one shared authorization function, tested
-per route" pattern from the start rather than as a single-endpoint patch.
+**The obvious fixes are traps:**
+- **Reverse the order** (outcome first, then status). Now the status write can fail, the run is redelivered
+  still `Running`, and the worker re-executes the agent: a second LLM spend and a second Treasurer settlement
+  for the same logical run. Settlement is idempotent by key, but a re-execution generates new calls with new keys,
+  so the store cannot dedupe it. At-least-once delivery plus non-idempotent side effects is the whole problem.
+- **Retry the second write in a loop.** Masks a persistent failure and holds the lease; the lease heartbeat can
+  expire and another worker takes the run.
+- **Ack anyway.** Loses the retry signal and leaves a terminal row with no outcome, which is today's defect with
+  the nack removed.
 
----
+**Prevent:** make status and outcome one atomic repository operation (a single transaction in SQLite and Postgres,
+one compare-and-set in the in-memory adapter), so there is no intermediate state to redeliver into. That is a
+change to `RunRepositoryPort` (14-clause contract suite, three adapters): add the clause to the suite first (red
+on all three), then the method. A new required trait method is a semver break for downstream implementers; a
+default method defeats the atomicity guarantee. Decide which, record it in MIGRATION.md with the allowlist entry
+(Pitfall 9). Then make redelivery idempotent: a redelivered run found already terminal is acked without re-execution
+and without a second webhook enqueue. Handle legacy rows already `Completed` with no outcome (written by v0.11.x):
+a repair path or an explicit "outcome unavailable" terminal reading, not a crash. Test with a fault-injecting
+repository that fails the Nth write for every N, and assert (a) at most one agent execution, (b) at most one
+ledger settlement, (c) exactly one webhook per terminal state, (d) the outcome is present.
 
-### Pitfall 11: RustFS is not a drop-in MinIO replacement — S3 API surface gaps, `mc`-equivalent tooling, and image/licence maturity are unverified assumptions
+**Related defects in the same area:**
+- `AdmissionSettlement::drop` (`submission.rs:219-262`) spawns a task that reads the run row; if the dropped
+  future's persist is still in flight, the row does not exist yet, so the guard `abandon`s (refunds) an admission
+  for a run that then commits: a free run and a lost notice. Reading the row from `Drop` cannot be made correct.
+  Move the persist-and-enqueue into a spawned, cancellation-safe task that settles the admission itself, and keep
+  `Drop` as a last-resort log.
+- The fence-marker TTL clamp (`redis_fence.rs:45-64`) is documented as accepted by ADR-0058 (g); the todo says "no
+  change if ADR-0058 holds". The pitfall is "fixing" it by removing the clamp (unbounded Redis markers) or raising
+  it without re-reading the ADR. Decide against the ADR, with the deterministic-node condition the todo names.
+- The two timing-racy cancel tests (`cancel_tests.rs:308,366`) and the treasury flake (F-58-03): the todo's own
+  fix is a gate the test holds, with the D-09 rule of no fixed sleeps. Widening a timeout or adding a sleep is the
+  wrong fix. Prove by running the de-flaked test 20 times in a full-binary run (the v0.11.1 evidence shape).
+  `#[serial]` does not protect against concurrent env readers under edition 2024 (todo R-50); a new test that sets
+  `ORT_DISABLE_TELEMETRY`-style variables needs its own test binary.
 
-**What goes wrong:**
-The todo item itself frames this correctly as "evaluate," not "swap" — but the temptation once a
-feature-flagged adapter compiles and a happy-path smoke test passes is to declare parity and cut
-over dev/test/CI/k8s all at once. Concrete gaps that have burned other projects making the same
-MinIO→alternative-S3-store move, none of which are yet verified true or false for RustFS in this
-todo's own "open questions" list:
-- **Checksum/ETag behavior:** S3-compatible stores frequently diverge on multipart-upload ETag
-  computation (MinIO/AWS compute ETag as an MD5-of-part-MD5s-with-part-count-suffix for multipart
-  objects; a store that instead returns a plain MD5 or a different composite will silently break
-  any caller — including this codebase's own tests — that treats ETag as a content-integrity
-  check rather than an opaque cache-validation token).
-- **`mc`-equivalent tooling absence:** the dev/test compose and any operational runbook that shells
-  out to `mc` (bucket creation/bootstrap, policy setting) has no guarantee RustFS ships an
-  equivalent CLI with the same subcommands/flags — this may require a different bootstrap
-  mechanism entirely (SDK-based bucket creation at startup, rather than a compose `mc` init
-  container), which is a bigger change than a docker-compose image-tag swap.
-- **Presigned URLs and multipart uploads**, both explicitly flagged as open questions in the todo,
-  are exactly the two S3 features most commonly incompletely implemented by newer S3-compatible
-  servers — verify against what `paladin-storage`'s actual `FileStoragePort` adapter calls, not
-  against a generic "S3-compatible" marketing claim.
-- **Multi-arch image availability and release cadence** is the literal root cause of the outage
-  this todo exists to prevent (Docker Hub deleting the community MinIO images). Adopting RustFS
-  without verifying it has an actively maintained, multi-arch-published image with a healthy
-  cadence risks reproducing the exact same failure mode with a different vendor in 12-18 months.
-- **Licence acceptability under `cargo-deny` policy** is explicitly called out as unverified in the
-  todo — this project already has an active `deny.toml` governance discipline (SECURITY-EXCEPTIONS.md)
-  and RustFS's licence must clear that bar before any adapter ships, not be discovered after
-  integration work is sunk.
+**Phase to address:** a durable-runtime correctness phase, independent of the dependency work; can run in parallel
+with it. Its contract-suite plan comes first.
 
-**Why it happens:**
-"S3-compatible" is a marketing/community label with no formal conformance test suite every
-self-described implementer actually passes; the gaps above are the well-known, recurring set of
-places where "S3-compatible" stores diverge from AWS/MinIO behavior in practice, not a Paladin-
-specific risk. The pressure to move fast (this todo exists *because* CI was red-lined by a
-disappeared image) makes "it started up and `docker compose up` worked" feel like sufficient
-proof, when the actual proof needed is the adapter-parity contract-test-suite approach the todo's
-own "Solution" section already specifies.
+## Moderate Pitfalls
 
-**How to avoid:**
-- Follow the todo's own solution shape exactly: build the RustFS adapter behind its own Cargo
-  feature flag, run the *existing* `FileStoragePort` contract-test suite unchanged against it, and
-  only flip dev/test/CI/k8s over once that suite is provably green — do not treat a single manual
-  smoke test as parity evidence.
-- Explicitly add contract-test coverage for presigned URLs, multipart upload, and ETag format if
-  the existing `FileStoragePort` contract suite doesn't already exercise them at the level of
-  detail needed to catch a divergence (check the current suite before assuming it does).
-- Verify multi-arch image publication and licence acceptability as literal go/no-go gates before
-  writing adapter code, not as follow-up housekeeping after the adapter is built — both are cited
-  as still-open in the todo and both can independently kill the whole approach.
-- Keep the MinIO/S3 adapter and its pinned `quay.io` fallback alive and documented as the
-  production-recommended path (per the todo's own fourth open question) unless/until RustFS is
-  proven in production-shaped conditions, not just dev/test/CI.
+### Pitfall 12: The milestone's first phase is already full [HIGH]
 
-**Warning signs:**
-- The cutover PR touches `docker-compose.yml`/`ci.yml`/`k8s/minio.yaml` before or in the same
-  change as the contract-test-suite proof, rather than strictly after.
-- No test exercises presigned URLs or multipart upload against the RustFS backend specifically.
-- `cargo deny check licenses` is not run against the new dependency before the adapter is merged.
-- No evidence gathered on RustFS's actual image publish cadence/multi-arch support beyond "it has a
-  Docker Hub page."
+33 of the 45 pending todos are addressed to "v0.12.0 Phase 1" with one recheck date (2026-11-09, already past).
+The v0.11.1 retrospective's lesson 3 says the recheck date should be a phase and the next roadmap must honour the
+register first. Splitting the todos by theme (gate-script false passes; credential and config hygiene; docs and
+first-run; model-id sweep) across several phases is the answer; one hygiene phase of 33 items repeats v0.11.1's
+Phase 57 (16 plans, five gap-closure). Do a short triage between plan and execute (lesson 4), not after.
+Two of the todos change the semantics of the repair work above and must be sequenced with it:
+`migration-allowlist-check-passes-on-missing-heading` and `crate-wide-allow-mirror-blind-spots` (Pitfall 9),
+`repin-semver-baseline` (Pitfall 9), and `osv-scanner-alerts-23-25` (Pitfall 5).
 
-**Phase to address:**
-The RustFS phase (FUT-10) — and per the todo's own "genuinely undecided" framing, this phase's
-first work item should be closing the four explicitly-open questions (API surface coverage,
-image/cadence/maturity, licence, whether production `k8s/minio.yaml` follows or stays separate)
-before any adapter code is written, since any one of them could change the phase's scope
-substantially. **Confidence: MEDIUM** on the specific RustFS gaps above (externally sourced
-general S3-compatibility failure patterns, not confirmed against RustFS's actual current API
-coverage) — treat this pitfall as "things to verify," not "confirmed RustFS defects."
+### Pitfall 13: Behaviour-change fixes written as hygiene [MED]
 
----
+`empty-treasurer-webhook-secret-env-wipes-yaml-secret`, `refuse-placeholder-in-treasurer-webhook-secret` and
+`worker-pods-mount-full-config-with-admin-keys` change what boots or what is refused for operators. The v0.11.1
+retro shows the first-log-line credential probe and the tracked-tree key-shape scan were never added to
+`check-gates`; add them before more credential-handling code lands (lesson 2). Each refuse-at-boot change needs an
+operator-facing MIGRATION.md note, and a test on the published-crate first-run walk, not only in-tree.
 
-### Pitfall 12: Clean-break removal of `RetryPolicy`/`ErrorStrategy`/`NodeError`/legacy timeouts/`PaladinError::LlmError(String)` breaks more call sites than the milestone description implies, and changes retry/transience behavior silently
+### Pitfall 14: Rehearsal budget and the "one tag, 12/12" record [HIGH]
 
-**What goes wrong:**
-This is not a small, contained deletion. `RetryPolicy` appears in 15 files across
-`paladin-core`, `paladin-battalion`, `doc-examples`, and `src/application/services/paladin/
-middleware/` (both `resilience.rs` and `context.rs`); `ErrorStrategy` appears in 8 files including
-`maneuver` (the Flow DSL) and `commander.rs` (the strategy router); `PaladinError::LlmError`
-appears in 27 non-test call sites spanning `paladin-ports`' own doctests, `paladin-eval`'s runner,
-and — critically — `conclave_execution_service.rs`'s `is_retryable_error`, which currently
-classifies retryability by **lowercasing and substring-matching the error message** ("rate
-limit", "timeout", "network", "connection", "503", "429"). Two distinct risks:
-1. **Scope creep risk:** a "clean break" that touches Formation/Phalanx/Campaign timeout handling,
-   Battalion's error/retry/strategy types, *and* `PaladinError::LlmError`, intersects live,
-   already-shipped subsystems (Conclave, Commander, Maneuver/Flow DSL, doc-examples, `paladin-eval`)
-   that were not called out by name in the milestone's target-features summary. Treating this as
-   "delete four things" undercounts the actual blast radius; every one of those 50 call sites needs
-   a decision (migrate to the new Aegis-era mechanism, or is the call site itself dead code this
-   removal should also delete).
-2. **Silent behavior change risk:** `paladin_error.rs:256` currently classifies the legacy
-   `PaladinError::LlmError(_)` arm as `Transience::Unknown` unconditionally ("the blanket answer the
-   legacy arm always gave"), while `conclave_execution_service.rs`'s separate, *string-matching*
-   `is_retryable_error` treats messages containing "429"/"rate limit" as retryable. Removing the
-   variant forces every one of those call sites onto the *structured* `LlmError`/`Transience`
-   taxonomy Phase 25 already built (which correctly distinguishes `RateLimitExceeded` from generic
-   `Unknown`) — which is a **behavior improvement**, but only if every migrated call site is
-   actually rewired to the structured taxonomy. If a call site is migrated by just swapping in a
-   different string-erasing wrapper (e.g. `PaladinError::ExecutionError(msg)` with the same
-   substring-matching retry logic left otherwise unchanged), the milestone ships a rename, not the
-   fix, and the new rate-pacing feature (R4) — which needs a *reliable*, structured way to detect
-   429/`Retry-After` — inherits the same fragility this removal was supposed to retire.
+v0.10.0 published 3 of 12 crates because the local dry run resolved siblings from the workspace overlay (lesson 1);
+v0.11.0 and v0.11.1 published 12/12 after the blockers were reproduced offline first (lesson 5). This release
+changes the MSRV, adds prerelease optional dependencies, renames a required check and breaks a public struct. Do
+the same: reproduce the release blockers offline in the release phase's first plan (MSRV job, Docker builds,
+semver with the new allow entries, `check-publish-order`, release-body fit), then a `v0.12.0-rc.N` rehearsal tag,
+then the real tag. Merge, tag, ruleset edits and sign-off ticks stay the maintainer's.
 
-**Why it happens:**
-`grep`-driven scoping ("remove X, Y, Z") undercounts real impact when the codebase has organically
-accumulated ad hoc, string-based workarounds (like `conclave_execution_service.rs`'s message
-substring matching) that depend on the *removed* type's stringly-typed shape without referencing
-its name directly in an obvious way — the grep for `PaladinError::LlmError` finds it, but a
-reviewer skimming file counts, not diffs, can still miss that this call site's *entire retry
-strategy* rides on the string that variant used to carry.
+### Pitfall 15: Scope creep from the "while we're in there" dependency upgrades [MED]
 
-**How to avoid:**
-- Before writing removal code, produce a literal call-site inventory (the counts above are a
-  starting point, not the final word) and classify each: (a) migrates cleanly to the new
-  Aegis-era mechanism, (b) is dead/superseded code this removal should also delete outright, (c)
-  is a *behavior-bearing* workaround (like the Conclave substring matcher) that needs deliberate
-  rewriting, not mechanical find-replace.
-- Specifically rewrite `conclave_execution_service.rs::is_retryable_error` (and any sibling pattern
-  elsewhere) onto the structured `Transience`/`LlmError` taxonomy Phase 25 established, as part of
-  this removal — not as a follow-up ticket — since R4's rate pacing depends on exactly this
-  distinction being reliable.
-- Follow the same recorded-supersession discipline the milestone description already promises: a
-  new ADR (the X-03 supersession precedent from ADR-0051 is the template — "one coordinated
-  downstream consumer... adopts the whole milestone at once," never a shim), one `MIGRATION.md`
-  §9.2 row *per distinct breaking change* (not one row covering all four removals bundled), and a
-  matching `cargo semver-checks` allowlist entry for each. Phase 32's own experience is directly
-  relevant here: it found `cargo-semver-checks` **does not have a lint for inherent-method-arity
-  changes** — discovered only empirically, not from tool output — so do not trust `semver-checks`
-  alone to catch every shape of this removal; supplement with the same kind of manual empirical
-  check (`--release-type minor` dry runs) Phase 32 used.
-- Update `paladin-eval`'s runner and any doc-examples that reference the removed types/variant as
-  part of this same phase, not as drift discovered later — `paladin-eval/src/runner.rs` already
-  has commentary describing exactly why the old arm's blanket transience answer was a problem,
-  which is a strong signal this call site needs deliberate attention, not mechanical deletion.
+`serde_yaml`/`unsafe-libyaml` (53 call sites, 15 files), `dotenv`, `rust-s3`'s `quick-xml`, `lopdf`: all have
+rows that lapse on 2026-12-31 and none belongs to this milestone's named scope. Re-date them with a reason; do not
+let an MSRV bump or a lock regeneration tempt a drive-by migration.
 
-**Warning signs:**
-- The removal PR's diff touches only the definition sites (`aegis.rs`, `node_error.rs`,
-  `battalion/mod.rs`) and the compiler-forced call-site fixups, with no accompanying review of
-  *why* each call site used the removed type/variant.
-- `conclave_execution_service.rs`'s retry logic still does string matching after the removal
-  lands, just against a different `PaladinError` variant's `Display` output.
-- A single `MIGRATION.md` §9.2 row covers "removed legacy Battalion error/retry/timeout types and
-  `PaladinError::LlmError`" as one bundled entry rather than one row per distinct breaking change
-  (the milestone's own working agreement — CLAUDE.md's commit-per-parent-task discipline — implies
-  this granularity anyway).
-- `cargo semver-checks` reports fewer breaking-change lints than the actual number of removed
-  public items, and nobody manually reconciles the gap (the Phase 32 precedent for exactly this
-  under-detection).
+## Minor Pitfalls
 
-**Phase to address:**
-The legacy-clean-break phase — scope it explicitly around the full call-site inventory above, not
-just the four named types/variants, and sequence it *before or alongside* the rate-pacing phase
-(R4) since R4's reliability depends on the structured-error migration this removal forces.
-
----
-
-### Pitfall 13: Tracing-overhead optimisation regresses correctness (dropped events, lost ordering) while chasing the ≤3% bar
-
-**What goes wrong:**
-PROJECT.md records the current, accepted state plainly: Phase 28's tracing overhead measured
-+22.18% (log sink) / +18.46% (composite) against a ≤3% target, "non-CI-gating by D-37 and accepted
-by maintainer sign-off." This milestone explicitly takes on closing that gap ("optimise
-`TraceDispatcher::emit` / `LogTraceSink` serialisation toward PRD 07's ≤3% bar," D-16, row 35).
-The obvious levers for a 6-7x overhead reduction — batching/buffering trace writes, sampling
-(dropping some events), moving serialization off the hot path onto a background task/channel — are
-each individually capable of silently breaking guarantees this codebase already depends on
-elsewhere: the trace stream's "per-run gapless `seq`" (Phase 28's own design) and the
-`RunStreamMode::Replay` feature built on persisted `run_traces` both assume **every** event is
-captured, in order, with no gaps. A buffering/batching change that drops events under backpressure,
-or an async hand-off that reorders events relative to the synchronous execution that produced them,
-breaks `seq` gaplessness and therefore breaks replay correctness — a regression that will not show
-up in a synthetic throughput benchmark (which is what would be used to confirm the ≤3% bar is met)
-but will show up as a subtle, hard-to-reproduce replay bug in production.
-
-**Why it happens:**
-Overhead-reduction work is naturally validated against a performance benchmark (does the number go
-down?), and the correctness properties it's easy to break (gapless sequencing, ordering,
-completeness) are validated by a *different* test suite (the observability/replay tests) that
-isn't necessarily re-run as part of "does this optimisation work" iteration — especially under
-time pressure to hit a specific numeric bar.
-
-**How to avoid:**
-- Any optimisation that introduces buffering, batching, sampling, or async hand-off for trace
-  events must be validated against the *existing* gapless-`seq` and replay-correctness tests
-  (Phase 28's own suite) on every iteration, not just the throughput benchmark — treat "unchanged
-  gapless-seq test result" as a hard gate on the optimisation work, equally weighted with the
-  performance number.
-- If sampling/dropping is ever considered as a lever, it must be an explicit, documented,
-  opt-in policy decision (e.g. "drop verbose per-attribute detail under X" is fine; "may drop an
-  entire `NodeFinished` event under load" is not) — never an incidental side effect of a
-  backpressure-handling change.
-- Prefer optimisations that reduce *serialization cost per event* (the PRD's own framing:
-  "`TraceDispatcher::emit` / `LogTraceSink` serialisation") over optimisations that change *event
-  delivery semantics* (buffering, batching, async) — the former class is much less likely to touch
-  correctness properties at all.
-- Re-run the synthetic all-Function-node benchmark from Phase 28 *and* the full observability test
-  suite together as the phase's own exit gate, and record both numbers in the phase's evidence file
-  — not just the improved percentage.
-
-**Warning signs:**
-- A proposed fix introduces a channel/queue between event emission and event persistence/export
-  with no corresponding backpressure-drop test.
-- The gapless-`seq` test suite is not re-run (or not even identified) as part of this phase's own
-  verification plan.
-- The optimisation PR's description talks only about the benchmark number, with no mention of
-  replay/ordering correctness.
-
-**Phase to address:**
-The tracing-overhead phase (D-16, row 35) — should explicitly list "gapless-seq / replay
-correctness unchanged" as a named exit criterion alongside the ≤3% overhead target, not as an
-implicit assumption.
-
----
-
-### Pitfall 14: `Treasurer` bleeds into downstream `GarrisonTreasury` vocabulary, or acquires an in-tree code symbol before it's actually meant to
-
-**What goes wrong:**
-ADR-0050 already establishes a precise, durable invariant: after Phase 30, `grep -rn Treasurer
-crates src` should return **only** `///`/`//!` rustdoc lines, never a `struct`/`enum`/`trait`/
-`mod`/`fn`/`impl`/`use`/`type` declaration or a path-qualified use — until *this* milestone
-actually builds it. Two distinct ways this milestone can violate the guardrail the ADR sets up:
-1. **The obvious one, now resolved by this milestone's own existence:** once Milestone 14 starts
-   writing real code, `Treasurer` *should* become a real symbol — that's expected and correct. The
-   risk is doing so *inconsistently* with the ADR's own stated scope: the ADR says the role "owns"
-   allowances/pricing/pacing and "installs" `TokenBudget` rather than replacing it. Code that
-   instead has `Treasurer` directly mutate/replace `TokenBudget`'s internals, or that renames
-   `TokenBudget`/`TokenCounterPort`/`TokenUsage`/`max_tokens` in the course of wiring the Treasurer
-   in, violates the "not renamed" guarantee PROJECT.md's Current Milestone section repeats
-   explicitly ("the Commissary is untouched, and `TokenBudget`, `TokenCounterPort`, `TokenUsage`
-   and `max_tokens` are not renamed").
-2. **The downstream-collision one:** `Treasurer` must stay a **framework-only** word and never be
-   used as, or confused with, the downstream Web3 Security Paladin app's `GarrisonTreasury` fixture
-   — an *audit-target* domain term in that other repo, unrelated to this framework role. This is a
-   documentation/convention guardrail, not a lint enforced by CI in *this* repo (ADR-0050 says so
-   explicitly), which means nothing will mechanically stop a contributor from, e.g., writing an
-   example or doc page that uses "treasury" in a way a downstream reader could plausibly confuse
-   with their own fixture, or from choosing a sub-type name that echoes `GarrisonTreasury` (e.g. a
-   hypothetical `GarrisonTreasurer` or `TreasuryGarrison` type) without anyone here having visibility
-   into the collision.
-
-**Why it happens:**
-This is a cross-repo naming convention with no automated enforcement in this repo, maintained
-purely by institutional memory (this ADR, PROJECT.md's repeated restatement) — exactly the kind of
-constraint that erodes over a multi-phase milestone unless each phase's author deliberately
-re-reads it, especially once "Treasurer" becomes a real, frequently-typed symbol and the earlier
-carefulness about "is this just a rustdoc mention" naturally relaxes.
-
-**How to avoid:**
-- Re-read ADR-0050 and the PROJECT.md "Current Milestone" guardrail paragraph at the start of
-  *every* phase in this milestone that touches Treasurer naming, not just the first one — treat it
-  as a standing constraint, not a one-time gate.
-- Keep `Treasurer` as the top-level role name for the new service/module, but audit any
-  *sub-type* or *field* names introduced under it for accidental echoes of "Garrison" +
-  "Treasury"/"Treasurer" combinations before merging — a quick manual check against the exact
-  string `GarrisonTreasury`, not just `Treasurer`, at each phase's close.
-- Verify with a grep-based check (mirroring Phase 30's own verification style: "symbol-scoped
-  reserved-term grep") that `TokenBudget`/`TokenCounterPort`/`TokenUsage`/`max_tokens` identifiers
-  are unchanged (same names, same public shapes except where this milestone's own PRD explicitly
-  authorizes a change) at the close of every phase that touches the Treasurer/allowance wiring.
-- When writing the mdBook Treasurer page (R6) and any new example, explicitly state the "installs,
-  does not replace" relationship to `TokenBudget` in the page itself, mirroring the ADR's own
-  wording — this keeps the constraint visible to future contributors reading docs, not just to
-  those who read the ADR.
-
-**Warning signs:**
-- A new type or field name combines "Garrison" and "Treasur(y/er)" in the same identifier anywhere
-  in `crates/`.
-- `TokenBudget`, `TokenCounterPort`, `TokenUsage`, or `max_tokens` gets a rename, deprecation
-  alias, or field-level restructuring as an incidental side effect of Treasurer wiring rather than
-  as its own explicitly-scoped, ADR-recorded decision.
-- The Treasurer directly holds/mutates `TokenBudget`'s internal state (rather than composing with
-  it through its existing middleware install point at
-  `src/application/services/paladin/middleware/limits.rs`) — a design smell that the "installs,
-  does not replace" boundary is eroding.
-
-**Phase to address:**
-Every phase in this milestone that introduces a Treasurer code symbol should carry this as a
-standing verification item (not a single dedicated phase) — most concretely the Treasurer/
-allowances phase (R3) where the first real symbols land, and the docs phase (R6) where the public-
-facing description of the boundary is written down for good.
-
----
+- **Docs and `Cargo.toml` prose that names versions** ("`sqlx 0.8`" in `paladin-storage/Cargo.toml:24`, `rmcp 2.1.0`
+  comments at `Cargo.toml:133`, the CI comment at `ci.yml:343`, MIGRATION.md section 9.3): update the comments the
+  migrations falsify, or the next reader trusts a stale rationale (the v0.8.0 "record's account of itself drifts").
+- **`schemars = "1.2"` is kept "the same minor as rmcp resolves"** (`Cargo.toml:131-137`, `paladin-battalion`,
+  `paladin-eval`). rmcp 3 requires `schemars ^1.0`; confirm the lock still shows exactly two schemars versions.
+- **Snapshot/golden files edited to go green.** `openapi.json`, `api_surface_current.txt`, `.project/current-exports.txt`
+  and the Mermaid/DOT export goldens are blessed by a make target. Every regeneration in this milestone needs the
+  diff read in the plan summary.
+- **`cargo audit` warnings that are not failures** (`event-listener`, `rustix`, `scc`) are easy to misread as
+  cleared; read `make audit` output rather than the exit code.
+- **docs.rs** has no `[package.metadata.docs.rs]`, so `local::embedding` is invisible on docs.rs. Acceptable;
+  do not enable `all-features` there without confirming the build completes offline.
 
 ## Technical Debt Patterns
 
 | Shortcut | Immediate Benefit | Long-term Cost | When Acceptable |
-|----------|-------------------|-----------------|------------------|
-| Keep `cost_estimate` as public `f64`, do internal math in `f64` too | No breaking API change, fastest to ship R1/R2 | Compounding rounding error in a value that gates real refusal decisions (Pitfall 1) | Never for the internal allowance/ledger math; acceptable only for the already-public display field if internal accounting is decimal/integer |
-| Check-then-act allowance admission (no atomic reserve) | Simple, reads like ordinary application code | Double-spend under the worker pool's real concurrency (Pitfall 2) | Never in the shared ledger path; acceptable only in a genuinely single-writer, non-concurrent dev/demo mode explicitly labeled as such |
-| Settle spend as a fire-and-forget side effect of the LLM call | Least code to write, fastest path to a working demo | Double-charge on redelivery, or silent loss on crash-before-settle (Pitfall 3) | Never — this is the exact bug class Phase 27's redelivery model exists to make visible |
-| Local-calendar rolling-window math (`chrono::Local`, "start of day") | Matches a human's intuitive mental model of "resets daily" | Cross-worker disagreement under clock skew, DST bugs (Pitfall 4) | Never for the enforcement path; acceptable only for a herald-facing human-readable "next reset" display computed from the canonical UTC value |
-| `unwrap_or(0.0)` on `cost_estimate` in enforcement code | Type-checks immediately, avoids handling the `None` branch | Unpriced models silently spend for free against an allowance (Pitfall 6) | Never in allowance/ledger code; acceptable only in purely cosmetic herald/display formatting where "cost unknown" and "$0.00" are visually distinguished anyway |
-| Sum every retry/fallback attempt's `TokenUsage` for billing | Simplest aggregation, no need to read `served_by`/outcome | Over-bills a run relative to actual provider-incurred cost (Pitfall 7) | Never |
-| A single flat "cache token price" instead of separate read/write prices | Smaller pricing config schema | Mispricing proportional to a workload's cache-heaviness (Pitfall 8) | Only as an explicit, documented interim default while a provider genuinely has no published split price — not as the general design |
-| Ad hoc `SET`/`DEL` Redis calls for the stampede lock instead of Lua-script fencing | Faster to write, no new Lua to test | Lock-expiry race lets two workers proceed concurrently (Pitfall 9) | Never for the shared production path; acceptable only in a throwaway spike explicitly not merged |
-| Fix `GET /runs*` scoping only on the list endpoint | Smallest diff, closes the most visible instance of row 32 | Direct-lookup/SSE routes remain unscoped, leaving a real tenant-isolation leak (Pitfall 10) | Never — treat as incomplete until every route is covered |
-| Declare RustFS parity from a manual smoke test | Fast, satisfying, unblocks CI quickly | Silent presigned-URL/multipart/ETag divergence discovered later in production (Pitfall 11) | Never for the cutover decision; a manual smoke test is fine as a first sanity check before running the real contract suite |
-| Bundle all four legacy removals into one `MIGRATION.md` §9.2 row | Less documentation writing | Obscures which specific removal broke a given downstream call site; harder for the "one coordinated downstream consumer" to adopt incrementally (Pitfall 12) | Never — this milestone's own X-03/ADR-0051 precedent already establishes per-change rows |
-| Reduce tracing overhead via buffering/sampling without re-running replay tests | Fastest path to the ≤3% number | Silent gaps in the gapless-`seq` guarantee, breaking `RunStreamMode::Replay` (Pitfall 13) | Never |
+|----------|-------------------|----------------|-----------------|
+| Hold MSRV at 1.88 and stay on sqlx 0.8 with the exceptions | No consumer-facing break | RUSTSEC-2026-0459 stays; required checks stay on interim rows past review date | Never past this milestone: the todo makes the exceptions interim |
+| `#[allow(deprecated)]` on rmcp `ClientInfo`/`ServerInfo` | Green clippy now | Silent breakage at the next rmcp major; repo removed its crate-wide allows in v0.11.1 | Never |
+| Enable `auth` or a custom `StreamableHttpClient` "temporarily" | Local test server works | Re-opens RUSTSEC-2026-0457/-0462 | Never without a size-cap and resolved-address policy test |
+| `UPDATE_OPENAPI=1` to make the spec test pass | Fast green | Blesses unreviewed drift; the release recipe does this automatically | Only with the diff classified in the plan summary |
+| Loosen or regenerate `openapi-v0.9.0.json` | Green golden | Loses the SHIP-02 guarantee for v0.9 clients | Never; add a named, documented strip instead |
+| Crate-wide semver `allow` kept after the release | No re-work | Blanket suppression for a whole crate across later milestones | Only until the post-tag re-pin |
+| Exact-pinned prerelease deps in a published crate | Reproducible build | Downstream resolution conflicts, stale quickly (7.1.0 vs 7.8.0) | Only behind an off-by-default feature with the pin rationale recorded (the MSRV reason may disappear) |
+| Reorder the worker's two writes | One-line change | Re-execution and double Treasurer settlement | Never; make it atomic |
+| Re-home a todo again to "v0.13.0" | Milestone closes | Third re-home of the same item (the Codecov upload and section-11 boxes are already at their third close) | Only with a named owner, basis and a phase, not a date |
 
 ## Integration Gotchas
 
 | Integration | Common Mistake | Correct Approach |
-|-------------|-----------------|-------------------|
-| SQLite/Postgres ledger via `RunRepositoryPort`-style adapters | Implementing "check allowance" and "record spend" as two separate port methods called from two separate code paths | Model as one atomic reserve/settle operation per backend (transactional `UPDATE ... WHERE` with row-count check, or equivalent), mirroring the discipline the Redis run-queue module already established for leases |
-| Redis-shared rate pacing | Treating Redis pacing state as a simple counter with independent read/increment calls | Use Lua-script atomicity and server-side `TIME`, exactly like `RUN_QUEUE_CLAIM_LUA`/`RUN_QUEUE_EXTEND_LUA`; reuse `RedisNodeCache`'s `ConnectionManager`/redaction/`redis_reachable` idioms rather than inventing a new Redis client pattern |
-| `TokenBudget` middleware (`src/application/services/paladin/middleware/limits.rs`) | Treasurer bypassing/duplicating `TokenBudget`'s existing mid-run cutoff (`StopReason::TokenBudget`) with a second, parallel mechanism | Treasurer composes with/installs `TokenBudget`, per ADR-0050 — reuse its existing mid-run interruption mechanism for the "resumable mid-run halt" requirement (R3) rather than building a second one |
-| `paladin_llm::window` model-window resolution (Phase 32's shared precedence walk) | Pricing table does its own, independent model-string normalization/matching | Check whether the existing window-resolution model-name handling can be reused/extended for pricing lookups, to avoid two divergent notions of "which model is this" |
-| `PaladinResult.served_by` (Phase 25) | Re-deriving "which model actually served this run" from raw attempt history instead of reading the field that already records it | Use `served_by` as the authoritative source for which model's price applies on a fallback-served run |
-| Phase 28 trace stream (`TraceDispatcher`, gapless `seq`, `RunStreamMode::Replay`) | Optimising `TraceDispatcher::emit`/`LogTraceSink` for throughput without re-validating gaplessness/replay | Any optimisation must re-run and pass the existing observability/replay test suite as a hard gate, not just the throughput benchmark |
-| Webhook SSRF guard pattern (`src/application/services/run/webhook/ssrf.rs`) | Building the `/runs*` scoping fix and the rate-pacing fail-closed decision as ad hoc, per-call-site logic | Reuse the "single, shared, table-tested function every caller must go through" discipline this codebase already applies to SSRF for both the run-scoping authorization check and (where applicable) the pacing fail-open/closed decision |
-| Docker Hub / quay.io MinIO image (existing pin) | Assuming RustFS solves the "unmaintained image" problem without verifying its own publish cadence/multi-arch support | Explicitly verify RustFS's image maintenance posture before treating the migration as "fixed" — otherwise this milestone risks trading one single-point-of-failure image dependency for another |
+|-------------|----------------|------------------|
+| rmcp Streamable HTTP | Replace the client to add policy; treat 16 MiB as configurable | Keep rmcp's client; if replaced, re-implement the 16 MiB / 64 KiB caps and test with a never-ending body |
+| rmcp errors | Map `ServiceError` by `to_string()` and substring match | Match typed variants; redact then bound before embedding text |
+| rmcp test server | Edit assertions until the fixtures pass under the new protocol revision | Re-prove each failure fixture red then green; check `legacy_session_mode` semantics |
+| sqlx features | Keep `runtime-tokio-rustls`; take the `sqlite` meta-feature | `runtime-tokio` + `tls-rustls-ring`; `sqlite-bundled` explicitly; decide `mysql-rsa` on purpose |
+| sqlx lockfile | Assume the bump moves `libsqlite3-sys` | `cargo update -p libsqlite3-sys`, assert >= 0.39.0, add a floor |
+| sqlx tooling | `cargo install --locked sqlx-cli` in devcontainers | Install without `--locked` or pin an sqlx-cli release that builds; the Dockerfiles need rustc >= 1.94 |
+| utoipa | Regenerate the committed spec and move on | Classify each hunk against the 6.0.0 changelog; keep the v0.9 golden frozen |
+| utoipa / swagger-ui | Bump one crate | `utoipa` 6, `utoipa-axum` 0.3, `utoipa-swagger-ui` 10 together; verify locked `zip` >= 9.0.5 |
+| `ort` load-dynamic | Rely on CI as proof the adapter loads | CI proves compile + mock seam only; real run is a human-needed UAT with a measured runtime hash |
+| `cargo-semver-checks` | Flip to `--release-type major` or an inferred type | Stay at `patch`, one allowlist entry per crate and lint, mirrored in MIGRATION.md |
+| GitHub rulesets | Rename a required job in the same PR | Maintainer adds the new context, then the job is renamed, then the old context is removed |
+| OpenAI Responses | Reuse the Chat Completions stream parser and retry predicates | Typed-event parser; terminal-event usage on completed/incomplete/failed; no retry-on-timeout for pro |
+| z.ai | Declare done when `llm.zai` parses | Live smoke on a real key, seeded registry, docs tables, `provider_swap_matrix` row |
 
 ## Performance Traps
 
 | Trap | Symptoms | Prevention | When It Breaks |
-|------|----------|------------|-----------------|
-| Ledger reserve/settle as two Postgres/SQLite round trips instead of one atomic statement | Fine under a single test worker; intermittent allowance overspend only under real concurrent load | Single atomic UPDATE/RETURNING (or equivalent) per reserve/settle, proven by a concurrent-draw contract test | As soon as more than one worker draws against the same key concurrently — i.e. immediately in any real deployment with `worker_pool_size > 1` |
-| Redis pacing lock TTL shorter than realistic backoff duration | Works in fast local tests; races appear only when a real provider's `Retry-After` is large (many seconds) or a worker is briefly GC-paused/network-slow | Heartbeat/extend the lock (mirroring `RUN_QUEUE_EXTEND_LUA`) rather than a single fixed TTL sized for the "happy path" duration | Under real provider rate-limit backoffs (which can be tens of seconds) or under host-level latency spikes |
-| Flat, non-jittered shared backoff delay | Passes a single-worker pacing test; under real multi-worker load, requests re-burst in lockstep after every backoff window | Add per-worker randomized jitter on top of any shared delay | As soon as more than a handful of workers pace against the same shared 429 signal simultaneously |
-| Tracing-overhead fix that adds an unbounded in-memory buffer ahead of the trace sink | Looks like a clean throughput win in a short benchmark | Under sustained load or a slow sink, the buffer grows unbounded (OOM) or is forced to drop events (breaking gaplessness) | At sustained trace-event rates the buffer's drain rate can't keep up with, which a short synthetic benchmark may not reveal |
-| Pricing lookup re-parses/re-normalizes a model string on every settle call | Invisible at unit-test scale | Cache/precompute the normalized model→price mapping once per run rather than per token-usage event, if pricing lookup ever becomes hot-path | Only matters at genuinely high request-rate scale; note per this project's own success-metric discipline, no verified throughput baseline exists yet to size this against — do not over-engineer ahead of a measured need |
+|------|----------|------------|----------------|
+| Local embedder serialised behind one `Mutex` on `spawn_blocking` | Blocking-pool threads parked, tail latency on embedding bursts | Bounded semaphore in front, or a small worker pool of sessions | A few concurrent embedding callers |
+| Local embedder load holds model bytes plus the runtime copy | Pod OOM or slow start | Measure peak RSS at load; size the pod limit | Startup budget (30 s) and small memory limits |
+| `sqlite-unlock-notify` enabled by the `sqlite` meta-feature | Different lock-wait behaviour under writer contention | Select `sqlite-bundled` only; run the SQLite contract suites with concurrent writers | Concurrent SQLite stores (Waypoint, Run, Treasury) |
+| 16 MiB rmcp JSON cap | Large tool results become errors | Document; page or summarise in the tool server | Tool outputs above 16 MiB |
+| Pro-tier synchronous calls | Client timeouts and retries billed twice | Per-model timeouts, no retry on timeout, consider background mode | Any pro call longer than the request timeout |
+| `--all-features` CI legs with 27 more packages and a C build (`onig_sys`) | Disk exhaustion, long builds (recurring in three milestones) | Keep it out of `full`; cache; budget CI-attributed full-suite runs | Sandbox disk and CI minutes |
 
 ## Security Mistakes
 
 | Mistake | Risk | Prevention |
 |---------|------|------------|
-| Ledger/allowance config (tenant/API-key identifiers, connection strings for a Postgres/SQLite ledger backend) `Debug`-formatted or logged outward | Credential/identifier leakage in logs, matching the exact class of issue `security.instructions.md` already governs for other adapters | Apply the same redaction discipline already established for `RedisRunQueueConfig`/`RedisNodeCacheConfig` (hand-written `Debug` impl redacting passwords/connection strings) to any new ledger or pacing config type |
-| `/runs*` scoping fixed only at the list endpoint, leaving direct-lookup/SSE routes exposed | Cross-tenant data leak — a real confidentiality bug, not just a correctness bug (Pitfall 10) | Centralize authorization in one function called by every run-data route; add negative-path tests per route |
-| Rate-pacing Redis lock released with a blind `DEL` rather than owner-checked release | A second worker's lock (acquired after the first's apparent-but-wrong release) can be released by the wrong owner, defeating the mutual exclusion the lock exists to provide | Fencing-token or compare-and-delete-on-owner-match release, via Lua script, mirroring the run-queue's atomicity discipline |
-| Allowance enforcement fails open when the ledger backend (Postgres/SQLite/Redis-backed) is unreachable | A tenant/key whose allowance should refuse a draw is instead admitted during a ledger outage, defeating the entire governance feature at the exact moment it's most needed (an outage is also when cost-runaway risk is highest) | Decide and test the fail-closed posture explicitly for ledger unavailability at admission time (refuse rather than silently admit), distinct from — and likely stricter than — the fail-open-vs-closed decision for pacing (Pitfall 9), which has different safety tradeoffs |
-| Pricing table or allowance config accepts operator-supplied values with no validation (e.g. negative prices, negative allowances) | A misconfigured negative price could make `cost_estimate` negative, which could corrupt ledger totals or accidentally *increase* remaining allowance on settle | Validate pricing/allowance config at load time (reject negative/NaN/infinite values) — the same "validate function arguments" discipline `.github/instructions/rust.instructions.md` already mandates generally |
+| Enabling rmcp `auth` and using `new_allowing_private_addresses` or `new_with_oauth_http_client` | RUSTSEC-2026-0457 SSRF returns | Keep `auth` off; if ever on, use the resolving constructor and test the policy |
+| Letting a run, tenant or model output name an MCP URL | Unbounded-body DoS and SSRF with operator-trust assumptions gone | Operator-config only; a test that no web DTO carries an MCP URL |
+| Custom headers followed through a redirect | Credential forwarded to another origin | No-redirect policy or a wiremock test per `security.instructions.md` |
+| rmcp error text (up to 64 KiB of server body) embedded unredacted | Secret or hostile text in logs and run errors | `redact_secret_patterns` then `bounded_excerpt` before embedding |
+| Hash-then-`dlopen` of the ONNX Runtime library | Check-then-load window on a writable directory | Document directory ownership/permissions; consider loading from an fd or a root-owned path; name it in the manual review |
+| `ORT_DISABLE_TELEMETRY` not set | Vendor telemetry from an "offline" embedder | The adapter refuses; put the variable in manifests and docs |
+| Responses `store: true` by default | Prompts retained at the vendor | Send `store: false` explicitly; test the request body |
+| Interim exception rows surviving past the fix | Governance theatre; a suppression masking a regression | Remove with the lock change; guard checks locked version |
+| zip < 9.0.5 locked via a conservative update | RUSTSEC-2026-0548 remains (build time) | Assert locked version |
 
 ## UX Pitfalls
 
 | Pitfall | User Impact | Better Approach |
-|---------|-------------|-------------------|
-| A refused draw at admission returns a generic error with no indication of *why* (allowance exhausted vs. unrelated failure) | Operators/callers can't distinguish "you're out of budget" from "the service is broken," leading to wasted debugging time or repeated retries against a hard refusal | A distinct, typed error/response for allowance exhaustion (distinguishable from other admission failures), carrying enough detail (which allowance, current usage, cap) to act on |
-| A mid-run halt (R3's "resumable mid-run halt") surfaces as an opaque failure rather than a clearly-labeled, resumable state | Caller doesn't know the run can be resumed once more allowance is available, and may treat it as a permanent failure | Reuse the existing typed-error-plus-checkpoint-preserved pattern this codebase already has conventions for (Aegis's typed error handlers, Parley's `AwaitingInput`-style states) so the halt reads as "paused, resumable," not "crashed" |
-| `cost_estimate: None` for an unpriced model renders in a herald/CLI as blank or as `0`/`$0.00` | Operators reading a cost report can't tell "this genuinely cost nothing" from "we don't know what this cost," undermining trust in the whole cost-reporting feature | Render `None` distinctly from `Some(0.0)` in every herald format (e.g. "cost: unknown (no price configured)" vs. "cost: $0.00") |
-| Rate-pacing backoff silently slows a campaign with no visible signal to the operator watching progress | Looks like the system has stalled/hung rather than deliberately pacing against a provider's rate limit | Emit a trace event / log line when pacing engages (and when it releases), so the existing observability stack (Phase 28) makes pacing visible rather than invisible |
+|---------|-------------|-----------------|
+| Raising MSRV with no notice | Consumers' builds fail with a rustc error | MIGRATION.md row, CHANGELOG entry, README and docs literals updated together |
+| `llm.zai` accepted but unprofiled | Effort and params refused with unclear cause | Refusals name the YAML key that unlocks them (existing pattern); seed before announcing |
+| `local-embeddings` refusing on non-Linux or when telemetry is not disabled | Opaque load failure | Name the platform limit and `ORT_DISABLE_TELEMETRY` in the error and docs |
+| Upgrading consumers that construct `LlmConfig` literally | Compile error | Say so first in MIGRATION.md; offer `..LlmConfig::default()` as the migration |
+| MySQL users losing `caching_sha2_password` over plain TCP | Connection failures after upgrade | Call out the `mysql-rsa` decision in MIGRATION.md |
 
 ## "Looks Done But Isn't" Checklist
 
-- [ ] **Pricing/cost (R1/R2):** often missing per-provider cache-token inclusion correctness —
-  verify the pricing function is tested against each adapter's *actual* `TokenUsage` shape
-  (including the previously-buggy Anthropic cache-inclusive case), not one synthetic fixture.
-- [ ] **Allowance enforcement (R3):** often missing genuine concurrent-draw proof — verify a
-  contract test exists that races N concurrent admissions against an allowance sized for N-1 and
-  asserts exactly one refusal, not just a single-threaded "refuses when exhausted" unit test.
-- [ ] **Mid-run halt (R3):** often missing the "actually resumable" proof — verify a halted run can
-  be resumed (via the existing checkpoint/resume machinery) and completes correctly once more
-  allowance is available, not just that it stops cleanly.
-- [ ] **Spend ledger (R5):** often missing idempotency under redelivery — verify a test kills a
-  worker mid-run (or simulates lease expiry + redelivery) and asserts the ledger's final total
-  matches actual usage exactly once, not a happy-path-only settle test.
-- [ ] **Rate pacing (R4):** often missing the fail-open/fail-closed decision under Redis
-  unavailability — verify an explicit test exists for "Redis unreachable during pacing," not just
-  the happy-path shared-pacing test.
-- [ ] **Rate pacing (R4):** often missing jitter — verify backoff delays are not byte-identical
-  across simulated concurrent workers.
-- [ ] **`/runs*` scoping (row 32):** often missing coverage of non-list routes — verify negative-path
-  tests exist for the by-ID lookup route and the SSE stream route, not just the list endpoint.
-- [ ] **RustFS adapter (FUT-10):** often missing presigned-URL and multipart-upload contract-test
-  coverage — verify the *existing* `FileStoragePort` contract suite (extended if needed) passes
-  against RustFS specifically for these two features, not just basic put/get/delete.
-- [ ] **Legacy clean-break:** often missing full call-site migration — verify
-  `conclave_execution_service.rs`'s (and any sibling's) string-substring retry-classification logic
-  was actually rewritten onto the structured `Transience` taxonomy, not just recompiled against a
-  different `PaladinError` variant with the same string-matching shape underneath.
-- [ ] **Legacy clean-break MIGRATION rows:** often missing granularity — verify `MIGRATION.md` §9.2
-  carries one row per distinct breaking change (not one bundled row for all four removals) with a
-  matching `cargo semver-checks` allowlist entry each.
-- [ ] **Tracing optimisation (D-16):** often missing correctness re-verification — verify the
-  gapless-`seq`/replay test suite was re-run and passed on the optimised code, with both numbers
-  (overhead percentage and correctness-suite result) recorded in the phase's evidence file.
-- [ ] **`Treasurer` guardrail:** often missing a final-close re-check — verify no new identifier
-  anywhere in the milestone's diff combines "Garrison" and "Treasur(y/er)," and that
-  `TokenBudget`/`TokenCounterPort`/`TokenUsage`/`max_tokens` public shapes are unchanged except
-  where this milestone's own PRD explicitly authorizes a change.
+- [ ] **rmcp upgraded:** `cargo tree -e features -i rmcp --all-features` shows no `auth`; a test proves a never-ending
+  JSON body fails bounded; error text is redacted; no `#[allow(deprecated)]`; both rmcp rows gone from all three files.
+- [ ] **sqlx upgraded:** `cargo tree -i libsqlite3-sys` is >= 0.39.0; `msrv` and all three Dockerfiles use >= 1.94; devcontainer
+  `sqlx-cli` install works; a 0.8-era DB file migrates; `rsa` row removed or `mysql-rsa` decision recorded.
+- [ ] **utoipa upgraded:** `openapi.json` diff classified and committed in the migration PR; v0.9 golden fixture
+  byte-identical; SDK-smoke job green; locked `zip` >= 9.0.5; `paste` row removed with the six `zip` rows.
+- [ ] **chrono dispositioned:** exception row re-dated with a concrete trigger; no migration started; `chrono-tz`
+  decision recorded separately.
+- [ ] **Exceptions:** `make security`, `make check-advisory-register` green with zero interim rows; no row's
+  `review_date` earlier than the release date without a recorded reason.
+- [ ] **PR #68 incorporated:** rebased on current `main`; `Cargo.lock` regenerated, not merged; sibling path-dependency
+  versions are 0.11.1/0.12.0; doc bar (`-D warnings --all-features`) clean; `check-publish-order` green; the claim
+  "real ONNX path verified" is backed by a recorded human run, not CI.
+- [ ] **z.ai / `LlmConfig`:** allowlist entry exists for both `paladin-llm` and `paladin-ai`; the allowlist gate was proven red on
+  a missing heading before use; MIGRATION.md section 12 row present; swap-matrix and roundtrip fixtures include z.ai; live
+  smoke evidence committed.
+- [ ] **Responses API:** probe transcript committed first; usage settled on completed, incomplete and failed; no retry on a
+  pro timeout; `store:false` asserted in the request body; pro ids priced or refused.
+- [ ] **Outcome-loss fix:** contract-suite clause red on all three adapters first; fault injection at every write; at most one
+  execution and one settlement under redelivery; legacy terminal-without-outcome rows handled.
+- [ ] **Release:** semver baseline re-pinned with the ruleset change done by the maintainer; rc rehearsal recorded; 12/12
+  crates read back from the registry, not from the workflow log.
 
 ## Recovery Strategies
 
 | Pitfall | Recovery Cost | Recovery Steps |
-|---------|----------------|------------------|
-| Floating-point drift already shipped in the ledger (Pitfall 1) | MEDIUM | Introduce an internal decimal/integer representation behind the existing port trait, backfill/reconcile the ledger from raw `TokenUsage` history if retained, and treat the public `f64` `cost_estimate` field as a display-only projection going forward — no breaking API change required if the fix stays internal |
-| Double-spend discovered in production (Pitfall 2/3) | HIGH | Requires a ledger reconciliation pass (recompute expected spend from raw execution history/traces where retained), a hotfix to make reserve/settle atomic, and — since this affects real allowance enforcement — likely an operator-facing correction/credit mechanism; budget for this being the most expensive class of bug to recover from post-ship |
-| Rolling-window clock-skew bug discovered in production (Pitfall 4) | MEDIUM | Migrate window-boundary computation to the ledger backend's own clock in a single coordinated change; may require a one-time backfill/recompute of existing window state, but does not require an API break |
-| `/runs*` cross-tenant leak discovered after ship (Pitfall 10) | HIGH | Security incident response posture: patch every affected route atomically (not incrementally, to avoid a window where some routes are fixed and others aren't and callers/tests get a false sense of completion), audit access logs for evidence of actual cross-tenant reads during the exposure window, and disclose per whatever this project's security-issue process requires |
-| RustFS parity gap discovered after dev/test/CI cutover (Pitfall 11) | LOW–MEDIUM | The MinIO/S3 adapter stays in the tree behind its own feature flag per the todo's own design (dual adapters, not a replace-in-place) — reverting compose/CI/k8s to the MinIO adapter is a config-only rollback, not a code rollback, provided the dual-adapter structure was actually followed |
-| Legacy clean-break missed a call site's behavior migration (Pitfall 12) | MEDIUM | Because this is pre-1.0 with the "one coordinated downstream consumer adopts the whole milestone at once" model (ADR-0051 precedent), a missed call site can be patched in a follow-up release without a second deprecation cycle — but should still get its own `MIGRATION.md` row documenting the correction, not a silent fix |
+|---------|---------------|----------------|
+| MSRV bump discovered after merge | MEDIUM | Revert docs/CI literals in one commit; if consumers are broken, publish a patch with the corrected declared `rust-version` and a MIGRATION note |
+| Vulnerable `libsqlite3-sys` left in lock | LOW | `cargo update -p libsqlite3-sys`, delete the row, re-run `make security` |
+| Stale exception rows failing the register guard | LOW | Remove the rows named by the guard output in all three files |
+| Drifted `openapi.json` blessed at release | MEDIUM | Diff against the pre-migration spec from git, classify, re-release a patch spec; regenerate SDKs |
+| Required context renamed without the ruleset | LOW-MEDIUM | Maintainer restores the old context name in the job or edits the ruleset; nothing else merges meanwhile |
+| Double settlement from a bad redelivery fix | HIGH | Identify duplicated keys in the ledger by run id and attempt; credit via the Treasurer; ship the atomic completion patch |
+| Pro call double-billed by retry | HIGH (money) | Disable the pro wire via registry flag; reconcile against vendor usage |
+| `local-embeddings` breaking a consumer's resolution | LOW | Loosen the exact pins in a patch once the MSRV allows a newer `fastembed` |
+| Publish stalls mid-workspace | HIGH | v0.10.0 playbook: `scripts/publish-crates.sh` is idempotent by registry state; fix forward with a patch version |
 
 ## Pitfall-to-Phase Mapping
 
-| Pitfall | Prevention Phase | Verification |
-|---------|-------------------|----------------|
-| 1. Floating-point money | Pricing/cost phase (R1/R2) | Decimal/integer internal representation proven by a rounding-stress test (repeated fractional accumulation); `cost_estimate` public type decision recorded explicitly (ADR if changed) |
-| 2. Concurrent allowance double-spend | Treasurer/allowances phase (R3) + ledger phase (R5) | Concurrent-draw contract test (N workers, allowance sized for N-1, exactly one refusal) per backend |
-| 3. Double-charge on redelivery | Ledger phase (R5) | Idempotency-key/unique-constraint test; simulated worker-crash-mid-settle test |
-| 4. Clock skew / rolling window | Treasurer/allowances phase (R3) | UTC-only enforcement; DST-transition table test; ledger-backend-clock-sourced boundary test |
-| 5. Streaming usage timing | Treasurer/allowances phase (R3) | Mid-stream halt test using `TokenBudget`'s existing cutoff mechanism; settle-only-on-terminal-chunk test |
-| 6. Unknown/unpriced models | Pricing/cost phase (R1/R2) + Treasurer/allowances phase (R3) | No `unwrap_or(0.0)` in enforcement code (grep-checkable); pricing-lookup test against every adapter's real model strings |
-| 7. Retry/fallback double-counting | Ledger phase (R5) | Table test across single-attempt / multi-retry / fallback / all-failed scenarios, asserting expected settle amount using `served_by` |
-| 8. Cache-token pricing | Pricing/cost phase (R1/R2) | Per-adapter pricing conformance test reusing Phase 31's `TokenUsage` fixtures, including the Anthropic cache-inclusive case |
-| 9. Redis pacing stampede/fail-open | Rate-pacing phase (R4) — flagged for deeper research | Two-instance concurrent-lock-acquisition test; explicit Redis-unavailable fallback test; jitter presence test |
-| 10. `/runs*` tenant scoping leak | Platform-deviations phase (row 32) | Negative-path test per route (list, by-ID, SSE); single shared authorization function (grep-checkable: one call site pattern, not duplicated logic) |
-| 11. RustFS parity gaps | RustFS phase (FUT-10) | Existing `FileStoragePort` contract suite green against RustFS, including presigned-URL/multipart cases; licence/image-cadence gates closed before adapter code merges |
-| 12. Clean-break scope/behavior regression | Legacy-clean-break phase | Full call-site inventory reviewed (not just grep count); `conclave_execution_service.rs`-style string-matching logic rewritten, not just recompiled; one `MIGRATION.md` row + allowlist entry per distinct removal |
-| 13. Tracing-optimisation correctness regression | Tracing-overhead phase (D-16, row 35) | Gapless-`seq`/replay test suite green alongside the ≤3% overhead number, both recorded in phase evidence |
-| 14. `Treasurer` guardrail erosion | Every phase touching Treasurer naming (concentrated in R3, R6) | Per-phase-close grep for `GarrisonTreasury`-adjacent identifiers; `TokenBudget`/`TokenCounterPort`/`TokenUsage`/`max_tokens` shape-unchanged check |
+Suggested kinds of phase (the roadmapper decides numbering; new phases start at Phase 59):
+
+| Pitfall | Prevention Phase (kind) | Verification |
+|---------|------------------------|--------------|
+| 1 MSRV 1.94 | Opening decision + gate-edit phase, before sqlx | `msrv` job named and pinned at 1.94; Docker Build green; all literals updated |
+| 2 libsqlite3-sys range | sqlx migration | `cargo tree -i libsqlite3-sys` >= 0.39.0; row deleted; floor in place |
+| 3 sqlx features | sqlx migration | Contract suites on SQLite and Postgres unchanged; 0.8-era DB migrates; devcontainer builds |
+| 4 rmcp | rmcp migration (first in milestone) | Size-cap test; redirect test; no `auth`; typed error mapping; clippy clean |
+| 5 Exceptions | each dependency phase + register-guard repair up front | Zero interim rows; guard checks locked version and expiry |
+| 6 chrono | Opening decision (ADR) | Exception re-dated; no migration plan exists |
+| 7 utoipa | utoipa migration, after sqlx | Classified spec diff; v0.9 golden untouched; SDK smoke green |
+| 8 PR #68 | Embeddings phase, after the three majors | Rebased lock; `--all-features` doc/clippy bars; human-run real-weights evidence; publish-order green |
+| 9 Semver break and re-pin | Gate-repair (first), provider phase (the break), release phase (retire allow, re-pin) | Allowlist gate proven red on missing heading; `semver` job at the new baseline; maintainer ruleset edit recorded |
+| 10 Responses and z.ai | Provider phase, probe as plan 1 | Committed transcripts; drift tests; usage settled on all terminal events |
+| 11 Outcome loss, admission refund, fence TTL, races | Durable-runtime correctness phase (parallel to dependency work) | Fault-injection at every write; 20 full-binary runs of the de-flaked tests |
+| 12-13 Hygiene tail | Two or three themed hygiene phases | Register verifier derives ids from sources; each todo fixed, waived or re-homed with a phase |
+| 14 Release | Final release phase | rc rehearsal; offline reproduction of blockers; registry read-back 12/12 |
+
+**Ordering rationale (from the dependencies above):** decisions and gate repair first (MSRV, chrono, register
+guard, R-35/R-36, re-pin sequencing); then rmcp (live exposure, MSRV-neutral); then sqlx (needs the MSRV decision);
+then utoipa; then the PR #68 rebase on the settled lockfile; the provider and durable-runtime phases are
+independent of the dependency chain and can run alongside it; release last.
+
+**Research flags for phases:**
+- sqlx migration: needs a measurement plan (0.8-to-0.9 database upgrade-in-place, MySQL RSA decision).
+- utoipa migration: needs the measured spec diff before planning edits.
+- Responses API and z.ai: need a live probe first (human-supplied keys, spend ceiling).
+- Embeddings: needs a human-run real-weights verification and a platform-scope decision.
+- rmcp: standard migration once the checks above are in the plan; redirect behaviour needs a test, not research.
+- Durable-runtime fixes: standard patterns (atomic write, idempotent redelivery); the contract-suite change is the design work.
 
 ## Sources
 
-- **This repository, read directly (HIGH confidence, primary source for all pitfalls except #11):**
-  - `.planning/PROJECT.md` (Current Milestone section, Phase 27/30/31/32 close-out records, WINDOWS.md rows 31/32/35, X-03 supersession record)
-  - `.project/Milestone_14-Treasurer/Epic_1/prd-treasurer-spend-governance.md` (R1-R6, requirements and open questions)
-  - `.planning/decisions/0050-treasurer-reservation.md` (ADR-0050 — Treasurer scope, `TokenBudget` install-not-replace rule, `GarrisonTreasury` downstream guardrail)
-  - `.planning/codebase/CONCERNS.md` (pre-existing tech-debt patterns this milestone's new code must not repeat)
-  - `.planning/todos/pending/2026-09-13-evaluate-rustfs-replacement-for-minio.md` (RustFS evaluation scope and open questions)
-  - `crates/paladin-storage/src/run_queue/redis.rs` (the in-tree Lua-atomicity / server-clock / lease-expiry pattern this milestone's ledger and pacing work should mirror)
-  - `crates/paladin-core/src/platform/container/herald.rs` (`ExecutionMetadata.cost_estimate: Option<f64>`, already-public field)
-  - `crates/paladin-core/src/platform/container/paladin_error.rs` and `crates/paladin-battalion/src/conclave_execution_service.rs` (the legacy `PaladinError::LlmError` string-erasure and substring-matching retry classification this milestone's clean-break must actually fix, not just rename)
-  - `crates/paladin-llm/src/error.rs` (structured `LlmError::RateLimitExceeded`, the correct signal for rate pacing)
-- **General S3-compatibility failure patterns for Pitfall 11 (MEDIUM/LOW confidence — general industry knowledge, not confirmed against RustFS's actual current implementation):** ETag/checksum divergence across S3-compatible implementations, and presigned-URL/multipart-upload as commonly incomplete features in newer S3-compatible object stores, are well-known, recurring gaps across the S3-compatible-storage ecosystem generally. Treat every RustFS-specific claim in Pitfall 11 as "verify before relying on," per the todo's own "genuinely undecided" framing — no live RustFS-specific research was performed for this document; the pitfall is scoped from the *pattern* of what tends to go wrong with "S3-compatible" claims in general, cross-referenced against this project's own explicitly-still-open questions.
+Primary, read in this session:
+- crates.io API (HIGH): `sqlx` 0.9.1 (`rust_version 1.94.0`, feature map, `sqlx-sqlite` dependency `libsqlite3-sys >=0.30.1, <0.41.0`,
+  `sqlx-mysql` optional `rsa ^0.10.0-rc.18`); `rmcp` versions 3.9.0 to 3.12.0 (all `rust_version 1.88`, deps, 3.12.0 `chrono` feature);
+  `utoipa` 6.0.0, `utoipa-axum` 0.3.0, `utoipa-swagger-ui` 10.0.2 (`zip ^9.0` build, `utoipa ^6.0.0`); `zip` versions (9.8.0+ declare 1.89);
+  `ort` rc.13/rc.14/rc.15 (rc.14+ declare 1.92); `fastembed` 7.1.0 (`ort =2.0.0-rc.13`) and 7.8.0.
+- `github.com/launchbadge/sqlx` CHANGELOG (HIGH): 0.9.0 (2026-05-06) and 0.9.1 (2026-11-17) entries cited above (first 100,000 characters read).
+- `github.com/modelcontextprotocol/rust-sdk` `crates/rmcp/CHANGELOG.md` (HIGH): 3.0.0-beta.1 through 3.12.0.
+- `github.com/juhaku/utoipa` `utoipa`, `utoipa-gen`, `utoipa-axum` CHANGELOGs and `utoipa/src/openapi.rs` (HIGH).
+- RustSec advisory-db clone (HIGH): RUSTSEC-2026-0457, -0461, -0462, -0189 (rmcp); -0459 (libsqlite3-sys); -0545, -0546, -0547, -0548 (zip);
+  -0543 (chrono), -0555 (chrono-tz). `rustsec.org` itself was unreachable.
+- OpenAI OpenAPI snapshot, `github.com/openai/openai-openapi` `manual_spec` (MEDIUM: version 2.3.0, predates current models).
+- `gh api repos/DF3NDR/paladin-dev-env/pulls/68` and `git show FETCH_HEAD:<path>` for the PR (no checkout, no merge).
+
+Repository files cited: `.planning/RETROSPECTIVE.md`, `.planning/todos/pending/2026-11-18-security-advisory-upgrade.md`,
+`SECURITY-EXCEPTIONS.md`, `deny.toml`, `.cargo/audit.toml`, `.cargo/semver-checks-allowlist.toml`, `scripts/check-semver.sh`,
+`scripts/check-migration-allowlist.sh`, `scripts/check-advisory-register.sh`, `scripts/extract-public-api.sh`, `Cargo.toml`, `Cargo.lock`,
+`Makefile`, `.github/workflows/ci.yml`, `.github/rulesets/protect-main-branch.json`, `Dockerfile*`, `.devcontainer/Dockerfile*`,
+`src/infrastructure/adapters/arsenal/mcp_protocol.rs`, `tests/integration/mcp_streamable_http_test.rs`,
+`crates/paladin-web/src/openapi.rs`, `crates/paladin-web/tests/openapi_golden_v0_9.rs`,
+`src/application/services/run/worker.rs`, `src/application/services/run/submission.rs`,
+`crates/paladin-llm/src/openai/adapter.rs`, `crates/paladin-llm/src/config/llm.rs`, and the todos named inline.
+
+Not reachable (claims marked LOW or MED accordingly): `platform.openai.com` (Responses guides and API reference), `rustsec.org`.
+Not run: any build, test, `cargo audit`, `cargo deny` or `cargo semver-checks` (none installed; no build was attempted), so every
+"will fail" above is derived from manifests, locks and changelogs, not observed.
 
 ---
-*Pitfalls research for: Paladin v0.11.0 "Treasurer Spend Governance"*
-*Researched: 2026-09-24*
+*Pitfalls research for: v0.12.0 Hardening, Provider Completion and Local Embeddings*
+*Researched: 2026-12-02*

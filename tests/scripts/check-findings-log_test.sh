@@ -265,6 +265,39 @@ assert_fire "${FX}" "a repeated id that is also lower than the previous heading 
     ":${HEADING_LINE}: DF-01: DUPLICATE_ID"
 assert_output_lacks "DUPLICATE_ID takes precedence over NOT_INCREASING" "NOT_INCREASING"
 
+# GATE-03 (Phase 59): a heading that starts '### DF-' but fails the strict form
+# '### DF-<n> — <title>' is a named BAD_HEADING finding, never a dropped entry.
+fresh bad-heading-suffix
+plant ""
+plant "### DF-02a title"
+BAD_HEADING_LINE="$(last_line)"
+plant "- **Disposition:** open"
+assert_fire "${FX}" "'### DF-02a title' (id touches a letter) fires BAD_HEADING, not a dropped entry" \
+    ":${BAD_HEADING_LINE}: DF-02a: BAD_HEADING"
+
+fresh bad-heading-underscore
+plant ""
+plant "### DF-7_x title"
+BAD_HEADING_LINE="$(last_line)"
+plant "- **Disposition:** in v0.11.1 — fine"
+assert_fire "${FX}" "'### DF-7_x title' fires BAD_HEADING" \
+    ":${BAD_HEADING_LINE}: DF-7_x: BAD_HEADING"
+
+fresh bad-heading-no-bleed
+plant_entry DF-02 'in v0.11.1 — a'
+plant ""
+plant "### DF-03a oops"
+plant "- **Disposition:** open"
+assert_fire "${FX}" "bullets under a malformed heading are not attributed to the entry above" \
+    "BAD_HEADING"
+assert_output_lacks "the entry above a malformed heading keeps its own disposition" "DF-02: OPEN"
+
+fresh adjacency-dup
+plant_entry DF-03 'in v0.11.1 — a'
+plant_entry DF-03 'in v0.11.1 — b'
+assert_fire "${FX}" "two headings with the same DF number collide as DUPLICATE_ID (adjacency)" \
+    ":${HEADING_LINE}: DF-03: DUPLICATE_ID"
+
 # --- Named failures: the checker never passes vacuously ----------------------
 
 FX="${SCRATCH}/empty.md"

@@ -9,7 +9,8 @@
 #
 # Log read (default): .project/v0.11.1/02-dogfood-findings-log.md
 #
-# Entry: a heading `### DF-<digits>` outside a code fence. Its body runs to the
+# Entry: a heading `### DF-<digits> — <title>` outside a code fence (a line that
+# starts `### DF-` but fails that strict form is BAD_HEADING, not a dropped entry). Its body runs to the
 # next heading of level 1-3 outside a fence, or to the end of the file, so a
 # `####` sub-heading does not end an entry. Ids compare as integers (`DF-7`
 # equals `DF-07`).
@@ -40,7 +41,7 @@
 # file is missing, unreadable or not UTF-8), UNCLOSED_FENCE and ZERO_ENTRIES (no
 # entry heading outside a fence). The status line is the first applicable of
 # them in that order, then BAD (any per-entry finding), then OK. Per-entry
-# findings are OPEN, MISSING, NO_POINTER, BAD_OUT, BAD_DUP_TARGET, UNRECOGNISED,
+# findings are BAD_HEADING, OPEN, MISSING, NO_POINTER, BAD_OUT, BAD_DUP_TARGET, UNRECOGNISED,
 # DUPLICATE_ID and NOT_INCREASING; every finding and every named failure is
 # listed before exit. The last detail line is always `parsed <N> entr(y|ies)
 # from <path>`, on OK and on BAD alike.
@@ -88,7 +89,10 @@ log_path = sys.argv[1]
 workspace = sys.argv[2]
 
 FENCE = "```"
-HEAD_RE = re.compile(r"^### (DF-(\d+))\b")
+# Strict entry heading: '### DF-<n>' followed by ' — ', ' - ' or end of line. A line that
+# starts '### DF-' but fails this form is BAD_HEADING, never silently dropped.
+HEAD_RE = re.compile(r"^### (DF-(\d+))(?: — | - |\s*$)")
+DF_PREFIX_RE = re.compile(r"^### (DF-\S*)")
 ANY_HEAD_RE = re.compile(r"^#{1,3} ")
 BULLET_RE = re.compile(r"^- \*\*Disposition(?: \(([^)]*)\))?:\*\*\s*(.*)$")
 OPEN_RE = re.compile(r"^open\b")
@@ -132,6 +136,7 @@ except (OSError, UnicodeDecodeError) as exc:
 
 # --- Pass 1: entries and their disposition bullets. ---
 entries = []  # dicts: id, line, bullets [(line, value)]
+bad_headings = []  # (line, token, raw id text, hint)
 current = None
 in_fence = False
 fence_opened_at = 0
@@ -153,6 +158,14 @@ for lineno, line in enumerate(text.splitlines(), start=1):
             current = {"id": head.group(1), "num": int(head.group(2)), "line": lineno,
                        "bullets": []}
             entries.append(current)
+        elif line.startswith("### DF-"):
+            # Malformed entry heading: report it and detach `current` so its bullets are
+            # not attributed to the neighbouring entry above.
+            raw = DF_PREFIX_RE.match(line)
+            bad_headings.append((lineno, "BAD_HEADING", raw.group(1) if raw else "DF-",
+                                 "heading does not match '### DF-<n> — <title>'; "
+                                 "the entry would be dropped"))
+            current = None
         else:
             current = None
         continue
@@ -171,7 +184,7 @@ for lineno, line in enumerate(text.splitlines(), start=1):
 
 # --- Pass 2: ids. A repeat is DUPLICATE_ID (which wins over NOT_INCREASING);
 # a value lower than the previous heading's, never seen before, is NOT_INCREASING. ---
-findings = []  # (line, token, entry id, hint)
+findings = list(bad_headings)  # (line, token, entry id, hint)
 known_ids = {entry["num"] for entry in entries}
 seen_ids = set()
 previous = None

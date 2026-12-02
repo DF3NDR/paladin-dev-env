@@ -651,21 +651,41 @@ What v0.9.0 settled, in one paragraph each:
   proven end-to-end on `v0.8.1-rc.5`, the first fully-green release run in this project's
   history, with every declared human check closed by recorded UAT.
 
-## Next Milestone: not yet defined
+## Current Milestone: v0.12.0 Hardening, Provider Completion and Local Embeddings
 
-Run `/gsd-new-milestone` (questioning → research → requirements → roadmap). New phases start at
-**Phase 59**. Candidate inputs already on file, none decided: the 45 pending todos in
-`.planning/todos/pending/` (33 addressed to `v0.12.0 Phase 1` by the Phase 58 re-home register —
-the worker `nack`-and-redeliver outcome loss CR-01, the `AdmissionSettlement::drop` refund, the two
-`cancel_tests` timing races, the semver baseline re-pin to `0.11.1`, the base-layer retirement
-behind ENTITY-04, the `#[ignore]` inventory, FIXES-04's `RunStatusValue::Cancelled`; 12 to the
-maintainer); the v2 list carried in `milestones/v0.11.1-REQUIREMENTS.md` (PROV-05 OpenAI Responses
-API for the pro tier — the stated first item of the next feature milestone — PROV-06…08,
-TENANT-11, PACE-06/07, CIREL-10 all-features CI job, DOCS-09); the FUT-01…07, FUT-11…13 register;
-the `zip` RustSec exceptions due 2027-03-31; the tracing-overhead bar (rows 35/61, accepted at two
-closes, lesson 6 of the v0.11.0 retrospective); and the two credential probes the v0.11.1
-retrospective asks for in `check-gates` before new feature work (a tracked-tree key-shape scan and
-a first-log-line credential probe).
+**Goal:** Clear everything v0.11.1 deferred (the Phase 58 re-home register, the dependency security
+upgrades, the maintainer-only items), then finish the provider work and land the offline embedding
+adapter, shipping as `v0.12.0`. Started 2026-12-02; new phases start at **Phase 59**.
+
+**Target features:**
+- **Security upgrade** (`todos/pending/2026-11-18-security-advisory-upgrade.md`): `rmcp` 2.1.0 to
+  >= 3.9.0 first (RUSTSEC-2026-0462 is a live exposure with only a partial control), `sqlx` 0.8 to
+  0.9.1 (`libsqlite3-sys` >= 0.39.0), `utoipa` 5 to 6 with `utoipa-swagger-ui` 9 to 10 (lifts `zip`
+  to 9.x and retires the four standing `zip 3.0.0` exceptions), a recorded `chrono` / `chrono-tz`
+  disposition, the OSV-Scanner alerts 23-25, and every interim exception row added 2026-11-20
+  deleted by the step that makes it obsolete; `make security` green on no interim exceptions.
+- **Correctness defects:** the worker `nack`-and-redeliver outcome loss (57 CR-01), the
+  `AdmissionSettlement::drop` refund of a run that then commits (57 IN-03), the fence-marker TTL cap
+  (57 IN-05), the two `cancel_tests` timing races, the treasury-spend flake (F-58-03), and FIXES-04
+  (`RunStatusValue::Cancelled`).
+- **The rest of the Phase 58 re-home register** (33 todos addressed to `v0.12.0 Phase 1`):
+  credential and config hygiene (News API key in the URL, the Treasurer webhook-secret placeholder
+  and empty-env wipe, worker pods mounting admin keys, unsanitised `s3_error_code`), gate-script
+  false passes (findings-log, migration-allowlist, crate-wide-allow mirror, release-body `set -e`),
+  the semver baseline re-pin to `0.11.1`, the base-layer retirement, the `gpt-4` model-id sweep and
+  registry-membership check, and the docs and first-run fixes including the `#[ignore]` inventory.
+- **Provider completion:** PROV-05 OpenAI Responses API for the pro tier; z.ai as a full provider
+  (`llm.zai` config block, the deliberate `LlmConfig` semver break that makes this release 0.12.0,
+  swap matrix, live smoke evidence, seeded registry); the reasoning-budget hint for reasoning models.
+- **Local embedding adapter:** incorporate PR #68 (`feature/local-embeddings`, from the Web3
+  Security Paladin agent): `LocalEmbeddingAdapter` in `paladin-llm` behind the off-by-default
+  `local-embeddings` facade feature, BAAI/bge-small-en-v1.5 through ONNX Runtime (`fastembed` 7.1.0,
+  `ort` 2.0.0-rc.13, load-dynamic), operator-supplied model paths with size and sha256 checks, no
+  run-time download. The PR was cut from `70657919` (v0.11.0), so it is rebased onto `main`, taken
+  through `make api-surface` (never run on the PR) and `make security`.
+- **Maintainer items:** Codecov upload (R-72), the bare-host coverage walk, the v0.10.0 section-11
+  sign-off boxes (R-73, a human tick), the stale `.planning/HANDOFF.json`.
+- **Release:** `v0.12.0` on crates.io through Trusted Publishing.
 
 ## Previous Milestone: v0.11.1 Dogfood Cleanup (shipped 2026-11-06, closed 2026-11-07)
 
@@ -1534,22 +1554,19 @@ while the code ships):
 
 ### Active
 
-**No active milestone — v0.11.1 closed 2026-11-07.** Requirement IDs are minted in
-`.planning/REQUIREMENTS.md` by `/gsd-new-milestone`; nothing below is decided.
+**Milestone v0.12.0 "Hardening, Provider Completion and Local Embeddings" (started 2026-12-02).**
+Requirement IDs are minted in `.planning/REQUIREMENTS.md`; the scope is *Current Milestone* above.
 
-Candidates for the next milestone (see *Next Milestone* above for the full list):
-
-- [ ] The Phase 58 re-home register's `v0.12.0 Phase 1` items (33 pending todos, `recheck_by:
-      2026-11-09`), led by the three correctness defects re-homed from the Phase 57 review — the
-      worker `nack`-and-redeliver outcome loss (CR-01), the `AdmissionSettlement::drop` refund of a
-      committed run (IN-03) and the two `cancel_tests` timing races — plus FIXES-04
-      (`RunStatusValue::Cancelled`, a minor-version change) and the semver baseline re-pin to `0.11.1`.
-- [ ] PROV-05 OpenAI Responses API for the pro tier (`gpt-5.5-pro` and siblings), the stated first
-      item of the next feature milestone; PROV-06…08 provider parity and measurement.
-- [ ] Two credential probes in `check-gates` (a tracked-tree key-shape scan; a first-log-line
-      credential probe), asked for by the v0.11.1 retrospective before new feature work.
-- [ ] The base-layer retirement behind ENTITY-04 (`55-BASE-LAYER-REVIEW.md` options B/C), the
-      `#[ignore]` inventory (DOCS-09), CIREL-10 (`cargo test --workspace --all-features` in CI).
+- [ ] Security upgrade: `rmcp`, `sqlx`, `utoipa` / `utoipa-swagger-ui`, the `chrono` disposition,
+      OSV alerts 23-25; interim exceptions removed.
+- [ ] Correctness defects from the Phase 57 review and the test races (CR-01, IN-03, IN-05,
+      `cancel_tests`, F-58-03, FIXES-04).
+- [ ] The remaining Phase 58 re-home register items (hygiene, gate scripts, semver re-pin,
+      base-layer retirement, model-id sweep, docs).
+- [ ] Provider completion: PROV-05 OpenAI Responses API, z.ai full config integration, the
+      reasoning-budget hint.
+- [ ] Local embedding adapter from PR #68 behind `local-embeddings`.
+- [ ] Maintainer items (R-72, R-73, bare-host coverage walk) and the `v0.12.0` release.
 
 Carried-in open items (tracked, not requirements):
 
@@ -3035,3 +3052,8 @@ new phases start at Phase 38.*
 (`/gsd-new-milestone`): *Next Milestone: not yet defined* replaced by *Current Milestone*; Active
 re-seeded from `.project/v0.11.1/`; the four shape decisions (Responses API out, `${VAR}` refused at
 boot, research skipped, smaller decisions per the outline) recorded; new phases start at Phase 52.*
+
+*Last updated: 2026-12-02 at the start of milestone v0.12.0 "Hardening, Provider Completion and
+Local Embeddings" (`/gsd-new-milestone`): *Next Milestone: not yet defined* replaced by *Current
+Milestone*; Active re-seeded from the pending todos and PR #68; research selected; new phases start
+at Phase 59.*

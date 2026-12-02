@@ -1,19 +1,16 @@
 ---
 gsd_state_version: 1.0
-milestone: v0.11.1
-milestone_name: Dogfood Cleanup (Phases 52-58) — shipped v0.11.1 2026-11-06, closed 2026-11-07
-status: Awaiting next milestone
-stopped_at: Milestone v0.11.1 closed and archived 2026-11-07; next /gsd-new-milestone (new phases start at Phase 59)
-last_updated: "2026-11-07T14:37:15.353Z"
-last_activity: 2026-11-17
-last_activity_desc: Completed quick task 261117-t5c: z.ai provider adapter
+milestone: v0.12.0
+milestone_name: Hardening, Provider Completion and Local Embeddings
+status: planning
+last_updated: "2026-12-02T14:48:14.511Z"
+last_activity: 2026-12-02
 progress:
-  total_phases: 7
-  completed_phases: 7
-  total_plans: 84
-  completed_plans: 84
-current_phase: 58
-current_phase_name: Crate Release
+  total_phases: 0
+  completed_phases: 0
+  total_plans: 0
+  completed_plans: 0
+  percent: 0
 ---
 
 # Project State
@@ -51,12 +48,10 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 ## Current Position
 
-Phase: Milestone v0.11.1 complete
+Phase: Not started (defining requirements)
 Plan: —
-Status: Awaiting next milestone
-Last activity: 2026-11-17 - Completed quick task 261117-t5c: z.ai provider adapter
-
-Progress: [████████████████████] 7/7 phases (v0.11.1) — plans [████████████████████] 84/84 ([██████████] 100%)
+Status: Defining requirements
+Last activity: 2026-12-02 — Milestone v0.12.0 started
 
 ## Performance Metrics
 
@@ -467,38 +462,46 @@ kept here:
   `treasury_spend_prints_one_row_per_currency` failure, never in `release.yml`); post-tag commits
   reach `main` only through a documentation-only `chore/NN-close` branch and PR; registry proof is
   a sparse-index read plus a keyless scratch-crate smoke, never the workflow log.
+
 - **Patch-or-minor is decided when the first break is known, with cargo-semver-checks at
   `--release-type patch` against the published baseline as the arbiter** (Phase 53
   `53-VERSION-DECISION.md`, Phase 58 D-11). The semver baseline is `0.11.0` until the re-pin todo
   lands (`2026-11-05-repin-semver-baseline-to-0-11-1.md`); every gate added since Phase 52 fails on
   an empty scan and is proven red on a planted defect before it is trusted.
+
 - **FIXES-04 (`RunStatusValue::Cancelled`) is a minor-version change by decision** (Phase 55 D-05,
   register R-13): adding the variant or marking either `paladin-eval` enum `#[non_exhaustive]` is
   major at patch; the next minor's first phase owns it (`UPDATE_EVAL_SCHEMA=1`).
+
 - **A thread belongs to the tenant of its earliest attributed run** (`owner_run_for_thread`, Phase
   57 D-02 amending ADR-0063's latest-run rule); hidden equals missing on every tenant route; a job
   belongs to its enqueuing `(agent id, tenant)`; a newer-schema owner row is skipped in lists and a
   `404` on single reads.
+
 - **Carried findings get one of three verdicts and nothing else** — fixed (commit and test named),
   waived (owner, revisit, basis) or re-homed (owner, `recheck_by`, a pending todo) — under a
   verifier that derives its expected ids from the source documents (`58-check-register.sh`,
   `scripts/check-review-dispositions.sh`, `scripts/check-findings-log.sh`). The 41 Phase 58
   re-homes all carry `recheck_by: 2026-11-09`; 33 are addressed to `v0.12.0 Phase 1`.
+
 - **Maintainer statements that are not re-provable from the repository are recorded as such:** the
   `sk-proj-…` key rotated 2026-11-05 (R-84 fixed), no history purge (R-85 waived, `PURGE=none`),
   the eight F-58-08 CodeQL alerts dismissed on the platform (`CODEQL=dismiss-now`), Phases 54 and
   56 Nyquist-validated by a planning-only audit (`AUDIT=validate-first`).
+
 - **Secrets never serialise and never print:** nine config types carry `skip_serializing` with no
   serde default on their credential fields (M-B-48…M-B-52); `Settings`, `ApiKeyConfig`,
   `QueueConfig`, `FileStorageConfig`, `EmailAdapterConfig`, `RedisQueueConfig` and `MinioConfig`
   print `<redacted>` in `Debug`; the startup line is `settings_summary` (counts only). A
   serialise-then-deserialise round trip of `MinioConfig` / `EmailAdapterConfig` no longer works by
   design (58-REVIEW WR-02, stated in M-B-50/51).
+
 - **Boot refusals are fail-closed and name the key, never the value:** any `${` in an
   `http.auth.api_keys[].key`, an invalid `Settings` after the `APP_*` overlay, a configured
   Treasurer without the engine-factory worker path, reserved tenant/key literals. An empty
   operator-webhook secret is treated as absent with one warning (PD-05-3; the env-wipes-YAML case
   is a maintainer-owned todo).
+
 - **Still accepted, not met:** OBS-05 tracing overhead (rows 35/61, two closes); DNS-rebinding
   pinning (FUT-13); the fence-marker TTL cap's 28-minute residual (EA-57-20); the bare-host
   coverage path (DOGF-05 accepted on the devcontainer figure).
@@ -528,18 +531,22 @@ Treasurer price losing digits, the DeepSeek reasoning-budget hint). By owner: 33
   "superseded by §13" note); three OSV-Scanner alerts (23-25) with no governing exception; the
   bare-host coverage walk; the empty `APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET` wiping a YAML secret
   (57 WR-01); the worker `nack`-and-redeliver outcome loss (57 CR-01, a correctness defect).
+
 - **Correctness items addressed to `v0.12.0 Phase 1`:** `AdmissionSettlement::drop` can refund an
   admission for a run that then commits (57 IN-03); two `cancel_tests` race the run's completion
   (filed 2026-11-06 after a post-close CI flake on `chore/58-close`); the `treasury_spend` test-level
   flake (F-58-03, named-rerun rule in force); `s3_error_code` embeds server text unsanitised (57
   IN-04); the News API key travelling in the URL (D-52-03-01); a `${...}` placeholder in the
   Treasurer webhook secret not refused (54 WR-04).
+
 - **Post-release advisory from `58-REVIEW.md` (0 critical, 5 warnings):** §11.8's "without changing
   source" holds at compile time while a `MinioConfig` / `EmailAdapterConfig` round trip no longer
   works (WR-02, stated in M-B-50/51); `OtelConfig.headers` still serialises (WR-01).
+
 - **Environment:** the sandbox cannot run `cargo test --workspace` or the MSRV leg (CI-attributed
   by D-00e, three milestones running) and has no Docker socket; `58-VALIDATION.md` reads `draft`
   (release phase, no requirement-bearing tasks beyond SHIP-08…10).
+
 - **Branch state at close:** `main` is `6082a787e` (PR #65 merge); the archive lands on
   `claude/laughing-dirac-e0h2ax`, restarted from `main`, and reaches `main` through a
   documentation-only PR like PR #60 and PR #65.

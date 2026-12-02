@@ -2,11 +2,14 @@
 gsd_state_version: 1.0
 milestone: v0.12.0
 milestone_name: Hardening, Provider Completion and Local Embeddings
+current_phase_name: Owner Decisions & Gate Repair
 status: planning
-last_updated: "2026-12-02T14:48:14.511Z"
+stopped_at: Roadmap for milestone v0.12.0 created (Phases 59-71, 92/92 requirements mapped); Phase 59 not started; awaiting orchestrator approval and commit
+last_updated: "2026-12-02T15:31:00.000Z"
 last_activity: 2026-12-02
+last_activity_desc: Roadmap created (13 phases, 92/92 requirements mapped)
 progress:
-  total_phases: 0
+  total_phases: 13
   completed_phases: 0
   total_plans: 0
   completed_plans: 0
@@ -22,8 +25,10 @@ See: .planning/PROJECT.md (updated 2026-11-07 after the v0.11.1 milestone close)
 **Core value:** A Rust developer can compose and run multi-agent workflows against any supported
 LLM provider through stable port abstractions — without their own domain code depending on a
 provider, transport, or storage implementation.
-**Current focus:** Planning the next milestone — `/gsd-new-milestone` (questioning → research →
-requirements → roadmap). New phases start at **Phase 59**. No active phase, no `REQUIREMENTS.md`.
+**Current focus:** Milestone v0.12.0 "Hardening, Provider Completion and Local Embeddings" — roadmap
+created from the 47 pending todos, PR #68 and `.planning/research/SUMMARY.md`: 13 phases (59-71),
+92/92 requirements mapped. Next: Phase 59 (Owner Decisions & Gate Repair). Owner decisions at
+scoping: MSRV 1.94, base-layer Option C, PR #68 Linux-only with the researched gaps closed.
 
 **Previous milestone:** v0.11.1 "Dogfood Cleanup" closed 2026-11-07 (tag 2026-11-06) — 7 phases
 (52-58, integer phases only; no insertion, no extension), 84 plans, 172 tasks, 52/53 requirements
@@ -48,10 +53,12 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 ## Current Position
 
-Phase: Not started (defining requirements)
+Phase: 59 of 71 — Owner Decisions & Gate Repair (not started)
 Plan: —
-Status: Defining requirements
-Last activity: 2026-12-02 — Milestone v0.12.0 started
+Status: Ready to plan Phase 59
+Last activity: 2026-12-02 — Roadmap created (13 phases, 92/92 requirements mapped)
+
+Progress: [░░░░░░░░░░] 0% (0 of 13 phases)
 
 ## Performance Metrics
 
@@ -812,6 +819,7 @@ close notes this section carried for Phases 38-51 are archived with their phases
 - Milestone v0.11.0 closed 2026-10-27: Phases 38-51 archived to `milestones/v0.11.0-*`; ROADMAP.md collapsed; next phases start at 52
 - Milestone v0.11.1 "Dogfood Cleanup" roadmap created 2026-10-27: Phases 52-58 — CI & Release Pipeline Repair (52), Tenant Isolation Closure (53), First-Run Usability (54), Correctness Fixes / Test Hygiene / Lint Bar (55), Dogfood Findings (56, scope filled from the findings log), Register Hygiene Close-Out (57), Crate Release (58); 53 requirements mapped (CIREL-08 placed in 55 beside TESTS-03/04); integer phases only, no insertions yet
 - Milestone v0.11.1 closed 2026-11-07 (tag `v0.11.1` 2026-11-06): Phases 52-58 archived to `milestones/v0.11.1-*` and `v0.11.1-phases/`; ROADMAP.md collapsed to a `<details>` block; the roadmap held its shape (no insertion, no extension); next phases start at 59
+- Milestone v0.12.0 "Hardening, Provider Completion and Local Embeddings" roadmap created 2026-12-02: Phases 59-71 — Owner Decisions & Gate Repair (59), rmcp 3 Migration (60), Durable-Runtime Correctness (61), Base-Layer Retirement (62), sqlx 0.9 & MSRV 1.94 (63), utoipa Trio & Advisory Register Close-Out (64), z.ai Full Provider (65), OpenAI Responses Wire (66), Model Registry / Pricing / Reasoning Budget (67), Local Embeddings (68), Credential & Config Hygiene (69), CI Evidence & Documentation Currency (70), Crate Release (71); 91 requirements mapped (SEC-18 placed in 59 for the 2026-12-31 lapse date, REG and REASON share 67); integer phases only; 60, 61, 62, 65 and 69 each need only Phase 59, the provider track 65-67 runs parallel to the dependency chain 60-64, 68 follows 64; the FIXES-07 mechanism is left to Phase 61's discuss step
 
 ## Deferred Items
 
@@ -1014,11 +1022,22 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-11-07 (milestone close)
-Stopped at: Milestone v0.11.1 closed and archived; next `/gsd-new-milestone` (new phases start at Phase 59)
+Last session: 2026-12-02
+Stopped at: Roadmap for milestone v0.12.0 created (Phases 59-71, 92/92 requirements mapped); Phase 59 not started; awaiting orchestrator approval and commit
 Resume file: None
 
 ## Operator Next Steps
+
+- **Milestone v0.12.0 roadmap is drafted (2026-12-02):** `.planning/ROADMAP.md` (Phases 59-71),
+  the `REQUIREMENTS.md` traceability table (92/92) and this file are written and uncommitted.
+  After approval, start with `/gsd-discuss-phase 59` (or `/gsd-plan-phase 59`). Flags from the
+  roadmap step: (1) GATE-06's new `review_date` check may be red on arrival because the two
+  `rmcp` rows lapse at the milestone start, so re-date them with a reason or land the guard with
+  Phase 60's deletion; (2) SEC-18 is calendar-bound: twelve exception rows lapse on 2026-12-31;
+  (3) the FIXES-07 mechanism (reorder versus atomic port operation) is a Phase 61 discuss-phase
+  decision; (4) human and operator gates stay inside their phases: GATE-07 (ruleset context
+  rename), ZAI-05 (`ZAI_API_KEY`), RESP-09 (OpenAI pro-tier key and a spend ceiling), EMBED-10,
+  CIREL-11 / CIREL-12 and SHIP-12.
 
 - **Milestone v0.11.1 is closed (2026-11-07).** Archive: `milestones/v0.11.1-ROADMAP.md`,
   `v0.11.1-REQUIREMENTS.md`, `v0.11.1-MILESTONE-AUDIT.md` (`passed`), `v0.11.1-phases/`; record:

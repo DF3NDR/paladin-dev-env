@@ -75,13 +75,13 @@ These land before any of them.
 - [ ] **HYG-08**: `.devcontainer/Dockerfile.dev` pins the same `cargo-release` version the release process uses
 - [ ] **HYG-09**: The feature-stub TODOs in `trigger.rs` and `service_runner.rs` are each implemented, refused with a typed error, or removed
 
-### Model Registry and Pricing (REG)
+### Model Registry and Pricing (MODEL)
 
-- [ ] **REG-07**: No deprecated `gpt-4` model id remains as a default or fixture in `crates/*/src`, `src/`, `crates/doc-examples` or `tests/`
-- [ ] **REG-08**: The thirteen illustrative `gpt-4` tokens in docs and examples, including the pricing-table key, are replaced or flagged
-- [ ] **REG-09**: A registry-membership check covers the remaining OpenAI model ids, so a retired id is caught
-- [ ] **REG-10**: A graph whose node models lack a price row is reported at graph registration, and the boot warning enumerates workflow assistants' node models
-- [ ] **REG-11**: The warn-once set is shared between boot and settle time through an additive `pub fn` in `paladin-llm`
+- [ ] **MODEL-01**: No deprecated `gpt-4` model id remains as a default or fixture in `crates/*/src`, `src/`, `crates/doc-examples` or `tests/`
+- [ ] **MODEL-02**: The thirteen illustrative `gpt-4` tokens in docs and examples, including the pricing-table key, are replaced or flagged
+- [ ] **MODEL-03**: A registry-membership check covers the remaining OpenAI model ids, so a retired id is caught
+- [ ] **MODEL-04**: A graph whose node models lack a price row is reported at graph registration, and the boot warning enumerates workflow assistants' node models
+- [ ] **MODEL-05**: The warn-once set is shared between boot and settle time through an additive `pub fn` in `paladin-llm`
 
 ### Base-Layer Retirement (ENTITY)
 
@@ -149,6 +149,7 @@ These land before any of them.
 - [ ] **SHIP-12**: The seven section-11 sign-off boxes and the `v0.10.0` tag box are ticked by the maintainer or noted as superseded (R-73)
 - [ ] **SHIP-13**: The release is rehearsed on a `v0.12.0-rc.N` tag with all 12 crates publishing before the real tag
 - [ ] **SHIP-14**: `v0.12.0` is on crates.io for all 12 crates through Trusted Publishing, confirmed by registry read-back, with coverage at or above the 82 % floor and the crate-wide semver allows retired at the post-tag baseline re-pin
+- [ ] **SHIP-15**: The workspace and all twelve crates are bumped in lockstep to `0.12.0`, and `MIGRATION.md` section 12 carries a consumer upgrade statement covering every registered break and the MSRV raise
 
 ## v2 Requirements
 
@@ -197,16 +198,145 @@ Deferred to a future release. Tracked but not in this roadmap.
 
 ## Traceability
 
-Which phases cover which requirements. Filled during roadmap creation.
+Which phases cover which requirements. Updated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
+| GATE-01 | Phase 59 | Pending |
+| GATE-02 | Phase 59 | Pending |
+| GATE-03 | Phase 59 | Pending |
+| GATE-04 | Phase 59 | Pending |
+| GATE-05 | Phase 59 | Pending |
+| GATE-06 | Phase 59 | Pending |
+| GATE-07 | Phase 59 | Pending |
+| GATE-08 | Phase 59 | Pending |
+| GATE-09 | Phase 59 | Pending |
+| SEC-06 | Phase 59 | Pending |
+| SEC-07 | Phase 60 | Pending |
+| SEC-08 | Phase 60 | Pending |
+| SEC-09 | Phase 60 | Pending |
+| SEC-10 | Phase 63 | Pending |
+| SEC-11 | Phase 63 | Pending |
+| SEC-12 | Phase 63 | Pending |
+| SEC-13 | Phase 64 | Pending |
+| SEC-14 | Phase 64 | Pending |
+| SEC-15 | Phase 64 | Pending |
+| SEC-16 | Phase 64 | Pending |
+| SEC-17 | Phase 64 | Pending |
+| SEC-18 | Phase 59 | Pending |
+| SEC-19 | Phase 64 | Pending |
+| SEC-20 | Phase 64 | Pending |
+| FIXES-04 | Phase 61 | Pending |
+| FIXES-07 | Phase 61 | Pending |
+| FIXES-08 | Phase 61 | Pending |
+| FIXES-09 | Phase 61 | Pending |
+| FIXES-10 | Phase 61 | Pending |
+| FIXES-11 | Phase 61 | Pending |
+| FIXES-12 | Phase 61 | Pending |
+| HYG-01 | Phase 69 | Pending |
+| HYG-02 | Phase 69 | Pending |
+| HYG-03 | Phase 69 | Pending |
+| HYG-04 | Phase 69 | Pending |
+| HYG-05 | Phase 69 | Pending |
+| HYG-06 | Phase 69 | Pending |
+| HYG-07 | Phase 69 | Pending |
+| HYG-08 | Phase 69 | Pending |
+| HYG-09 | Phase 69 | Pending |
+| MODEL-01 | Phase 67 | Pending |
+| MODEL-02 | Phase 67 | Pending |
+| MODEL-03 | Phase 67 | Pending |
+| MODEL-04 | Phase 67 | Pending |
+| MODEL-05 | Phase 67 | Pending |
+| ENTITY-06 | Phase 62 | Pending |
+| ENTITY-07 | Phase 62 | Pending |
+| ENTITY-08 | Phase 62 | Pending |
+| ZAI-01 | Phase 65 | Pending |
+| ZAI-02 | Phase 65 | Pending |
+| ZAI-03 | Phase 65 | Pending |
+| ZAI-04 | Phase 65 | Pending |
+| ZAI-05 | Phase 65 | Pending |
+| ZAI-06 | Phase 65 | Pending |
+| PROV-05 | Phase 66 | Pending |
+| RESP-01 | Phase 66 | Pending |
+| RESP-02 | Phase 66 | Pending |
+| RESP-03 | Phase 66 | Pending |
+| RESP-04 | Phase 66 | Pending |
+| RESP-05 | Phase 66 | Pending |
+| RESP-06 | Phase 66 | Pending |
+| RESP-07 | Phase 66 | Pending |
+| RESP-08 | Phase 66 | Pending |
+| RESP-09 | Phase 66 | Pending |
+| RESP-10 | Phase 66 | Pending |
+| REASON-08 | Phase 67 | Pending |
+| REASON-09 | Phase 67 | Pending |
+| REASON-10 | Phase 67 | Pending |
+| EMBED-01 | Phase 68 | Pending |
+| EMBED-02 | Phase 68 | Pending |
+| EMBED-03 | Phase 68 | Pending |
+| EMBED-04 | Phase 68 | Pending |
+| EMBED-05 | Phase 68 | Pending |
+| EMBED-06 | Phase 68 | Pending |
+| EMBED-07 | Phase 68 | Pending |
+| EMBED-08 | Phase 68 | Pending |
+| EMBED-09 | Phase 68 | Pending |
+| EMBED-10 | Phase 68 | Pending |
+| CIREL-11 | Phase 70 | Pending |
+| CIREL-12 | Phase 70 | Pending |
+| DOCS-09 | Phase 70 | Pending |
+| DOCS-10 | Phase 70 | Pending |
+| DOCS-11 | Phase 70 | Pending |
+| DOCS-12 | Phase 70 | Pending |
+| DOCS-13 | Phase 70 | Pending |
+| DOCS-14 | Phase 70 | Pending |
+| DOCS-15 | Phase 70 | Pending |
+| SHIP-11 | Phase 71 | Pending |
+| SHIP-12 | Phase 71 | Pending |
+| SHIP-13 | Phase 71 | Pending |
+| SHIP-14 | Phase 71 | Pending |
+| SHIP-15 | Phase 71 | Pending |
 
 **Coverage:**
-- v1 requirements: 91 total
-- Mapped to phases: 0
-- Unmapped: 91
+- v1 requirements: 92 total
+- Mapped to phases: 92
+- Unmapped: 0
+
+| Phase | Requirements | Count |
+|-------|--------------|-------|
+| 59. Owner Decisions & Gate Repair | SEC-06, SEC-18, GATE-01, GATE-02, GATE-03, GATE-04, GATE-05, GATE-06, GATE-07, GATE-08, GATE-09 | 11 |
+| 60. rmcp 3 Migration | SEC-07, SEC-08, SEC-09 | 3 |
+| 61. Durable-Runtime Correctness | FIXES-04, FIXES-07, FIXES-08, FIXES-09, FIXES-10, FIXES-11, FIXES-12 | 7 |
+| 62. Base-Layer Retirement | ENTITY-06, ENTITY-07, ENTITY-08 | 3 |
+| 63. sqlx 0.9 & MSRV 1.94 | SEC-10, SEC-11, SEC-12 | 3 |
+| 64. utoipa Trio & Advisory Register Close-Out | SEC-13, SEC-14, SEC-15, SEC-16, SEC-17, SEC-19, SEC-20 | 7 |
+| 65. z.ai Full Provider | ZAI-01, ZAI-02, ZAI-03, ZAI-04, ZAI-05, ZAI-06 | 6 |
+| 66. OpenAI Responses Wire | PROV-05, RESP-01, RESP-02, RESP-03, RESP-04, RESP-05, RESP-06, RESP-07, RESP-08, RESP-09, RESP-10 | 11 |
+| 67. Model Registry, Pricing & Reasoning Budget | MODEL-01, MODEL-02, MODEL-03, MODEL-04, MODEL-05, REASON-08, REASON-09, REASON-10 | 8 |
+| 68. Local Embeddings (PR #68) | EMBED-01, EMBED-02, EMBED-03, EMBED-04, EMBED-05, EMBED-06, EMBED-07, EMBED-08, EMBED-09, EMBED-10 | 10 |
+| 69. Credential & Config Hygiene | HYG-01, HYG-02, HYG-03, HYG-04, HYG-05, HYG-06, HYG-07, HYG-08, HYG-09 | 9 |
+| 70. CI Evidence & Documentation Currency | CIREL-11, CIREL-12, DOCS-09, DOCS-10, DOCS-11, DOCS-12, DOCS-13, DOCS-14, DOCS-15 | 9 |
+| 71. Crate Release | SHIP-11, SHIP-12, SHIP-13, SHIP-14, SHIP-15 | 5 |
+
+Mapping notes:
+
+- SEC-18 (the twelve exception rows lapsing 2026-12-31) sits in Phase 59 beside the register guard
+  (GATE-06), not with the other SEC migrations: the lapse date falls inside this milestone's window,
+  so leaving it to a late phase would turn the guard red for every pull request on 2027-01-01.
+- SEC-19 (manual `MIGRATION.md` rows for dependency majors in public signatures) closes in Phase 64
+  as a completeness check; the `MCPClient` row is written by Phase 60 and the `from_pool` row by
+  Phase 63, each with the change that needs it.
+- MODEL-01..05 and REASON-08..10 share Phase 67: both are about what the framework knows about a model
+  before it spends money on it, and the registry checks read the rows Phases 65 and 66 seed or fail
+  closed.
+- Operator-gated and human-gated requirements stay inside their phases as separate tail plans, never
+  as phases of their own: ZAI-05 (Phase 65) and RESP-09 (Phase 66) need live-probe keys (ADR-0061);
+  EMBED-10 (Phase 68), CIREL-11 and CIREL-12 (Phase 70) and SHIP-12 (Phase 71) need a human; GATE-07
+  (Phase 59) needs the maintainer's ruleset edit.
+- FIXES-07 (Phase 61) is mechanism-neutral by design: reorder versus an atomic port operation is a
+  discuss-phase decision, and either must pass fault injection at every write.
+- SHIP-15 was added at roadmap approval (2026-12-02) to name the lockstep bump to `0.12.0` and the
+  `MIGRATION.md` section 12 consumer upgrade statement; MODEL-01..05 were renamed from REG-07..11 at
+  the same time, because v0.11.1 used `REG` for Register Hygiene.
 
 ---
 *Requirements defined: 2026-12-02*
-*Last updated: 2026-12-02 after initial definition*
+*Last updated: 2026-12-02 after roadmap creation (Phases 59-71; 92/92 requirements mapped)*

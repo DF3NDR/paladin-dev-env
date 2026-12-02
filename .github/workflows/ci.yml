@@ -437,6 +437,39 @@ jobs:
       - name: Check semver against the published v0.11.0 baseline
         run: ./scripts/check-semver.sh
 
+  # Version-free required-check name (Phase 59, GATE-07; D-17, D-18). Runs the
+  # same ./scripts/check-semver.sh at the same single baseline
+  # (SEMVER_BASELINE_VERSION in that script) as the `semver` job above, so
+  # there is no second baseline and no override path. It is added beside the
+  # old-named job, not instead of it, so both display names report on the PR
+  # that introduces it; the old-named job is removed by the follow-up PR after
+  # the maintainer swaps the ruleset required context to `Semver Checks`.
+  semver-checks:
+    name: Semver Checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: semver-checks
+
+      # Same tagged release as the `semver` job (T-22-SC).
+      - name: Install cargo-semver-checks
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-semver-checks@0.50.0
+
+      - name: Check semver against the published baseline (SEMVER_BASELINE_VERSION in scripts/check-semver.sh)
+        run: ./scripts/check-semver.sh
+
   # Unit tests
   test:
     name: Unit Tests

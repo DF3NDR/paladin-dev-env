@@ -64,7 +64,21 @@ done < <(
     printf '%s\n' "${CRATES[@]}"
 )
 
-BASELINE="0.11.0"
+# The baseline has ONE source: SEMVER_BASELINE_VERSION in scripts/check-semver.sh
+# (D-17). Read it through the CHECK_SEMVER_LIB_ONLY seam (the same idiom as the
+# CRATES read above) so a future re-pin is a one-line change that this harness
+# follows, never a second hand-kept literal.
+BASELINE="$(
+    CHECK_SEMVER_LIB_ONLY=1
+    export CHECK_SEMVER_LIB_ONLY
+    # shellcheck source=scripts/check-semver.sh
+    source "${GUARD}"
+    printf '%s' "${SEMVER_BASELINE_VERSION:-}"
+)"
+if [ -z "${BASELINE}" ]; then
+    echo "ERROR: BASELINE_UNREAD: SEMVER_BASELINE_VERSION is empty in scripts/check-semver.sh" >&2
+    exit 1
+fi
 RELEASE_TYPE="patch"
 CLEAN_LINE="223 checks: 223 pass, 31 skip"
 

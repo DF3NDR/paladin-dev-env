@@ -9,9 +9,10 @@
 # What it does: runs
 #
 #   cargo semver-checks check-release --package <pkg> --default-features \
-#       --baseline-version 0.11.0 --release-type patch
+#       --baseline-version 0.11.1 --release-type patch
 #
-# once for every published package, against the 0.11.0 baseline on crates.io.
+# once for every published package, against the 0.11.1 baseline on crates.io
+# (SEMVER_BASELINE_VERSION, the single source of the baseline).
 # Every package runs before the verdict, so one failing package never hides
 # the results of the packages after it. The exit status is 1 if any package
 # failed, else 0.
@@ -83,7 +84,7 @@ set -euo pipefail
 
 WORKSPACE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-SEMVER_BASELINE_VERSION="0.11.0"
+SEMVER_BASELINE_VERSION="0.11.1"
 SEMVER_RELEASE_TYPE="patch"
 
 # _cs_check_line LOG -> prints the last `N checks: ...` summary in LOG with

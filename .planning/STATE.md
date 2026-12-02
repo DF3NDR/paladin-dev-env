@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 59
 current_phase_name: owner-decisions-gate-repair
 status: executing
-stopped_at: Completed 59-03-PLAN.md
-last_updated: "2026-12-02T17:57:20.896Z"
+stopped_at: Completed 59-04-PLAN.md
+last_updated: "2026-12-02T18:01:50.276Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 59 execution started
 progress:
   total_phases: 1
   completed_phases: 0
   total_plans: 12
-  completed_plans: 3
+  completed_plans: 4
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 59 (owner-decisions-gate-repair) — EXECUTING
-Plan: 4 of 12
+Plan: 5 of 12
 Status: Ready to execute
 Last activity: 2026-12-02 — Phase 59 execution started
 
-Progress: [███░░░░░░░] 25% (0 of 13 phases)
+Progress: [███░░░░░░░] 33% (0 of 13 phases)
 
 ## Performance Metrics
 
@@ -451,6 +451,7 @@ Progress: [███░░░░░░░] 25% (0 of 13 phases)
 | Phase 59 P01 | ~20min | 3 tasks | 4 files |
 | Phase 59 P02 | ~25min | 3 tasks | 3 files |
 | Phase 59 P03 | 30min | 3 tasks | 6 files |
+| Phase 59 P04 | 25min | 2 tasks | 2 files |
 
 ## Accumulated Context
 
@@ -519,6 +520,7 @@ kept here:
 - [Phase ?]: Phase 59-01: MSRV 1.94 (ADR-0064), chrono 0.4.x governed exception + one-plan chrono-tz spike (ADR-0065), rmcp caret "3.12" (ADR-0066)
 - [Phase ?]: Phase 59-02: register rows dated by retiring phase (rmcp 2027-01-15, rsa/libsqlite3-sys 2027-02-15, zip/paste/chrono-tz 2027-03-01, chrono 2027-06-30); long-lived families staggered 2027-06-15..07-30; no retirement
 - [Phase ?]: [59-03] OPEN_REGISTER is a named constant (12), heading checks fence-aware, workspace lints table is a named failure WORKSPACE_LINT_OVERRIDE
+- [Phase ?]: 59-04: strict findings-log heading form; vacuous dispositions (empty out, stop-list pointer, duplicate cycle/chain) are named failures
 
 ### Pending Todos
 
@@ -1029,8 +1031,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-02T17:57:20.879Z
-Stopped at: Completed 59-03-PLAN.md
+Last session: 2026-12-02T18:01:50.259Z
+Stopped at: Completed 59-04-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

@@ -27,7 +27,7 @@ These land before any of them.
 
 - [x] **GATE-01**: `MIGRATION.md` has a section 12 for 0.12.0 with a 12.2 deliberate-break register, and `scripts/check-migration-allowlist.sh` (with its test) reads section 12.2
 - [x] **GATE-02**: `check-migration-allowlist.sh` fails when its target heading is missing or renamed, proven red on a planted defect (52 WR-02)
-- [ ] **GATE-03**: `check-findings-log.sh` fails on a malformed `### DF-` heading and on vacuous final dispositions, each proven red on a planted defect (56 WR-01, WR-02)
+- [x] **GATE-03**: `check-findings-log.sh` fails on a malformed `### DF-` heading and on vacuous final dispositions, each proven red on a planted defect (56 WR-01, WR-02)
 - [x] **GATE-04**: The crate-wide-allow mirror detects `warn`, workspace-metadata and non-double-quoted forms (52 WR-03)
 - [ ] **GATE-05**: Write failures inside the release-body size-fit functions fail the release run instead of being swallowed (52 WR-01)
 - [ ] **GATE-06**: `scripts/check-advisory-register.sh` fails when a locked crate version is already inside the patched range of its exception row, and when a row's `review_date` has passed
@@ -204,7 +204,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 |-------------|-------|--------|
 | GATE-01 | Phase 59 | Complete |
 | GATE-02 | Phase 59 | Complete |
-| GATE-03 | Phase 59 | Pending |
+| GATE-03 | Phase 59 | Complete |
 | GATE-04 | Phase 59 | Complete |
 | GATE-05 | Phase 59 | Pending |
 | GATE-06 | Phase 59 | Pending |

@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 59
 current_phase_name: owner-decisions-gate-repair
 status: executing
-stopped_at: Completed 59-08-PLAN.md
-last_updated: "2026-12-02T19:11:14.488Z"
+stopped_at: Completed 59-09-PLAN.md
+last_updated: "2026-12-02T19:30:04.752Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 59 execution started
 progress:
   total_phases: 1
   completed_phases: 0
   total_plans: 12
-  completed_plans: 8
+  completed_plans: 9
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 59 (owner-decisions-gate-repair) — EXECUTING
-Plan: 9 of 12
+Plan: 10 of 12
 Status: Ready to execute
 Last activity: 2026-12-02 — Phase 59 execution started
 
-Progress: [███████░░░] 67% (0 of 13 phases)
+Progress: [████████░░] 75% (0 of 13 phases)
 
 ## Performance Metrics
 
@@ -456,6 +456,7 @@ Progress: [███████░░░] 67% (0 of 13 phases)
 | Phase 59 P06 | 35min | 2 tasks | 2 files |
 | Phase 59 P07 | 15min | 2 tasks | 3 files |
 | Phase 59 P08 | 35min | 2 tasks | 4 files |
+| Phase 59 P09 | 25min | 2 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -530,6 +531,8 @@ kept here:
 - [Phase 59]: 59-07: semver baseline has one source (SEMVER_BASELINE_VERSION in check-semver.sh, read by its test via CHECK_SEMVER_LIB_ONLY); version-free `Semver Checks` job added beside the old-named job, ruleset JSON untouched until the maintainer swap (59-11)
 - [Phase 59]: 59-08: register rows carry patched and unaffected arrays copied from RustSec [versions]; the guard fails only when every locked version of the crate is inside them (CLAUSE4), so a two-version crate with one vulnerable instance stays green
 - [Phase 59]: 59-08: review_date is red only when earlier than today (UTC), the date itself is green, a date within 30 days warns without changing the exit status (CLAUSE5)
+- [Phase 59]: 59-09: a tracked allowlist is exempt from the key-shape scan only on the literal field of a valid entry line, so the same text in a comment or reason still fails; exemption is per literal and per path, never per file
+- [Phase 59]: 59-09: key shapes are token-bounded (AWS, fixed-length GitHub, Google, z.ai on both sides, open-ended shapes on the left), so the six 21-character AKIA-prefixed strings RESEARCH counted are not hits; 9 real hits across 6 files are fixtures, allowlisted by 8 reasoned entries
 
 ### Pending Todos
 
@@ -1040,8 +1043,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-02T19:11:09.917Z
-Stopped at: Completed 59-08-PLAN.md
+Last session: 2026-12-02T19:30:04.728Z
+Stopped at: Completed 59-09-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

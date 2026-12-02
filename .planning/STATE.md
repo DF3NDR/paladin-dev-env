@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 59
 current_phase_name: owner-decisions-gate-repair
 status: executing
-stopped_at: Phase 59 context gathered
-last_updated: "2026-12-02T16:57:04.745Z"
+stopped_at: Completed 59-01-PLAN.md
+last_updated: "2026-12-02T17:02:42.115Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 59 execution started
 progress:
   total_phases: 1
   completed_phases: 0
   total_plans: 12
-  completed_plans: 0
+  completed_plans: 1
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 59 (owner-decisions-gate-repair) — EXECUTING
-Plan: 1 of 12
-Status: Executing Phase 59
+Plan: 2 of 12
+Status: Ready to execute
 Last activity: 2026-12-02 — Phase 59 execution started
 
-Progress: [░░░░░░░░░░] 0% (0 of 13 phases)
+Progress: [█░░░░░░░░░] 8% (0 of 13 phases)
 
 ## Performance Metrics
 
@@ -448,6 +448,7 @@ Progress: [░░░░░░░░░░] 0% (0 of 13 phases)
 | Phase 58 P12 | about 5h20m incl. checkpoint pauses | 3 tasks | 0 files committed (plan forbids commits) |
 | Phase 58 P13 | 10min | 3 tasks | 3 files |
 | Phase 58 P14 | 20min | 3 tasks | 8 files |
+| Phase 59 P01 | ~20min | 3 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -512,6 +513,8 @@ kept here:
 - **Still accepted, not met:** OBS-05 tracing overhead (rows 35/61, two closes); DNS-rebinding
   pinning (FUT-13); the fence-marker TTL cap's 28-minute residual (EA-57-20); the bare-host
   coverage path (DOGF-05 accepted on the devcontainer figure).
+
+- [Phase ?]: Phase 59-01: MSRV 1.94 (ADR-0064), chrono 0.4.x governed exception + one-plan chrono-tz spike (ADR-0065), rmcp caret "3.12" (ADR-0066)
 
 ### Pending Todos
 
@@ -1022,9 +1025,9 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-02T16:06:25.692Z
-Stopped at: Phase 59 context gathered
-Resume file: .planning/phases/59-owner-decisions-gate-repair/59-CONTEXT.md
+Last session: 2026-12-02T17:02:42.089Z
+Stopped at: Completed 59-01-PLAN.md
+Resume file: None
 
 ## Operator Next Steps
 

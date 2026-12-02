@@ -349,17 +349,21 @@ detailed below, which is what keeps this file a constant size per milestone. Pha
 progress — are detailed below.*
 
 ### Phase 59: Owner Decisions & Gate Repair
+
 **Goal**: The decisions this milestone's migrations depend on are on record, and the project's own gates can see, and can fail on, the deliberate breaks and dependency changes that follow, so no later phase lands against a check that passes silently.
 **Depends on**: Nothing (first phase of the milestone; v0.11.1 is closed and archived)
 **Requirements**: SEC-06, SEC-18, GATE-01, GATE-02, GATE-03, GATE-04, GATE-05, GATE-06, GATE-07, GATE-08, GATE-09
 **Success Criteria** (what must be TRUE):
+
   1. ADRs record the MSRV raise to 1.94, the `chrono` / `chrono-tz` disposition and the `rmcp` version-pin policy, each committed before the phase that depends on it opens.
   2. `MIGRATION.md` has a section 12 with a 12.2 deliberate-break register that `scripts/check-migration-allowlist.sh` reads, and that script fails when the heading is missing or renamed, shown red on a planted defect.
   3. `check-findings-log.sh` fails on a malformed `### DF-` heading and on a vacuous final disposition, the crate-wide-allow mirror detects `warn`, workspace-metadata and non-double-quoted forms, a write failure inside the release-body size-fit functions fails the release run, and an MSRV literal in a manifest, CI job, Dockerfile or doc that disagrees with the workspace value fails the version-string check, each shown red on its own planted defect.
   4. `scripts/check-advisory-register.sh` fails when a locked crate version is already inside the patched range of its exception row and when a row's `review_date` has passed, and each of the twelve rows lapsing on 2026-12-31 is retired or re-dated with a written reason, so the guard is green today and does not turn red for every pull request on 2027-01-01.
   5. The semver job compares against the published `0.11.1` (`SEMVER_BASELINE_VERSION` and the `ci.yml` job name) with the required-check context rename sequenced with the maintainer so no open pull request is blocked, and `check-gates` runs a tracked-tree key-shape scan and a first-log-line credential probe that each fail on a planted defect.
+
 **Plans**: TBD
 **Scope notes**:
+
 - Owner decisions taken at scoping (MSRV 1.88 → 1.94, base-layer Option C, PR #68 Linux-only with the researched gaps closed, vision / `response_format` / reasoning summaries / local `token_count` in scope, the `chrono-tz` spike timeboxed) are recorded here, not re-opened. The `rmcp` pin policy is the ADR whose content the research left to the owner: caret with a 3.9.0 floor and a 3.12.x target is the researched recommendation, an exact pin the alternative; the ADR settles it before Phase 60.
 - Why the gates come first: `make api-surface` is facade-only and default-features, so it cannot see `LlmConfig.zai`, the base-layer removals, the Responses wire or the feature-gated embedder, and `check-migration-allowlist.sh` currently reads only §11.2 and passes silently when that heading is absent. From here on, `scripts/check-semver.sh --package <published name>` (`paladin-ai-core`, not `paladin-core`) is the review evidence for any public-surface change, and every deliberate break gets a 12.2 row plus a mirrored allowlist entry.
 - **Sequencing hazard for GATE-06:** the two `rmcp` exception rows lapse at the milestone start, so the new date check may be red on arrival. The plan either re-dates them with a reason pointing at Phase 60 or lands the guard together with that phase's deletion; it must not land red.
@@ -368,61 +372,77 @@ progress — are detailed below.*
 - SEC-18 sits here rather than with the migrations because of the calendar: the twelve rows (`rsa`, `tokio-tar`, `lopdf`, two `quick-xml`, `smartstring`, `dotenv`, `fxhash`, `number_prefix`, `rustls-pemfile`, `paste`, `unsafe-libyaml`) lapse 29 days after the milestone opens. Rows that a later phase retires (`rsa`, `paste`) are re-dated now and deleted by the commit that moves the lock; no drive-by migrations to clear the others.
 
 ### Phase 60: rmcp 3 Migration
+
 **Goal**: The one advisory with a live exposure is closed: the Arsenal MCP client runs on `rmcp` 3.12.x, a runaway or hostile MCP server cannot exhaust memory, and a credential header cannot follow a redirect to another host.
 **Depends on**: Phase 59 (the `rmcp` pin ADR, the register guard and the §12 register for the `MCPClient` row)
 **Requirements**: SEC-07, SEC-08, SEC-09
 **Success Criteria** (what must be TRUE):
+
   1. `rmcp` resolves at 3.12.x with a 3.9.0 floor, the Arsenal MCP client compiles under `cargo clippy -D warnings`, `cargo check --workspace --all-features --all-targets` is green, and the RUSTSEC-2026-0457 and -0462 exception rows are deleted from all three mirrored files in the same change with `make security` and the register guard passing.
   2. An MCP server that returns an endless response body is cut off at a bounded size, shown by a test against a scripted server, and no custom Streamable HTTP client and no `rmcp` `auth` feature exists in the tree to bypass the library's cap.
   3. An MCP client carrying a credential header does not forward it across a redirect to another origin, shown by a test, and `rmcp` error text is redacted before it is bounded, shown by a test that plants a credential in the error body.
+
 **Plans**: TBD
 **Scope notes**:
+
 - First among the dependency migrations because it is the only live exposure and it is MSRV-neutral. The research compile trial found three real edits (rename `ClientInfo` to `ClientConfig`, since the deprecated alias fails `clippy -D warnings`; `MCPClient::server_capabilities()` returning `Option<Arc<ServerPeerInfo>>`; the test fixture's `call_tool` returning `CallToolResponse`); that list may be incomplete for tests and examples.
 - The 16 MiB and 64 KiB caps live only in `rmcp`'s own client, so a custom Streamable HTTP client or the `auth` feature would re-open RUSTSEC-2026-0462 and -0457; SEC-08 is a standing prohibition, not a one-time fix. Same-origin redirect following in 3.6.0 is known from changelog lines only, which is why SEC-09 demands a test rather than trusting the claim.
 - `MCPClient` is `#[doc(hidden)]` and outside the API-surface snapshot, so the `server_capabilities()` change needs a manual `MIGRATION.md` row written here; Phase 64 (SEC-19) verifies every dependency-major row exists.
 - Standard compile-fix pattern plus one redirect test; no separate research step.
 
 ### Phase 61: Durable-Runtime Correctness
+
 **Goal**: A run's outcome and spend are settled exactly once even when a write fails part-way or an admission is dropped, and the durable-runtime tests that guard this stop flaking.
 **Depends on**: Phase 59 (FIXES-04's deliberate break needs the §12.2 register, and any port change is judged against the re-pinned baseline). May run in parallel with Phases 60 and 62; it must land before Phase 63.
 **Requirements**: FIXES-04, FIXES-07, FIXES-08, FIXES-09, FIXES-10, FIXES-11, FIXES-12
 **Success Criteria** (what must be TRUE):
+
   1. A run whose outcome write fails after its terminal status write keeps its outcome after redelivery, and fault injection at every write in the sequence shows at most one execution and one Treasurer settlement.
   2. Dropping an in-flight admission cannot refund a run that then commits, shown by a test that drops the admission at each await point, and the fence-marker TTL cap is either changed so a stale writer cannot overwrite a long-lived node-cache entry or recorded as accepted in an ADR-0058 note.
   3. `local_cancel_signals_token`, `cross_instance_cancel_probe` and `treasury_spend_prints_one_row_per_currency` each pass 20 consecutive full-binary runs.
   4. An unquoted Treasurer price with 19 significant digits loads without losing digits, or is refused at load.
   5. `paladin-eval`'s `RunStatusValue` has a `Cancelled` value, an eval scenario can assert `run_status: cancelled`, and the deliberate break has its MIGRATION 12.2 row and allowlist entry.
+
 **Plans**: TBD
 **Scope notes**:
+
 - **Discuss-phase flag (FIXES-07 mechanism): not decided here.** The research disagreed: reorder the two writes so the outcome is recorded before the terminal status, or add an atomic status-plus-outcome operation on `RunRepositoryPort`. The success criterion is mechanism-neutral on purpose: whichever is chosen must pass fault injection at every write, including the case where the later write fails and the run is redelivered, and must show at most one execution and one settlement. A port addition would also carry a contract-suite clause and a §12.2 row; a pure reorder would not. Either way the fix lands before Phase 63.
 - Money is the reason for the bar: a re-executed run is a second LLM spend and a second Treasurer settlement.
 - FIXES-04 adds a variant to `RunStatusValue`, which is not `#[non_exhaustive]`; it is a deliberate break (re-homed from v0.11.1 Phase 55 D-05) and ships with its row.
 - FIXES-10 and FIXES-11 close with the flake fixed, not retried or ignored; the 20-run bar is wall-clock heavy, so plan it as its own verification step.
 
 ### Phase 62: Base-Layer Retirement
+
 **Goal**: The unfinished content / general-data base layer is retired under Option C: the dead `Field` and `element` surface and the fenced content repositories are gone, what stays is named, and the entity-sense names are cleaned up, all before `sqlx` touches the repositories that carried them.
 **Depends on**: Phase 59 (each removal is a deliberate break needing a §12.2 row and a mirrored allowlist entry). May run in parallel with Phases 60 and 61; it must land before Phase 63.
 **Requirements**: ENTITY-06, ENTITY-07, ENTITY-08
 **Success Criteria** (what must be TRUE):
+
   1. A written confirmation, committed before anything is removed, names `Battlefield`'s `FieldName` / `FieldSpec` as the replacement for the base-layer `Field` and `element`.
   2. `Field` and `element` are removed, `CollectionType` / `Item` and the two versioning services remain, the fenced `ContentListRepository` impls and `ingest_content` are deleted in the same break, `cargo check --workspace --all-features --all-targets` is green, and every removal has a `MIGRATION.md` 12.2 row and a mirrored allowlist entry that the allowlist gate reconciles.
   3. The entity-sense identifiers on what remains (`node_id` fields, `get_node_field_versions`) are renamed, and a repository-scan guard rule fails when a retired name returns, shown red on a planted reintroduction.
+
 **Plans**: TBD
 **Scope notes**:
+
 - Option C of `55-BASE-LAYER-REVIEW.md` was chosen by the owner at scoping; finishing the content system (Option A) is a feature milestone and out of scope. The removals span four crates.
 - **Discuss-phase flag (ENTITY-08):** "node" means only a WarGraph / Campaign vertex (ADR-0060), so the rename must separate entity-sense `node_id` from graph-sense identifiers that stay. A rename that reaches a persisted key needs a serde alias or a migration, as Phase 48's `paladin.node` → `paladin.data` change did.
 - The removal lands before the `sqlx` move because `from_pool` lives in the content repositories this phase trims; what remains is what Phase 63 migrates.
 
 ### Phase 63: sqlx 0.9 & MSRV 1.94
+
 **Goal**: The workspace builds, ships and documents on Rust 1.94 and `sqlx` 0.9 as one step, the locked SQLite library is out of the advisory range with a floor that stops it regressing, and every SQLite database an earlier release created still opens.
 **Depends on**: Phase 60, Phase 61 and Phase 62 (the first migration, the runtime fixes and the base-layer removals all land before the repositories move to `sqlx` 0.9), and through Phase 59 the MSRV version-string gate
 **Requirements**: SEC-10, SEC-11, SEC-12
 **Success Criteria** (what must be TRUE):
+
   1. The workspace MSRV reads 1.94 in the manifest, the `msrv` CI job, all three Dockerfiles, the devcontainers and every docs literal, the version-string check fails if any one is reverted, the Docker images build, and `MIGRATION.md` tells a consumer on 1.88 what changes.
   2. `sqlx` locks at 0.9.x with `runtime-tokio` and `tls-rustls-ring-webpki` and without `mysql-rsa`, `cargo tree -i libsqlite3-sys` shows 0.39.0 or newer with a manifest floor whose removal turns a check red, and the RUSTSEC-2026-0459 row (and the `rsa` row if it leaves the lockfile) is deleted from the three mirrored files with `make security` passing.
   3. A SQLite database created by Paladin on `sqlx` 0.8.6 opens and migrates cleanly under 0.9 for every migrator, proven by a test that starts from a 0.8-era database.
+
 **Plans**: TBD
 **Scope notes**:
+
 - The `sqlx` bump is an MSRV bump: `sqlx` 0.9.1 declares `rust-version = 1.94.0` and cannot compile at 1.88, which is why SEC-10 and SEC-11 are one step. Three Dockerfiles use `rust:1.93` and `cargo install --locked sqlx-cli` fails there; about 25 docs name 1.88.
 - Bumping `sqlx` alone leaves `libsqlite3-sys` at 0.30.1 and RUSTSEC-2026-0459 open; the lock needs `cargo update -p libsqlite3-sys` and a direct floor in `paladin-storage` and `paladin-memory`. The floor mechanism and the `cargo-deny` syntax for a version-ranged ban are unverified, so prove the check red.
 - The research trial found the code edits small (three `QueryBuilder<'_, X>` lifetime edits, two test `.sql().as_str()` edits; every query call site is a literal, so `SqlSafeStr` is a no-op) and the feature rename (`runtime-tokio-rustls` no longer exists). Its `rustix`, `event-listener` and `serial_test` lockfile bumps belong to Phase 64.
@@ -430,17 +450,21 @@ progress — are detailed below.*
 - `from_pool(SqlitePool)` is a public signature carrying a dependency major, invisible to every gate, so it needs a manual `MIGRATION.md` row here; Phase 64 (SEC-19) verifies completeness.
 
 ### Phase 64: utoipa Trio & Advisory Register Close-Out
+
 **Goal**: The last dependency majors land and the advisory register closes: the OpenAPI stack is on `utoipa` 6 with its measured spec diff reviewed, `zip` leaves the exception list, `chrono` and `chrono-tz` have recorded dispositions, and `make security` passes with none of the interim exceptions.
 **Depends on**: Phase 63 (`utoipa` follows `sqlx` and the MSRV raise, and the register can only close on the settled lockfile)
 **Requirements**: SEC-13, SEC-14, SEC-15, SEC-16, SEC-17, SEC-19, SEC-20
 **Success Criteria** (what must be TRUE):
+
   1. `utoipa` 6, `utoipa-axum` 0.3 and `utoipa-swagger-ui` 10 land in one change, the `openapi.json` diff is measured, classified hunk by hunk and committed reviewed, and the frozen v0.9 golden is untouched.
   2. The locked `zip` is 9.0.5 or newer and all six `zip` exception rows are deleted from the three mirrored files.
   3. `chrono` is carried under a governed unmaintained-crate exception with an owner, a review trigger and a compensating control, mirrored in `deny.toml`, and `chrono-tz` is either replaced in `crates/paladin-storage/src/cron.rs` with schedule behaviour unchanged under the existing cron tests or, if the timeboxed `croner` 5 + `jiff` spike does not compile cleanly, carried under a governed exception with a stale-tzdata note.
   4. The unsound-crate warnings (`event-listener`, `rustix`, `scc`) are cleared by lockfile bumps or governed, and each of OSV-Scanner alerts 23-25 has a fix or a governing exception.
   5. `make security` and `scripts/check-advisory-register.sh` pass with none of the seven interim exceptions added 2026-11-20 remaining, and every dependency major that appears in a public signature (`from_pool` pools, `OpenApiRouter`, `utoipa::openapi::OpenApi`, the `rmcp` types on `MCPClient`) has a manual `MIGRATION.md` row.
+
 **Plans**: TBD
 **Scope notes**:
+
 - The research trial moved the three `utoipa` crates with zero Rust source edits and a 72-line `openapi.json` drift (`{"type":"null"}` moves last in nullable `oneOf`). That is a prediction; the measured diff in this tree is the evidence, and the todo omitted `utoipa-axum` and `utoipa-swagger-ui`, which must move with it. `zip` must lock at 9.0.5 or newer for the six rows to go.
 - `chrono` stays on 0.4.x under a governed exception (RUSTSEC-2026-0543, no patch exists); replacing it is out of scope (168 public fields and persisted rows, and twelve third-party crates pull it in regardless). Replacing `chrono-tz` alone would retire -0555 but not -0543.
 - **Discuss-phase flag (SEC-16):** the `croner` 5 + `jiff` replacement was not compile-tested (MEDIUM-LOW; `croner` 5.0.0 was eleven days old), `croner` is generic over chrono `TimeZone`, and the `TimeSearchLimitExceeded` mapping is unverified. A spike that falls back to the governed exception is a valid outcome, not a failure.
@@ -448,66 +472,82 @@ progress — are detailed below.*
 - SEC-19 is a completeness check across three phases: the `rmcp` row is written in Phase 60, the `from_pool` row in Phase 63 and the `utoipa` rows here, so the requirement closes here.
 
 ### Phase 65: z.ai Full Provider
+
 **Goal**: z.ai is a full provider: configured through `llm.zai` like the others, swappable by configuration, honest about its finish reasons and quota errors, documented, and seeded from a real probe.
 **Depends on**: Phase 59 (the `LlmConfig.zai` break needs the §12.2 register and the re-pinned semver baseline). Runs in parallel with the dependency chain (Phases 60-64).
 **Requirements**: ZAI-01, ZAI-02, ZAI-03, ZAI-04, ZAI-05, ZAI-06
 **Success Criteria** (what must be TRUE):
+
   1. An operator configures z.ai through an `llm.zai` YAML block with a `${ZAI_API_KEY}` placeholder and an environment fallback, and the deliberate `LlmConfig.zai` break has its `MIGRATION.md` 12.2 row and allowlist entries for both `paladin-llm` and the facade.
   2. z.ai appears in `tests/provider_swap_matrix.rs` and the `config_example_roundtrip` fixtures, and the three `provider_factory` tests pass under `--no-default-features --features zai`.
   3. A z.ai `sensitive` finish maps to a content-filter result, `model_context_window_exceeded` maps to something other than `Length`, and a z.ai 429 for a balance or plan limit is distinguished from a transient rate limit so Cadence does not pace on a quota failure, each shown against a scripted vendor body.
   4. Docs, rustdoc, `config.example.yml` and the switching-providers and reasoning-effort tables describe z.ai as a full provider, and the test that pins the `llm.zai` block as unread is removed.
   5. Operator-gated: a dated live probe with a real `ZAI_API_KEY` is recorded (stop-sequence cap, quota-body shapes, the right default model) and the z.ai model table and effort profile are seeded from it (ADR-0061); until it is recorded the z.ai models stay unprofiled and explicit effort is refused rather than guessed.
+
 **Plans**: TBD
 **Scope notes**:
+
 - **Human gate (ZAI-05):** needs the owner's `ZAI_API_KEY`. Everything in criteria 1-4 builds against scripted vendor bodies without it; the probe and the seeded rows are a separate, evidence-gated tail plan, never seeded from vendor documentation. The 429 balance-versus-rate split is an inference from documentation until the probe captures real bodies, so criterion 3's mapping is re-verified then; the stop-sequence cap (4 versus 1) also needs the probe.
 - The adapter already exists (`paladin_llm::zai`, feature `zai` / facade `llm-zai`, configured by environment variable; quick task 261117-t5c deferred the `llm.zai` block to this milestone). The docs list `glm-5.4` while the adapter pins `glm-5.3`; the probe settles the default.
 - Z.ai goes before the Responses wire because it carries the `LlmConfig` break. Making `LlmConfig` `#[non_exhaustive]` so this is the last such break was raised in research and is not taken here (it breaks `..LlmConfig::default()` callers); one registered break is accepted. The Coding Plan recipe (ZAI-07) is v2.
 
 ### Phase 66: OpenAI Responses Wire
+
 **Goal**: A developer can call an OpenAI pro-tier model through the existing OpenAI adapter, with `generate` and `generate_stream`, over the Responses wire, charged exactly once and never silently retried, while every existing chat model's requests stay byte-identical.
 **Depends on**: Phase 65 (z.ai lands first and carries the `LlmConfig` break), and through it Phase 59
 **Requirements**: PROV-05, RESP-01, RESP-02, RESP-03, RESP-04, RESP-05, RESP-06, RESP-07, RESP-08, RESP-09, RESP-10
 **Success Criteria** (what must be TRUE):
+
   1. A developer calls a pro-tier model through `OpenAIAdapter` and gets a response from both `generate` and `generate_stream` over the Responses wire, and a stream that ends without a terminal event is an error rather than a truncated success.
   2. The wire is chosen per model by an operator override and a built-in list of Responses-only ids, a golden request test shows every existing chat model's request unchanged byte for byte, requests send `store:false` by default and never use `previous_response_id`, and calling a Responses-only model on the chat wire returns a typed error that names the fix.
   3. The Treasurer charges a pro call exactly once: usage settles once on `completed`, `incomplete` and `failed` without double-counting reasoning tokens, a pro-tier call has its own longer per-model timeout, and a timed-out pro call is never retried automatically.
   4. A developer can send vision inputs and a structured `response_format` over the Responses wire and opt in to reasoning summaries, and the switching-providers and reasoning-effort docs cover the wire, its `store` default and its timeout behaviour.
   5. Operator-gated: a dated live probe under a spend ceiling is recorded first, and the pro-tier model rows and price rows are seeded from it (ADR-0061); until then the pro ids fail closed on pricing.
+
 **Plans**: TBD
 **Scope notes**:
+
 - **Human gate (RESP-09):** needs an OpenAI key with pro-tier access and an owner-set spend ceiling. The probe is the first plan; the wire code, config and scripted-vendor tests proceed without it, unprofiled, and the seeded rows are a separate human-gated tail plan. Many Responses details are [M] or [L] confidence in research (streaming payloads for `response.incomplete` and `response.failed`, `incomplete_details.reason` values, usage fields beyond the OpenAPI snapshot, summary availability and organisation verification, idempotency-key honouring, whether `background:true` needs `store:true`, pro-tier efforts and whether pro calls exceed 300 s); none becomes an assumption before the probe runs.
 - Shape (research synthesis): a second wire inside `OpenAIAdapter`, not a second adapter, which would add a second `LlmConfig` field (another semver break), a feature flag and factory row, a swap-matrix row and a split Cadence 429 budget. The selector is an operator override on the `#[non_exhaustive]` `ModelOverride` plus a crate-private list of Responses-only ids, so it works for unprofiled pro models and is additive; it is not a new `ModelProfile` field, which would change `paladin-ports`. The first commit extracts the shared HTTP and error plumbing out of the 4443-line `adapter.rs` with no behaviour change.
 - Money: a retried pro call is a second invoice, reasoning tokens are already inside `output_tokens`, and an end of stream without a terminal event must not settle as success.
 - Deliberately not in this phase: background mode (RESP-11, reconsidered only if the probe shows streaming cannot hold a pro call), wire-level tool calling and its capability flags (RESP-12), `previous_response_id` chaining, hosted tools, name-sniffing wire routing, and routing existing chat models through the Responses wire.
 
 ### Phase 67: Model Registry, Pricing & Reasoning Budget
+
 **Goal**: The framework does not spend on a model it cannot recognise, price or budget: retired ids are caught, an unpriced model is reported when a graph is registered, and a reasoning model's token budget can no longer silently produce an empty answer.
 **Depends on**: Phase 65 and Phase 66 (the registry and price rows the checks read include the z.ai and pro-tier ids those phases seed or fail closed)
 **Requirements**: MODEL-01, MODEL-02, MODEL-03, MODEL-04, MODEL-05, REASON-08, REASON-09, REASON-10
 **Success Criteria** (what must be TRUE):
+
   1. No deprecated `gpt-4` model id remains as a default or fixture in `crates/*/src`, `src/`, `crates/doc-examples` or `tests/`, and the thirteen illustrative `gpt-4` tokens in docs and examples, the pricing-table key included, are replaced or flagged.
   2. A registry-membership check covers the remaining OpenAI model ids and goes red on a retired id, shown on a planted one.
   3. A graph whose node models lack a price row is reported at graph registration, the boot warning enumerates workflow assistants' node models, and the warn-once set is shared between boot and settle time through an additive `pub fn` in `paladin-llm`.
   4. An operator can set a reasoning-budget policy (`ignore`, `warn`, `refuse`, opt-in `raise`) whose default changes no existing request, shown by a golden request test, and an explicit `max_tokens` is never silently raised.
   5. An empty completion caused by reasoning spending the budget reports the effort and `reasoning_tokens` in its error, and the docs explain the OpenAI compiled 4096 default and how to budget for reasoning models.
+
 **Plans**: TBD
 **Scope notes**:
+
 - REG and REASON share a theme (what the framework knows about a model before it spends money on it) and the same crate, so they are one phase rather than two thin ones. REASON is the provider-adjacent work the research said to run alongside the provider phases: its plans may be written while Phases 65 and 66 run, and it merges after them because the registry checks need their rows.
 - Out by decision: numeric per-model reasoning floors and an effort-to-share advisory (REASON-11, needs captured `finish_reason=length` bodies) and opt-in retry with a larger budget (REASON-12). `raise` is opt-in only, and silently raising a caller's `max_tokens` stays out of scope.
 - The MODEL-01 sweep is broad (crates, facade, doc-examples, tests), which is why it sits after the provider phases rather than competing with them. MODEL-05 adds a `pub fn` that the facade-only `make api-surface` will not see; use `scripts/check-semver.sh --package <published name>` as the review evidence (Phase 59).
 
 ### Phase 68: Local Embeddings (PR #68)
+
 **Goal**: A developer can embed text offline with the local ONNX embedder behind an off-by-default feature, on the settled dependency graph, with every setup failure typed as permanent and the platform scope stated.
 **Depends on**: Phase 64 (the dependency majors settle first so PR #68's lockfile resolves once on the final graph). May run in parallel with Phases 65-67.
 **Requirements**: EMBED-01, EMBED-02, EMBED-03, EMBED-04, EMBED-05, EMBED-06, EMBED-07, EMBED-08, EMBED-09, EMBED-10
 **Success Criteria** (what must be TRUE):
+
   1. `LocalEmbeddingAdapter` is on `main`, rebased with `Cargo.lock` regenerated from `main`'s lock rather than hand-merged and path-dependency versions corrected, and a developer can embed text offline behind the `local-embeddings` feature, which is off by default and not part of `full`.
   2. Each setup failure (missing runtime library, missing model file, size or sha256 mismatch, telemetry guard) returns its own typed error that reads as permanent rather than transient, and the telemetry guard is either kept with a cited source or relaxed where ONNX Runtime has no telemetry.
   3. An operator can place the model files and the ONNX Runtime library by following a documented setup recipe that states the Linux-only platform scope, and the feature passes the `--all-features` clippy and `cargo doc -D warnings` bars with `feature-flags.md`, `installation.md` and the `paladin-llm` feature table listing it.
   4. The embedder reports `token_count` and signals when an input was truncated at 512 tokens, and the claim that a Sanctum snapshot is refused across embedders is verified against the code and the code or the docs corrected to match.
   5. The new dependency set passes `make security` (the `paste` row kept with `tokenizers` provenance and the `fastembed` / `ort` pin comment stating the real reason), and a human-run real-weights embedding run is recorded as evidence with the coverage treatment of code that cannot run in CI stated.
+
 **Plans**: TBD
 **Scope notes**:
+
 - **Human gate (EMBED-10):** the real ONNX path never runs in CI, so a person runs it with real weights and the evidence is recorded as `human_needed`; the 82 % coverage floor treatment for the code CI cannot reach is stated, not assumed.
 - PR #68 was cut from `70657919` (v0.11.0) and `make api-surface` was never run on it. A trial merge conflicts in exactly three files (`Cargo.lock` and two CHANGELOGs): take `main`'s lock and let cargo add the new packages once.
 - Pins (research and owner at scoping): keep `fastembed =7.1.0` and `ort =2.0.0-rc.13` (`ort` 2.0 has no stable release), `sha2` 0.10 and `load-dynamic`, which keeps every HTTP / TLS client out of the tree; the MSRV reason for the exact pins lapses with Phase 63, so the comment states the real one. `local-embeddings` stays out of `full` because `ort` is a release candidate with no security-patch commitment. The `paste` row returns because `deny.toml` uses `all-features = true`.
@@ -515,48 +555,60 @@ progress — are detailed below.*
 - Unverified in research: a C toolchain in every CI image, `cargo tree --offline` on a cold cache, and licences and advisories for the new packages (checked by name and metadata only).
 
 ### Phase 69: Credential & Config Hygiene
+
 **Goal**: No credential or secret reaches a URL, an error message or a pod that should not carry it, and configuration fails closed on a placeholder or an empty override.
 **Depends on**: Phase 59 (the key-shape scan and credential probe the hygiene fixes are checked by). Independent of the dependency chain and may run alongside it.
 **Requirements**: HYG-01, HYG-02, HYG-03, HYG-04, HYG-05, HYG-06, HYG-07, HYG-08, HYG-09
 **Success Criteria** (what must be TRUE):
+
   1. The News API key is sent in a header, not the URL, and no error text can echo it, and `s3_error_code` sanitises server-controlled text before embedding it.
   2. A `${...}` placeholder left in the Treasurer webhook secret is refused at boot, and an empty `APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET` does not wipe a YAML-configured secret.
   3. Worker pods mount only the configuration they use, with no admin API keys, shown by the rendered manifests, and onboarding does not report "All API keys validated successfully!" after a failed validation.
   4. Tests that mutate the environment cannot race concurrent env readers, the config round-trip test no longer claims an `APP_*` independence it does not have, and `.devcontainer/Dockerfile.dev` pins the same `cargo-release` version the release process uses.
   5. Each feature-stub TODO in `trigger.rs` and `service_runner.rs` is implemented, refused with a typed error, or removed.
+
 **Plans**: TBD
 **Scope notes**:
+
 - This is the credential-handling code the project's manual review exists for (no Rust SAST gates a merge): follow `.github/instructions/security.instructions.md` for HYG-01 (a header-borne credential means the client must not follow redirects) and HYG-05 (redact before bound), and record the review in the phase.
 - HYG-08 edits `.devcontainer` files that Phase 63 also rewrites for the MSRV literal; if the phases overlap, land HYG-08 after Phase 63.
 - HYG-09 is a per-stub decision (implement, typed refusal, or remove), in the same fence-not-finish spirit as v0.11.1 Phase 55.
 - This phase, Phases 61, 62, 67 and 70 together split the 33 todos the Phase 58 re-home register addressed to `v0.12.0 Phase 1` by theme, on purpose: research named a single backlog phase as the v0.11.1 failure mode.
 
 ### Phase 70: CI Evidence & Documentation Currency
+
 **Goal**: What a contributor or operator reads and runs is true: the coverage upload and the bare-host coverage path are settled and recorded, the testing guide inventories every ignored test, and the docs name only the features, variables and wording the code supports.
 **Depends on**: Phase 67, Phase 68 and Phase 69 (the docs describe z.ai, the Responses wire, local embeddings and the final configuration surface, so they are written against the finished code)
 **Requirements**: CIREL-11, CIREL-12, DOCS-09, DOCS-10, DOCS-11, DOCS-12, DOCS-13, DOCS-14, DOCS-15
 **Success Criteria** (what must be TRUE):
+
   1. The Codecov upload either authenticates and fails the job on error or is removed, and no longer sweeps non-coverage JSON files, and the bare-host coverage path (`make services-up`, password-protected Redis) has been walked and the result recorded.
   2. The testing guide has an `#[ignore]` inventory, and every copy-paste Cargo snippet in the docs names only features that exist.
   3. The docs name no environment variable that no code reads, the `paladin-cli` rename is complete including the CLI's own messages, and `paladin-cli setup-check` prints its sections in a stable order with no bare headings on a keyless run.
   4. The `EmbeddingPort` literal backslash-n, the split doc comment in `worker.rs` and the stale "latest run" wording are fixed, `CODEQL-DISMISSALS.md` line anchors are current, `.planning/codebase/CONCERNS.md` and `TESTING.md` are refreshed, and the OpenAI 429 header-name evidence rests on a fetched quote or is recorded as attestation-only.
+
 **Plans**: TBD
 **Scope notes**:
+
 - **Human gates:** CIREL-11 needs the maintainer's decision (a `CODECOV_TOKEN` and `fail_ci_if_error`, or dropping the step), and CIREL-12 needs a bare host with Docker; they are checkpoints, not agent-run steps, and the documentation items do not wait on them.
 - The docs are written last on purpose: DOCS-10 and DOCS-11 can only be true once the `zai` and `local-embeddings` features and every new variable exist. DOCS-15 exists because the research could not reach the OpenAI documentation hosts, so a fetched quote needs a session that can.
 
 ### Phase 71: Crate Release
+
 **Goal**: `v0.12.0` is cut through the repaired pipeline after a rehearsal: every pending item is closed or re-homed with an owner, an rc tag publishes all twelve crates, and the real tag leaves all twelve on crates.io.
 **Depends on**: Phase 70 (and through it every earlier phase)
 **Requirements**: SHIP-11, SHIP-12, SHIP-13, SHIP-14, SHIP-15
 **Success Criteria** (what must be TRUE):
+
   1. Every pending todo is closed or re-homed with an owner, and the stale `.planning/HANDOFF.json` is removed.
   2. The seven section-11 sign-off boxes and the `v0.10.0` tag box are ticked by the maintainer or noted as superseded.
   3. A `v0.12.0-rc.N` tag publishes all twelve crates before the real tag, with the workspace, the twelve manifests, the changelogs and every user-facing version string in agreement because the version-string gate demands it, and `check-semver` against the `0.11.1` baseline reporting a non-zero check count whose breaks match the registered `MIGRATION.md` 12.2 rows exactly.
   4. `v0.12.0` is on crates.io for all twelve crates through Trusted Publishing, confirmed by registry read-back, with coverage at or above the 82 % floor, and the crate-wide semver allows are retired at the post-tag baseline re-pin.
   5. `MIGRATION.md` section 12 carries a consumer upgrade statement covering every registered 12.2 break and the MSRV raise to 1.94, and the workspace and all twelve crates read `0.12.0`.
+
 **Plans**: TBD
 **Scope notes**:
+
 - Suggested ordering, as Phase 58 ran it: lockstep bump (the version-string gate is red until every string moves) → release pull request with the Phase 59 gates on → offline reproduction of any release blocker → rc tag rehearsal → real tag through `release.yml` → registry read-back → post-tag baseline re-pin. The merge, the rc tag, the release tag, the sign-off ticks and the ruleset context rename are maintainer-gated checkpoints.
 - An rc published to crates.io is a one-way door for that version string (yank is the only undo), so the plan decides how real the rehearsal is before anything is pushed; SHIP-13 requires all twelve crates publishing.
 - SHIP-15 (added at roadmap approval, 2026-12-02) names the lockstep bump to `0.12.0` and the `MIGRATION.md` §12 consumer upgrade statement; criterion 3 verifies the bump and that the registered 12.2 breaks match what `check-semver` finds, and criterion 5 the statement.

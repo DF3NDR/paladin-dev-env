@@ -37,7 +37,7 @@ These land before any of them.
 
 ### Security Upgrade (SEC)
 
-- [ ] **SEC-06**: ADRs record the MSRV raise to 1.94, the `chrono` / `chrono-tz` disposition and the `rmcp` version-pin policy before the migrations they govern
+- [x] **SEC-06**: ADRs record the MSRV raise to 1.94, the `chrono` / `chrono-tz` disposition and the `rmcp` version-pin policy before the migrations they govern
 - [ ] **SEC-07**: `rmcp` is at 3.12.x (floor 3.9.0) with the Arsenal MCP client compiling under `clippy -D warnings`, and the RUSTSEC-2026-0457 and -0462 exception rows are deleted from all three mirrored files
 - [ ] **SEC-08**: An MCP server that returns an endless response body is cut off at a bounded size, proven by a test; no custom Streamable HTTP client or `auth` feature bypasses rmcp's cap
 - [ ] **SEC-09**: An MCP client carrying a credential header does not forward it across a redirect, proven by a test, and rmcp error text is redacted before it is bounded
@@ -211,7 +211,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | GATE-07 | Phase 59 | Pending |
 | GATE-08 | Phase 59 | Pending |
 | GATE-09 | Phase 59 | Pending |
-| SEC-06 | Phase 59 | Pending |
+| SEC-06 | Phase 59 | Complete |
 | SEC-07 | Phase 60 | Pending |
 | SEC-08 | Phase 60 | Pending |
 | SEC-09 | Phase 60 | Pending |
@@ -296,6 +296,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | SHIP-15 | Phase 71 | Pending |
 
 **Coverage:**
+
 - v1 requirements: 92 total
 - Mapped to phases: 92
 - Unmapped: 0
@@ -321,18 +322,23 @@ Mapping notes:
 - SEC-18 (the twelve exception rows lapsing 2026-12-31) sits in Phase 59 beside the register guard
   (GATE-06), not with the other SEC migrations: the lapse date falls inside this milestone's window,
   so leaving it to a late phase would turn the guard red for every pull request on 2027-01-01.
+
 - SEC-19 (manual `MIGRATION.md` rows for dependency majors in public signatures) closes in Phase 64
   as a completeness check; the `MCPClient` row is written by Phase 60 and the `from_pool` row by
   Phase 63, each with the change that needs it.
+
 - MODEL-01..05 and REASON-08..10 share Phase 67: both are about what the framework knows about a model
   before it spends money on it, and the registry checks read the rows Phases 65 and 66 seed or fail
   closed.
+
 - Operator-gated and human-gated requirements stay inside their phases as separate tail plans, never
   as phases of their own: ZAI-05 (Phase 65) and RESP-09 (Phase 66) need live-probe keys (ADR-0061);
   EMBED-10 (Phase 68), CIREL-11 and CIREL-12 (Phase 70) and SHIP-12 (Phase 71) need a human; GATE-07
   (Phase 59) needs the maintainer's ruleset edit.
+
 - FIXES-07 (Phase 61) is mechanism-neutral by design: reorder versus an atomic port operation is a
   discuss-phase decision, and either must pass fault injection at every write.
+
 - SHIP-15 was added at roadmap approval (2026-12-02) to name the lockstep bump to `0.12.0` and the
   `MIGRATION.md` section 12 consumer upgrade statement; MODEL-01..05 were renamed from REG-07..11 at
   the same time, because v0.11.1 used `REG` for Register Hygiene.

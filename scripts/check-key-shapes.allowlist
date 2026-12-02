@@ -1,0 +1,21 @@
+# check-key-shapes.allowlist
+#
+# Exemptions for scripts/check-key-shapes.sh (GATE-08). One entry per line:
+#
+#   <path>|<literal>|<reason>
+#
+# <path> is relative to the repository root and <literal> is the exact matched
+# text. A key-shape hit is exempt only when that exact literal appears in that
+# exact path: one literal in one path, never a whole file, directory or
+# keyword, so a NEW real key added to a file that already has an exempt
+# literal still fails the gate. Every entry needs a reason that says why the
+# literal is not a live credential; an entry is never a way to avoid removing
+# a real key. An entry that exempts no hit fails the gate as STALE_ALLOW, so
+# delete an entry when its literal is gone. A malformed line is
+# ALLOW_MALFORMED and an empty reason is ALLOW_NO_REASON.
+#
+# This file is itself tracked and scanned: a literal is exempt on its own entry
+# line only in the literal field. The same text in a comment or a reason fails.
+# Blank lines and lines starting with '#' are ignored.
+crates/paladin-llm/src/redaction.rs|AKIAIOSFODNN7EXAMPLE|unit-test fixture: the AWS documentation's published placeholder access key id, fed to the redactor to prove it is scrubbed; not a credential
+crates/paladin-storage/src/minio.rs|AKIAIOSFODNN7EXAMPLE|unit-test fixture: the AWS documentation's published placeholder access key id used as a dummy MinioConfig access_key and asserted back; not a credential

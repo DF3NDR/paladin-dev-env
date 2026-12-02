@@ -229,6 +229,10 @@ check-version-strings: ## Verify every copyable version string (README, docs/src
 check-doc-models: ## Verify docs/src, examples/ and README.md carry no deprecated model id in a copyable form (DF-18)
 	@./scripts/check-doc-models.sh
 
+.PHONY: check-key-shapes
+check-key-shapes: ## Fail when a credential-shaped literal is committed anywhere in the tracked tree, .planning/ included (GATE-08)
+	@./scripts/check-key-shapes.sh
+
 .PHONY: check-no-stub-panics
 check-no-stub-panics: ## Fail on a todo!/unimplemented! reachable outside #[cfg(test)] in a published crate (FIXES-01)
 	@./scripts/check-no-stub-panics.sh
@@ -282,7 +286,7 @@ check-semver: ## Run cargo-semver-checks for every publishable crate against the
 	@./scripts/check-semver.sh
 
 .PHONY: check-gates
-check-gates: check-changelogs check-crate-names check-advisory-register check-workflow-suppressions check-workflow-triggers check-codeql-dismissals check-migration-allowlist check-publish-order check-dependency-allowlist check-version-strings check-no-stub-panics check-doc-models ## Run all offline release-gate guards
+check-gates: check-changelogs check-crate-names check-advisory-register check-workflow-suppressions check-workflow-triggers check-codeql-dismissals check-migration-allowlist check-publish-order check-dependency-allowlist check-version-strings check-no-stub-panics check-doc-models check-key-shapes ## Run all offline release-gate guards
 
 .PHONY: test-shell-guards
 # Loops over every tests/scripts/*_test.sh rather than a hardcoded list, so

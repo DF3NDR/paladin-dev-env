@@ -188,6 +188,15 @@ jobs:
       - name: Check no stub panics in published crates (FIXES-01)
         run: ./scripts/check-no-stub-panics.sh
 
+      # Phase 59 GATE-08: scans every file `git ls-files` lists (`.planning/`
+      # included) for credential key shapes. The pre-commit gitleaks hook reads
+      # staged files only, so `pre-commit run --all-files` scans nothing and a
+      # committed key literal passed every gate until a person read it. CI runs
+      # each gate script itself and does not call `make check-gates`, so the
+      # gate needs its own step. The checkout above carries the git index.
+      - name: Check tracked tree for credential key shapes (GATE-08)
+        run: ./scripts/check-key-shapes.sh
+
       # Phase 52 D-06 / CIREL-03: scripts/check-migration-allowlist.sh is the
       # single implementation of the semver-allowlist set-equality gate (the
       # inline awk copy that used to live in the `semver` job was deleted). It

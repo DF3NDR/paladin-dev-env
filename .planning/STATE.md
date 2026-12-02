@@ -517,10 +517,10 @@ kept here:
   pinning (FUT-13); the fence-marker TTL cap's 28-minute residual (EA-57-20); the bare-host
   coverage path (DOGF-05 accepted on the devcontainer figure).
 
-- [Phase ?]: Phase 59-01: MSRV 1.94 (ADR-0064), chrono 0.4.x governed exception + one-plan chrono-tz spike (ADR-0065), rmcp caret "3.12" (ADR-0066)
-- [Phase ?]: Phase 59-02: register rows dated by retiring phase (rmcp 2027-01-15, rsa/libsqlite3-sys 2027-02-15, zip/paste/chrono-tz 2027-03-01, chrono 2027-06-30); long-lived families staggered 2027-06-15..07-30; no retirement
-- [Phase ?]: [59-03] OPEN_REGISTER is a named constant (12), heading checks fence-aware, workspace lints table is a named failure WORKSPACE_LINT_OVERRIDE
-- [Phase ?]: 59-04: strict findings-log heading form; vacuous dispositions (empty out, stop-list pointer, duplicate cycle/chain) are named failures
+- [Phase 59]: 59-01: MSRV 1.94 (ADR-0064), chrono 0.4.x governed exception + one-plan chrono-tz spike (ADR-0065), rmcp caret "3.12" (ADR-0066)
+- [Phase 59]: 59-02: register rows dated by retiring phase (rmcp 2027-01-15, rsa/libsqlite3-sys 2027-02-15, zip/paste/chrono-tz 2027-03-01, chrono 2027-06-30); long-lived families staggered 2027-06-15..07-30; no retirement
+- [Phase 59]: 59-03: OPEN_REGISTER is a named constant (12), heading checks fence-aware, workspace lints table is a named failure WORKSPACE_LINT_OVERRIDE
+- [Phase 59]: 59-04: strict findings-log heading form; vacuous dispositions (empty out, stop-list pointer, duplicate cycle/chain) are named failures
 
 ### Pending Todos
 

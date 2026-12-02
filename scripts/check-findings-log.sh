@@ -26,9 +26,14 @@
 #
 # Accepted final forms (after stripping leading `*`, backticks and spaces):
 #     in v0.11.1 — <pointer>         a pointer (commit, phase, requirement, test)
-#                                    must follow; a bare `in v0.11.1` is NO_POINTER
-#     out (<reason>)                 a non-blank reason in parentheses
-#     duplicate of DF-nn             nn must be another entry present in the log
+#                                    must follow; a bare `in v0.11.1` is NO_POINTER and
+#                                    TBD / TODO / none / n/a / tbc is VACUOUS_POINTER
+#     out (<reason>)                 a non-blank reason in balanced parentheses with
+#                                    nothing after the closing one (empty is VACUOUS_OUT,
+#                                    unbalanced or trailing text is BAD_OUT)
+#     duplicate of DF-nn             nn must be another entry present in the log whose own
+#                                    last disposition is neither a duplicate nor open
+#                                    (DUPLICATE_CHAIN; a loop is DUPLICATE_CYCLE)
 # Anything starting with `open` is OPEN; anything else is UNRECOGNISED.
 #
 # Fence rule: a line whose stripped form starts with three backticks toggles a
@@ -41,7 +46,8 @@
 # file is missing, unreadable or not UTF-8), UNCLOSED_FENCE and ZERO_ENTRIES (no
 # entry heading outside a fence). The status line is the first applicable of
 # them in that order, then BAD (any per-entry finding), then OK. Per-entry
-# findings are BAD_HEADING, OPEN, MISSING, NO_POINTER, BAD_OUT, BAD_DUP_TARGET, UNRECOGNISED,
+# findings are BAD_HEADING, OPEN, MISSING, NO_POINTER, VACUOUS_POINTER, BAD_OUT,
+# VACUOUS_OUT, BAD_DUP_TARGET, DUPLICATE_CYCLE, DUPLICATE_CHAIN, UNRECOGNISED,
 # DUPLICATE_ID and NOT_INCREASING; every finding and every named failure is
 # listed before exit. The last detail line is always `parsed <N> entr(y|ies)
 # from <path>`, on OK and on BAD alike.
@@ -98,10 +104,36 @@ BULLET_RE = re.compile(r"^- \*\*Disposition(?: \(([^)]*)\))?:\*\*\s*(.*)$")
 OPEN_RE = re.compile(r"^open\b")
 IN_RE = re.compile(r"^in v0\.11\.1\b(.*)$", re.DOTALL)
 OUT_RE = re.compile(r"^out\b(.*)$", re.DOTALL)
-OUT_REASON_RE = re.compile(r"^\((.+)\)", re.DOTALL)  # greedy: nested parentheses work
 DUP_RE = re.compile(r"^duplicate of\b(.*)$", re.DOTALL)
 DUP_TARGET_RE = re.compile(r"^DF-(\d+)\b")
 POINTER_STRIP = " \t*`—–-:;,"
+# A pointer that is only one of these words names no evidence (compared case-insensitively
+# after POINTER_STRIP and a trailing '.' are removed).
+POINTER_STOPLIST = {"tbd", "todo", "none", "n/a", "tbc", "-"}
+REASON_STRIP = " \t*`"
+
+
+def scan_out_reason(rest):
+    """Scan `(<reason>)` at the start of `rest` with balanced parentheses.
+
+    Returns (reason, trailing) when rest opens with '(' and the matching ')' is found, else
+    None. Nested parentheses are allowed; parentheses inside a backtick span do not count.
+    """
+    if not rest.startswith("("):
+        return None
+    depth = 0
+    in_code = False
+    for index, char in enumerate(rest):
+        if char == "`":
+            in_code = not in_code
+        elif not in_code:
+            if char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+                if depth == 0:
+                    return rest[1:index], rest[index + 1:]
+    return None
 
 
 def display(path):
@@ -200,6 +232,8 @@ for entry in entries:
 
 # --- Pass 3: classify each entry's last disposition bullet. The duplicate-of
 # target is resolved against the full id set from pass 1. ---
+dup_edges = {}  # entry num -> (target num, bullet line, entry id)
+open_ids = []   # nums whose last disposition reads open
 for entry in entries:
     if not entry["bullets"]:
         findings.append((entry["line"], "MISSING", entry["id"],
@@ -208,21 +242,31 @@ for entry in entries:
     line, value = entry["bullets"][-1]
     value = value.lstrip("*` \t")
     if OPEN_RE.match(value):
+        open_ids.append(entry["num"])
         findings.append((line, "OPEN", entry["id"],
                          "the last Disposition bullet reads 'open'"))
         continue
     pointed = IN_RE.match(value)
     if pointed:
-        if not pointed.group(1).strip(POINTER_STRIP):
+        pointer = pointed.group(1).strip(POINTER_STRIP)
+        if not pointer:
             findings.append((line, "NO_POINTER", entry["id"],
                              "'in v0.11.1' must name its evidence"))
+        elif pointer.rstrip(".").lower() in POINTER_STOPLIST:
+            findings.append((line, "VACUOUS_POINTER", entry["id"],
+                             f"'{pointer}' is a placeholder, not evidence; name a commit, "
+                             "phase, requirement or test"))
         continue
     outed = OUT_RE.match(value)
     if outed:
-        reason = OUT_REASON_RE.match(outed.group(1).lstrip("*` \t"))
-        if not reason or not reason.group(1).strip():
+        scanned = scan_out_reason(outed.group(1).lstrip("*` \t"))
+        if scanned is None or scanned[1].strip():
             findings.append((line, "BAD_OUT", entry["id"],
-                             "'out' needs a non-blank reason in parentheses: out (<reason>)"))
+                             "'out' needs a balanced reason in parentheses with nothing "
+                             "after it: out (<reason>)"))
+        elif not scanned[0].strip(REASON_STRIP):
+            findings.append((line, "VACUOUS_OUT", entry["id"],
+                             "'out' needs a non-blank reason; the parentheses are empty"))
         continue
     duplicate = DUP_RE.match(value)
     if duplicate:
@@ -231,9 +275,40 @@ for entry in entries:
                 or int(target.group(1)) not in known_ids):
             findings.append((line, "BAD_DUP_TARGET", entry["id"],
                              "'duplicate of' must name a different entry present in this log"))
+        else:
+            dup_edges[entry["num"]] = (int(target.group(1)), line, entry["id"])
         continue
     findings.append((line, "UNRECOGNISED", entry["id"],
                      "not 'in v0.11.1 — <pointer>', 'out (<reason>)' or 'duplicate of DF-nn'"))
+
+# --- Pass 4: follow 'duplicate of' edges over last dispositions. A cycle never
+# resolves to a real finding (DUPLICATE_CYCLE); a target that is itself a duplicate or still
+# open only forwards the question (DUPLICATE_CHAIN). ---
+open_nums = set(open_ids)
+for entry in entries:
+    edge = dup_edges.get(entry["num"])
+    if edge is None:
+        continue
+    target, line, entry_id = edge
+    walked = {entry["num"]}
+    cursor = target
+    cyclic = False
+    while cursor in dup_edges:
+        if cursor == entry["num"]:
+            cyclic = True
+            break
+        if cursor in walked:
+            break
+        walked.add(cursor)
+        cursor = dup_edges[cursor][0]
+    if cyclic:
+        findings.append((line, "DUPLICATE_CYCLE", entry_id,
+                         "'duplicate of' leads back to this entry; no entry carries the "
+                         "real disposition"))
+    elif target in dup_edges or target in open_nums:
+        findings.append((line, "DUPLICATE_CHAIN", entry_id,
+                         f"DF-{target} is itself a duplicate or still open; point at the "
+                         "entry that holds the real disposition"))
 
 findings.sort(key=lambda f: (f[0], f[1]))
 

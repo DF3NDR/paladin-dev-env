@@ -328,6 +328,159 @@ put src/config/setup.rs 'pub fn run() {
 }'
 assert_silent "${FX}" "a clean src/config/setup.rs passes" "STATUS: OK"
 
+# --- Rule 2: CREDENTIAL_FIELD_DERIVED_DEBUG --------------------------------
+#
+# A struct in a config or settings source file with a credential-named field
+# must not derive Debug, and the crate must hold a manual `impl Debug for` it.
+
+fresh derived-debug
+put src/config/x.rs '#[derive(Debug, Clone)]
+pub struct ApiKeyConfig {
+    pub name: String,
+    pub api_key: String,
+}'
+assert_fire "${FX}" "a credential-named field in a derived-Debug struct is red" \
+    "STATUS: FAIL" "CREDENTIAL_FIELD_DERIVED_DEBUG: src/config/x.rs:4: ApiKeyConfig.api_key"
+
+fresh derived-debug-split
+put src/config/x.rs '#[derive(Clone)]
+#[derive(serde::Serialize, std::fmt::Debug)]
+pub struct QueueConfig {
+    pub redis_password: Option<String>,
+}'
+assert_fire "${FX}" "Debug in a second or path-qualified derive is red" \
+    "CREDENTIAL_FIELD_DERIVED_DEBUG: src/config/x.rs:4: QueueConfig.redis_password"
+
+fresh derived-debug-crate
+put crates/paladin-web/src/config.rs '#[derive(Debug)]
+pub struct WebConfig {
+    pub llm_api_key: String,
+}'
+assert_fire "${FX}" "the rule covers crates/*/src/**/config*.rs" \
+    "CREDENTIAL_FIELD_DERIVED_DEBUG: crates/paladin-web/src/config.rs:3: WebConfig.llm_api_key"
+
+fresh derived-debug-settings
+put crates/paladin-llm/src/provider/settings_loader.rs '#[derive(Debug)]
+pub struct S {
+    pub secret: String,
+}'
+assert_fire "${FX}" "the rule covers crates/*/src/**/settings*.rs" \
+    "CREDENTIAL_FIELD_DERIVED_DEBUG: crates/paladin-llm/src/provider/settings_loader.rs:3: S.secret"
+
+fresh no-debug-at-all
+put src/config/x.rs 'pub struct ApiKeyConfig {
+    pub api_key: String,
+}'
+assert_fire "${FX}" "a credential-named field with no manual Debug impl in the crate is red" \
+    "CREDENTIAL_FIELD_DERIVED_DEBUG: src/config/x.rs:2: ApiKeyConfig.api_key"
+
+fresh impl-other-crate
+put crates/paladin-web/src/config.rs 'pub struct WebConfig {
+    pub minio_secret_key: String,
+}'
+put crates/paladin-llm/src/lib.rs 'impl std::fmt::Debug for WebConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'"'"'_>) -> std::fmt::Result { f.write_str("x") }
+}'
+assert_fire "${FX}" "a Debug impl in another crate does not count" \
+    "CREDENTIAL_FIELD_DERIVED_DEBUG: crates/paladin-web/src/config.rs:2: WebConfig.minio_secret_key"
+
+fresh manual-debug
+put src/config/x.rs 'pub struct ApiKeyConfig {
+    pub name: String,
+    pub api_key: String,
+}
+
+impl fmt::Debug for ApiKeyConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'"'"'_>) -> fmt::Result {
+        f.debug_struct("ApiKeyConfig").field("name", &self.name).finish_non_exhaustive()
+    }
+}'
+assert_silent "${FX}" "a manual redacting Debug impl and no derive passes" "STATUS: OK"
+
+fresh manual-debug-other-file
+put src/config/x.rs 'pub struct ApiKeyConfig {
+    pub api_key: String,
+}'
+put src/config/debug_impls.rs 'impl std::fmt::Debug for ApiKeyConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'"'"'_>) -> std::fmt::Result { f.write_str("ApiKeyConfig") }
+}'
+assert_silent "${FX}" "a manual Debug impl in another file of the same crate passes" "STATUS: OK"
+
+fresh token-budget
+put src/config/x.rs '#[derive(Debug, Clone)]
+pub struct Budget {
+    pub token_budget: u64,
+    pub max_tokens: u32,
+    pub default_context_tokens: u32,
+    pub cache_key_prefix: String,
+    pub token_counter: String,
+}'
+assert_silent "${FX}" "token_budget, max_tokens and the named exclusions with derived Debug pass" \
+    "STATUS: OK"
+
+fresh measured-exclusions
+put src/config/x.rs '#[derive(Debug, Clone)]
+pub struct AuthConfig {
+    pub api_keys: Vec<ApiKeyConfig>,
+    pub bearer_token: BearerTokenAuthConfig,
+    pub auth_token_env: Option<String>,
+}'
+assert_silent "${FX}" "the three measured exclusions (api_keys, bearer_token, auth_token_env) pass" \
+    "STATUS: OK"
+
+fresh not-a-config-file
+put src/application/x.rs '#[derive(Debug)]
+pub struct Thing {
+    pub api_key: String,
+}'
+assert_silent "${FX}" "a derived-Debug credential field outside config source files is out of scope" \
+    "STATUS: OK"
+
+fresh cfg-test-struct
+put src/config/x.rs '#[cfg(test)]
+mod tests {
+    #[derive(Debug)]
+    struct Fixture {
+        api_key: String,
+    }
+}'
+assert_silent "${FX}" "a struct inside #[cfg(test)] is ignored" "STATUS: OK"
+
+fresh neighbour-derive
+put src/config/x.rs '#[derive(Debug, Clone)]
+pub struct Plain {
+    pub name: String,
+}
+
+pub struct Secretive {
+    pub api_key: String,
+}
+
+impl std::fmt::Debug for Secretive {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'"'"'_>) -> std::fmt::Result { f.write_str("Secretive") }
+}'
+assert_silent "${FX}" "a neighbouring struct's derive is not attributed to the credential struct" \
+    "STATUS: OK"
+
+fresh generic-field-types
+put src/config/x.rs 'pub struct Keys {
+    pub by_name: std::collections::HashMap<String, Vec<String>>,
+    pub redis_password: Option<String>,
+}
+
+impl std::fmt::Debug for Keys {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'"'"'_>) -> std::fmt::Result { f.write_str("Keys") }
+}'
+assert_silent "${FX}" "generic field types with commas do not hide or invent a field" "STATUS: OK"
+
+fresh no-credential-fields
+put src/config/x.rs '#[derive(Debug)]
+pub struct Plain {
+    pub name: String,
+    pub description: String,
+}'
+assert_silent "${FX}" "a derived-Debug struct with no credential-named field passes" "STATUS: OK"
+
 # --- The real tree ----------------------------------------------------------
 
 ASSERTIONS=$((ASSERTIONS + 1))

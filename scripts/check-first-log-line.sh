@@ -39,6 +39,22 @@
 # summary function call such as settings_summary(&config), and Debug of any
 # other value (an error, an address) are not findings.
 #
+# Rule 2, CREDENTIAL_FIELD_DERIVED_DEBUG. In config source files (src/config/**/*.rs,
+# crates/*/src/**/config*.rs, crates/*/src/**/settings*.rs) a struct (outside
+# #[cfg(test)]) with a credential-named field, one matching
+# (?i)(api_?key|secret|password|token|bearer|access_key), must not list Debug in a
+# #[derive(...)] on that struct, and an `impl ... Debug for <Struct>` must exist in the
+# same crate (the root package for src/, crates/<name> otherwise). Otherwise:
+#
+#   CREDENTIAL_FIELD_DERIVED_DEBUG: <path>:<line>: <Struct>.<field>
+#
+# Named exclusions, fields that hold a count, a label or an env-var name and so no
+# credential: names ending _prefix, _budget, _counter or _tokens, max_tokens, and three
+# names measured as the only false positives on the real tree (see CRED_EXCLUDE_NAMES):
+# api_keys, bearer_token and auth_token_env.
+# Tuple structs have no field names and are not read. The manual redacting Debug
+# impls stay the primary control; this rule only makes their absence red.
+#
 # Output: line 1 is the status token (`STATUS: OK`, `STATUS: FAIL` or
 # `STATUS: PROBE_TARGET_MISSING`), then one `FAIL:` line per finding, then a
 # summary line. Output carries path, line, macro and identifier, never a value.
@@ -340,6 +356,153 @@ def check_macro(src, code, strings, name_end_open, macro, enclosing):
     return found
 
 
+CRED_FIELD_RE = re.compile(r"(?i)(api_?key|secret|password|token|bearer|access_key)")
+CRED_EXCLUDE_SUFFIXES = ("_prefix", "_budget", "_counter", "_tokens")
+# max_tokens is a count. The other three were measured as the only false positives on the
+# real tree (Phase 59 plan 59-10): api_keys is a Vec of ApiKeyConfig (whose own Debug impl
+# redacts) in AuthConfig and a map of API key NAMES to allowances in AllowanceConfig,
+# bearer_token is the nested BearerTokenAuthConfig sub-struct, and auth_token_env names
+# an environment variable and is documented as never a literal secret.
+CRED_EXCLUDE_NAMES = ("max_tokens", "api_keys", "bearer_token", "auth_token_env")
+ATTR_RE = r"#\s*\[(?:[^\[\]]|\[[^\]]*\])*\]"
+STRUCT_RE = re.compile(
+    r"((?:%s\s*)*)(?:pub(?:\s*\([^)]*\))?\s+)?struct\s+([A-Za-z_]\w*)" % ATTR_RE
+)
+DERIVE_RE = re.compile(r"\bderive\s*\(([^)]*)\)")
+DEBUG_TOKEN_RE = re.compile(r"(?:^|[,\s:])Debug\s*(?:,|$)")
+FIELD_RE = re.compile(
+    r"^(?:%s\s*)*(?:pub(?:\s*\([^)]*\))?\s+)?([A-Za-z_]\w*)\s*:(?!:)" % ATTR_RE
+)
+IMPL_DEBUG_RE = re.compile(r"\bimpl\b[^{;]*?\bDebug\s+for\s+(?:\w+::)*(\w+)")
+
+
+def credential_field(name):
+    if not CRED_FIELD_RE.search(name):
+        return False
+    if name in CRED_EXCLUDE_NAMES or name.endswith(CRED_EXCLUDE_SUFFIXES):
+        return False
+    return True
+
+
+def config_source_files():
+    """Relative paths in rule 2 scope, sorted."""
+    found = set()
+    for path in glob.glob(os.path.join(ROOT, "src", "config", "**", "*.rs"), recursive=True):
+        found.add(path)
+    for pat in ("config*.rs", "settings*.rs"):
+        for path in glob.glob(
+            os.path.join(ROOT, "crates", "*", "src", "**", pat), recursive=True
+        ):
+            found.add(path)
+    return sorted(
+        os.path.relpath(p, ROOT).replace(os.sep, "/") for p in found if os.path.isfile(p)
+    )
+
+
+_CRATE_IMPLS = {}
+
+
+def crate_dir(rel):
+    parts = rel.split("/")
+    if len(parts) > 2 and parts[0] == "crates":
+        return "/".join(parts[:2])
+    return ""  # the root package
+
+
+def manual_debug_names(crate):
+    """Struct names with a manual `impl Debug for` anywhere in the crate."""
+    if crate in _CRATE_IMPLS:
+        return _CRATE_IMPLS[crate]
+    base = os.path.join(ROOT, crate, "src") if crate else os.path.join(ROOT, "src")
+    names = set()
+    for path in glob.glob(os.path.join(base, "**", "*.rs"), recursive=True):
+        if not os.path.isfile(path):
+            continue
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            code, _ = lex(fh.read())
+        names.update(m.group(1) for m in IMPL_DEBUG_RE.finditer(code))
+    _CRATE_IMPLS[crate] = names
+    return names
+
+
+def derives_debug(attrs):
+    for d in DERIVE_RE.finditer(attrs):
+        if DEBUG_TOKEN_RE.search(d.group(1)):
+            return True
+    return False
+
+
+def struct_fields(code, body_start, body_end):
+    """Yield (name, offset) for each named field of a brace struct body."""
+    depth = 0
+    seg_start = body_start
+    k = body_start
+    segs = []
+    while k < body_end:
+        ch = code[k]
+        if ch in "([{<":
+            depth += 1
+        elif ch == ">" and k > 0 and code[k - 1] == "-":
+            pass  # the arrow of a fn type, not a closing angle bracket
+        elif ch in ")]}>":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            segs.append((seg_start, k))
+            seg_start = k + 1
+        k += 1
+    if code[seg_start:body_end].strip():
+        segs.append((seg_start, body_end))
+    for a, b in segs:
+        text = code[a:b]
+        m = FIELD_RE.match(text.lstrip())
+        if m:
+            lead = len(text) - len(text.lstrip())
+            yield m.group(1), a + lead + text.lstrip().index(m.group(1), 0)
+
+
+def probe_config_file(rel):
+    path = os.path.join(ROOT, rel)
+    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+        src = fh.read()
+    code, _ = lex(src)
+    if INNER_CFG_TEST_RE.match(code):
+        return []
+    skip = test_spans(code)
+    manual = None
+    findings = []
+    for m in STRUCT_RE.finditer(code):
+        if any(a <= m.start() < b for a, b in skip):
+            continue
+        attrs, name = m.group(1), m.group(2)
+        k = m.end()
+        n = len(code)
+        # skip generics and a where clause up to the body
+        depth = 0
+        while k < n:
+            ch = code[k]
+            if ch == "<":
+                depth += 1
+            elif ch == ">" and code[k - 1] != "-":
+                depth -= 1
+            elif ch in "{;(" and depth == 0:
+                break
+            k += 1
+        if k >= n or code[k] != "{":
+            continue  # unit or tuple struct: no field names
+        end = match_close(code, k)
+        if end < 0:
+            continue
+        for fname, off in struct_fields(code, k + 1, end):
+            if not credential_field(fname):
+                continue
+            if manual is None:
+                manual = manual_debug_names(crate_dir(rel))
+            if derives_debug(attrs) or name not in manual:
+                line = src.count("\n", 0, off) + 1
+                findings.append((rel, line, name, fname))
+    return findings
+
+
 def probe_file(rel):
     path = os.path.join(ROOT, rel)
     with open(path, "r", encoding="utf-8", errors="replace") as fh:
@@ -390,9 +553,14 @@ def main():
     for rel in targets:
         findings.extend(probe_file(rel))
 
+    config_files = config_source_files()
+    cred_findings = []
+    for rel in config_files:
+        cred_findings.extend(probe_config_file(rel))
+
     if missing:
         status = "PROBE_TARGET_MISSING"
-    elif findings:
+    elif findings or cred_findings:
         status = "FAIL"
     else:
         status = "OK"
@@ -401,16 +569,20 @@ def main():
         print("FAIL: PROBE_TARGET_MISSING: " + m)
     for rel, line, macro, ident in findings:
         print("FAIL: CONFIG_IN_LOG: %s:%d: %s renders %s with Debug" % (rel, line, macro, ident))
-    files = len({f[0] for f in findings})
+    for rel, line, struct, field in cred_findings:
+        print("FAIL: CREDENTIAL_FIELD_DERIVED_DEBUG: %s:%d: %s.%s" % (rel, line, struct, field))
+    files = len({f[0] for f in findings} | {f[0] for f in cred_findings})
     if status == "OK":
         print(
-            "OK: %d file(s) probed, 0 startup log line(s) rendering configuration"
-            % len(targets)
+            "OK: %d startup file(s) and %d config source file(s) probed, "
+            "0 config-rendering log line(s), 0 credential field(s) in derived-Debug types"
+            % (len(targets), len(config_files))
         )
         return 0
     print(
-        "FAIL: %d startup log line(s) rendering configuration in %d file(s); %d probe target(s) missing"
-        % (len(findings), files, len(missing))
+        "FAIL: %d config-rendering log line(s), %d credential field(s) in a type without "
+        "a manual Debug impl, in %d file(s); %d probe target(s) missing"
+        % (len(findings), len(cred_findings), files, len(missing))
     )
     return 2 if missing else 1
 

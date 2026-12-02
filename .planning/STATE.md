@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 59
 current_phase_name: owner-decisions-gate-repair
 status: executing
-stopped_at: Completed 59-06-PLAN.md
-last_updated: "2026-12-02T18:32:35.517Z"
+stopped_at: Completed 59-07-PLAN.md
+last_updated: "2026-12-02T18:52:36.586Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 59 execution started
 progress:
   total_phases: 1
   completed_phases: 0
   total_plans: 12
-  completed_plans: 6
+  completed_plans: 7
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 59 (owner-decisions-gate-repair) — EXECUTING
-Plan: 7 of 12
+Plan: 8 of 12
 Status: Ready to execute
 Last activity: 2026-12-02 — Phase 59 execution started
 
-Progress: [█████░░░░░] 50% (0 of 13 phases)
+Progress: [██████░░░░] 58% (0 of 13 phases)
 
 ## Performance Metrics
 
@@ -454,6 +454,7 @@ Progress: [█████░░░░░] 50% (0 of 13 phases)
 | Phase 59 P04 | 25min | 2 tasks | 2 files |
 | Phase 59 P05 | 20min | 2 tasks | 5 files |
 | Phase 59 P06 | 35min | 2 tasks | 2 files |
+| Phase 59 P07 | 15min | 2 tasks | 3 files |
 
 ## Accumulated Context
 
@@ -525,6 +526,7 @@ kept here:
 - [Phase 59]: 59-04: strict findings-log heading form; vacuous dispositions (empty out, stop-list pointer, duplicate cycle/chain) are named failures
 - [Phase 59]: 59-05: fitted-file read uses cat && printf x so a failed read is not masked by the trailing printf; compose_release_body names its own write failure
 - [Phase 59]: 59-06: MSRV literals are equality classes for claims (phrases, manifests, ci.yml msrv job) and a major.minor floor class for build toolchains (Dockerfiles, rust-toolchain.toml)
+- [Phase 59]: 59-07: semver baseline has one source (SEMVER_BASELINE_VERSION in check-semver.sh, read by its test via CHECK_SEMVER_LIB_ONLY); version-free `Semver Checks` job added beside the old-named job, ruleset JSON untouched until the maintainer swap (59-11)
 
 ### Pending Todos
 
@@ -1035,8 +1037,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-02T18:32:35.500Z
-Stopped at: Completed 59-06-PLAN.md
+Last session: 2026-12-02T18:52:36.570Z
+Stopped at: Completed 59-07-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

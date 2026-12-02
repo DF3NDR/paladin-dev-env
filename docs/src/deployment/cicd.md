@@ -58,7 +58,7 @@ blocking a merge into `main`.
 | `lint` | Code Quality | `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `cargo doc` warnings | Required |
 | `actionlint` | Workflow Lint | Lints every `.github/workflows/*.yml` file with `actionlint` | Required |
 | `security-audit` | Security Audit | `cargo audit` against the RustSec advisory database, exceptions from `.cargo/audit.toml` | Required |
-| `cargo-deny` | License & Dependency Policy | `cargo deny check` plus the repository's own policy scripts (changelogs, crate names, advisory register, workflow-suppression and workflow-trigger guards, CodeQL dismissal register, semver allowlist / MIGRATION.md §11.2 set-equality and the MIGRATION.md placeholder-marker check, shell-guard regression tests) | Required |
+| `cargo-deny` | License & Dependency Policy | `cargo deny check` plus the repository's own policy scripts (changelogs, crate names, advisory register, workflow-suppression and workflow-trigger guards, CodeQL dismissal register, semver allowlist / MIGRATION.md §12.2 set-equality and the MIGRATION.md placeholder-marker check, shell-guard regression tests) | Required |
 | `osv-scanner` | OSV Scanner | Google OSV database scan of `Cargo.lock`; SARIF uploaded for PR annotation | Required |
 | `api-surface` | API Surface Tracking | `cargo public-api` diff against `.project/current-exports.txt`, plus deprecation-warning checks | Required |
 | `msrv` | MSRV (Rust 1.88) | `cargo check --workspace --all-features --all-targets` at the pinned MSRV | Advisory |

@@ -94,7 +94,8 @@ ALLOWLIST_PAIRS="${SCRATCH}/allowlist-pairs.txt"
 # (a heading that exists only inside a code fence is not a heading) and the run
 # fails with a named error when: either is absent (HEADING_MISSING), either
 # appears more than once (HEADING_DUPLICATE), or the terminator does not come
-# after the opener (HEADING_ORDER). Heading matching is a literal prefix test
+# after the opener (HEADING_ORDER); then the window must hold the exact table
+# header row once (REGISTER_TABLE_MISSING). Heading matching is a literal prefix test
 # (awk index), not a regex, so the constant never needs escaping.
 #
 # Data rows are selected by a leading pipe
@@ -139,14 +140,31 @@ if [ "${TERM_LINE}" -le "${OPEN_LINE}" ]; then
     exit 1
 fi
 
+REGISTER_WINDOW="${SCRATCH}/register-window.txt"
 awk -v open="${OPEN_HEADING}" -v term="${TERM_HEADING}" '
     /^[ \t]*```/ { fence = !fence; next }
     fence { next }
     index($0, term) == 1 { flag = 0 }
     index($0, open) == 1 { flag = 1; next }
     flag
-' "${MIGRATION_FILE}" \
-    | { grep -E '^\| `' || test $? -eq 1; } \
+' "${MIGRATION_FILE}" > "${REGISTER_WINDOW}"
+
+# The window must carry the exact register table header row exactly once
+# (GATE-02): a window with the right headings but no table has nothing for the
+# data-row filter to read and would compare two empty sets. Trailing blanks and
+# a CR are ignored so a CRLF checkout does not read as a missing header.
+REGISTER_HEADER='| Crate | Type / Trait | Change | Mitigation | Deliberate-breaking? | Req |'
+HEADER_COUNT="$(awk -v hdr="${REGISTER_HEADER}" '
+    { line = $0; sub(/[ \t\r]+$/, "", line) }
+    line == hdr { n++ }
+    END { print n + 0 }
+' "${REGISTER_WINDOW}")"
+if [ "${HEADER_COUNT}" -ne 1 ]; then
+    echo "ERROR: REGISTER_TABLE_MISSING: the '${OPEN_HEADING}' register window holds ${HEADER_COUNT} copies of the table header row '${REGISTER_HEADER}' (exactly one is required) in ${MIGRATION_FILE}" >&2
+    exit 1
+fi
+
+{ grep -E '^\| `' "${REGISTER_WINDOW}" || test $? -eq 1; } \
     | awk -F'|' '{
         crate=$2; gsub(/^[ \t`]+|[ \t`]+$/, "", crate);
         type=$3; ident="";

@@ -48,6 +48,10 @@ trap cleanup EXIT
 FAILED=0
 ASSERTIONS=0
 
+# The exact 12.2 table header row the guard requires inside the window
+# (REGISTER_TABLE_MISSING when it is absent). Every fixture register writes it.
+REGISTER_HEADER='| Crate | Type / Trait | Change | Mitigation | Deliberate-breaking? | Req |'
+
 # snapshot_real_tree -> prints a fingerprint of the two real register files:
 # their `git status --porcelain` line(s) plus a checksum of each. Taken BEFORE
 # any case runs and again at the end; the two must be identical, which proves
@@ -71,7 +75,7 @@ write_migration() {
     {
         echo "## 12.2 Rust API changes (compile-affecting; the X-10 register)"
         echo ""
-        echo "| Crate | Type | Change | Mitigation | Deliberate breaking? | Req |"
+        echo "${REGISTER_HEADER}"
         echo "| --- | --- | --- | --- | --- | --- |"
         printf '%s\n' "${body}"
         echo ""
@@ -92,7 +96,7 @@ write_migration_three_parts() {
         echo ""
         echo "## 12.2 Rust API changes (compile-affecting; the X-10 register)"
         echo ""
-        echo "| Crate | Type | Change | Mitigation | Deliberate breaking? | Req |"
+        echo "${REGISTER_HEADER}"
         echo "| --- | --- | --- | --- | --- | --- |"
         printf '%s\n' "${body11}"
         echo ""
@@ -104,7 +108,7 @@ write_migration_three_parts() {
         echo ""
         echo "## 11.2 Rust API changes (compile-affecting; the X-10 register)"
         echo ""
-        echo "| Crate | Type | Change | Mitigation | Deliberate breaking? | Req |"
+        echo "${REGISTER_HEADER}"
         echo "| --- | --- | --- | --- | --- | --- |"
         printf '%s\n' "${body10}"
         echo ""
@@ -112,7 +116,7 @@ write_migration_three_parts() {
         echo ""
         echo "## 10.2 Rust API changes (compile-affecting; the X-10 register)"
         echo ""
-        echo "| Crate | Type | Change | Mitigation | Deliberate breaking? | Req |"
+        echo "${REGISTER_HEADER}"
         echo "| --- | --- | --- | --- | --- | --- |"
         printf '%s\n' "${body9}"
         echo ""
@@ -366,11 +370,14 @@ f_allow="${SCRATCH}/case12c-allowlist.toml"
 {
     echo "## 12.1 Behavioral changes (user-visible without code changes)"
     echo ""
-    echo "| Crate | Type | Change | Mitigation | Deliberate breaking? | Req |"
+    echo "${REGISTER_HEADER}"
     echo "| --- | --- | --- | --- | --- | --- |"
     migration_row paladin-fixture Widget Y
     echo ""
     echo "## 12.2 Rust API changes (compile-affecting; the X-10 register)"
+    echo ""
+    echo "${REGISTER_HEADER}"
+    echo "| --- | --- | --- | --- | --- | --- |"
     echo ""
     echo "## 12.3 Toolchain & dependencies"
 } > "${f_mig}"
@@ -439,6 +446,108 @@ sed -i 's/^## 12\.2 /## 12.2b /' "${f_mig}"
 write_allowlist "${f_allow}" ""
 assert_fire "${f_mig}" "${f_allow}" "a renamed ## 12.2 heading is a named failure, not a silent empty-set pass"
 assert_token "HEADING_MISSING" "the renamed-heading failure names HEADING_MISSING"
+
+# --- 13b. GATE-02: the `## 12.2 ` opener missing entirely (the section was
+#          deleted, not renamed) -> named HEADING_MISSING. -----------------------
+f_mig="${SCRATCH}/case13b-migration.md"
+f_allow="${SCRATCH}/case13b-allowlist.toml"
+write_migration "${f_mig}" "$(migration_row paladin-fixture Widget Y)"
+sed -i '/^## 12\.2 /d' "${f_mig}"
+write_allowlist "${f_allow}" ""
+assert_fire "${f_mig}" "${f_allow}" "a register with no ## 12.2 opener at all"
+assert_token "HEADING_MISSING" "the missing-opener failure names HEADING_MISSING"
+
+# --- 13c. The opener duplicated (a second `## 12.2 ` after the first) ->
+#          named HEADING_DUPLICATE; the guard will not guess which is real. -------
+f_mig="${SCRATCH}/case13c-migration.md"
+f_allow="${SCRATCH}/case13c-allowlist.toml"
+write_migration "${f_mig}" ""
+{
+    echo ""
+    echo "## 12.2 Rust API changes (a stray second copy)"
+    echo ""
+    echo "${REGISTER_HEADER}"
+} >> "${f_mig}"
+write_allowlist "${f_allow}" ""
+assert_fire "${f_mig}" "${f_allow}" "a duplicated ## 12.2 opener"
+assert_token "HEADING_DUPLICATE" "the duplicated-opener failure names HEADING_DUPLICATE"
+
+# --- 13d. The `## 12.3 ` terminator missing (the opener is intact) -> named
+#          HEADING_MISSING (the window would otherwise have no end). -------------
+f_mig="${SCRATCH}/case13d-migration.md"
+f_allow="${SCRATCH}/case13d-allowlist.toml"
+write_migration "${f_mig}" ""
+sed -i '/^## 12\.3 /d' "${f_mig}"
+write_allowlist "${f_allow}" ""
+assert_fire "${f_mig}" "${f_allow}" "a register with no ## 12.3 terminator"
+assert_token "HEADING_MISSING" "the missing-terminator failure names HEADING_MISSING"
+
+# --- 13e. The terminator placed BEFORE the opener -> named HEADING_ORDER. -------
+f_mig="${SCRATCH}/case13e-migration.md"
+f_allow="${SCRATCH}/case13e-allowlist.toml"
+{
+    echo "## 12.3 Toolchain & dependencies"
+    echo ""
+    echo "## 12.2 Rust API changes (compile-affecting; the X-10 register)"
+    echo ""
+    echo "${REGISTER_HEADER}"
+    echo "| --- | --- | --- | --- | --- | --- |"
+    migration_row paladin-fixture Widget Y
+} > "${f_mig}"
+write_allowlist "${f_allow}" ""
+assert_fire "${f_mig}" "${f_allow}" "a ## 12.3 terminator placed before the ## 12.2 opener"
+assert_token "HEADING_ORDER" "the misordered-heading failure names HEADING_ORDER"
+
+# --- 13f. The opener present ONLY inside a triple-backtick fence (a quoted
+#          example, not a heading) -> named HEADING_MISSING. ---------------------
+f_mig="${SCRATCH}/case13f-migration.md"
+f_allow="${SCRATCH}/case13f-allowlist.toml"
+{
+    echo '```markdown'
+    echo "## 12.2 Rust API changes (compile-affecting; the X-10 register)"
+    echo ""
+    echo "${REGISTER_HEADER}"
+    echo "| --- | --- | --- | --- | --- | --- |"
+    migration_row paladin-fixture Widget Y
+    echo '```'
+    echo ""
+    echo "## 12.3 Toolchain & dependencies"
+} > "${f_mig}"
+write_allowlist "${f_allow}" ""
+assert_fire "${f_mig}" "${f_allow}" "a ## 12.2 opener that exists only inside a code fence"
+assert_token "HEADING_MISSING" "the fence-only-opener failure names HEADING_MISSING"
+
+# --- 13g. The 12.2 table header row deleted from an otherwise valid register
+#          -> named REGISTER_TABLE_MISSING. ---------------------------------------
+f_mig="${SCRATCH}/case13g-migration.md"
+f_allow="${SCRATCH}/case13g-allowlist.toml"
+write_migration "${f_mig}" "$(migration_row paladin-fixture Widget Y)"
+grep -vxF "${REGISTER_HEADER}" "${f_mig}" > "${f_mig}.tmp" && mv "${f_mig}.tmp" "${f_mig}"
+write_allowlist "${f_allow}" ""
+assert_fire "${f_mig}" "${f_allow}" "a ## 12.2 register whose table header row was deleted"
+assert_token "REGISTER_TABLE_MISSING" "the missing-header failure names REGISTER_TABLE_MISSING"
+
+# --- 13h. GATE-01 idempotency: the guard run twice on the same fixture gives
+#          the same exit status and the same output (it leaves no state that a
+#          second run could read; the closing snapshot proves no tracked file
+#          changed). ----------------------------------------------------------------
+f_mig="${SCRATCH}/case13h-migration.md"
+f_allow="${SCRATCH}/case13h-allowlist.toml"
+write_migration "${f_mig}" "$(migration_row paladin-fixture Widget Y)"
+write_allowlist "${f_allow}" "$(allowlist_entry paladin-fixture Widget)"
+ASSERTIONS=$((ASSERTIONS + 1))
+run_guard "${f_mig}" "${f_allow}"
+first_status="${LAST_STATUS}"
+first_output="${LAST_OUTPUT}"
+run_guard "${f_mig}" "${f_allow}"
+if [ "${first_status}" -eq 0 ] && [ "${first_status}" -eq "${LAST_STATUS}" ] && [ "${first_output}" = "${LAST_OUTPUT}" ]; then
+    echo "PASS (idempotent): two runs on the same tree give the same exit status and the same output"
+else
+    echo "FAIL: two runs differ or the first was not clean (statuses ${first_status} / ${LAST_STATUS}):"
+    echo "${first_output}" | sed 's/^/  1| /'
+    echo "${LAST_OUTPUT}" | sed 's/^/  2| /'
+    FAILED=$((FAILED + 1))
+fi
 
 # --- 11. The REAL tree -> exit 0 with ZERO pairs on both sides (live evidence:
 #         the §12.2 register and the allowlist are both empty, and no

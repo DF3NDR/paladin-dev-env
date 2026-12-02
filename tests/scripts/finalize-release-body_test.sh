@@ -1364,6 +1364,7 @@ assert_probe_fails "case30b: an unwritable recomposed body fails with a named er
 # Case 30c: compose_release_body itself returns non-zero and names the path.
 mkdir -p "${SCRATCH}/case30c"
 (
+    # shellcheck source=scripts/finalize-release-body.sh
     FINALIZE_RELEASE_BODY_LIB_ONLY=1 source "${GUARD}"
     if ! compose_release_body "${CURATED1}" abc123 "ghcr.io/df3ndr/paladin-dev-env:1.2.3" 450 "" "" "" \
         "${SCRATCH}/case30c/no-such-dir/body.md"; then

@@ -63,6 +63,21 @@ mk_secret() {
 
 mk_secret KEY_AWS "AKIA" "ABCDEFGHIJKLMNOP"
 mk_secret KEY_AWS2 "AKIA" "QRSTUVWXYZ234567"
+mk_secret KEY_OAI "sk-proj-" "abcdefghijklmnopqrstuvwx"
+mk_secret KEY_ANT "sk-ant-" "api03-abcdefghijklmnop"
+mk_secret KEY_SK "sk-" "abcdefghijklmnopqrstuvwxyz012345"
+mk_secret KEY_GHP "ghp_" "abcdefghijklmnopqrstuvwxyz0123456789"
+mk_secret KEY_GHO "gho_" "abcdefghijklmnopqrstuvwxyz0123456789"
+mk_secret KEY_GHU "ghu_" "abcdefghijklmnopqrstuvwxyz0123456789"
+mk_secret KEY_GHS "ghs_" "abcdefghijklmnopqrstuvwxyz0123456789"
+mk_secret KEY_GHR "ghr_" "abcdefghijklmnopqrstuvwxyz0123456789"
+mk_secret KEY_GHPAT "github_pat_" "11ABCDEFG0abcdefghijkl_xyz"
+mk_secret KEY_SLACK "xoxb" "-1234567890-abcdefghij"
+mk_secret KEY_GOOGLE "AIza" "SyDabcdefghijklmnopqrstuvwxyz012345"
+mk_secret KEY_PEM "-----BEGIN " "RSA PRIVATE KEY-----"
+mk_secret KEY_PEM_PLAIN "-----BEGIN " "PRIVATE KEY-----"
+mk_secret KEY_ZAI "0123456789abcdef0123456789abcdef." "abcdefghijklmnop"
+mk_secret KEY_JWT "eyJhbGciOiJIUzI1NiJ9.eyJzdWI" "iOiJ0ZXN0In0.c2lnbmF0dXJl"
 
 # fresh NAME -> a new git repository SCRATCH/NAME, $FX set to it, and an empty
 # allowlist SCRATCH/NAME.allow in $AL.
@@ -208,6 +223,74 @@ assert_fire "${FX}" "${FX}/scripts/check-key-shapes.allowlist" \
     "a literal in the allowlist file's own comment is not exempt" \
     "scripts/check-key-shapes.allowlist:1: aws-access-key-id"
 
+# One planted case per shape, each red with the shape name in the output. The
+# global leak check in run_guard proves none prints a complete value.
+# plant_case DIR SHAPE PREFIX VALUE -> plants VALUE and expects the shape name
+# and the 6-character prefix, and that the output stops at the prefix.
+plant_case() {
+    fresh "shape-$1"
+    put "src/$1.txt" "token = $4"
+    assert_fire "${FX}" "${AL}" "a planted ${1} value is red as ${2}" \
+        "KEY_SHAPE" "src/$1.txt:${PLANT_LINE}: $2 ($3...)"
+}
+plant_case aws aws-access-key-id AKIAAB "${KEY_AWS}"
+plant_case openai openai-project-key sk-pro "${KEY_OAI}"
+plant_case anthropic anthropic-key sk-ant "${KEY_ANT}"
+plant_case generic-sk generic-sk-key sk-abc "${KEY_SK}"
+plant_case ghp github-token ghp_ab "${KEY_GHP}"
+plant_case gho github-token gho_ab "${KEY_GHO}"
+plant_case ghu github-token ghu_ab "${KEY_GHU}"
+plant_case ghs github-token ghs_ab "${KEY_GHS}"
+plant_case ghr github-token ghr_ab "${KEY_GHR}"
+plant_case github-pat github-token github "${KEY_GHPAT}"
+plant_case slack slack-token xoxb-1 "${KEY_SLACK}"
+plant_case google google-api-key AIzaSy "${KEY_GOOGLE}"
+plant_case pem pem-private-key "-----B" "${KEY_PEM}"
+plant_case pem-plain pem-private-key "-----B" "${KEY_PEM_PLAIN}"
+plant_case zai zai-key 012345 "${KEY_ZAI}"
+plant_case jwt jwt-token eyJhbG "${KEY_JWT}"
+
+# Allowlist syntax failures are named, each by line number and never by value.
+fresh allow-malformed
+put src/a.txt "clean"
+allow "src/a.txt|only-two-fields"
+assert_fire "${FX}" "${AL}" "an allowlist line without two separators is ALLOW_MALFORMED" \
+    "ALLOW_MALFORMED" "allow-malformed.allow:1:"
+
+fresh allow-malformed-empty-literal
+put src/a.txt "clean"
+allow "src/a.txt||a reason but no literal"
+assert_fire "${FX}" "${AL}" "an allowlist entry with an empty literal is ALLOW_MALFORMED" \
+    "ALLOW_MALFORMED"
+
+fresh allow-no-reason
+put src/a.txt "k = ${KEY_AWS}"
+allow "src/a.txt|${KEY_AWS}|"
+assert_fire "${FX}" "${AL}" "an allowlist entry with an empty reason is ALLOW_NO_REASON" \
+    "ALLOW_NO_REASON" "(AKIAAB..."
+
+fresh allow-blank-reason
+put src/a.txt "k = ${KEY_AWS}"
+allow "src/a.txt|${KEY_AWS}|   "
+assert_fire "${FX}" "${AL}" "an allowlist entry with a blank reason is ALLOW_NO_REASON" \
+    "ALLOW_NO_REASON"
+
+# A crafted tracked filename is data, never code (T-59-26): the name carries
+# shell metacharacters and a command substitution that would create a marker
+# file if anything ever evaluated it.
+fresh hostile-name
+HOSTILE="a b;\$(touch ${SCRATCH}/INJECTED).txt"
+put "src/${HOSTILE}" "k = ${KEY_AWS}"
+assert_fire "${FX}" "${AL}" "a tracked filename with shell metacharacters is scanned as data" \
+    "KEY_SHAPE" "aws-access-key-id"
+ASSERTIONS=$((ASSERTIONS + 1))
+if [ -e "${SCRATCH}/INJECTED" ]; then
+    echo "FAIL: a crafted filename executed a command"
+    FAILED=$((FAILED + 1))
+else
+    echo "PASS (no injection): the crafted filename was never evaluated"
+fi
+
 # Zero tracked files is a named failure, never a pass.
 fresh empty-repo
 assert_fire "${FX}" "${AL}" "a repository with zero tracked files is NO_TRACKED_FILES" \
@@ -240,6 +323,26 @@ fresh clean-tree
 put README.md "nothing to see"
 put src/a.txt "AKIA is only a prefix, AKIAshort is too short"
 assert_silent "${FX}" "${AL}" "a tree with no key shape passes" "STATUS: OK" "0 credential key shape"
+
+fresh skip-cargo-lock
+put README.md "nothing to see"
+put Cargo.lock "token = ${KEY_AWS}"
+assert_silent "${FX}" "${AL}" "Cargo.lock is not scanned" "STATUS: OK"
+
+# A tracked file that is not UTF-8 is skipped, never a crash, even when it
+# holds a key shape; the files around it are still scanned.
+fresh non-utf8
+put README.md "nothing to see"
+printf 'binary \377\376 blob %s \377\n' "${KEY_AWS}" >"${FX}/blob.bin"
+git -C "${FX}" add -- blob.bin
+assert_silent "${FX}" "${AL}" "a non-UTF-8 tracked file holding a shape is skipped without a crash" \
+    "STATUS: OK" "1 file(s) scanned"
+
+# Near misses that are not credentials must stay quiet.
+fresh near-misses
+put README.md "sk-learn, task-runner, sk-short, ghp_tooshort, xoxb-short, AIza-short, eyJ.eyJ"
+put src/a.txt "-----BEGIN CERTIFICATE-----"
+assert_silent "${FX}" "${AL}" "near-miss text that is not a credential shape passes" "STATUS: OK"
 
 # --- The real tree ----------------------------------------------------------
 

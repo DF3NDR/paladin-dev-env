@@ -15,8 +15,10 @@
 # nothing here uses `eval`, so a crafted tracked filename cannot inject a
 # command.
 #
-# Shapes (named classes, defined once in the SHAPES table below): see the
-# table. A match is reported as
+# Shapes (named classes, defined once in the SHAPES table below): AWS access
+# key id, OpenAI project key, Anthropic key, generic sk- key, GitHub token,
+# Slack token, Google API key, PEM private-key header, z.ai-style key and JWT.
+# A match is reported as
 #
 #   FAIL: KEY_SHAPE: <path>:<line>: <shape-name> (<first 6 chars>...)
 #
@@ -87,9 +89,66 @@ sys.stdout.reconfigure(encoding="utf-8")
 # is never followed by one more of the same class (the lookarounds), so a
 # longer token is one hit rather than a prefix hit.
 SHAPES = [
+    # AWS access key id: AKIA plus exactly 16 uppercase alphanumerics.
     (
         "aws-access-key-id",
         re.compile(r"(?<![A-Za-z0-9])AKIA[0-9A-Z]{16}(?![A-Za-z0-9])"),
+    ),
+    # OpenAI project key: sk-proj- plus 20 or more key characters.
+    (
+        "openai-project-key",
+        re.compile(r"(?<![A-Za-z0-9])sk-proj-[A-Za-z0-9_-]{20,}"),
+    ),
+    # Anthropic key: sk-ant- plus 16 or more of [A-Za-z0-9_-].
+    (
+        "anthropic-key",
+        re.compile(r"(?<![A-Za-z0-9])sk-ant-[A-Za-z0-9_-]{16,}"),
+    ),
+    # Generic sk- key: sk- plus 32 or more alphanumerics (a dash ends it, so
+    # the two classes above are never double-counted as this one).
+    (
+        "generic-sk-key",
+        re.compile(r"(?<![A-Za-z0-9])sk-[A-Za-z0-9]{32,}"),
+    ),
+    # GitHub tokens: ghp_ gho_ ghu_ ghs_ ghr_ plus 36 alphanumerics, and the
+    # fine-grained github_pat_ plus 22 or more.
+    (
+        "github-token",
+        re.compile(
+            r"(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]{36}(?![A-Za-z0-9])"
+            r"|github_pat_[A-Za-z0-9_]{22,})"
+        ),
+    ),
+    # Slack tokens: xox{b,a,p,r,s}- plus 10 or more token characters.
+    (
+        "slack-token",
+        re.compile(r"(?<![A-Za-z0-9])xox[baprs]-[A-Za-z0-9-]{10,}"),
+    ),
+    # Google API key: AIza plus exactly 35 of [0-9A-Za-z_-].
+    (
+        "google-api-key",
+        re.compile(r"(?<![A-Za-z0-9])AIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])"),
+    ),
+    # PEM private-key armour header, with or without algorithm words (RSA, EC,
+    # OPENSSH, ENCRYPTED, ...). A certificate header is not a private key.
+    (
+        "pem-private-key",
+        re.compile(r"-{5}BEGIN (?:[A-Z]+ )*PRIVATE KEY-{5}"),
+    ),
+    # z.ai-style key: 32 hex characters, a dot, 16 alphanumerics.
+    (
+        "zai-key",
+        re.compile(
+            r"(?<![A-Za-z0-9])[0-9a-f]{32}\.[A-Za-z0-9]{16}(?![A-Za-z0-9])"
+        ),
+    ),
+    # JWT: three base64url segments, the first two starting eyJ (a base64url
+    # encoded JSON object opening brace and quote).
+    (
+        "jwt-token",
+        re.compile(
+            r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"
+        ),
     ),
 ]
 

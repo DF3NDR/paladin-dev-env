@@ -53,16 +53,17 @@ make_tree() {
     local d="$1"
     mkdir -p "${d}/crates/paladin-core" "${d}/crates/paladin-llm" "${d}/crates/paladin-web" \
         "${d}/docs/src/api-reference" "${d}/docs/src/user-guides" "${d}/k8s/server"
-    printf '[package]\nname = "paladin-ai"\nversion = "1.2.3"\n' >"${d}/Cargo.toml"
+    printf '[package]\nname = "paladin-ai"\nversion = "1.2.3"\n\n[workspace.package]\nrust-version = "1.88"\n' \
+        >"${d}/Cargo.toml"
     printf '[package]\nname = "paladin-ai-core"\nversion.workspace = true\n' \
         >"${d}/crates/paladin-core/Cargo.toml"
     printf '[package]\nname = "paladin-llm"\nversion.workspace = true\n' \
         >"${d}/crates/paladin-llm/Cargo.toml"
-    printf '# paladin-ai\n\n```toml\npaladin-ai = "1.2.3"\n```\n\nCurrent version: **1.2.3**.\n' \
+    printf '# paladin-ai\n\n[![MSRV](https://img.shields.io/badge/rust-1.88%%2B-orange.svg)](https://www.rust-lang.org)\n\n```toml\npaladin-ai = "1.2.3"\n```\n\nCurrent version: **1.2.3**.\n' \
         >"${d}/README.md"
     printf '# paladin-llm\n\n```toml\npaladin-llm = "1.2.3"\n```\n' \
         >"${d}/crates/paladin-llm/README.md"
-    printf '# Guide\n\n```toml\npaladin-llm = { version = "1.2.3" }\n```\n' \
+    printf '# Guide\n\n- Rust 1.88 or later\n\n```toml\npaladin-llm = { version = "1.2.3" }\n```\n' \
         >"${d}/docs/src/guide.md"
     printf '# Migration guide\n\n```toml\npaladin-ai = "0.4"\n```\n' \
         >"${d}/docs/src/api-reference/migration-guide.md"
@@ -289,6 +290,49 @@ printf '[package]\nname = "paladin-ai"\n' >"${FX}/Cargo.toml"
 assert_fire "${FX}" "a root Cargo.toml with no [package].version gives NO_VERSION" \
     "NO_VERSION"
 
+# --- MSRV literal classes (Phase 59, GATE-09) ---------------------------------
+# The fixture's workspace.package.rust-version is "1.88"; its README badge and
+# docs phrase state the same value. Each case below disagrees in one place.
+
+fresh msrv-stale-badge
+replace_in README.md 'rust-1.88%2B' 'rust-1.87%2B'
+assert_fire "${FX}" "class 5: a README badge rust-1.87%2B against rust-version 1.88" \
+    "MSRV_MISMATCH: README.md:$(line_of README.md 'rust-1.87%2B'): MSRV badge states 1.87, workspace rust-version is 1.88"
+
+fresh msrv-stale-docs-phrase
+replace_in docs/src/guide.md 'Rust 1.88 or later' 'Rust 1.80 or later'
+assert_fire "${FX}" "class 5: a docs 'Rust 1.80 or later' phrase against rust-version 1.88" \
+    "MSRV_MISMATCH: docs/src/guide.md:$(line_of docs/src/guide.md 'Rust 1.80 or later'): " \
+    "states 1.80, workspace rust-version is 1.88"
+
+fresh msrv-stale-prerequisites
+plant README.md '**Prerequisites:** Rust ≥ 1.85 (edition 2024).'
+assert_fire "${FX}" "class 5: a 'Rust ≥ 1.85' prerequisites line" \
+    "MSRV_MISMATCH: README.md:${PLANT_LINE}: " "states 1.85, workspace rust-version is 1.88"
+
+fresh msrv-stale-examples-readme
+mkdir -p "${FX}/examples"
+printf '# Examples\n\n- Rust 1.70 or later\n' >"${FX}/examples/README.md"
+assert_fire "${FX}" "class 5: examples/README.md is scanned" \
+    "MSRV_MISMATCH: examples/README.md:3: " "states 1.70, workspace rust-version is 1.88"
+
+fresh msrv-source-missing
+printf '[package]\nname = "paladin-ai"\nversion = "1.2.3"\n' >"${FX}/Cargo.toml"
+assert_fire "${FX}" "no workspace.package.rust-version gives MSRV_SOURCE_MISSING" \
+    "MSRV_SOURCE_MISSING"
+
+fresh msrv-source-empty
+printf '[package]\nname = "paladin-ai"\nversion = "1.2.3"\n\n[workspace.package]\nrust-version = ""\n' \
+    >"${FX}/Cargo.toml"
+assert_fire "${FX}" "an empty workspace.package.rust-version gives MSRV_SOURCE_MISSING" \
+    "MSRV_SOURCE_MISSING"
+
+fresh msrv-phrases-unmatched
+printf '# paladin-ai\n\n```toml\npaladin-ai = "1.2.3"\n```\n\nCurrent version: **1.2.3**.\n' >"${FX}/README.md"
+printf '# Guide\n\n```toml\npaladin-llm = { version = "1.2.3" }\n```\n' >"${FX}/docs/src/guide.md"
+assert_fire "${FX}" "no MSRV phrase anywhere gives CLASS_UNMATCHED for the phrase class" \
+    "CLASS_UNMATCHED" "class 5"
+
 # Ordering and determinism: three stale strings in two files, all reported,
 # sorted by path then line.
 fresh ordering
@@ -367,6 +411,25 @@ fresh not-utf8
 printf '\377\376\000paladin-ai = "0.0.1"\377\n' >"${FX}/docs/src/binary.dat"
 assert_silent "${FX}" "a file that is not valid UTF-8 under docs/src is skipped, never a crash" "OK:"
 
+# MSRV phrase traps: none of these is an MSRV claim, or each agrees.
+fresh msrv-phrase-traps
+plant docs/src/guide.md '  ✓ Rust Toolchain: rustc 1.88.0 (6b00bc388 2025-06-23)'
+plant docs/src/guide.md 'rustc 1.80.0 (051478957 2024-07-21)'
+plant docs/src/guide.md 'Rust 1.95 compiler improvements'
+plant docs/src/guide.md 'Requires VS Code 1.85+ for the dev container.'
+plant docs/src/guide.md 'async-trait = "0.1.88"'
+plant docs/src/guide.md 'serde_json = "^0.1.88"'
+assert_silent "${FX}" "rustc transcripts, other Rust versions, VS Code and 0.1.88 are not MSRV claims" "OK:"
+
+fresh msrv-phrase-forms
+plant docs/src/guide.md 'Install Rust 1.88+ with rustup.'
+plant docs/src/guide.md '> **Why Rust >= 1.88?** Paladin uses edition 2024.'
+plant docs/src/guide.md '| Language | Rust (edition 2024, MSRV 1.88) |'
+plant docs/src/guide.md '| `msrv` | MSRV (Rust 1.88) | cargo check |'
+plant docs/src/guide.md 'We require Rust 1.88 or later.'
+plant docs/src/guide.md '- **Current MSRV**: Rust 1.88 (stable)'
+assert_silent "${FX}" "every anchored MSRV phrase form at the workspace value passes" "OK:"
+
 # Documented limits (PD-07-3): two shapes are deliberately not matched.
 fresh limit-table-header
 plant docs/src/guide.md '[dependencies.paladin-ai]'
@@ -392,8 +455,8 @@ elif ! grep -qF 'OK:' <<<"${LAST_OUTPUT}"; then
     echo "FAIL: the real-tree output carries no OK: line"
     echo "${LAST_OUTPUT}" | sed 's/^/  | /'
     FAILED=$((FAILED + 1))
-elif grep -qE 'class [1-4][^;)]*: 0[;)]' <<<"${LAST_OUTPUT}"; then
-    echo "FAIL: the real-tree OK line reports a zero count for one of the four classes"
+elif grep -qE 'class [1-9][^;)]*: 0[;)]' <<<"${LAST_OUTPUT}"; then
+    echo "FAIL: the real-tree OK line reports a zero count for one of its classes"
     echo "${LAST_OUTPUT}" | sed 's/^/  | /'
     FAILED=$((FAILED + 1))
 else

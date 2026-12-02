@@ -24,11 +24,15 @@ governance:
 enforces the relationship the paragraph above only asserts in prose. It reads all three files plus
 `Cargo.lock` and fails non-zero if any of the following does not hold: the vulnerability-class IDs
 in `deny.toml` and `.cargo/audit.toml` are set-equal; every ID suppressed in either TOML file has a
-row below carrying all eleven fields non-empty, and every row below maps to a live suppression in
+row below carrying all thirteen fields (the eleven governance fields plus `patched` and
+`unaffected`, see the Phase 59 note below) present and non-empty, and every row below maps to a live suppression in
 at least one of the two TOML files (a register row with no matching suppression is stale
-bookkeeping, not documented risk, and fails the guard); and every suppressed advisory's named crate
+bookkeeping, not documented risk, and fails the guard); every suppressed advisory's named crate
 still appears in `Cargo.lock` (the staleness check nothing previously performed — see the note
-below on the four suppressions this register deliberately does not carry). Run it locally with
+below on the four suppressions this register deliberately does not carry); not every locked
+version of a row's crate is already inside that row's `patched` or `unaffected` range (clause 4,
+a suppression must not outlive its fix); and every `review_date` is a plain ISO date that is not
+earlier than today, UTC (clause 5, a suppression must not outlive its review). Run it locally with
 `make check-advisory-register`.
 
 **Schema contract, stated plainly:** adding an advisory ID to either TOML file's `ignore` array
@@ -88,6 +92,16 @@ reasons corrected where stale, and given four distinct dates by dependency famil
 2027-06-30, 2027-07-15, 2027-07-30) so no single day lapses them all. No row was retired and no
 manifest changed. 23 rows, 23 `deny.toml` entries, 14 `.cargo/audit.toml` entries.)*
 
+*(Schema amended 2026-12-02 at Phase 59 (GATE-06, SEC-18; ADR-0024 amendment): every row now also
+carries `patched` and `unaffected`, arrays of version requirements copied verbatim from the
+`[versions]` table of the RustSec advisory (read from the advisory database 2026-12-02), so the
+guard can compare them with `Cargo.lock` offline. `patched = []` is legal: an unmaintained notice, or
+a vulnerability with no fixed release, has no version that retires it, and the guard skips it. The
+guard fails when every locked version of a row's crate is inside one of its requirements, and a row
+that fails this way is deleted in the commit that moves the lock. The two keys appear only in this
+register, not in `deny.toml` or `.cargo/audit.toml`. A new row must carry both keys; leaving one out
+fails clause 2. 23 rows, 23 `deny.toml` entries, 14 `.cargo/audit.toml` entries.)*
+
 <!-- BEGIN MACHINE-READABLE REGISTER -->
 ```toml
 [[exception]]
@@ -102,6 +116,8 @@ review_date = "2027-02-15"
 scope = "optional `mysql` feature path only (paladin-storage `mysql`, facade `storage-mysql`); absent from a default-feature build and from a build without that feature"
 compensating_control = "sqlx-mysql 0.8.6 uses rsa only to encrypt the login password with the server public key (`RsaPublicKey` and `Oaep` in src/connection/auth.rs, read 2026-12-02); it performs no private-key operation, which is the operation the Marvin timing side channel leaks. The path is also off unless the operator enables the optional MySQL feature."
 revisit_condition = "Phase 63 moves sqlx to 0.9 so the lock resolves rsa >= 0.10.0, which deletes this row; reviewed again at the first planning day of the next milestone if still present"
+patched = [">= 0.10.0"]
+unaffected = []
 
 [[exception]]
 id = "RUSTSEC-2025-0111"
@@ -115,6 +131,8 @@ review_date = "2027-06-15"
 scope = "dev/test dependency graph only, via testcontainers integration tests; not present in a release build"
 compensating_control = "tokio-tar's PAX header extraction runs only inside CI/test-runner processes against fixture archives this project authors itself, never against untrusted third-party archives."
 revisit_condition = "testcontainers is moved to 0.25.1 or later in the manifest so the lock drops tokio-tar (measured 2026-12-02: cargo tree --locked --workspace --all-features -e normal,build,dev -i tokio-tar@0.3.1 shows one parent, testcontainers 0.24.0); otherwise reviewed again on the review date"
+patched = []
+unaffected = []
 
 [[exception]]
 id = "RUSTSEC-2026-0187"
@@ -128,6 +146,8 @@ review_date = "2027-07-15"
 scope = "always in the dependency graph whenever paladin-content builds, because pdf-extract is unconditional rather than gated by the crate's empty pdf = [] feature"
 compensating_control = "Paladin does not feed attacker-controlled PDF input to lopdf in a default build; no first-party code path today accepts externally-supplied PDF bytes at runtime."
 revisit_condition = "pdf-extract is moved to 0.12 or later and the unmaintained ttf-parser notice it brings is either governed by its own register row or no longer applies (re-measure with a trial resolve; measured 2026-12-02: lopdf 0.42.0 and ttf-parser 0.25.1); otherwise reviewed again on the review date"
+patched = [">= 0.42.0"]
+unaffected = []
 
 [[exception]]
 id = "RUSTSEC-2026-0194"
@@ -141,6 +161,8 @@ review_date = "2027-06-30"
 scope = "optional s3 feature path only, via rust-s3/aws-creds in paladin-storage; absent from a default-feature build"
 compensating_control = "The XML this path parses is response bodies returned by an S3-compatible endpoint this project's own configuration names, not third-party or attacker-supplied documents."
 revisit_condition = "paladin-storage moves rust-s3 to 0.38 or later in the manifest so the lock drops quick-xml 0.32.0 (measured 2026-12-02 with cargo tree -i quick-xml@0.32.0: parents are aws-creds 0.37.0 and rust-s3 0.35.1); otherwise reviewed again on the review date"
+patched = [">= 0.41.0"]
+unaffected = []
 
 [[exception]]
 id = "RUSTSEC-2026-0195"
@@ -154,6 +176,8 @@ review_date = "2027-06-30"
 scope = "optional s3 feature path only, via rust-s3/aws-creds in paladin-storage; absent from a default-feature build"
 compensating_control = "The namespace-allocation path only processes XML returned by a configured S3-compatible endpoint at a project-controlled hostname, never an attacker-supplied document."
 revisit_condition = "paladin-storage moves rust-s3 to 0.38 or later in the manifest so the lock drops quick-xml 0.32.0 (measured 2026-12-02 with cargo tree -i quick-xml@0.32.0: parents are aws-creds 0.37.0 and rust-s3 0.35.1); otherwise reviewed again on the review date"
+patched = [">= 0.41.0"]
+unaffected = []
 
 [[exception]]
 id = "RUSTSEC-2026-0367"
@@ -167,6 +191,8 @@ review_date = "2027-03-01"
 scope = "build time only: zip runs inside utoipa-swagger-ui's build script and is linked into no shipped binary; with the `vendored` feature the archive it opens is the fixed bundle compiled into utoipa-swagger-ui-vendored, never a download or user-supplied file"
 compensating_control = "The build script never calls ZipArchive::extract or ZipStreamReader::extract, the APIs all four advisories concern; it walks entries with by_index + enclosed_name() and writes each file itself, and its only input is the crate's own embedded bundle, so no attacker-controlled archive, symlink or mode bit reaches the vulnerable code."
 revisit_condition = "Phase 64 lands the utoipa 6 migration (utoipa, utoipa-axum, utoipa-swagger-ui 10.x), which deletes this row; reviewed again at the first planning day of the next milestone if still present"
+patched = [">= 9.0.0"]
+unaffected = []
 
 [[exception]]
 id = "RUSTSEC-2026-0368"
@@ -180,6 +206,8 @@ review_date = "2027-03-01"
 scope = "build time only: zip runs inside utoipa-swagger-ui's build script and is linked into no shipped binary; with the `vendored` feature the archive it opens is the fixed bundle compiled into utoipa-swagger-ui-vendored, never a download or user-supplied file"
 compensating_control = "The build script never calls ZipArchive::extract or ZipStreamReader::extract, the APIs all four advisories concern; it walks entries with by_index + enclosed_name() and writes each file itself, and its only input is the crate's own embedded bundle, so no attacker-controlled archive, symlink or mode bit reaches the vulnerable code."
 revisit_condition = "Phase 64 lands the utoipa 6 migration (utoipa, utoipa-axum, utoipa-swagger-ui 10.x), which deletes this row; reviewed again at the first planning day of the next milestone if still present"
+patched = [">= 9.0.0"]
+unaffected = []
 
 [[exception]]
 id = "RUSTSEC-2026-0369"
@@ -193,6 +221,8 @@ review_date = "2027-03-01"
 scope = "build time only: zip runs inside utoipa-swagger-ui's build script and is linked into no shipped binary; with the `vendored` feature the archive it opens is the fixed bundle compiled into utoipa-swagger-ui-vendored, never a download or user-supplied file"
 compensating_control = "The build script never calls ZipArchive::extract or ZipStreamReader::extract, the APIs all four advisories concern; it walks entries with by_index + enclosed_name() and writes each file itself, and its only input is the crate's own embedded bundle, so no attacker-controlled archive, symlink or mode bit reaches the vulnerable code."
 revisit_condition = "Phase 64 lands the utoipa 6 migration (utoipa, utoipa-axum, utoipa-swagger-ui 10.x), which deletes this row; reviewed again at the first planning day of the next milestone if still present"
+patched = [">= 9.0.0"]
+unaffected = []
 
 [[exception]]
 id = "RUSTSEC-2026-0429"
@@ -206,6 +236,8 @@ review_date = "2027-03-01"
 scope = "build time only: zip runs inside utoipa-swagger-ui's build script and is linked into no shipped binary; with the `vendored` feature the archive it opens is the fixed bundle compiled into utoipa-swagger-ui-vendored, never a download or user-supplied file"
 compensating_control = "The build script never calls ZipArchive::extract or ZipStreamReader::extract, the APIs all four advisories concern; it walks entries with by_index + enclosed_name() and writes each file itself, and its only input is the crate's own embedded bundle, so no attacker-controlled archive, symlink or mode bit reaches the vulnerable code."
 revisit_condition = "Phase 64 lands the utoipa 6 migration (utoipa, utoipa-axum, utoipa-swagger-ui 10.x), which deletes this row; reviewed again at the first planning day of the next milestone if still present"
+patched = [">= 9.0.0"]
+unaffected = []
 
 [[exception]]
 id = "RUSTSEC-2026-0457"
@@ -219,6 +251,8 @@ review_date = "2027-01-15"
 scope = "not compiled: the workspace enables rmcp features client, server, transport-child-process, transport-streamable-http-client, transport-streamable-http-client-reqwest, reqwest and transport-streamable-http-server only; the `auth` feature that builds the OAuth client is off in every feature combination"
 compensating_control = "rmcp's `auth` feature is not enabled anywhere in the workspace and its `oauth2` dependency is absent from Cargo.lock (measured 2026-11-20 with `cargo tree -e features -i rmcp --all-features`), so the OAuth discovery code the advisory concerns is not in any Paladin build; remote MCP servers authenticate with operator-supplied bearer or custom headers instead."
 revisit_condition = "Phase 60 moves rmcp to the caret 3.12 requirement (ADR-0066), which deletes this row; reviewed again at the first planning day of the next milestone if still present; or the `auth` feature is enabled before that upgrade (which makes this exception invalid and must block the change)"
+patched = [">= 3.7.0"]
+unaffected = ["< 2.0.0"]
 
 [[exception]]
 id = "RUSTSEC-2026-0462"
@@ -232,6 +266,8 @@ review_date = "2027-01-15"
 scope = "any process that connects the Arsenal to a remote (Streamable HTTP) MCP server; stdio MCP servers and builds that configure no remote MCP server are not affected. The affected transport is compiled in and used, so this is a live exposure, not a dormant one"
 compensating_control = "Partial only. Paladin connects solely to MCP server endpoints the operator names in configuration (`arsenal.mcp_servers`), on the CLI or in embedding code; no paladin-web route and no model output selects an MCP server URL (checked 2026-11-20), so the unbounded read needs an operator-configured server that is itself malicious or compromised. The impact is memory exhaustion of the Paladin process (denial of service), not data exposure. No size cap is applied on Paladin's side; the upgrade is the fix."
 revisit_condition = "Phase 60 moves rmcp to the caret 3.12 requirement (ADR-0066), which deletes this row; reviewed again at the first planning day of the next milestone if still present; if that migration slips past the review date, a response-size guard on the MCP HTTP client is added instead of extending this exception"
+patched = [">= 3.9.0"]
+unaffected = ["< 0.2.0"]
 
 [[exception]]
 id = "RUSTSEC-2026-0459"
@@ -245,6 +281,8 @@ review_date = "2027-02-15"
 scope = "processes that open a SQLite database file whose sibling `-wal` file a less trusted local party could have written; the advisory's vector is local and needs the victim process to open the crafted pair"
 compensating_control = "Paladin opens only SQLite files at operator-configured paths (for example `garrison.path`) that Paladin itself creates and writes; no API, upload or model-driven path lets a caller supply a database or `-wal` file, so a crafted pair requires local write access to the operator's data directory, which already exposes the data directly."
 revisit_condition = "Phase 63 moves sqlx to 0.9.x with libsqlite3-sys >= 0.39.0, which deletes this row; reviewed again at the first planning day of the next milestone if still present"
+patched = [">= 0.39.0"]
+unaffected = ["< 0.6.0"]
 
 [[exception]]
 id = "RUSTSEC-2026-0545"
@@ -258,6 +296,8 @@ review_date = "2027-03-01"
 scope = "build time only, and not compiled: zip runs inside utoipa-swagger-ui's build script and is linked into no shipped binary, and its `aes-crypto` feature is off"
 compensating_control = "zip's `aes-crypto` feature is not enabled (resolved features are the deflate family only, measured 2026-11-20 with `cargo tree -e features -i zip@3.0.0 --all-features`), so the AES decryption path the advisory concerns is not built; the build script opens only the crate's own embedded, unencrypted bundle."
 revisit_condition = "Phase 64 lands the utoipa 6 migration (utoipa, utoipa-axum, utoipa-swagger-ui 10.x), which deletes this row; reviewed again at the first planning day of the next milestone if still present"
+patched = [">= 9.0.0"]
+unaffected = ["< 0.6.0"]
 
 [[exception]]
 id = "RUSTSEC-2026-0548"
@@ -271,6 +311,8 @@ review_date = "2027-03-01"
 scope = "build time only: zip runs inside utoipa-swagger-ui's build script and is linked into no shipped binary; with the `vendored` feature the archive it opens is the fixed bundle compiled into utoipa-swagger-ui-vendored, never a download or user-supplied file"
 compensating_control = "The 9.0.2 build script never uses ZipStreamReader or read_zipfile_from_stream, the APIs the advisory concerns (re-read 2026-11-20): it opens the bundle with ZipArchive and walks entries with by_index + enclosed_name(), which uses central-directory names, and its only input is the crate's own embedded bundle."
 revisit_condition = "Phase 64 lands the utoipa 6 migration (utoipa, utoipa-axum, utoipa-swagger-ui 10.x), which deletes this row; reviewed again at the first planning day of the next milestone if still present"
+patched = [">= 9.0.5"]
+unaffected = []
 
 [[exception]]
 id = "RUSTSEC-2026-0249"
@@ -284,6 +326,8 @@ review_date = "2027-06-30"
 scope = "optional s3 feature path only, via rust-s3 in paladin-storage; absent from a default-feature build"
 compensating_control = "smartstring is rxml's internal string-interning dependency, not itself a parser of third-party input, and this advisory is an unmaintained notice rather than a known vulnerability, so there is no exploitable condition to compensate for today."
 revisit_condition = "paladin-storage moves rust-s3 to 0.38 or later in the manifest so the lock drops smartstring (measured 2026-12-02 with cargo tree -i smartstring@1.0.1: path rxml 0.9.1, minidom 0.15.2, rust-s3 0.35.1), or the advisory is upgraded from unmaintained to a vulnerability class; otherwise reviewed again on the review date"
+patched = []
+unaffected = []
 
 [[exception]]
 id = "RUSTSEC-2021-0141"
@@ -297,6 +341,8 @@ review_date = "2027-07-30"
 scope = "the facade crate only (paladin-ai): debug builds of the two binaries and the integration tests; not a library API of any workspace crate, and not a network- or request-facing path"
 compensating_control = "dotenv only parses local .env files a developer controls on their own machine; it is never used to parse untrusted or network-supplied input anywhere in this codebase."
 revisit_condition = "the facade migrates from dotenv to the maintained dotenvy replacement (measured 2026-12-02: sole parent paladin-ai, five dotenv call sites); otherwise reviewed again on the review date"
+patched = []
+unaffected = []
 
 [[exception]]
 id = "RUSTSEC-2025-0057"
@@ -310,6 +356,8 @@ review_date = "2027-07-15"
 scope = "optional web-scraping feature path only, via scraper/selectors in paladin-content"
 compensating_control = "fxhash is used only for internal hashmap hashing inside selectors' CSS-selector matching engine, with no cryptographic role and no attacker-controlled key material."
 revisit_condition = "paladin-content moves scraper to 0.26 or later in the manifest so the lock drops fxhash (measured 2026-12-02 with cargo tree -i fxhash@0.2.1: parent selectors 0.26.0 via scraper 0.23.1); otherwise reviewed again on the review date"
+patched = []
+unaffected = []
 
 [[exception]]
 id = "RUSTSEC-2025-0119"
@@ -323,6 +371,8 @@ review_date = "2027-07-30"
 scope = "CLI progress-bar display formatting only; never processes network or file input"
 compensating_control = "number_prefix only formats already-known numeric byte counts for terminal display; it never parses external, untrusted, or attacker-supplied input of any kind."
 revisit_condition = "the facade moves indicatif to 0.18 or later in the manifest so the lock drops number_prefix (measured 2026-12-02 with cargo tree -i number_prefix@0.4.0: sole parent indicatif 0.17.11); otherwise reviewed again on the review date"
+patched = []
+unaffected = []
 
 [[exception]]
 id = "RUSTSEC-2025-0134"
@@ -336,6 +386,8 @@ review_date = "2027-06-15"
 scope = "dev/test certificate-handling path via tonic and testcontainers; not exercised by production TLS termination"
 compensating_control = "The affected PEM parsing path runs only inside dev/test certificate fixtures generated by this project's own test harness, never against production TLS material at runtime."
 revisit_condition = "testcontainers is moved to 0.27.0 or later in the manifest and qdrant-client is locked at 1.19 or later, so neither edge reaches rustls-pemfile (measured 2026-12-02 with cargo tree -i rustls-pemfile@2.2.0); otherwise reviewed again on the review date"
+patched = []
+unaffected = []
 
 [[exception]]
 id = "RUSTSEC-2024-0436"
@@ -349,6 +401,8 @@ review_date = "2027-03-01"
 scope = "paladin-web's compile-time OpenAPI schema generation via utoipa's derive macros"
 compensating_control = "paste is a compile-time proc-macro token-pasting helper with no runtime behaviour whatsoever; it cannot process any request-time or attacker-supplied input."
 revisit_condition = "Phase 64 moves utoipa-axum to 0.3 (paste replaced by pastey), which deletes this row; reviewed again at the first planning day of the next milestone if still present"
+patched = []
+unaffected = []
 
 [[exception]]
 id = "RUSTSEC-2024-0449"
@@ -362,6 +416,8 @@ review_date = "2027-07-30"
 scope = "YAML read from the local filesystem or from string literals by the CLI (off by default) and by the eval runner: operator-authored scenario, graph-document, config and template files; no network- or request-facing path in paladin-web or any LLM adapter parses YAML"
 compensating_control = "Every serde_yaml call site parses a file path the operator names on the command line, a file in the checked-in eval corpus, or a literal; paladin-web and the LLM adapters never deserialise YAML, so no attacker-supplied bytes reach the parser, and the cli feature that pulls serde_yaml into the facade is not in the default feature set."
 revisit_condition = "the workspace migrates serde_yaml to a safe-Rust YAML parser (serde-saphyr), or a maintained serde_yaml successor that does not depend on unsafe-libyaml is released; otherwise reviewed again on the review date (measured 2026-12-02)"
+patched = []
+unaffected = []
 
 [[exception]]
 id = "RUSTSEC-2026-0543"
@@ -375,6 +431,8 @@ review_date = "2027-06-30"
 scope = "all builds: chrono is a direct dependency of every workspace crate"
 compensating_control = "This advisory is an unmaintained notice, not a known vulnerability, so there is no exploitable condition to compensate for today; cargo-audit and cargo-deny keep scanning chrono for vulnerability-class advisories, which this exception does not suppress."
 revisit_condition = "a maintained fork or successor release of chrono is announced; or a vulnerability-class advisory lands against chrono; or sqlx, croner or another direct dependency drops chrono (the three ADR-0065 event triggers); otherwise reviewed again on the review date"
+patched = []
+unaffected = []
 
 [[exception]]
 id = "RUSTSEC-2026-0555"
@@ -388,6 +446,8 @@ review_date = "2027-03-01"
 scope = "builds that include paladin-storage"
 compensating_control = "This advisory is an unmaintained notice, not a known vulnerability, so there is no exploitable condition to compensate for today; time-zone names reach chrono-tz from operator configuration and stored records, not from an unauthenticated request path."
 revisit_condition = "the ADR-0065 spike in Phase 64 lands (row deleted) or writes the fallback exception with its own date; or the advisory is upgraded from unmaintained to a vulnerability class; reviewed again at the first planning day of the next milestone if still present"
+patched = []
+unaffected = []
 ```
 <!-- END MACHINE-READABLE REGISTER -->
 

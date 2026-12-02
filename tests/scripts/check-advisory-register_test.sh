@@ -109,6 +109,35 @@ PY
     fi
 }
 
+# set_lock CRATE VERSION... -> rewrites the fixture Cargo.lock so CRATE is
+# locked at exactly the listed versions, in the listed order. Existing
+# [[package]] blocks for CRATE are removed and the new ones are appended at the
+# end of the file, so the order in which the versions appear is the argument
+# order and nothing else.
+set_lock() {
+    python3 -I - "${FX}/Cargo.lock" "$@" <<'PYLOCK'
+import re
+import sys
+
+path, crate, *versions = sys.argv[1:]
+text = open(path, encoding="utf-8").read()
+head, *blocks = text.split("[[package]]\n")
+kept = []
+for block in blocks:
+    m = re.match(r'name = "([^"]+)"', block)
+    if m and m.group(1) == crate:
+        continue
+    kept.append(block)
+new = [f'name = "{crate}"\nversion = "{v}"\n\n' for v in versions]
+out = head + "".join("[[package]]\n" + b for b in kept + new)
+open(path, "w", encoding="utf-8").write(out.rstrip("\n") + "\n")
+PYLOCK
+    if [ $? -ne 0 ]; then
+        echo "HARNESS ERROR: set_lock $* failed" >&2
+        exit 2
+    fi
+}
+
 # tree_sums DIR -> checksums of every file under DIR, for the no-mutation case.
 tree_sums() {
     (cd "$1" && find . -type f | LC_ALL=C sort | xargs cksum)
@@ -202,6 +231,64 @@ fresh today-bad
 assert_fire "${FX}" "not-a-date" "a non-ISO ADVISORY_REGISTER_TODAY is a named failure" \
     "ADVISORY_REGISTER_TODAY"
 
+# --- Failing cases (CLAUSE4: locked version inside patched / unaffected) ----
+
+fresh patched-rmcp
+set_lock rmcp 3.12.0
+assert_fire "${FX}" "${PINNED_TODAY}" "rmcp locked at 3.12.0 is inside the 0457 patched range" \
+    "CLAUSE4_PATCHED" "RUSTSEC-2026-0457" "rmcp" "3.12.0"
+
+fresh patched-both-quick-xml
+set_lock quick-xml 0.41.0 0.41.1
+assert_fire "${FX}" "${PINNED_TODAY}" "every locked quick-xml is patched: red" \
+    "CLAUSE4_PATCHED" "RUSTSEC-2026-0194"
+
+fresh patched-both-quick-xml-reversed
+set_lock quick-xml 0.41.1 0.41.0
+assert_fire "${FX}" "${PINNED_TODAY}" "every locked quick-xml is patched, reversed lock order: red" \
+    "CLAUSE4_PATCHED" "RUSTSEC-2026-0194"
+
+fresh patched-unaffected
+set_lock rmcp 1.9.0
+assert_fire "${FX}" "${PINNED_TODAY}" "rmcp locked inside unaffected (< 2.0.0) is red" \
+    "CLAUSE4_PATCHED" "RUSTSEC-2026-0457" "1.9.0"
+
+fresh bad-requirement
+set_field RUSTSEC-2026-0457 patched '["=> 1.0"]'
+assert_fire "${FX}" "${PINNED_TODAY}" "an unparseable patched requirement is a named failure" \
+    "CLAUSE4_BAD_REQUIREMENT" "RUSTSEC-2026-0457" "=> 1.0"
+
+fresh bad-requirement-unaffected
+set_field RUSTSEC-2026-0457 unaffected '["~~ 1"]'
+assert_fire "${FX}" "${PINNED_TODAY}" "an unparseable unaffected requirement is a named failure" \
+    "CLAUSE4_BAD_REQUIREMENT" "RUSTSEC-2026-0457"
+
+fresh bad-lock-version
+set_lock rmcp 3.x.0
+assert_fire "${FX}" "${PINNED_TODAY}" "an unparseable locked version is a named failure, never a skip" \
+    "CLAUSE4_BAD_REQUIREMENT" "RUSTSEC-2026-0457"
+
+fresh missing-patched
+set_field RUSTSEC-2026-0457 patched __DELETE__
+assert_fire "${FX}" "${PINNED_TODAY}" "a row missing the patched key fails the completeness check" \
+    "CLAUSE2_INCOMPLETE_ROW" "RUSTSEC-2026-0457" "patched"
+
+fresh missing-unaffected
+set_field RUSTSEC-2026-0457 unaffected __DELETE__
+assert_fire "${FX}" "${PINNED_TODAY}" "a row missing the unaffected key fails the completeness check" \
+    "CLAUSE2_INCOMPLETE_ROW" "RUSTSEC-2026-0457" "unaffected"
+
+fresh empty-date-and-missing-patched
+set_field RUSTSEC-2026-0457 review_date '""'
+set_field RUSTSEC-2026-0462 patched __DELETE__
+assert_fire "${FX}" "${PINNED_TODAY}" "an empty review_date and a missing patched key are each named" \
+    "CLAUSE5_REVIEW_DATE_INVALID" "RUSTSEC-2026-0457" "CLAUSE2_INCOMPLETE_ROW" "RUSTSEC-2026-0462"
+
+fresh prerelease-release
+set_lock rsa 0.10.0
+assert_fire "${FX}" "${PINNED_TODAY}" "rsa 0.10.0 release is inside >= 0.10.0: red" \
+    "CLAUSE4_PATCHED" "RUSTSEC-2023-0071"
+
 # --- Passing cases (CLAUSE5) ------------------------------------------------
 
 fresh date-equal-today
@@ -219,6 +306,27 @@ if grep -qF '::warning' <<<"${LAST_OUTPUT}"; then
     echo "FAIL: the unmodified fixture register warns at ${PINNED_TODAY}"
     FAILED=$((FAILED + 1))
 fi
+
+# --- Passing cases (CLAUSE4) ------------------------------------------------
+
+fresh two-versions-forward
+set_lock quick-xml 0.32.0 0.41.0
+assert_silent "${FX}" "${PINNED_TODAY}" \
+    "quick-xml at 0.32.0 and 0.41.0: one vulnerable, one patched, green"
+
+fresh two-versions-reversed
+set_lock quick-xml 0.41.0 0.32.0
+assert_silent "${FX}" "${PINNED_TODAY}" \
+    "quick-xml at 0.41.0 and 0.32.0 (reversed lock order): same verdict, green"
+
+fresh prerelease
+set_lock rsa 0.10.0-rc.18
+assert_silent "${FX}" "${PINNED_TODAY}" \
+    "rsa 0.10.0-rc.18 sorts below >= 0.10.0: still vulnerable, green"
+
+fresh empty-patched
+set_lock tokio-tar 99.0.0
+assert_silent "${FX}" "${PINNED_TODAY}" "patched = [] on a vulnerability row is skipped, not failed"
 
 # --- Idempotency: two runs on the same tree give the same result ------------
 

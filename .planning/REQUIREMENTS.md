@@ -29,7 +29,7 @@ These land before any of them.
 - [x] **GATE-02**: `check-migration-allowlist.sh` fails when its target heading is missing or renamed, proven red on a planted defect (52 WR-02)
 - [x] **GATE-03**: `check-findings-log.sh` fails on a malformed `### DF-` heading and on vacuous final dispositions, each proven red on a planted defect (56 WR-01, WR-02)
 - [x] **GATE-04**: The crate-wide-allow mirror detects `warn`, workspace-metadata and non-double-quoted forms (52 WR-03)
-- [ ] **GATE-05**: Write failures inside the release-body size-fit functions fail the release run instead of being swallowed (52 WR-01)
+- [x] **GATE-05**: Write failures inside the release-body size-fit functions fail the release run instead of being swallowed (52 WR-01)
 - [ ] **GATE-06**: `scripts/check-advisory-register.sh` fails when a locked crate version is already inside the patched range of its exception row, and when a row's `review_date` has passed
 - [ ] **GATE-07**: The semver baseline is re-pinned to the published `0.11.1` (`SEMVER_BASELINE_VERSION`, the `ci.yml` job name), with the required-check context rename sequenced with the maintainer so no PR is blocked
 - [ ] **GATE-08**: `check-gates` runs a tracked-tree key-shape scan and a first-log-line credential probe (v0.11.1 retrospective)
@@ -206,7 +206,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | GATE-02 | Phase 59 | Complete |
 | GATE-03 | Phase 59 | Complete |
 | GATE-04 | Phase 59 | Complete |
-| GATE-05 | Phase 59 | Pending |
+| GATE-05 | Phase 59 | Complete |
 | GATE-06 | Phase 59 | Pending |
 | GATE-07 | Phase 59 | Pending |
 | GATE-08 | Phase 59 | Pending |

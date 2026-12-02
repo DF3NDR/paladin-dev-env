@@ -3,17 +3,17 @@ gsd_state_version: 1.0
 milestone: v0.12.0
 milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-71) — in progress
 current_phase: 59
-status: planning
+current_phase_name: owner-decisions-gate-repair
+status: executing
 stopped_at: Phase 59 context gathered
-last_updated: "2026-12-02T16:06:25.717Z"
+last_updated: "2026-12-02T16:57:04.745Z"
 last_activity: 2026-12-02
-last_activity_desc: Roadmap created (13 phases, 92/92 requirements mapped)
+last_activity_desc: Phase 59 execution started
 progress:
   total_phases: 1
   completed_phases: 0
-  total_plans: 0
+  total_plans: 12
   completed_plans: 0
-current_phase_name: Owner Decisions & Gate Repair
 ---
 
 # Project State
@@ -25,7 +25,7 @@ See: .planning/PROJECT.md (updated 2026-11-07 after the v0.11.1 milestone close)
 **Core value:** A Rust developer can compose and run multi-agent workflows against any supported
 LLM provider through stable port abstractions — without their own domain code depending on a
 provider, transport, or storage implementation.
-**Current focus:** Milestone v0.12.0 "Hardening, Provider Completion and Local Embeddings" — roadmap
+**Current focus:** Phase 59 — owner-decisions-gate-repair
 created from the 47 pending todos, PR #68 and `.planning/research/SUMMARY.md`: 13 phases (59-71),
 92/92 requirements mapped. Next: Phase 59 (Owner Decisions & Gate Repair). Owner decisions at
 scoping: MSRV 1.94, base-layer Option C, PR #68 Linux-only with the researched gaps closed.
@@ -53,10 +53,10 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 ## Current Position
 
-Phase: 59 of 71 — Owner Decisions & Gate Repair (not started)
-Plan: —
-Status: Ready to plan Phase 59
-Last activity: 2026-12-02 — Roadmap created (13 phases, 92/92 requirements mapped)
+Phase: 59 (owner-decisions-gate-repair) — EXECUTING
+Plan: 1 of 12
+Status: Executing Phase 59
+Last activity: 2026-12-02 — Phase 59 execution started
 
 Progress: [░░░░░░░░░░] 0% (0 of 13 phases)
 

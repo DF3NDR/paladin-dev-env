@@ -26,6 +26,14 @@
 #      anchored per-crate form `grep -c '^name = "<crate>"$'` uses. A
 #      suppression whose crate has left the dependency graph is deleted, not
 #      backfilled with governance.
+#   5. Review date (Phase 59, GATE-06, D-13). Every row's `review_date` must be
+#      a plain ISO date (YYYY-MM-DD) that is also a real calendar date, and it
+#      must not be earlier than today (UTC): the review date itself is still
+#      green, the next day is red. Free text, an empty string or `2026-02-30`
+#      is the named failure CLAUSE5_REVIEW_DATE_INVALID; a lapsed date is
+#      CLAUSE5_REVIEW_DATE_PASSED. A date 0 to 30 days ahead prints a
+#      `::warning title=Advisory review due::` line on stderr and does not
+#      change the exit status.
 #
 # A one-sided-empty case is also asserted: the register parsing to zero rows
 # while either TOML file holds a non-empty ignore array is its own distinct
@@ -43,6 +51,12 @@
 # Running it twice in succession, with no change to any input, produces
 # identical output and the same exit code.
 #
+# Test-only seams (never set in CI or by a developer's normal run):
+#   ADVISORY_REGISTER_ROOT   directory holding SECURITY-EXCEPTIONS.md, deny.toml,
+#                            .cargo/audit.toml and Cargo.lock (default: the workspace)
+#   ADVISORY_REGISTER_TODAY  ISO date used instead of the UTC clock; a value that
+#                            is not a plain ISO date is a named failure
+#
 # Usage:  ./scripts/check-advisory-register.sh
 # Exit:   0 if the register and both suppression files agree on all clauses;
 #         non-zero otherwise.
@@ -50,10 +64,13 @@
 set -euo pipefail
 
 WORKSPACE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-REGISTER="${WORKSPACE_ROOT}/SECURITY-EXCEPTIONS.md"
-DENY_TOML="${WORKSPACE_ROOT}/deny.toml"
-AUDIT_TOML="${WORKSPACE_ROOT}/.cargo/audit.toml"
-CARGO_LOCK="${WORKSPACE_ROOT}/Cargo.lock"
+ROOT="${ADVISORY_REGISTER_ROOT:-${WORKSPACE_ROOT}}"
+REGISTER="${ROOT}/SECURITY-EXCEPTIONS.md"
+DENY_TOML="${ROOT}/deny.toml"
+AUDIT_TOML="${ROOT}/.cargo/audit.toml"
+CARGO_LOCK="${ROOT}/Cargo.lock"
+# Empty means the UTC clock; the python block resolves it.
+TODAY="${ADVISORY_REGISTER_TODAY:-}"
 
 if ! command -v python3 >/dev/null 2>&1; then
     echo "ERROR: python3 is required for TOML parsing." >&2
@@ -62,15 +79,42 @@ fi
 
 echo "🔍 Checking the advisory exception register against deny.toml, .cargo/audit.toml and Cargo.lock ..."
 
-REPORT=$(python3 - "${REGISTER}" "${DENY_TOML}" "${AUDIT_TOML}" "${CARGO_LOCK}" <<'PY'
+REPORT=$(python3 - "${REGISTER}" "${DENY_TOML}" "${AUDIT_TOML}" "${CARGO_LOCK}" "${TODAY}" <<'PY'
 import os
 import re
 import sys
 import tomllib
+from datetime import date, datetime, timezone
 
-register_path, deny_path, audit_path, lock_path = sys.argv[1:5]
+register_path, deny_path, audit_path, lock_path, today_arg = sys.argv[1:6]
 
 failures = []
+
+ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$", re.ASCII)
+
+
+def parse_review_date(value):
+    """A plain ISO calendar date, or None. Free text, an empty string and
+    `2026-02-30` all return None (D-13)."""
+    if not isinstance(value, str) or not ISO_DATE.fullmatch(value):
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+# --- The clock. ADVISORY_REGISTER_TODAY is a test seam; empty means the UTC
+# date. A seam value that is not a plain ISO date is a named failure, never a
+# silent fall back to the real clock. ---
+if today_arg:
+    today = parse_review_date(today_arg)
+    if today is None:
+        print("BAD_TODAY")
+        print(f"FAIL: ADVISORY_REGISTER_TODAY {today_arg!r} is not a plain ISO date (YYYY-MM-DD).")
+        sys.exit(0)
+else:
+    today = datetime.now(timezone.utc).date()
 
 # --- Missing-input handling: never default a missing file to an empty set. ---
 missing = []
@@ -236,6 +280,31 @@ for row in rows:
         failures.append(
             f"CLAUSE3_DEAD_CRATE: register row {rid}'s crate field ({crate_field!r}) names "
             "no crate present in Cargo.lock."
+        )
+
+# --- Clause 5: review date (D-13). Plain ISO and a real calendar date, and not
+# earlier than today (UTC). The review date itself is green. A date 0 to 30
+# days ahead warns on stderr and never changes the exit status. ---
+WARN_WINDOW_DAYS = 30
+for row in rows:
+    rid = row.get("id")
+    raw = row.get("review_date", "")
+    review = parse_review_date(raw)
+    if review is None:
+        failures.append(
+            f"CLAUSE5_REVIEW_DATE_INVALID: row {rid} review_date {raw!r} is not a plain ISO "
+            "date (D-13)."
+        )
+        continue
+    if review < today:
+        failures.append(
+            f"CLAUSE5_REVIEW_DATE_PASSED: row {rid} review date {review.isoformat()} has "
+            f"passed (today {today.isoformat()})."
+        )
+    elif (review - today).days <= WARN_WINDOW_DAYS:
+        print(
+            f"::warning title=Advisory review due::row {rid} review_date {review.isoformat()}",
+            file=sys.stderr,
         )
 
 if failures:

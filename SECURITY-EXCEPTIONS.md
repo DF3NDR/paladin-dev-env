@@ -79,6 +79,15 @@ compensating control; its row says so. The six `lettre` advisories published 202
 because they were fixed by a lockfile bump to 0.11.24. 23 rows, 23 `deny.toml` entries, 14
 `.cargo/audit.toml` entries.)*
 
+*(Re-dated 2026-12-02 at Phase 59 (SEC-18, D-10 to D-16): every row's `review_date` is now a plain
+ISO date (`YYYY-MM-DD`) with any conditional wording moved into `revisit_condition`, so a date check
+can read it. Rows a v0.12.0 phase retires are dated shortly after that phase (rmcp 2027-01-15; rsa and
+libsqlite3-sys 2027-02-15; the six zip rows, paste and chrono-tz 2027-03-01; chrono 2027-06-30). The ten
+long-lived rows were re-measured with `cargo tree` and the crates.io sparse index on 2026-12-02, their
+reasons corrected where stale, and given four distinct dates by dependency family (2027-06-15,
+2027-06-30, 2027-07-15, 2027-07-30) so no single day lapses them all. No row was retired and no
+manifest changed. 23 rows, 23 `deny.toml` entries, 14 `.cargo/audit.toml` entries.)*
+
 <!-- BEGIN MACHINE-READABLE REGISTER -->
 ```toml
 [[exception]]
@@ -98,53 +107,53 @@ revisit_condition = "Phase 63 moves sqlx to 0.9 so the lock resolves rsa >= 0.10
 id = "RUSTSEC-2025-0111"
 class = "vulnerability"
 crate = "tokio-tar"
-path = "tokio-tar -> testcontainers"
+path = "tokio-tar 0.3.1 -> testcontainers 0.24.0 [dev-dependencies] -> paladin-ai (facade)"
 why_present = "Transitive dependency of testcontainers, used only by integration tests that provision ephemeral Docker containers."
-why_not_fixable = "No fixed release of tokio-tar exists upstream, and testcontainers has not migrated away from the tokio-tar dependency."
+why_not_fixable = "Re-measured 2026-12-02 (Phase 59, SEC-18): the advisory database lists no patched tokio-tar release (patched = []), so the fix is to leave the crate, and that is possible: testcontainers 0.25.1 and later depend on astral-tokio-tar (^0.5.6 through 0.27.1, ^0.6.0 from 0.27.2) and no longer on tokio-tar (crates.io sparse index). The workspace requirement is testcontainers = 0.24.0 (Cargo.toml:228, dev-dependency), a caret requirement that admits 0.24.x only, so the lift is a manifest edit plus the bollard bump it brings, lockfile-only: no. astral-tokio-tar own advisory status was not re-read in this run."
 owner = "DF3NDR"
-review_date = "2026-12-31"
+review_date = "2027-06-15"
 scope = "dev/test dependency graph only, via testcontainers integration tests; not present in a release build"
 compensating_control = "tokio-tar's PAX header extraction runs only inside CI/test-runner processes against fixture archives this project authors itself, never against untrusted third-party archives."
-revisit_condition = "testcontainers upgrades its transitive tokio-tar dependency, or drops tokio-tar entirely"
+revisit_condition = "testcontainers is moved to 0.25.1 or later in the manifest so the lock drops tokio-tar (measured 2026-12-02: cargo tree --locked --workspace --all-features -e normal,build,dev -i tokio-tar@0.3.1 shows one parent, testcontainers 0.24.0); otherwise reviewed again on the review date"
 
 [[exception]]
 id = "RUSTSEC-2026-0187"
 class = "vulnerability"
 crate = "lopdf"
-path = "lopdf -> pdf-extract -> paladin-content"
+path = "lopdf 0.34.0 -> pdf-extract 0.7.12 -> paladin-content"
 why_present = "Transitive dependency of pdf-extract, which crates/paladin-content/Cargo.toml:41 declares as an unconditional (non-optional) dependency."
-why_not_fixable = "Fixing requires pdf-extract >= 0.12, a breaking upgrade that itself introduces a new, currently-unpatched ttf-parser advisory."
+why_not_fixable = "Re-measured 2026-12-02 (Phase 59, SEC-18): the advisory lists patched >= 0.42.0 and pdf-extract 0.12.0 and 0.12.1 depend on lopdf ^0.42 (crates.io sparse index). The workspace requirement is pdf-extract 0.7 (crates/paladin-content/Cargo.toml:41), so the lift is a manifest edit across several breaking 0.x releases (0.8, 0.9, 0.10, 0.12), lockfile-only: no. A trial resolve of pdf-extract = 0.12 in a scratch crate outside the repository locked pdf-extract 0.12.1, lopdf 0.42.0 and ttf-parser 0.25.1; ttf-parser is covered by RUSTSEC-2026-0192, an unmaintained notice with patched = [] (advisory database, read 2026-12-02) and absent from this lock today. So the upgrade clears this vulnerability-class row and adds an unmaintained-class row, which is a trade the owner has not taken."
 owner = "DF3NDR"
-review_date = "2026-12-31"
+review_date = "2027-07-15"
 scope = "always in the dependency graph whenever paladin-content builds, because pdf-extract is unconditional rather than gated by the crate's empty pdf = [] feature"
 compensating_control = "Paladin does not feed attacker-controlled PDF input to lopdf in a default build; no first-party code path today accepts externally-supplied PDF bytes at runtime."
-revisit_condition = "pdf-extract ships a release depending on lopdf >= 0.42 without introducing a new advisory"
+revisit_condition = "pdf-extract is moved to 0.12 or later and the unmaintained ttf-parser notice it brings is either governed by its own register row or no longer applies (re-measure with a trial resolve; measured 2026-12-02: lopdf 0.42.0 and ttf-parser 0.25.1); otherwise reviewed again on the review date"
 
 [[exception]]
 id = "RUSTSEC-2026-0194"
 class = "vulnerability"
 crate = "quick-xml"
-path = "quick-xml -> rust-s3/aws-creds -> paladin-storage (optional s3 feature)"
+path = "quick-xml 0.32.0 -> aws-creds 0.37.0 and rust-s3 0.35.1 -> paladin-storage (optional s3 feature)"
 why_present = "Transitive dependency pulled in only when the optional s3 feature enables rust-s3/aws-creds for MinIO/S3-compatible storage."
-why_not_fixable = "No release of rust-s3 depends on quick-xml >= 0.41 yet; the vulnerable pre-0.41 instance is pinned transitively through aws-creds."
+why_not_fixable = "Re-measured 2026-12-02 (Phase 59, SEC-18): the advisory lists patched >= 0.41.0 and the earlier claim that no rust-s3 release uses quick-xml 0.41 or later is stale: rust-s3 0.38.0 and 0.39.0 depend on quick-xml ^0.41 and aws-creds ^0.40.0, and aws-creds 0.40.0 depends on quick-xml ^0.41 (crates.io sparse index). The workspace requirement is rust-s3 0.35.1 (crates/paladin-storage/Cargo.toml:69), a caret requirement that admits 0.35.x only, so the lift is one manifest requirement bump, lockfile-only: no. The other quick-xml instance in the lock (0.41.0, via rss and atom_syndication) is already patched."
 owner = "DF3NDR"
-review_date = "2026-12-31"
+review_date = "2027-06-30"
 scope = "optional s3 feature path only, via rust-s3/aws-creds in paladin-storage; absent from a default-feature build"
 compensating_control = "The XML this path parses is response bodies returned by an S3-compatible endpoint this project's own configuration names, not third-party or attacker-supplied documents."
-revisit_condition = "rust-s3 (or aws-creds) bumps its quick-xml dependency to >= 0.41"
+revisit_condition = "paladin-storage moves rust-s3 to 0.38 or later in the manifest so the lock drops quick-xml 0.32.0 (measured 2026-12-02 with cargo tree -i quick-xml@0.32.0: parents are aws-creds 0.37.0 and rust-s3 0.35.1); otherwise reviewed again on the review date"
 
 [[exception]]
 id = "RUSTSEC-2026-0195"
 class = "vulnerability"
 crate = "quick-xml"
-path = "quick-xml -> rust-s3/aws-creds -> paladin-storage (optional s3 feature)"
+path = "quick-xml 0.32.0 -> aws-creds 0.37.0 and rust-s3 0.35.1 -> paladin-storage (optional s3 feature)"
 why_present = "Transitive dependency pulled in only when the optional s3 feature enables rust-s3/aws-creds for MinIO/S3-compatible storage; same dependency edge as RUSTSEC-2026-0194."
-why_not_fixable = "No release of rust-s3 depends on quick-xml >= 0.41 yet; the vulnerable pre-0.41 instance is pinned transitively through aws-creds."
+why_not_fixable = "Re-measured 2026-12-02 (Phase 59, SEC-18): the advisory lists patched >= 0.41.0 and the earlier claim that no rust-s3 release uses quick-xml 0.41 or later is stale: rust-s3 0.38.0 and 0.39.0 depend on quick-xml ^0.41 and aws-creds ^0.40.0, and aws-creds 0.40.0 depends on quick-xml ^0.41 (crates.io sparse index). The workspace requirement is rust-s3 0.35.1 (crates/paladin-storage/Cargo.toml:69), a caret requirement that admits 0.35.x only, so the lift is one manifest requirement bump, lockfile-only: no. The other quick-xml instance in the lock (0.41.0, via rss and atom_syndication) is already patched."
 owner = "DF3NDR"
-review_date = "2026-12-31"
+review_date = "2027-06-30"
 scope = "optional s3 feature path only, via rust-s3/aws-creds in paladin-storage; absent from a default-feature build"
 compensating_control = "The namespace-allocation path only processes XML returned by a configured S3-compatible endpoint at a project-controlled hostname, never an attacker-supplied document."
-revisit_condition = "rust-s3 (or aws-creds) bumps its quick-xml dependency to >= 0.41"
+revisit_condition = "paladin-storage moves rust-s3 to 0.38 or later in the manifest so the lock drops quick-xml 0.32.0 (measured 2026-12-02 with cargo tree -i quick-xml@0.32.0: parents are aws-creds 0.37.0 and rust-s3 0.35.1); otherwise reviewed again on the review date"
 
 [[exception]]
 id = "RUSTSEC-2026-0367"
@@ -269,64 +278,64 @@ class = "unmaintained"
 crate = "smartstring"
 path = "smartstring -> rxml -> minidom -> rust-s3 (optional s3 feature)"
 why_present = "Transitive dependency pulled in only when the optional s3 feature enables rust-s3 for MinIO/S3-compatible storage, reached via the rxml/minidom XML stack rust-s3 depends on -- one hop further than RUSTSEC-2026-0194/-0195's quick-xml edge."
-why_not_fixable = "rust-s3 is this project's S3/MinIO storage adapter and is not removable; no release of the rxml/minidom chain has dropped its smartstring dependency."
+why_not_fixable = "Re-measured 2026-12-02 (Phase 59, SEC-18): rust-s3 is this project S3/MinIO storage adapter and is not removable, but the smartstring dependency can leave: rust-s3 0.38.0 and later depend on minidom ^0.16, which depends on rxml ^0.11, and rxml 0.11.0 declares no smartstring dependency (crates.io sparse index). The workspace requirement is rust-s3 0.35.1 (crates/paladin-storage/Cargo.toml:69, minidom 0.15.2 and rxml 0.9.1 in the lock), so the lift is the same one manifest requirement bump as the two quick-xml rows, lockfile-only: no."
 owner = "DF3NDR"
-review_date = "2026-12-31"
+review_date = "2027-06-30"
 scope = "optional s3 feature path only, via rust-s3 in paladin-storage; absent from a default-feature build"
 compensating_control = "smartstring is rxml's internal string-interning dependency, not itself a parser of third-party input, and this advisory is an unmaintained notice rather than a known vulnerability, so there is no exploitable condition to compensate for today."
-revisit_condition = "rxml (or minidom, or rust-s3) drops its smartstring dependency, or the advisory is upgraded from unmaintained to a vulnerability class, whichever comes first"
+revisit_condition = "paladin-storage moves rust-s3 to 0.38 or later in the manifest so the lock drops smartstring (measured 2026-12-02 with cargo tree -i smartstring@1.0.1: path rxml 0.9.1, minidom 0.15.2, rust-s3 0.35.1), or the advisory is upgraded from unmaintained to a vulnerability class; otherwise reviewed again on the review date"
 
 [[exception]]
 id = "RUSTSEC-2021-0141"
 class = "unmaintained"
 crate = "dotenv"
-path = "dotenv -> workspace crates (config loading)"
-why_present = "dotenv is used for local .env file loading during development and testing across the workspace."
-why_not_fixable = "dotenv itself is unmaintained upstream with no further releases; the maintained drop-in replacement is dotenvy, which this project has not yet migrated to."
+path = "dotenv 0.15.0 -> paladin-ai (facade crate: src/main.rs, src/bin/paladin-server.rs and integration tests)"
+why_present = "dotenv is used for local .env file loading in the facade crate only: src/main.rs and src/bin/paladin-server.rs call dotenv::dotenv() under cfg(debug_assertions), and the integration tests call it. It is an unconditional dependency of the facade manifest (Cargo.toml:141)."
+why_not_fixable = "Re-measured 2026-12-02 (Phase 59, SEC-18): dotenv has no further releases upstream, and the maintained drop-in dotenvy (0.15.7, crates.io sparse index) exposes the same dotenv() entry point. This is a manifest change (rename the dependency, edit five call sites), lockfile-only: no. It has not been taken because the exposure is nil: the dependency is dev-time .env loading."
 owner = "DF3NDR"
-review_date = "2026-12-31"
-scope = "workspace-wide dependency used for local development .env file loading; not a network- or request-facing path"
+review_date = "2027-07-30"
+scope = "the facade crate only (paladin-ai): debug builds of the two binaries and the integration tests; not a library API of any workspace crate, and not a network- or request-facing path"
 compensating_control = "dotenv only parses local .env files a developer controls on their own machine; it is never used to parse untrusted or network-supplied input anywhere in this codebase."
-revisit_condition = "the project migrates from dotenv to the maintained dotenvy replacement"
+revisit_condition = "the facade migrates from dotenv to the maintained dotenvy replacement (measured 2026-12-02: sole parent paladin-ai, five dotenv call sites); otherwise reviewed again on the review date"
 
 [[exception]]
 id = "RUSTSEC-2025-0057"
 class = "unmaintained"
 crate = "fxhash"
-path = "fxhash -> selectors/scraper -> paladin-content (optional web-scraping feature)"
+path = "fxhash 0.2.1 -> selectors 0.26.0 -> scraper 0.23.1 -> paladin-content (optional web-scraping feature)"
 why_present = "Transitive dependency of selectors, pulled in via scraper only when the optional web-scraping feature is enabled."
-why_not_fixable = "fxhash is unmaintained upstream with no further releases; scraper has not migrated its selectors dependency away from it."
+why_not_fixable = "Re-measured 2026-12-02 (Phase 59, SEC-18): the advisory lists no patched release but the dependency can leave: selectors 0.36.0 and later depend on rustc-hash ^2.1.1 instead of fxhash, and scraper 0.24.0 and later require selectors ^0.31 through ^0.41 (scraper 0.29.0 requires ^0.41.0; crates.io sparse index). The workspace requirement is scraper 0.23.1 (crates/paladin-content/Cargo.toml:42), a caret requirement that admits 0.23.x only, so the lift is a manifest edit to the scraper 0.26 to 0.29 range, lockfile-only: no."
 owner = "DF3NDR"
-review_date = "2026-12-31"
+review_date = "2027-07-15"
 scope = "optional web-scraping feature path only, via scraper/selectors in paladin-content"
 compensating_control = "fxhash is used only for internal hashmap hashing inside selectors' CSS-selector matching engine, with no cryptographic role and no attacker-controlled key material."
-revisit_condition = "scraper upgrades its selectors dependency to a version that drops fxhash"
+revisit_condition = "paladin-content moves scraper to 0.26 or later in the manifest so the lock drops fxhash (measured 2026-12-02 with cargo tree -i fxhash@0.2.1: parent selectors 0.26.0 via scraper 0.23.1); otherwise reviewed again on the review date"
 
 [[exception]]
 id = "RUSTSEC-2025-0119"
 class = "unmaintained"
 crate = "number_prefix"
-path = "number_prefix -> indicatif -> workspace crates (progress-bar formatting)"
+path = "number_prefix 0.4.0 -> indicatif 0.17.11 -> paladin-ai (facade, optional cli feature)"
 why_present = "Transitive dependency of indicatif, used for CLI progress-bar byte-size formatting."
-why_not_fixable = "number_prefix is unmaintained upstream; indicatif has not dropped the dependency in a released version."
+why_not_fixable = "Re-measured 2026-12-02 (Phase 59, SEC-18): the advisory lists no patched release but the dependency can leave: indicatif 0.18.3 and later depend on unit-prefix ^0.5.1 instead of number_prefix (crates.io sparse index). The workspace requirement is indicatif 0.17 (Cargo.toml:179, optional, behind the cli feature), a caret requirement that admits 0.17.x only, so the lift is a one-line manifest edit to 0.18, lockfile-only: no."
 owner = "DF3NDR"
-review_date = "2026-12-31"
+review_date = "2027-07-30"
 scope = "CLI progress-bar display formatting only; never processes network or file input"
 compensating_control = "number_prefix only formats already-known numeric byte counts for terminal display; it never parses external, untrusted, or attacker-supplied input of any kind."
-revisit_condition = "indicatif ships a release that drops its number_prefix dependency"
+revisit_condition = "the facade moves indicatif to 0.18 or later in the manifest so the lock drops number_prefix (measured 2026-12-02 with cargo tree -i number_prefix@0.4.0: sole parent indicatif 0.17.11); otherwise reviewed again on the review date"
 
 [[exception]]
 id = "RUSTSEC-2025-0134"
 class = "unmaintained"
 crate = "rustls-pemfile"
-path = "rustls-pemfile -> tonic/testcontainers -> workspace crates"
+path = "rustls-pemfile 2.2.0 -> bollard 0.18.1 -> testcontainers 0.24.0 [dev-dependencies]; and rustls-pemfile 2.2.0 -> tonic 0.12.3 -> qdrant-client 1.18.0 -> paladin-memory (optional qdrant feature), paladin-ai"
 why_present = "Transitive dependency pulled in via tonic and testcontainers for PEM certificate parsing in test and development contexts."
-why_not_fixable = "rustls-pemfile is unmaintained upstream at the pinned version; neither tonic nor testcontainers has released an upgrade past it."
+why_not_fixable = "Re-measured 2026-12-02 (Phase 59, SEC-18): two edges. (1) bollard 0.18.1 via testcontainers 0.24.0: bollard 0.20 and later declare rustls-native-certs and no rustls-pemfile, and testcontainers 0.27.0 and later require bollard ^0.20, so this edge clears only with a testcontainers manifest edit from the 0.24.0 requirement, lockfile-only: no. (2) tonic 0.12.3 via qdrant-client 1.18.0: qdrant-client 1.19.0 and later require tonic ^0.14.6, which declares no rustls-pemfile dependency, and the workspace requirement 1.14 already admits 1.19, so this edge could clear by a lockfile bump (not taken: qdrant-client is not updated by this plan). The row stays while edge (1) needs a manifest edit."
 owner = "DF3NDR"
-review_date = "2026-12-31"
+review_date = "2027-06-15"
 scope = "dev/test certificate-handling path via tonic and testcontainers; not exercised by production TLS termination"
 compensating_control = "The affected PEM parsing path runs only inside dev/test certificate fixtures generated by this project's own test harness, never against production TLS material at runtime."
-revisit_condition = "tonic or testcontainers upgrades its transitive rustls-pemfile dependency"
+revisit_condition = "testcontainers is moved to 0.27.0 or later in the manifest and qdrant-client is locked at 1.19 or later, so neither edge reaches rustls-pemfile (measured 2026-12-02 with cargo tree -i rustls-pemfile@2.2.0); otherwise reviewed again on the review date"
 
 [[exception]]
 id = "RUSTSEC-2024-0436"
@@ -347,12 +356,12 @@ class = "unmaintained"
 crate = "unsafe-libyaml"
 path = "unsafe-libyaml -> serde_yaml 0.9 -> paladin-eval (scenario and graph-document YAML loaders) and the facade's optional cli feature (config loader, Paladin/Battalion templates, graph commands)"
 why_present = "serde_yaml 0.9 is the YAML (de)serializer behind paladin-eval's scenario and graph-document loaders and behind the facade's optional cli feature (config loader, Paladin and Battalion templates, graph commands); unsafe-libyaml is serde_yaml's only parser backend."
-why_not_fixable = "unsafe-libyaml's repository was archived on 2024-03-25 and serde_yaml 0.9.34 is itself published as deprecated, so there is no upgrade that drops the crate; the published serde_yaml forks carry the same c2rust-translated libyaml under other names. The advisory's own remedy is a different, safe-Rust parser (serde-saphyr), which is a migration of 53 call sites across 15 files rather than a lockfile bump; this exception defers that migration, it does not hide it."
+why_not_fixable = "unsafe-libyaml's repository was archived on 2024-03-25 and serde_yaml 0.9.34 is itself published as deprecated, so there is no upgrade that drops the crate; the published serde_yaml forks carry the same c2rust-translated libyaml under other names. The advisory's own remedy is a different, safe-Rust parser (serde-saphyr), which is a migration of 53 call sites across 15 files rather than a lockfile bump; this exception defers that migration, it does not hide it. Re-measured 2026-12-02 (Phase 59, SEC-18): unchanged. serde_yaml 0.9.34+deprecated is still the newest 0.9 release and still depends on unsafe-libyaml ^0.2.11 (crates.io sparse index); the advisory lists no patched release; the lock path is unsafe-libyaml 0.2.11 -> serde_yaml 0.9.34 -> paladin-ai, paladin-eval."
 owner = "DF3NDR"
-review_date = "2026-12-31"
+review_date = "2027-07-30"
 scope = "YAML read from the local filesystem or from string literals by the CLI (off by default) and by the eval runner: operator-authored scenario, graph-document, config and template files; no network- or request-facing path in paladin-web or any LLM adapter parses YAML"
 compensating_control = "Every serde_yaml call site parses a file path the operator names on the command line, a file in the checked-in eval corpus, or a literal; paladin-web and the LLM adapters never deserialise YAML, so no attacker-supplied bytes reach the parser, and the cli feature that pulls serde_yaml into the facade is not in the default feature set."
-revisit_condition = "the workspace migrates serde_yaml to a safe-Rust YAML parser (serde-saphyr), or a maintained serde_yaml successor that does not depend on unsafe-libyaml is released"
+revisit_condition = "the workspace migrates serde_yaml to a safe-Rust YAML parser (serde-saphyr), or a maintained serde_yaml successor that does not depend on unsafe-libyaml is released; otherwise reviewed again on the review date (measured 2026-12-02)"
 
 [[exception]]
 id = "RUSTSEC-2026-0543"

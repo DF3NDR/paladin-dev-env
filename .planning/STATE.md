@@ -533,9 +533,9 @@ kept here:
 - [Phase 59]: 59-08: register rows carry patched and unaffected arrays copied from RustSec [versions]; the guard fails only when every locked version of the crate is inside them (CLAUSE4), so a two-version crate with one vulnerable instance stays green
 - [Phase 59]: 59-08: review_date is red only when earlier than today (UTC), the date itself is green, a date within 30 days warns without changing the exit status (CLAUSE5)
 - [Phase 59]: 59-09: a tracked allowlist is exempt from the key-shape scan only on the literal field of a valid entry line, so the same text in a comment or reason still fails; exemption is per literal and per path, never per file
+- [Phase 59]: 59-09: key shapes are token-bounded (AWS, fixed-length GitHub, Google, z.ai on both sides, open-ended shapes on the left), so the six 21-character AKIA-prefixed strings RESEARCH counted are not hits; 9 real hits across 6 files are fixtures, allowlisted by 8 reasoned entries
 - [Phase 59]: 59-10: rule 2 (credential-named field in a derived-Debug config type) is kept; the four real-tree false positives share three field names (api_keys, bearer_token, auth_token_env), recorded as named exclusions alongside max_tokens and the _prefix/_budget/_counter/_tokens suffixes
 - [Phase 59]: 59-10: the first-log-line probe is a static lexer-based scan (comments and literal contents blanked, delimiters balanced across lines) with no allowlist for rule 1; the tracing ?config sigil counts as Debug rendering; the boot-the-binary probe is deferred
-- [Phase 59]: 59-09: key shapes are token-bounded (AWS, fixed-length GitHub, Google, z.ai on both sides, open-ended shapes on the left), so the six 21-character AKIA-prefixed strings RESEARCH counted are not hits; 9 real hits across 6 files are fixtures, allowlisted by 8 reasoned entries
 
 ### Pending Todos
 

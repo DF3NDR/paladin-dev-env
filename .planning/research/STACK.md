@@ -1,193 +1,336 @@
-# Stack Research
+# Technology Stack
 
-**Domain:** Rust enterprise multi-agent orchestration framework — output-side spend governance
-(pricing/cost, allowances, spend ledger, rate pacing) plus one infra swap (RustFS for MinIO) and
-one perf fix (trace serialization). Milestone v0.11.0 "Treasurer Spend Governance," phases starting
-at Phase 38.
+**Project:** Paladin, milestone v0.12.0 "Hardening, Provider Completion and Local Embeddings"
+**Researched:** 2026-12-02
+**Scope:** Only what v0.12.0 adds or changes. Existing validated stack (tokio, serde, reqwest 0.12, the LLM port, Garrison, Arsenal, Battalion, Treasurer, durable runtime) is not re-researched.
+**Overall confidence:** HIGH for the dependency migrations (registry metadata, upstream source at the release tag, the RustSec advisory DB cloned 2026-12-02, and a compile trial of all four migrations in a scratch copy of `main`). MEDIUM for the OpenAI Responses wire details (official docs hosts were unreachable; see Sources). MEDIUM-LOW for the `croner` 5 + `jiff` option (not compile-tested).
 
-**Researched:** 2026-09-24
-**Confidence:** HIGH for crate identity/version/license (verified against crates.io/GitHub source,
-cross-checked against the workspace's own `Cargo.toml`/`Cargo.lock`); MEDIUM for the RustFS S3
-API-parity claim (no compatibility-matrix page could be fetched directly — `docs.rustfs.com` and
-`lib.rs` are blocked by this environment's egress proxy; verified instead via GitHub README/release
-notes and Docker Hub); MEDIUM for `governor`'s exact MSRV (not declared in its `Cargo.toml` — infer
-low risk from wide adoption, verify empirically in CI's existing MSRV job before merging).
+Confidence tags: **[HIGH]** primary source read or empirically reproduced; **[MEDIUM]** secondary or search-snippet source, or inference from verified facts; **[LOW]** unverified.
+
+---
+
+## Headline Findings (read these first)
+
+1. **`sqlx` 0.9.1 declares `rust-version = "1.94.0"`. The workspace MSRV is 1.88, so the security upgrade forces an MSRV raise to 1.94.** [HIGH: `Cargo.toml` of tag v0.9.1 line 44; crates.io metadata for sqlx, sqlx-core, sqlx-sqlite, sqlx-macros all say 1.94.0.] The only sqlx line that lifts `libsqlite3-sys` is 0.9.x (sqlx-sqlite 0.8.6 caps it at `^0.30.1`). The alternative is keeping RUSTSEC-2026-0459 as a governed exception for a further milestone. This needs an owner decision and an ADR; recommendation below is to raise MSRV to 1.94. The pinned toolchain (1.97.1) already exceeds it, so only the `msrv` CI job, docs and downstream consumers are affected.
+2. **`rmcp` 3.12.0 is the target, not just >= 3.9.0, and it needs three real code edits.** `ClientInfo` is now a `#[deprecated]` alias (fails `clippy -D warnings`); `RunningService::peer_info()` now yields `Arc<ServerPeerInfo>` (breaks the public `MCPClient::server_capabilities()` signature and makes `server_info` an `Option`); and the test fixture server's `call_tool` now returns `CallToolResponse`. Everything else Paladin uses compiled unchanged. [HIGH: compile trial.]
+3. **The `utoipa` migration is three crates, not two.** `utoipa-axum` 0.2.0 depends on `utoipa ^5`; it must go to 0.3.0 alongside `utoipa` 6.0.0 and `utoipa-swagger-ui` 10.0.2. paladin-web compiled with zero source edits, but the committed `crates/paladin-web/openapi.json` drift guard fails until regenerated (utoipa 6 moves `{"type":"null"}` to the end of `oneOf` lists; 72-line semantically neutral diff). [HIGH: compile + test trial.]
+4. **Bumping `sqlx` alone does not fix RUSTSEC-2026-0459.** sqlx-sqlite 0.9.1 accepts `libsqlite3-sys >=0.30.1, <0.41.0`, so the lockfile stayed on the vulnerable 0.30.1 until `cargo update -p libsqlite3-sys` was run (-> 0.40.0). Add a direct floor dependency so it cannot regress. As a bonus, sqlx 0.9 makes `rsa` optional, so `rsa 0.9.10` leaves the lockfile and the RUSTSEC-2023-0071 exception can be deleted. [HIGH: trial lockfile.]
+5. **`ort` 2.0 is still a release candidate (latest 2.0.0-rc.15, 2026-10-19); there is no stable release and upstream states it only patches security issues after 2.0.0 stable.** Keep the PR #68 exact pins (`fastembed =7.1.0`, `ort =2.0.0-rc.13`, `load-dynamic`). No RustSec advisories exist for fastembed, ort, ort-sys, tokenizers, onig, onig_sys, safetensors, esaxx-rs or spm_precompiled. `load-dynamic` keeps the entire network stack out of the tree (verified by `cargo tree` diff). [HIGH]
+
+---
 
 ## Recommended Stack
 
-### Core Technologies
+### A. Dependency Migrations (security hardening)
 
-| Technology | Version | Purpose | Why Recommended |
-|------------|---------|---------|-----------------|
-| `rust_decimal` | 1.43.0 (MIT) | Parse operator-entered per-model unit prices (config/YAML) and do the price × token-count multiplication without binary-float rounding error | The only new dependency this milestone strictly needs for money math. Binary `f64` cannot exactly represent decimal fractions like `0.000002` (a realistic per-token USD price) — multiplying it by a token count and summing across a campaign accumulates drift, which is the wrong failure mode for a spend *ledger*. `rust_decimal` is the de facto standard for this in the Rust ecosystem (paupino/rust-decimal), pure-Rust, `no_std`-capable, MSRV well under the workspace's 1.88 floor (measured ~1.67 as of a recent release; current MSRV not independently re-verified for 1.43.0 but the crate has never required anything close to 1.88). **Scope it narrowly**: used only at the config-parse / price-computation boundary — not as the ledger's persisted column type (see "What NOT to Use"). |
-| Fixed-point `i64` micro-USD (or nano-USD) integer | n/a — plain Rust, no crate | The **persisted** unit for the spend ledger (new port + SQLite/Postgres adapters) and for the value actually summed/compared during allowance enforcement | This is not a new dependency — it is the architectural decision the money-representation question resolves to. `sqlx` **deliberately does not support `rust_decimal`/`bigdecimal` for SQLite** (the sqlx maintainers rejected it specifically because SQLite's `NUMERIC` affinity silently backs onto `f64`, which they judged worse than no support at all — see Sources). Since `paladin-storage`'s SQLite adapter is the workspace's always-on, unconditional backend (not feature-gated behind `sqlite` the way MySQL/Postgres are optional), any ledger design that leans on `sqlx`'s `rust_decimal` feature only works for two of the three backends and needs a separate TEXT-string round-trip for SQLite — extra code, extra bug surface, and a real risk of Postgres/SQLite drift. A plain `i64` (BIGINT/INTEGER) column is native to `sqlx` on **every** backend with zero extra feature flags, mirrors the house convention that token counts (`TokenUsage`) are already plain integers (the VOCAB-01…07 "units plain" rule, ADR-0049/0050), and is the same design real billing systems use (Stripe: integer cents) for exactly this reason. Quantize `Decimal` → `i64` once, at the boundary where a run's cost is computed; never carry `Decimal` into a persisted row. |
-| `governor` | 0.10.4 (MIT) | In-process rate pacing / back-off against provider 429s, keyed per provider+model | GCRA-based (leaky-bucket-equivalent), lock-free (64-bit CAS state, "10× faster than mutex-based" per its own docs), async-aware (`until_ready()` resolves a `Delay`-style future), and its default feature set already includes `dashmap` — a concurrent keyed-limiter map, which is exactly the "per provider, per model" pacing shape R4 needs with no extra crate. It is **in-process only** — confirmed no Redis/distributed backend exists or is planned; every replica keeps its own bucket, so N workers each individually rate-limit at the configured rate (N× the intended ceiling in aggregate). That gap is real and is why the Redis-shared tier below exists as a *separate* mechanism, not a `governor` feature. |
-| (no new crate) — hand-rolled Redis Lua GCRA/lock, via the already-declared `redis` crate | `redis` stays pinned at `0.32.2` (already a workspace dependency, `script` feature already enabled) | Cross-worker shared rate-pacing state and the distributed cache-stampede lock (both explicitly named in this milestone's R4/FUT-09 scope) | The workspace already has a proven, in-tree precedent for exactly this shape: `crates/paladin-storage/src/run_queue/redis.rs` implements the Redis-backed `RunQueuePort` as four atomic `redis::Script` (`EVAL`) calls — claim/extend/ack/nack — each reading the server's own `TIME` command so no client clock is trusted, with `Script::invoke_async`'s built-in `NOSCRIPT` reload handling relied on rather than hand-rolled. A GCRA token-bucket-per-key script (state = last-update timestamp + token count in a Redis HASH or a pair of keys, updated atomically) and a `SET key token NX PX ttl` + compare-and-delete Lua unlock script for the stampede lock are the same idiom, reusing the identical `redis::Script`/`ConnectionManager` machinery already wired for the queue adapter. This needs **zero new dependencies and zero new Cargo features** — `redis`'s `script` feature is already on. Adding a third-party crate (`redis-rate`, `limitador`, `rslock`/`redlock-rs`) here would introduce a second idiom for "atomic Redis coordination" next to the one already proven and reviewed in this codebase, for no capability gain at the single-Redis-instance scale this workspace runs at (true multi-Redis-node Redlock quorum is not in scope — R4 asks for pacing shared *across workers of one deployment*, not cross-datacenter consensus). |
-| `httpdate` | 1.0.3 (MIT) — **already resolved transitively** (via `reqwest`/hyper), promote to a direct dependency | Parse the `Retry-After` response header's HTTP-date form (RFC 7231 §7.1.3) when a provider sends a date instead of a delay-in-seconds, feeding the 429 back-off R4 requires | `LlmError::RateLimitExceeded` today is a bare unit variant — no adapter in `crates/paladin-llm` currently reads or carries a `Retry-After` value at all (`grep` confirms zero hits workspace-wide). Implementing R4 means teaching each adapter's `map_http_status`/429 path to read the header. The delay-seconds form (`Retry-After: 120`) is a trivial `str::parse::<u64>()` — no crate needed — but the header also legally carries an HTTP-date, and `httpdate` is already sitting in `Cargo.lock` at `1.0.3` as a transitive dependency of the existing `reqwest`/`hyper` stack. Promoting an already-resolved transitive dependency to a direct one adds **zero new packages to the graph** — the exact "no new package, no version-drift risk" justification this workspace's own `Cargo.toml` already uses for `croner`, `hmac`, and `schemars` (see comments there). Parse-seconds-first, fall back to `httpdate::parse_http_date` only if the seconds parse fails. |
+| Technology | From | To | MSRV of target | Licence | Priority / Why |
+|------------|------|----|----------------|---------|----------------|
+| `rmcp` | `=2.1.0` | `"3.12"` (caret; floor >= 3.9.0) | 1.88 | Apache-2.0 | **First.** RUSTSEC-2026-0462 (unbounded response buffering) is a live exposure in the Streamable HTTP client Paladin uses; fixed in >= 3.9.0. Target 3.12.0 (2026-11-26) so the next monthly SDK advisory does not re-open the pin. |
+| `sqlx` | `0.8` | `"0.9"` (0.9.1) | **1.94** | MIT OR Apache-2.0 | Only line that lets `libsqlite3-sys` rise to >= 0.39.0 (RUSTSEC-2026-0459). Forces MSRV 1.94. |
+| `libsqlite3-sys` | 0.30.1 (transitive) | direct floor `">=0.39.0, <0.41"`; resolves to 0.40.0 | 1.88 | MIT | sqlx 0.9.1 does not enforce the floor itself (see Headline 4). |
+| `utoipa` | `5` (5.5.0) | `"6"` (6.0.0; utoipa-gen 6.0.1) | 1.88 | MIT OR Apache-2.0 | Prerequisite for swagger-ui 10. |
+| `utoipa-axum` | `0.2` (0.2.0) | `"0.3"` (0.3.0) | 1.88 | MIT OR Apache-2.0 | **Missing from the todo.** 0.2.0 requires `utoipa ^5`. 0.3.0 swaps unmaintained `paste` for `pastey`. |
+| `utoipa-swagger-ui` | `9` (9.0.2) | `"10"` (10.0.2; vendored 0.2.0) | 1.88 | MIT OR Apache-2.0 | Pulls `zip ^9.0` as build-dep: retires seven zip advisories. 10.0.2 specifically is the "Update build dependency zip to v9.0" release. |
+| `zip` (transitive build-dep) | 3.0.0 | resolves >= 9.0.5 (9.4.1 in trial; 9.9.0 exists, MSRV 1.89) | 1.88 for <= 9.7.x | MIT | Clears RUSTSEC-2026-0367/-0368/-0369/-0429/-0545/-0548 (0548 needs >= 9.0.5). |
+| `chrono` | 0.4.44 | stay on 0.4.x (bump to 0.4.45); **governed exception** for RUSTSEC-2026-0543 | 1.62 | MIT OR Apache-2.0 | Informational "unmaintained", no patched version exists. See disposition below. |
+| `chrono-tz` | 0.10.4 | **remove**; time zones via `jiff` in `cron.rs` only (preferred) or governed exception | n/a | n/a | Maintainer confirmed 2026-08-02 it no longer tracks tz database updates: stale DST rules for scheduled runs is a correctness risk, not just hygiene. |
+| `croner` | 2.2 | 5.0.1 with `jiff` feature (only if the chrono-tz removal is taken) | 1.85 | MIT | 5.0.0 is from 2026-11-21: very new, 3 majors. Needs a `cron.rs` review. |
+| `jiff` | 1.1.0 (already in lockfile via rmcp 3.12) | direct dep of `paladin-storage` only | 1.85 | Unlicense OR MIT | 1.0 stable since 2026-11-15; named replacement in both chrono advisories. |
 
-### Supporting Libraries
+### B. New Capability Dependencies
 
-| Library | Version | Purpose | When to Use |
-|---------|---------|---------|-------------|
-| `rust_decimal` `serde-with-str` feature | bundled with 1.43.0 | Deserialize operator-authored price-table entries (e.g. `prompt_price_per_1k: "0.0025"`) from the existing `config`-crate-loaded YAML as exact decimals, not via a float intermediate | Enable on the `rust_decimal` dependency wherever the price-table config struct lives. Do **not** enable `serde-float` (round-trips through `f64`, reintroducing the exact problem this dependency exists to avoid) or the arbitrary-precision JSON features (unneeded weight; this workspace's config path is YAML via the `config`/`serde_yaml` crates already in the tree, not arbitrary-precision JSON numbers). |
-| `governor`'s `dashmap` default feature | bundled with 0.10.4 | Per-key (provider+model, or tenant+key) in-process limiter state without a hand-rolled `HashMap<K, RateLimiter>` + `Mutex`/`RwLock` | Default-on; no extra Cargo line needed beyond the base `governor` dependency. |
-| `rust-s3` | already pinned `0.35.1` (0.37.2 is current upstream) | The existing MinIO/S3 adapter's HTTP client — likely **reusable as-is** against a RustFS backend, not necessarily replaced | See the RustFS section below: RustFS's S3 API is a wire-protocol match, so the *first* thing to try is pointing the existing `MinioAdapter`'s `endpoint`/credentials config at a RustFS container, before writing a second adapter. A version bump to 0.37.2 is optional housekeeping, independent of this milestone, and should be its own change if taken (two minor version jumps, not evaluated here for breaking changes). |
+| Capability | New dependencies | Version | Why |
+|------------|------------------|---------|-----|
+| OpenAI Responses API (PROV-05) | **None** | n/a | Hand-roll `/v1/responses` on the existing `reqwest 0.12` + `serde` + `crate::sse` machinery, the same way all nine adapters work. See "Alternatives" for why `async-openai` is rejected. |
+| z.ai full provider | **None** | n/a | `paladin_llm::zai` already exists as a thin shell over the OpenAI-compatible `CompatEngine`; the work is config (`LlmConfig.zai`), registry seeding, tests and docs. |
+| Local offline embeddings (PR #68) | `fastembed`, `ort`, `sha2` (all optional, `local-embeddings` feature of `paladin-llm`, forwarded by the facade feature of the same name) | `fastembed =7.1.0`, `ort =2.0.0-rc.13`, `sha2 0.10` | See section D. |
 
-### Development Tools
+### C. Supporting / Hygiene Bumps (lockfile only, no manifest change except serial_test floor)
 
-| Tool | Purpose | Notes |
-|------|---------|-------|
-| `cargo bench --bench engine_benchmarks -- bench_superstep_cost` | Re-measure `TraceDispatcher`/`LogTraceSink` overhead after the D-16 fix | This exact invocation and fixture (`bench_superstep_cost_sink_variants`, `build_width_graph(8)`) already produced the +22.18%/+18.46% baseline in `28-BENCH-EVIDENCE.md` — reuse it unchanged so the before/after numbers are comparable, not a new synthetic fixture. |
-| `cargo deny check` (`make deny` / `make security`) | License gate for every new dependency above | `rust_decimal` (MIT), `governor` (MIT), `httpdate` (MIT) all fall inside the existing permissive allow-list in `deny.toml` (`MIT`, `Apache-2.0`, `BSD-2/3-Clause`, `ISC`, `Zlib`, plus the named exceptions) with **no new exception entries required**. |
+| Crate | Now | Target | Clears | How |
+|-------|-----|--------|--------|-----|
+| `rustix` | 1.1.4 | 1.1.6 | RUSTSEC-2026-0486 (unsound, xattr) | `cargo update -p rustix` (patched >= 1.1.6; also present in the PR #68 tree) |
+| `event-listener` | 5.4.1 | 5.4.2 | RUSTSEC-2026-0221 (unsound) | `cargo update -p event-listener`. Still 5.4.1 after the sqlx bump in the trial, so it is not fixed for free. |
+| `scc` | 2.4.0 (via `serial_test` 3.4.0) | gone | RUSTSEC-2026-0205 (patched only in scc >= 3.8.4) | `cargo update -p serial_test` -> 3.5.0, which drops its `scc` dependency entirely (dev-dependency; manifest `"3.2.0"` already admits it). |
 
-## Tracing overhead (D-16, row 35) — no new crate recommended as the primary fix
+---
 
-**Root cause, from `28-BENCH-EVIDENCE.md`'s own analysis (confirmed by reading
-`LogTraceSink::write_trace_line` and `TraceDispatcher::emit` directly):**
+## Migration Detail 1: rmcp 2.1.0 -> 3.12.0 [HIGH]
 
-1. `LogTraceSink::write_trace_line` calls `serde_json::to_string(value)` **unconditionally**, every
-   call, before ever reaching the `log::info!("{json}")` macro invocation. The `json` binding is a
-   captured-by-reference format argument, not a closure — `log`'s own `log!` macro only skips the
-   *macro body* when the target/level is filtered, but the `json` value referenced inside the
-   `format_args!` must already exist, so the serialization cost is paid even when
-   `RUST_LOG=paladin::trace=off` would otherwise make the line a no-op. This is a genuine,
-   zero-dependency bug-shaped inefficiency, not an inherent cost of the design.
-2. `serde_json::to_string` allocates a fresh `String` on every call — one allocation per trace
-   record, and an 8-node superstep emits 20+ records (the bench evidence doc's own count).
-3. `TraceDispatcher::emit` separately pays a `Mutex<VecDeque>`-guarded push plus an
-   `AtomicU64::fetch_add` and a `try_send` doorbell wakeup — smaller in absolute terms per the
-   evidence doc, but compounds at this call volume against a ~110µs baseline superstep.
+**Where it is used:** root crate only (`Cargo.toml` `[dependencies]` and `[dev-dependencies]`); `src/infrastructure/adapters/arsenal/{mcp_protocol,mcp_stdio_adapter,mcp_streamable_http_adapter}.rs`, `src/application/services/arsenal/arsenal_execution_service.rs`, plus tests and examples. `audit-mcp` no longer exists in `crates/`.
 
-**Recommended fix, in priority order, with no new dependency for the first two:**
+**Manifest:** change both `=2.1.0` entries to `"3.12"`. All feature names Paladin enables still exist in 3.12.0 (`client`, `transport-child-process`, `transport-streamable-http-client`, `transport-streamable-http-client-reqwest`, `reqwest`; dev: `server`, `transport-streamable-http-server`). The `reqwest_mcp` alias stays valid: rmcp 3.12.0 still depends on `reqwest ^0.13.2` (2.1.0 was the same). `opentelemetry-otlp`'s reuse of that alias is unaffected.
 
-| Fix | Mechanism | Expected effect |
-|-----|-----------|------------------|
-| Guard serialization with `log::log_enabled!` | `if log::log_enabled!(target: "paladin::trace", log::Level::Info) { serialize + log::info! }` in `write_trace_line` | Makes `trace.log_sink: false` / `RUST_LOG=…=off` genuinely free (currently it is not) — a correctness fix as much as a perf one. Does **not** move the default-on benchmark number, since that config has the sink enabled. |
-| Reuse a buffer with `serde_json::to_writer` instead of `to_string` | A `thread_local!`-scoped or pooled `Vec<u8>`, cleared and reused per call, written via `serde_json::to_writer(&mut buf, &record)`, then passed to `log::info!` as `%s` over `std::str::from_utf8(&buf)` | Removes the one-allocation-per-event cost `to_string()` pays every call — directly targets the evidence doc's own named suspect ("serialization is the likely dominant cost"). No new dependency; a pure `serde_json`-API change. |
-| Re-derive the ≤3% bar against an I/O-bound fixture (PRD 07's own "path 1", not a code change) | N/A | The evidence doc itself flags that ~110µs is an unrealistically small baseline for a *real* Paladin node (which waits on network I/O); the same fixed per-record dispatcher cost is a much smaller fraction of a realistic run. This is a measurement-methodology fix, not a stack change, but is cheaper than any code change and should be tried before further engineering. |
+**Breaking changes between 2.1.0 and 3.12.0 that touch Paladin (confirmed by compile):**
 
-**Explicitly evaluated and NOT recommended:** replacing `serde_json` with a SIMD serializer
-(`sonic-rs` 0.2.x/0.1.4, Apache-2.0/MIT) at this call site. It is meaningfully faster than
-`serde_json` for both parsing and serialization, but (a) it leans on `unsafe` internals gated by CPU
-SIMD extension availability, which cuts against this workspace's house rule to avoid `unsafe` unless
-required and fully documented, applied here transitively rather than in first-party code; (b) it
-does not support a `to_writer`-style streaming API as of the versions checked, so it cannot combine
-with the buffer-reuse fix above; (c) `serde_json` is used at 30+ call sites across
-`paladin-battalion` (Waypoint/Battlefield serialization, cache-key hashing, golden-tested fingerprint
-bytes) and at least one existing test (`log_sink_writes_one_json_line_per_record`) asserts the
-**byte-order position** of specific JSON keys in `LogTraceSink`'s output — a workspace-wide or even
-single-call-site serializer swap risks silently changing key ordering or float formatting in a way
-those tests (and any external consumer parsing the trace-log JSON) would notice. If the two
-no-new-dependency fixes above still leave the measured overhead above whatever bar Phase 38+
-ultimately adopts, re-evaluate `sonic-rs` narrowly scoped to `LogTraceSink` only, behind its own
-measured before/after `cargo bench` run — do not adopt speculatively.
+| Change | Paladin site | Required edit |
+|--------|--------------|---------------|
+| `ClientInfo` is `#[deprecated(note = "use ClientConfig instead")]` (3.4.0; same underlying type `InitializeRequestParams`) | `mcp_protocol.rs` lines 33, 64, 93, 210 | Rename to `ClientConfig`. Without it `cargo clippy -- -D warnings` fails. `ClientConfig::default().serve(transport)` keeps `ClientLifecycleMode::Initialize`, the same legacy `initialize` handshake. |
+| `RoleClient::PeerInfo` is now `ServerPeerInfo`; `peer_info()` returns `Option<Arc<ServerPeerInfo>>`; its `server_info` is `Option<Implementation>` | `MCPClient::server_capabilities()` (public) at `mcp_protocol.rs:225` | Change return type to `Option<Arc<rmcp::model::ServerPeerInfo>>`. This is a **public API change of `paladin-ai`**: needs `make api-surface-update`, a CHANGELOG entry and a MIGRATION row. |
+| `server_info` is optional | `examples/arsenal_streamable_http_tools.rs:87`, `tests/unit/mcp_protocol_test.rs:40-41`, `tests/integration/mcp_stdio_test.rs:45`, `tests/integration/mcp_streamable_http_test.rs:353` | `.server_info.as_ref().map(...)` / `.as_ref().unwrap().name` style edits. |
+| `ServerHandler::call_tool` returns `Result<CallToolResponse, _>` (`CallToolResponse: From<CallToolResult>`) | fixture server in `tests/integration/mcp_streamable_http_test.rs:85` | `Ok(CallToolResult::success(..).into())`. |
+| `ServerInfo` deprecated for `ServerConfig` | `tests/integration/mcp_streamable_http_test.rs:29,60,61` | Rename (otherwise a warning). |
+| `StreamableHttpServerConfig::stateful_mode` renamed `legacy_session_mode` (3.0.0-beta.1) | not used (the fixture uses only `with_sse_keep_alive`, `with_cancellation_token`) | None. `legacy_session_mode` defaults to `true`, i.e. the old behaviour. |
 
-## RustFS (FUT-10) — replacing the terminal quay.io MinIO pin
+Compiled unchanged: `TokioChildProcess`, `ConfigureCommandExt`, `StreamableHttpClientTransport::<reqwest_mcp::Client>::from_config`, `StreamableHttpClientTransportConfig::auth_header` / `custom_headers`, `list_all_tools`, `call_tool`, `CallToolRequestParams::new().with_arguments()`, `ClientInitializeError`, `ServiceError` (still `#[non_exhaustive]`; Paladin's `other =>` arm covers the new variants), `ContentBlock::as_text`. Trial caveat: `cargo check --all-targets` stopped on the test/example errors above, so there may be a few more test-only edits than listed; library code is fully enumerated.
 
-| Question | Finding | Confidence |
-|----------|---------|------------|
-| Current release | **1.0.0 GA, tagged `1.0.0`, released 2026-09-16** — 8 days before this research. Pin the exact tag (`rustfs/rustfs:1.0.0`), never `:latest` — this mirrors the house pattern already used for the terminal MinIO pin (`quay.io/minio/minio:RELEASE.2025-09-07T…`) and for `mc` (checksum-verified release asset), and the project's own recheck-by note for this exact todo already anticipated pinning discipline. | HIGH (Docker Hub + GitHub release tag both confirm) |
-| License | Apache-2.0 — inside `deny.toml`'s allow-list already, no exception needed. | HIGH |
-| Multi-arch images | `linux/amd64` and `linux/arm64` both built (project's own `docker-buildx.sh`), matching the existing multi-arch Docker image requirement this workspace already has for its own release image. | MEDIUM (from README, not independently pulled/inspected) |
-| Health check | S3 API exposes `GET /health` on the same port as the S3 API (9000 by default) — the project's own `docker-compose.yml` healthcheck curls this plus the console port (9001) on a 30s interval / 40s start period. Directly reusable for `docker/docker-compose.test.yml`'s existing MinIO healthcheck shape. | HIGH |
-| S3 API surface vs what `paladin-storage` calls | `crates/paladin-storage/src/minio.rs` uses `rust-s3`'s `Bucket::new`/`Bucket::create`, `put_object_with_content_type`, `get_object`, `presign_put`, `presign_get` — standard SigV4-presigned single-part PUT/GET plus bucket creation. RustFS's README claims "broad S3 API compatibility for supported features" with a dedicated compatibility matrix, but that matrix page (`docs.rustfs.com`) could not be fetched directly in this environment (proxy-blocked) to confirm presigned-URL and bucket-creation parity item-by-item. **This is the one open item the todo's own "adapter-parity integration tests" step exists to close** — the recommendation below is designed around not needing to trust the matrix. | MEDIUM — do not treat as settled; verify empirically |
-| Admin/bootstrap CLI (the `mc`-equivalent) | RustFS ships its own S3-compatible client, `rc`, distributed via Nix and (per Docker Hub) as a separate `rustfs/rc` image — this is the direct swap-in for whatever `docker/docker-compose.test.yml`/CI currently uses `mc` for (bucket creation, policy bootstrap). | MEDIUM (name and image confirmed; exact command surface not independently verified against the specific `mc` invocations this repo's compose/CI files use — check those against `rc --help` before wiring in) |
+**Behaviour changes to cover in tests / the credential review:**
+- 3.9.0: Streamable HTTP JSON bodies capped at 16 MiB and error bodies at 64 KiB; oversize yields `StreamableHttpError::ResponseBodyTooLarge`. Paladin's `map_service_error` will classify it as a generic `ProtocolError`; consider an explicit, redacted mapping. [HIGH: advisory text]
+- 3.6.0: the default Streamable HTTP client now follows **same-origin** 307/308 redirects; 3.9.0 logs them. Paladin's `security.instructions.md` requires HTTP clients carrying a credential header not to follow redirects. Same-origin follow keeps the bearer on the same host, but this is a deliberate deviation from the house rule and needs a conscious manual review entry. [MEDIUM: from the rmcp changelog; not confirmed in source]
+- 3.11.0: "reject unadvertised capability methods by default". A server that does not advertise `tools` will now fail `tools/list`/`tools/call`. Verify against the stdio and HTTP fixtures. [MEDIUM: changelog line only]
+- `Implementation::from_build_env()` is now the default client identity; set Paladin's own name/version if the current wire value matters.
 
-**Recommended integration shape, informed by the "no new Rust crate" possibility the todo itself
-left open as a question ("RustFS's S3 API surface coverage versus what `paladin-storage` actually
-calls"):**
+**New transitive packages:** `jiff 1.1.0` (always, replaces rmcp's chrono dependency under `default-features = false`), `process-wrap 10.0.2` (from 9.1.0), `sha2 0.11`, `digest 0.11`, `hmac 0.13`. All permissive licences already on the `deny.toml` allow-list.
 
-1. **Try reuse before rewrite.** Since RustFS is wire-compatible S3 (not a different SDK), the
-   cheapest first step is pointing the *existing* `rust-s3`-based `MinioAdapter`
-   (`crates/paladin-storage/src/minio.rs`) at a RustFS container via its existing `endpoint`/`region`/
-   credentials config — no new adapter file, no new Cargo feature. Only fall back to the todo's
-   originally-sketched second adapter (new file, new feature flag, adapter-parity contract suite) if
-   the existing contract-test suite the `s3` feature already has fails against RustFS — e.g. if
-   presigned-URL signature validation or a specific header RustFS doesn't yet implement breaks a
-   real call. This test *is* the compatibility matrix, run for real against this repo's actual
-   call pattern instead of trusted from a doc page.
-2. **If a second adapter does prove necessary**, it still needs no new *crate* — `rust-s3` remains
-   the client; only the `endpoint`/adapter selection logic and the Cargo feature flag are new,
-   consistent with the "SQL-backed repository adapters" pattern (`sqlite`/`mysql`/`postgres` features
-   sharing one `sqlx` dependency) already used four times over in this same crate.
-3. **`mc` → `rc`** in `docker/docker-compose.test.yml`/`docker/docker-compose.yml`/CI bucket-bootstrap
-   steps and in `k8s/minio.yaml` if that manifest is moved too (the todo leaves this as an open
-   question — the PRD context above scopes only "dev/test stack, CI jobs and k8s smoke test," which
-   reads as yes for the smoke test specifically, not necessarily the production reference manifest).
+**Advisories:** RUSTSEC-2026-0457 (fixed 3.7.0), -0461 (server-side only, fixed 3.6.0, affects 3.0.0-3.5.x), -0462 (fixed 3.9.0). None open against 3.12.0 as of the DB snapshot 2026-12-02. The `auth` feature is not enabled, so 0457 was never reachable; the exception still has to be deleted.
 
-## Installation
+---
 
-```bash
-# Wherever the Treasurer's price-table / cost-computation logic lands (new module or crate — this
-# research does not prescribe the crate boundary, only the dependency):
-cargo add rust_decimal@1.43 --no-default-features --features "std,serde,serde-with-str,macros"
+## Migration Detail 2: sqlx 0.8.6 -> 0.9.1 [HIGH]
 
-# governor for in-process 429 pacing (dashmap-keyed limiter is a default feature, no extra flag):
-cargo add governor@0.10
+**Used in:** `paladin-storage` (sqlite, mysql, postgres adapters; 286 `query`/`query_as`/`query_scalar` call sites, `QueryBuilder`, `sqlx::migrate!`), `paladin-memory` (sqlite Garrison, one `raw_sql`), root crate.
 
-# Promote the already-transitively-resolved httpdate to a direct dependency for Retry-After parsing:
-cargo add httpdate@1.0.3
+**Manifest change** (workspace `Cargo.toml` line 44):
 
-# No `cargo add` needed for: the Redis-shared GCRA/lock (reuses the already-declared `redis` crate
-# and its already-enabled `script` feature), the ledger's `i64` persisted column (plain sqlx/Rust),
-# or RustFS (a container image + compose/CI/k8s config change, not a Cargo dependency at all unless
-# the reuse-first adapter test in the RustFS section above fails).
+```toml
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "sqlite", "chrono", "uuid", "json", "migrate", "macros"] }
 ```
+
+- `runtime-tokio-rustls` was deleted in 0.9 (#3821, combined runtime+TLS features). `runtime-tokio` + `tls-rustls-ring-webpki` is exactly what the old alias expanded to (`runtime-tokio` + `tls-rustls-ring`, which 0.9 aliases to `-webpki`). Do **not** choose `tls-rustls-aws-lc-rs`: it adds a C build. [HIGH: Cargo.toml of v0.8.6 vs v0.9.1]
+- `sqlite` is now `sqlite-bundled` + `sqlite-deserialize` + `sqlite-load-extension` + `sqlite-unlock-notify`. It compiled in the trial. Optional narrowing: use `sqlite-bundled` to avoid compiling the (unsafe, unused) extension-loading API. LOW priority.
+- Add the floor: in `paladin-storage` and `paladin-memory`, under their sqlite features, `libsqlite3-sys = { version = ">=0.39.0, <0.41" }` (optional, enabled with the sqlite feature) with a comment pointing at RUSTSEC-2026-0459. [MEDIUM: mechanism is standard Cargo; not compile-tested. A CI `cargo tree -i libsqlite3-sys` assertion is a fallback.]
+- Update the stale comment in `crates/paladin-storage/Cargo.toml` ("already-pinned `sqlx 0.8`").
+
+**Breaking changes that hit Paladin (compile-verified):**
+
+| Change | Sites | Edit |
+|--------|-------|------|
+| `QueryBuilder<'args, DB>` lost its lifetime (#3957/#3958/#3960) | `crates/paladin-storage/src/run/postgres.rs:369`, `treasury/sqlite.rs:170`, `treasury/postgres.rs:105` | `QueryBuilder<'_, X>` -> `QueryBuilder<X>` (3 edits) |
+| `QueryBuilder::sql()` returns `&SqlStr` (no `Display`) | tests at `run/postgres.rs:1332`, `1354` | `.sql().as_str().to_string()` |
+| `query*()` take `impl SqlSafeStr` (#3723): dynamic `String` needs `AssertSqlSafe` | none found: every call site passes a literal or `const`/`&'static str` (the one loop variable at `run/postgres.rs:1503` is `&'static str`) | none today; add a clippy/grep gate against `AssertSqlSafe` appearing without a review note |
+
+Compiled unchanged: `sqlx::migrate!` / `Migrator`, `SqliteConnectOptions::from_str`, `SqlitePoolOptions`, `SqliteJournalMode`, `PgPool*`, `MySqlPool*`, `Row`, `raw_sql`, `Error::Database`.
+
+**Not compile-detectable, test at plan time:**
+- #4367 (0.9.1): migration files whose names do not match the expected `<version>_<name>.sql` pattern now error. Check `crates/paladin-storage/migrations/*` and `crates/paladin-memory` for stray `.sql` files, and run an upgrade test from a database created by 0.8.6 (`_sqlx_migrations` checksum compatibility after the `Migrate` trait rework, #3383). [MEDIUM]
+- #3486: `tracing` log spelling changed: anything parsing sqlx logs must update.
+- #4142: MySQL RSA password encryption (needed for `caching_sha2_password` over a non-TLS link) now needs the `mysql-rsa` feature. **Recommendation: do not enable it**; with it off, `rsa 0.9.10` and its tree (`num-bigint-dig`, `pkcs1`, `pkcs8`, `spki`, `signature`, ...) leave the lockfile, which retires RUSTSEC-2023-0071. Confirm the MySQL deployment story uses TLS (the `tls-rustls-ring-webpki` feature covers it).
+- 0.9.1: `MySqlConnectOptions` `hostaddr` handling for Postgres (`PGHOSTADDR`) no longer aliases `host`.
+
+**MSRV:** crates.io and the repo both declare 1.94.0. Pre-release `0.9.0-alpha.1` had been 1.86, so do not reason from the alpha.
+
+**Advisories:** RUSTSEC-2026-0459 patched in `libsqlite3-sys >= 0.39.0` (0.39.0 bundles SQLite 3.54.0). No sqlx-family advisory is open against 0.9.1. `sqlx-sqlite` 0.9.1 states "may raise the maximum in any compatible release" so the `<0.41` ceiling will move; the floor in Paladin's manifest is the durable control.
+
+---
+
+## Migration Detail 3: utoipa 5 -> 6, utoipa-axum 0.2 -> 0.3, utoipa-swagger-ui 9 -> 10 [HIGH]
+
+**Used in:** `paladin-web` only (89 `ToSchema`/`path`/`OpenApi` derive and attribute uses, `OpenApiRouter` + `routes!` in five controllers, `SwaggerUi` once, `utoipa::openapi::security::*` once).
+
+```toml
+# crates/paladin-web/Cargo.toml
+utoipa = { version = "6", features = ["axum_extras", "chrono", "uuid"] }
+utoipa-axum = "0.3"
+utoipa-swagger-ui = { version = "10", features = ["axum", "vendored"] }
+```
+
+`axum_extras`, `chrono`, `uuid` features still exist in utoipa 6 (feature map verified on crates.io). `vendored` still exists in swagger-ui 10.
+
+**Documented breaking changes (6.0.0):** `yaml` feature now uses `yaml_serde` instead of `serde_norway`; "expression ignore" support removed from `ToSchema`/`IntoParams`; OpenAPI 3.2 support added; MSRV 1.88 (all three crates). Paladin uses neither the `yaml` feature nor expression ignores: **zero Rust source edits** (paladin-web library and its test targets compiled and 11 of 12 `openapi` tests passed on first try).
+
+**The one visible change:** the generated spec reorders `{"type":"null"}` to the end of each nullable `oneOf` (about a dozen hunks, 72 diff lines). `openapi::tests::openapi_matches_committed_baseline` fails until the baseline is regenerated (`UPDATE_OPENAPI=1 cargo test -p paladin-web openapi_matches_committed_baseline` or `make openapi`). The v0.9.0 compatibility fixture test still passed. Treat the regenerated `crates/paladin-web/openapi.json` as a reviewed, CHANGELOG-noted artefact: it is a published contract even though the change is semantically neutral.
+
+**Advisory effect (trial lockfile):** `zip` 3.0.0 -> 9.4.1; `paste 1.0.15` removed (utoipa-axum 0.3 uses `pastey`). This retires the four standing zip exceptions plus RUSTSEC-2026-0545 and -0548. **Sequencing trap:** `tokenizers 0.23.2` (via `fastembed`, PR #68) depends on `paste ^1.0.14`, and `deny.toml` runs with `all-features = true`. After PR #68 lands the `RUSTSEC-2024-0436` (paste, unmaintained) row in `deny.toml` is needed again, with its provenance comment changed from "utoipa" to "tokenizers (local-embeddings)". Do not delete it in the utoipa step, or land it knowing it will return.
+
+---
+
+## Disposition: chrono / chrono-tz [HIGH on facts, MEDIUM on recommendation]
+
+**Facts.**
+- RUSTSEC-2026-0543 (chrono) and -0555 (chrono-tz) are `informational = "unmaintained"`, `patched = []`, all versions affected. They fail `cargo deny` only, not `cargo audit`.
+- Upstream issue chronotope/chrono#1768 (closed 2026-12-02): the maintainer's final position (2026-12-01) is that the API design is too large to continue and "jiff is the state of the art". On 2026-08-02 he confirmed **chrono-tz will not track tz database changes**.
+- chrono footprint in Paladin: 284 source files, 696 references, about 498 `DateTime<...>` occurrences, in public types of `paladin-core`, `paladin-ports`, `paladin-llm`, `paladin-storage`, `paladin-web` and the facade.
+- `chrono-tz` footprint: a single call site, `crates/paladin-storage/src/cron.rs` (236 lines, `chrono_tz::Tz::from_str`). The public function `RunCron::next_after(DateTime<Utc>)` is the only chrono-typed edge.
+- Integration reality: sqlx 0.9.1 has `chrono` and `time` features but **no `jiff` feature**; utoipa 6 has `chrono`, `time` and `jiff_0_2`; rmcp 3.12 already moved to jiff.
+
+**Recommendation.**
+1. **chrono: governed exception** (owner, review date, compensating control mirrored in `deny.toml` and `SECURITY-EXCEPTIONS.md`), bump the lock to 0.4.45. A workspace-wide replacement is a public-API break across ten crates plus an sqlx conversion layer; that is a milestone of its own, not a hardening step. Name the review trigger explicitly: a new RustSec *vulnerability* advisory against chrono, or sqlx gaining a `jiff` feature.
+2. **chrono-tz: replace, in `cron.rs` only**, by `croner 5.0.1` with its `jiff` feature, converting at the boundary so `next_after(DateTime<Utc>) -> DateTime<Utc>` is unchanged. This removes RUSTSEC-2026-0555 and the stale-tzdata risk with a contained, test-covered change. `jiff` is already in the lock. [MEDIUM: croner 5 lists `jiff ^1.0.1` as an optional dependency and rustc 1.85; the call shapes and the `TimeSearchLimitExceeded` error mapping were not compile-tested.]
+3. **Fallback** if the croner 2 -> 5 jump proves noisy: governed exceptions for both crates, with the chrono-tz row carrying an explicit note that tz rules are frozen at the last release and an owner-set review date no later than the next IANA DST-rule change that affects a supported zone.
+4. Rejected: `time` (no tz database; weaker API; still a full public-API break).
+
+---
+
+## Capability Detail: OpenAI Responses API (PROV-05) [MEDIUM]
+
+No new crate. Concrete stack facts for the plan:
+
+- **Where:** `crates/paladin-llm/src/openai/adapter.rs` (4443 lines, Chat Completions only, `reqwest 0.12`, own `crate::sse`, redaction, `CadenceLlmAdapter` decorator). Add a Responses wire selected per model (registry flag or seeded-profile field) behind the unchanged `LlmPort`.
+- **Wire (OpenAI docs, via search snippets):** `POST {base}/responses`; request uses `input` (string or item array) and `instructions` instead of `messages`; response is an `output` array of typed items (message, reasoning, function_call) instead of `choices`; `reasoning: { effort, summary }`; `max_output_tokens`; `previous_response_id` / Conversations for state; `n` removed. Streaming uses typed semantic events (`response.created`, `response.output_text.delta`, `response.completed`, `error`). [MEDIUM: hosts unreachable; confirm event names and the tool-schema shape (flat `{type, name, parameters}` vs Chat's nested `function`) against the live probe, which the todo already schedules.]
+- **Pro-tier facts:** `gpt-5.5-pro` is Responses-only; supported reasoning effort values medium, **high (default)**, xhigh (no none/low/minimal); OpenAI states some requests take several minutes and recommends background mode. [MEDIUM: official model page via search summary]
+- **Integration consequences:**
+  - The adapter builds its `reqwest::Client` with a whole-request `.timeout(timeout_seconds)` (default 300 s, `openai/adapter.rs:638`), which also bounds a streaming body. Pro-tier calls can exceed it: give Responses-wire models a larger per-model timeout, or use streaming plus a long idle-based bound, or `background: true` with `GET /v1/responses/{id}` polling. Decide in the plan; polling needs the Cadence/retry layers to treat a `queued`/`in_progress` poll as non-failure. [HIGH on the 300 s fact; MEDIUM on duration need]
+  - The ReasoningWire / effort-profile machinery (`reasoning.rs`) gains a Responses variant (`reasoning.effort` nested object) alongside `TopLevelEffort` and `ThinkingObject`. The seeded profile for pro models must admit only medium/high/xhigh, measured by the probe (ADR-0061 rule).
+  - The existing `sse.rs` data-line decoder should suffice only if it tolerates `event:` lines; verify.
+  - `usage` field names differ (`input_tokens`/`output_tokens`, reasoning tokens in `output_tokens_details`), feeding the Treasurer/usage reconciliation.
+
+## Capability Detail: z.ai provider [HIGH on "no deps", MEDIUM on vendor facts]
+
+No stack change. The adapter's own cited facts (docs.z.ai, accessed 2026-11-17): base `https://api.z.ai/api/paas/v4`, OpenAI chat body, `thinking: {"type": "enabled"|"disabled"}`, `reasoning_effort` (GLM-5.3: low/high/max), GLM-5.3 accepts thinking enabled only. A 2026-12 search additionally reports GLM-5.3 (1M context) as the newest GLM; probe before seeding. Remaining work is config, registry, matrix tests, docs and a live probe; the stop-sequence cap question (`maxItems: 4` vs prose "one") is only answerable with the live probe.
+
+---
+
+## D. Local Embeddings (PR #68): fastembed / ort [HIGH]
+
+**What the PR adds** (branch `feature/local-embeddings`, commits `3f4962d`, `c83560b`, `976364a`, cut from v0.11.0 `70657919`): `crates/paladin-llm/src/local/embedding.rs` (970 lines, `LocalEmbeddingAdapter: EmbeddingPort`), feature `local-embeddings = ["dep:fastembed", "dep:ort", "dep:sha2"]`, a hermetic dependency-tree test and an ignored real-weights test, docs. Only `fastembed::TextEmbedding::try_new_from_user_defined`, `UserDefinedEmbeddingModel`, `TokenizerFiles`, `InitOptionsUserDefined`, `Pooling::Cls` and `ort::init_from(path)` are used.
+
+```toml
+# crates/paladin-llm/Cargo.toml (as in the PR; keep)
+fastembed = { version = "=7.1.0", optional = true, default-features = false, features = ["ort-load-dynamic"] }
+ort       = { version = "=2.0.0-rc.13", optional = true, default-features = false, features = ["load-dynamic"] }
+sha2      = { version = "0.10", optional = true }
+```
+
+**Is `ort` 2.0 still a release candidate? Yes.** Versions: rc.0 (2024-02-06) ... rc.13 (2026-07-28, MSRV 1.88), rc.14 (2026-10-12, MSRV 1.92), rc.15 (2026-10-19, MSRV 1.92). crates.io reports no stable version (`max_stable_version` is null). Upstream `SECURITY.md`: "1.x branches of `ort` are not maintained and will not receive security patches. After version 2.0.0 is stable, all minor versions (2.x) will receive security patches." So there is no patched-release channel until 2.0.0 ships. The `main` branch docs already show a different initialisation shape (`ort::init_from(path)?.build()?` returning an environment passed to `Session::builder(&env)`), i.e. the API is still moving; do not float the pin.
+
+**fastembed:** latest 7.8.0 (2026-11-22). Mapping of ort pins: 7.1.0 and 7.1.1 -> `ort =rc.13`; 7.1.2 through 7.8.0 -> `ort =rc.15`. 7.4.0+ makes `ort`/`ndarray` optional (a candle backend was added), a bigger internal reshuffle. crates.io lists `rust-version = 1.88` for every 7.x, which is wrong in practice because rc.15 needs 1.92: trust the dependency, not that field.
+
+**Pin recommendation: keep `=7.1.0` / `=2.0.0-rc.13`.** The PR comment justifying the pin ("builds at MSRV 1.88; rc.15 needs 1.92") stops being the reason once MSRV rises to 1.94 for sqlx. Keep the pin for a different reason: the adapter, the sha256-pinned ONNX Runtime library (1.31.0) and the real-weights test were written and exercised against rc.13. Rewrite the comment, and set a revisit trigger at "ort 2.0.0 stable". Moving to 7.8.0/rc.15 is permitted by the new MSRV but is unvalidated work (initialisation API, telemetry call) and has no security upside.
+
+**What `load-dynamic` implies:**
+- `ort-sys` gets `disable-linking`; the `libonnxruntime` shared library is `dlopen`ed at run time through `libloading 0.9` (ISC). Nothing is downloaded at build or run time; `ort`'s `download-binaries`, `ureq`, `hf-hub`, `native-tls`/`rustls` are all absent. Verified by diffing `cargo tree` with and without the feature: about 65 new packages, none of them an HTTP/TLS client (`httpdate` is pre-existing). [HIGH]
+- The operator must place the library; the PR sha256- and size-verifies it (29,352,200 bytes for `libonnxruntime.so.1.31.0`) and calls `ort::init_from(<verified path>)`, never consulting `ORT_DYLIB_PATH`. One library per process, first verified path wins.
+- **The runtime-library spec is a single hard-coded Linux file.** `grep` for `target_arch`/`target_os` in `embedding.rs` finds nothing. The release ships multi-arch (amd64 + arm64) images: arm64, macOS and Windows need their own `RuntimeLibrarySpec` entries (file name, size, sha256) or the feature must be documented as linux-x86_64-only. Flag for the roadmap. [HIGH on the code fact]
+- The PR documents that official ONNX Runtime builds carry a telemetry uploader and that only `ORT_DISABLE_TELEMETRY=1` set before load stops it, so the adapter refuses to construct unless the host set it. [MEDIUM: PR author's claim; not independently verified, and the rationale for refusing rather than disabling is a sound conservative choice either way]
+- Build requirements: `onig_sys 69.9.3` (via `tokenizers`' `onig` feature) compiles C with `cc`; builder images need a C compiler. The feature is off by default, so default CI images and shipped binaries are unaffected.
+
+**Advisories / licences (RustSec DB clone dated 2026-12-02):** no entry for `fastembed`, `ort`, `ort-sys`, `tokenizers`, `onig`, `onig_sys`, `safetensors`, `esaxx-rs`, `spm_precompiled`, `nom`, `ndarray`, `rayon`, `libloading`. Adjacent findings: `paste 1.0.15` (RUSTSEC-2024-0436, unmaintained, already in the deny ignore list) arrives via `tokenizers`; `rustix 1.1.4` (RUSTSEC-2026-0486, unsound) arrives in the PR tree: bump to 1.1.6; `rand 0.9.4` and `base64 0.13.1` are past their patched versions. All new packages' licences (MIT, Apache-2.0, MIT/Apache-2.0, Zlib, ISC, `Apache-2.0 OR BSL-1.0`) are inside the existing `deny.toml` allow-list, so **no new licence exception is needed** (crates.io metadata for each package; `cargo-deny` itself was not run, it is not installed here). The BAAI/bge-small-en-v1.5 weights and ONNX Runtime are MIT per the PR; the model is fetched out of band by the operator.
+
+**Rebase mechanics (stack-relevant):**
+- Do **not** merge the PR's `Cargo.lock` (+327 lines): regenerate it after the dependency-upgrade phase so the lock is produced once on the final graph.
+- Manifest conflicts to expect in `crates/paladin-llm/Cargo.toml`: the PR carries `version = "0.11.0"` path-dependencies and a feature list without `zai`; `main` is at 0.11.1 and has `zai`. `live_vendor_smoke` `required-features` and the `[package.metadata.cargo-semver-checks.lints]` block also differ.
+- The PR adds `local-embeddings` to the facade `full` feature. Precedent (`otel`, `storage-postgres`, `redis-cache`, X-11.4) keeps heavy optional stacks out of `full`; `full` would pull a C build (`onig_sys`) and ~65 packages. Recommend excluding it from `full`. [MEDIUM: policy judgement]
+- Additive public surface: a new feature and module; run `make api-surface` (never run on the PR) and add a CHANGELOG entry. `make security` will pass the new graph only with the paste row retained (above).
+
+---
+
+## MSRV Analysis (workspace MSRV 1.88)
+
+| Crate / version | Declared MSRV | Effect |
+|-----------------|---------------|--------|
+| sqlx 0.9.1 (all sqlx-* crates) | **1.94.0** | Sets the new floor. |
+| rmcp 3.12.0 | 1.88 | OK at 1.88. |
+| utoipa 6.0.0, utoipa-axum 0.3.0, utoipa-swagger-ui 10.0.2, utoipa-swagger-ui-vendored 0.2.0 | 1.88 | OK at 1.88. |
+| libsqlite3-sys 0.39.x / 0.40.0 | 1.88.0 | OK at 1.88. |
+| zip 9.7.3 and below / 9.8.0+ | 1.88 / 1.89 | Resolver "3" is MSRV-aware, so at 1.88 it would stop at 9.7.x; at 1.94 it may take 9.9.0. |
+| jiff 1.1.0 / croner 5.0.1 | 1.85 | OK. |
+| ort rc.13 / rc.15; fastembed 7.1.0 / 7.8.0 | 1.88 / 1.92; metadata 1.88 | rc.15 is only usable at >= 1.92. |
+| time 0.3.55 | 1.88 | Unchanged. |
+
+**Recommendation: raise `workspace.package.rust-version` to 1.94, via an ADR**, because the alternative (keep 1.88) means keeping RUSTSEC-2026-0459 open and permanently excluding the whole sqlx 0.9 line. Consequences to schedule in the same phase:
+- `Cargo.toml` lines 13-18 (the "measured, not declared" comment, which currently attributes the floor to `time` and rmcp 2.1.0's `process-wrap`), `.github/workflows/ci.yml` `msrv` job (`RUSTUP_TOOLCHAIN: "1.88"`, `dtolnay/rust-toolchain@1.88`, `key: msrv-1.88`, and the explanatory comment block).
+- About 25 documents mention 1.88 (README.md, docs/src/getting-started/installation.md, docs/src/contributing/development-setup.md, MIGRATION.md section 9.3, `.planning/PROJECT.md`, crate CHANGELOGs, `tests/scripts/extract-public-api_test.sh`). Grep after the change and consider adding the MSRV to the existing `check-version-strings` gate.
+- Downstream impact: any crates.io consumer building on Rust < 1.94 breaks at 0.12.0. Record it in CHANGELOG and MIGRATION; it fits the release that is already a deliberate semver break (`LlmConfig.zai`).
+- The local pinned toolchain (`rust-toolchain.toml`, 1.97.1) needs no change.
+
+---
+
+## Advisory Clearance Map
+
+| Advisory | Crate | Cleared by | Verified how |
+|----------|-------|-----------|--------------|
+| RUSTSEC-2026-0462, -0457 | rmcp 2.1.0 | rmcp 3.12 | advisory-db text; trial lock |
+| RUSTSEC-2026-0459 | libsqlite3-sys 0.30.1 | sqlx 0.9.1 **plus** `cargo update -p libsqlite3-sys` / floor | trial lock showed 0.30.1 until explicit update, then 0.40.0 |
+| RUSTSEC-2023-0071 | rsa 0.9.10 | sqlx 0.9 (rsa optional, `mysql-rsa` off) | `rsa` absent from trial lock |
+| RUSTSEC-2026-0367/-0368/-0369/-0429/-0545/-0548 | zip 3.0.0 | utoipa-swagger-ui 10.0.2 (zip 9.4.1 in trial) | trial lock |
+| RUSTSEC-2024-0436 | paste | utoipa-axum 0.3 drops it, **tokenizers re-adds it with PR #68** | trial lock + `cargo tree` of PR |
+| RUSTSEC-2026-0555 | chrono-tz | remove via croner 5 + jiff in `cron.rs` (or exception) | design only (MEDIUM) |
+| RUSTSEC-2026-0543 | chrono | **governed exception stays** (no patch exists) | advisory-db |
+| RUSTSEC-2026-0486, -0221, -0205 (warn) | rustix, event-listener, scc | lockfile bumps listed in section C | versions on crates.io; trial lock showed none of the three move on their own |
+
+Order of operations for the roadmap: (1) rmcp (live exposure, independent of MSRV); (2) MSRV ADR + sqlx + `libsqlite3-sys` floor; (3) utoipa trio + regenerated `openapi.json`; (4) cron/chrono-tz and the chrono exception; (5) lockfile hygiene bumps; (6) rebase PR #68 last and regenerate its lock once; each step deletes only the exception rows it actually obsoletes, and `scripts/check-advisory-register.sh` runs after each.
+
+---
 
 ## Alternatives Considered
 
-| Recommended | Alternative | When to Use Alternative |
-|-------------|-------------|--------------------------|
-| `i64` fixed-point micro/nano-USD as the ledger's persisted column | `rust_decimal::Decimal` via `sqlx`'s `rust_decimal` feature | Only if the Postgres/MySQL-only nature of that `sqlx` feature is acceptable and SQLite support is dropped from the ledger port entirely — not viable here, since SQLite is this workspace's always-on default backend and the `RunRepositoryPort` pattern this milestone explicitly follows (R5) requires all three backends to share one contract. |
-| Hand-rolled Redis Lua GCRA/lock via the existing `redis::Script` idiom | `redis-rate` / `limitador` / `rslock`/`redlock-rs` crates | If true multi-node Redis quorum locking (Redlock across independent Redis masters, not one shared instance) becomes a requirement, `rslock` is the closest maintained Redlock implementation and would be worth a fresh evaluation then — it is not warranted for this milestone's single-Redis-instance scope, and would introduce a second "atomic Redis coordination" idiom next to the one already proven in `run_queue/redis.rs`. |
-| `serde_json::to_writer` + reused buffer for `LogTraceSink` | `sonic-rs` | If the two no-new-dependency fixes are implemented, re-measured with the same `bench_superstep_cost_sink_variants` fixture, and still fail whatever bar Phase 38+ adopts — see the tracing-overhead section above for the full caveat list before reaching for it. |
-| Reuse the existing `rust-s3`-based adapter against RustFS | A hand-written RustFS-native client (RustFS also plans/has a native Rust SDK per its broader ecosystem) | Only if `rust-s3`'s SigV4 presigning or a specific call this workspace makes genuinely fails RustFS's implementation — verify with the adapter-parity contract-test run before assuming a native SDK is needed. |
+| Category | Recommended | Alternative | Why Not |
+|----------|-------------|-------------|---------|
+| sqlite advisory | sqlx 0.9 + MSRV 1.94 | stay on sqlx 0.8.6 with a governed exception | Leaves a CVE-class bundled-C advisory open and blocks the whole 0.9 line; acceptable only if the owner refuses the MSRV raise. |
+| sqlite advisory | sqlx 0.9 | sqlx 0.8 `sqlite-unbundled` against a system SQLite >= 3.54 | Shifts the fix to the OS image; distroless images do not ship a new libsqlite3. |
+| sqlx TLS | `tls-rustls-ring-webpki` | `tls-rustls-aws-lc-rs` | Adds a C build; no behaviour gain; the old alias meant ring. |
+| rmcp pin | caret `"3.12"` | keep exact `=` pin | rmcp had four advisories in two months; an exact pin makes every one a manual manifest edit. The lockfile and the floor already control the version. |
+| chrono | governed exception | replace with `jiff` or `time` workspace-wide | About 500 `DateTime<...>` uses across public types; sqlx has no jiff feature; out of scope for a hardening milestone. |
+| tz handling | croner 5 + jiff in `cron.rs` | keep chrono-tz | chrono-tz no longer follows tz database changes. |
+| OpenAI Responses | hand-rolled on `reqwest 0.12` | `async-openai` 0.43.0 | It pins `reqwest ^0.13` (a second reqwest in `paladin-llm`), duplicates Chat types, and would bypass Paladin's redaction, no-redirect, Cadence and conformance plumbing that every adapter shares. |
+| Local embeddings | fastembed `ort-load-dynamic`, pinned | fastembed default features / `ort-download-binaries` | Pulls `hf-hub`, `ureq`, native-tls and downloads at build or run time; violates "no run-time download". |
+| Local embeddings | pinned rc.13 | fastembed 7.8.0 + ort rc.15 | Newer but unvalidated against the adapter; API still moving; no security upside until 2.0.0 stable. |
 
-## What NOT to Use
+## What NOT to Add
 
-| Avoid | Why | Use Instead |
-|-------|-----|--------------|
-| `f64`/binary float for anything **summed or compared** in the spend ledger or allowance logic | Binary floating point cannot exactly represent most decimal fractions; multiplying a per-token USD price by a token count and accumulating across a campaign compounds rounding error — exactly the failure mode a spend *ledger* (an accounting artifact someone will reconcile against an invoice) cannot tolerate. The *existing* `ExecutionMetadata.cost_estimate: Option<f64>` field can stay `f64` at the **display/API boundary** (it is not persisted, not summed, not compared for allowance decisions) — but no additive/comparison logic should read it as authoritative; derive it from the `i64` ledger value, never the reverse. | `i64` fixed-point for persisted/summed values; `rust_decimal::Decimal` only at the config-parse and per-run-computation boundary, immediately quantized to `i64` before it touches the ledger. |
-| `sqlx`'s `rust_decimal` (or `bigdecimal`) feature | Deliberately unsupported for SQLite by the `sqlx` maintainers themselves (SQLite's `NUMERIC` affinity is `f64`-backed; they judged a working-but-lossy mapping worse than none) — enabling it only covers Postgres/MySQL, splitting this workspace's three-backend ledger port into two different persisted representations. Also carries a known (closed, but illustrative of the coupling) build-break history requiring `bigdecimal` to be enabled alongside `rust_decimal` even when `bigdecimal` types are never used. | Plain `i64`/`BIGINT` column, native on every `sqlx` backend with no extra feature. |
-| `redis-rate`, `limitador`, or any other off-the-shelf Redis-rate-limiting crate | Lower download/maintenance signal than `governor` itself, and — more importantly — this workspace already has a reviewed, tested, in-tree idiom for atomic Redis coordination (`redis::Script` + server-`TIME`-sourced clock, D-08) that a new crate would sit awkwardly next to rather than reuse. | Hand-rolled Lua GCRA script via the existing `redis::Script`/`ConnectionManager` pattern in `paladin-storage`. |
-| `sonic-rs` / `simd-json` as a workspace-wide or reflexive `serde_json` replacement | Heavy `unsafe` internals gated on CPU SIMD extensions, immature streaming/`to_writer` support, and a 30+-call-site blast radius across `paladin-battalion` including at least one test asserting JSON key byte-order — see the tracing-overhead section for the full reasoning. | The two no-new-dependency fixes (enablement guard + buffer reuse) first; re-evaluate narrowly only if still insufficient. |
-| `:latest` (or any floating) tag for the RustFS Docker image | This whole FUT-10 item exists **because** a floating/untagged community image disappeared out from under CI with no warning (Docker Hub deleted the MinIO community repos, 2026-09-12) — repeating that pattern with a different vendor defeats the point of the swap. | The exact `1.0.0` GA tag (or a later exact tag as RustFS releases, re-pinned deliberately each time — never automatically). |
+- `async-openai`, `openai-api-rs`, or any provider SDK: every adapter is a thin `reqwest` client by design.
+- `ort` features `download-binaries`, `tls-native`, `copy-dylibs`; fastembed features `hf-hub*`, `online`, `image-models`, and the candle backends.
+- sqlx features `mysql-rsa`, `sqlx-toml`, `tls-rustls-aws-lc-rs*`, `runtime-smol`, `any`; rmcp `auth` (OAuth client) and `server` outside dev-dependencies; utoipa `yaml`.
+- `time` or `jiff` as workspace-wide date types in this milestone (jiff only inside `paladin-storage`'s cron module).
+- A direct `zip` dependency (keep it a build-time transitive; the floor is carried by the lockfile and `cargo audit`).
+- `rusqlite` (the `libsqlite3-sys` floor is carried by a direct low-level dependency, not a new SQLite wrapper).
+- `local-embeddings` in the `full` feature (recommended).
 
-## Version Compatibility
+## Installation (manifest edits, summarised)
 
-| Package A | Compatible With | Notes |
-|-----------|------------------|-------|
-| `rust_decimal 1.43.0` | Rust 1.88 (workspace MSRV) | MSRV comfortably clears 1.88 — a recent release measured at ~1.67; no conflict expected, but run the existing MSRV CI job on the actual dependency addition rather than trusting this figure, per this workspace's own "measured, not declared" MSRV discipline (`Cargo.toml`'s own MSRV comment). |
-| `governor 0.10.4` | Rust 1.88, `tokio` 1.x (workspace's existing async runtime) | No explicit `rust-version` field found in its manifest; widely deployed at current stable Rust with no known 1.88-specific issue found in this research — verify with the workspace's MSRV job rather than treating this as settled (this is the one MEDIUM-confidence version claim in this document). |
-| `httpdate 1.0.3` | Already resolved in this exact version in `Cargo.lock` (transitive via `reqwest`/hyper) | Promoting it to a direct dependency changes nothing in the resolved graph — verify with `cargo tree -i httpdate` after the change shows no second version introduced, mirroring how this workspace already verified `schemars`' promotion the same way. |
-| `redis 0.32.2` (unchanged) | Its `script` feature, already enabled in `paladin-storage`'s `[dependencies]` | No version bump needed for either the Redis-shared pacing or the distributed lock — both are new Lua script text and new Rust call sites against the crate/feature set already in the tree. |
-| `rust-s3 0.35.1` (unchanged, pending the reuse-first RustFS step) | RustFS 1.0.0's S3 API, *if* SigV4 presigning and bucket-create parity hold under the adapter-parity contract test | Not independently confirmed in this research (see the RustFS table's MEDIUM-confidence row) — this is exactly what Phase 38+'s own contract-test step should settle before committing to either the reuse path or the second-adapter path. |
+```toml
+# Cargo.toml (workspace)
+[workspace]            # rust-version = "1.94" under [workspace.package]
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "sqlite", "chrono", "uuid", "json", "migrate", "macros"] }
+# croner = "5.0"  (+ features = ["jiff"], only if the chrono-tz removal is taken)
+
+# Cargo.toml (root crate)
+rmcp = { version = "3.12", default-features = false, features = ["client", "transport-child-process", "transport-streamable-http-client", "transport-streamable-http-client-reqwest", "reqwest"] }
+# [dev-dependencies] rmcp = { version = "3.12", default-features = false, features = ["server", "transport-streamable-http-server"] }
+
+# crates/paladin-web/Cargo.toml
+utoipa = { version = "6", features = ["axum_extras", "chrono", "uuid"] }
+utoipa-axum = "0.3"
+utoipa-swagger-ui = { version = "10", features = ["axum", "vendored"] }
+
+# crates/paladin-storage + paladin-memory (sqlite features)
+libsqlite3-sys = { version = ">=0.39.0, <0.41", optional = true }
+```
+
+```bash
+cargo update -p rmcp -p sqlx -p libsqlite3-sys -p utoipa -p utoipa-axum -p utoipa-swagger-ui \
+             -p rustix -p event-listener -p serial_test
+UPDATE_OPENAPI=1 cargo test -p paladin-web openapi_matches_committed_baseline
+make api-surface-update && make security && scripts/check-advisory-register.sh
+```
+
+## Confidence Assessment
+
+| Area | Confidence | Notes |
+|------|------------|-------|
+| rmcp migration | HIGH | Registry metadata, source at tags 2.1.0 and 3.12.0, advisory text, compile trial of lib code. Test/example edit list may be incomplete (`--all-targets` stopped early). |
+| sqlx migration | HIGH | Cargo.toml at v0.8.6 and v0.9.1, changelog, compile trial; MSRV declared in repo and registry. Migration-runner runtime behaviour untested. |
+| utoipa migration | HIGH | Compile and test trial; the OpenAPI diff was reproduced. |
+| chrono / chrono-tz disposition | MEDIUM | Facts HIGH; croner 5 + jiff path not compile-tested; croner 5.0.0 is 11 days old. |
+| ort / fastembed status | HIGH | crates.io versions, upstream SECURITY.md and Cargo.toml at HEAD, tree diff, advisory-db. |
+| OpenAI Responses wire | MEDIUM | Official docs hosts unreachable; facts come from search summaries of the official pages. Live probe will settle details. |
+| z.ai | MEDIUM | Facts come from the existing adapter's cited research plus one search; no stack impact either way. |
+
+## Gaps to Address
+
+- **Owner decision needed:** MSRV 1.88 -> 1.94 (recommended) versus keeping the libsqlite3-sys exception.
+- Not network-reachable from this session: `rustsec.org` (read the same data from a clone of `rustsec/advisory-db` instead), `platform.openai.com` and `developers.openai.com` (page fetch), `ort.pyke.io` and `docs.z.ai` (not fetched). The Responses event names, tool schema shape, and exact timeout behaviour for pro models therefore need the planned live probe.
+- `cargo-deny` and `cargo-audit` were not installed; advisory status was read from the DB directly, licences from crates.io metadata. Run `make security` after each migration step.
+- The compile trial covered all library targets of every crate and most test targets; a complete `cargo check --workspace --all-features --all-targets` after applying the edits above is the acceptance test.
+- Needs phase-level research: PROV-05 timeouts/background mode; per-arch ONNX Runtime library pins for the multi-arch release; the SQLite upgrade test from a 0.8.6-created database; whether `-D warnings` surfaces further rmcp 3.x deprecations (`Logging`/`Sampling` types are deprecated by SEP-2577 but Paladin does not use them).
 
 ## Sources
 
-- This workspace's own `Cargo.toml` (workspace deps, MSRV comment, `croner`/`hmac`/`schemars`
-  "no new package" promotion precedent), `crates/paladin-storage/Cargo.toml` and
-  `crates/paladin-storage/src/run_queue/redis.rs` (the Lua lease-script precedent), and
-  `crates/paladin-storage/src/minio.rs` (the existing `rust-s3` call surface) — read directly.
-- `deny.toml` (license allow-list) — read directly.
-- `crates/paladin-core/src/platform/container/herald.rs` (current `ExecutionMetadata.cost_estimate:
-  Option<f64>` shape and its "reserved for the Treasurer" doc comments) — read directly.
-- `crates/paladin-llm/src/error.rs` (confirms `LlmError::RateLimitExceeded` is a bare unit variant
-  today, no `Retry-After` capture anywhere in `crates/paladin-llm`) — read directly.
-- `src/infrastructure/telemetry/log_sink.rs` and
-  `.planning/milestones/v0.10.0-phases/28-observability-tooling/28-BENCH-EVIDENCE.md` (the measured
-  +22.18%/+18.46% tracing overhead, its own root-cause analysis, and its own two suggested paths
-  forward) — read directly.
-- [SQLx `sqlite` type-mapping rationale for rejecting `rust_decimal`/`bigdecimal`](https://github.com/launchbadge/sqlx) and [`NUMERIC` and `DECIMAL` support for SQLite discussion](https://github.com/launchbadge/sqlx/issues/2887) — web search, confidence HIGH (sqlx maintainers' own stated design rationale).
-- [`rust_decimal`/`bigdecimal` sqlx feature coupling issue #2549](https://github.com/launchbadge/sqlx/issues/2549) — closed; cited as illustrative of the feature's coupling cost, not as a currently-open bug.
-- [`paupino/rust-decimal` `Cargo.toml`](https://github.com/paupino/rust-decimal) (feature names: `serde-with-str`, `serde-float`, `db-postgres`, etc.) and crates.io metadata (`1.43.0`, MIT) — fetched directly.
-- [`boinkor-net/governor`](https://github.com/boinkor-net/governor) (GCRA description, lock-free performance claim, default feature set) and crates.io metadata (`0.10.4`, MIT) — fetched directly.
-- Distributed-limiting gap in `governor` (in-process only, N replicas → N× quota) — web search, cross-referenced against the crate's own architecture (no Redis backend in its dependency tree).
-- [`rustfs/rustfs` GitHub repository](https://github.com/rustfs/rustfs) (README: Apache-2.0, multi-arch `linux/amd64`/`linux/arm64`, `rc` CLI) and its [`1.0.0` release tag](https://github.com/rustfs/rustfs/releases/tag/1.0.0) (GA, 2026-09-16) — fetched directly; `docs.rustfs.com` and `lib.rs` were proxy-blocked in this environment and could not be independently fetched, which is why the S3-compatibility-matrix claim is MEDIUM confidence rather than HIGH.
-- `rustfs/rustfs` `docker-compose.yml` (ports 9000/9001, `/health` healthcheck, env var names) — fetched directly from the GitHub repo.
-- `httpdate 1.0.3` presence — verified directly against this workspace's own `Cargo.lock`.
-- [`sonic-rs`](https://github.com/cloudwego/sonic-rs) (SIMD JSON, `unsafe`-heavy, streaming-API gap) — web search, cross-referenced with its own README's stated caveats.
-
----
-*Stack research for: v0.11.0 Treasurer Spend Governance*
-*Researched: 2026-09-24*
+- crates.io API (version, MSRV, licence, dependency metadata) for rmcp, sqlx family, libsqlite3-sys, utoipa family, zip, jiff, croner, chrono, chrono-tz, time, fastembed, ort, ort-sys, tokenizers, onig_sys, async-openai, serial_test, event-listener, rustix, scc. [HIGH]
+- Upstream source at tags: `modelcontextprotocol/rust-sdk` `rmcp-v2.1.0`, `rmcp-v3.12.0` (model.rs, service.rs, features); `launchbadge/sqlx` v0.8.6 and v0.9.1 (Cargo.toml, CHANGELOG.md); `pykeio/ort` HEAD (SECURITY.md, Cargo.toml, docs/content/setup/linking.mdx); `juhaku/utoipa` changelogs. [HIGH]
+- `rustsec/advisory-db` shallow clone dated 2026-12-02: RUSTSEC-2026-0457/-0461/-0462 (rmcp), -0459 (libsqlite3-sys), -0543/-0555 (chrono, chrono-tz), -0545/-0546/-0547/-0548 (zip), -0486 (rustix), -0221 (event-listener), -0205 (scc), RUSTSEC-2026-0097 (rand), RUSTSEC-2024-0436 (paste). [HIGH]
+- chronotope/chrono issue #1768 (maintainer statements through 2026-12-01). [HIGH]
+- PR branch `feature/local-embeddings` (`git fetch` + `git show FETCH_HEAD:...`; `cargo tree` with and without the feature). [HIGH]
+- OpenAI GPT-5.5 Pro model page and Responses-vs-Chat guides, via web search summaries (developers.openai.com). [MEDIUM]
+- docs.z.ai chat-completion reference and thinking guides, via web search summaries. [MEDIUM]
+- Compile and test trial in a scratch copy of `main` at `1539637` (edits not applied to the repository): `cargo update` for the targeted crates, `cargo check --workspace --all-features --all-targets`, `cargo test -p paladin-web --lib openapi`. [HIGH]

@@ -4,6 +4,8 @@
 
 Accepted
 
+Amended 2026-12-02 (Phase 59).
+
 **Date:** 2026-08-08
 
 ## Context
@@ -79,6 +81,27 @@ silently assumed by whichever plan happens to act on the stricter reading first.
    condition) remain in the register verbatim, lifted from `.cargo/audit.toml`'s existing comment
    block rather than re-derived. The four added fields are what ROADMAP criterion 2 demands and
    FR-3 does not: `owner`, `review_date`, `scope`, `compensating_control`.
+
+
+**Amended 2026-12-02 (Phase 59, GATE-06 and SEC-18):** Decision 2 and the Code Locations entry for
+`SECURITY-EXCEPTIONS.md` described a register of "all eleven fields non-empty on every row", and
+Decision 5 set every `review_date` to 2026-12-31. The schema now has thirteen fields. Every row
+also carries `patched` and `unaffected`, arrays of version requirements copied verbatim from the
+`[versions]` table of the RustSec advisory, because `scripts/check-advisory-register.sh` must stay
+offline and deterministic and the advisory database is absent on a clean runner, so the register is
+the only offline source for them. `patched = []` is legal (an unmaintained notice, or a
+vulnerability with no fixed release) and is skipped by the version clause; a row that omits either
+key fails the completeness check. `review_date` is a plain ISO date (`YYYY-MM-DD`) that is a real
+calendar date; any condition lives in `revisit_condition`. The guard gains two clauses beyond the
+three this ADR created. Clause 4 (`CLAUSE4_PATCHED`): when every version of the row's crate locked
+in `Cargo.lock` satisfies one of the row's `patched` or `unaffected` requirements, the guard fails,
+and the row is deleted in the commit that moves the lock; a crate locked at two versions with one
+still vulnerable stays green, a prerelease sorts below its release, and a requirement the guard
+cannot parse is the named failure `CLAUSE4_BAD_REQUIREMENT`, never a skip. Clause 5
+(`CLAUSE5_REVIEW_DATE_PASSED`, `CLAUSE5_REVIEW_DATE_INVALID`): a `review_date` earlier than today
+(UTC) fails, the review date itself is still green, and a date within 30 days prints a
+`::warning title=Advisory review due` line without changing the exit status. Decisions 1, 3, 4 and
+5 stand; the per-row dates Decision 5 set were replaced by Phase 59 plan 59-02.
 
 3. **The three 2026 vulnerability advisories — `RUSTSEC-2026-0187`, `-0194`, `-0195` — are
    ratified, not removed.** No ingested document authorises them; M10 Epic 2 FR-3 §5 names exactly

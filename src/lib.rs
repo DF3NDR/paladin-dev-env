@@ -114,9 +114,6 @@
 //! See [STABLE_API.md](https://github.com/DF3NDR/paladin-dev-env/blob/main/STABLE_API.md) for details.
 
 #![warn(missing_docs)]
-#![allow(rustdoc::broken_intra_doc_links)]
-#![allow(rustdoc::redundant_explicit_links)]
-#![allow(rustdoc::invalid_html_tags)]
 #![doc(html_root_url = "https://docs.rs/paladin/0.1.0")]
 
 // ============================================================================
@@ -210,6 +207,9 @@ pub use paladin_llm::kimi::{KimiAdapter, KimiConfig};
 
 #[cfg(feature = "llm-qwen")]
 pub use paladin_llm::qwen::{QwenAdapter, QwenConfig};
+
+#[cfg(feature = "llm-zai")]
+pub use paladin_llm::zai::{ZaiAdapter, ZaiConfig};
 
 #[cfg(feature = "llm-grok")]
 pub use paladin_llm::grok::{GrokAdapter, GrokConfig};

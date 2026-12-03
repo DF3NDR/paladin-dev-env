@@ -1,476 +1,200 @@
-# Requirements: Paladin — Milestone v0.11.0 "Treasurer Spend Governance"
+# Requirements: Paladin
 
-**Defined:** 2026-09-24
+**Defined:** 2026-12-02
+**Milestone:** v0.12.0 "Hardening, Provider Completion and Local Embeddings"
 **Core Value:** A Rust developer can compose and run multi-agent workflows against any supported
 LLM provider through stable port abstractions — without their own domain code depending on a
 provider, transport, or storage implementation.
 
-**Source of truth:** `.project/Milestone_14-Treasurer/` (overview + Epic 1 PRD R1-R6) for the
-Treasurer; PROJECT.md *Current Milestone* for the supporting scope; `.planning/research/SUMMARY.md`
-for integration points and pitfalls. Operator decisions recorded 2026-09-24: full governance
-(per-tenant + per-API-key); prices from operator config only, nothing bundled; rolling-period
-allowances + optional lifetime cap; refuse at admission AND halt runs in flight on every run path;
-soft warn threshold; tenant mapped from API key; ledger via a new port with in-memory/SQLite/Postgres;
-pacing in-process + Redis-shared + stampede lock, degrading to local pacing when Redis is down;
-clean-break removal of the legacy Battalion error/retry/timeout surfaces and
-`PaladinError::LlmError(String)`.
+**Inputs:** the 47 pending todos in `.planning/todos/pending/` (33 addressed to `v0.12.0 Phase 1` by
+the Phase 58 re-home register, 12 to the maintainer, 2 filed 2026-11-18), PR #68
+(`feature/local-embeddings`), and `.planning/research/SUMMARY.md` (2026-12-02).
+
+**Owner decisions taken at scoping (2026-12-02):** MSRV rises from 1.88 to 1.94; the base layer is
+partially retired (Option C of `55-BASE-LAYER-REVIEW.md`); PR #68 lands with the researched gaps
+closed, Linux-only; vision, `response_format`, reasoning summaries, local `token_count` and a
+timeboxed `chrono-tz` replacement spike are in scope.
+
+IDs continue the existing series where a category exists (SEC, FIXES, ENTITY, REASON, CIREL, DOCS,
+SHIP); PROV-05 and DOCS-09 keep the IDs they were deferred under in v0.11.1.
 
 ## v1 Requirements
 
-Requirements for this milestone. Each maps to exactly one roadmap phase.
-
-### Pricing (PRICE)
-
-- [x] **PRICE-01**: Operator can configure a per-model price table (prompt, completion, cache-read,
-  cache-write and reasoning unit prices, written as decimal strings); the default table is empty,
-  and negative or malformed prices are rejected at config validation
-
-- [x] **PRICE-02**: A pure function maps a `TokenUsage` and the price table to an exact cost in
-  fixed-point integer micro-units (no `f64` accumulation), unit-tested per token type including
-  cache and reasoning tokens
-  *(Amended 2026-09-25, Phase 38 plan 38-01: the cost unit is i64 nano-units (1e-9), a finer scale
-  that satisfies "micro-units" — see 38-CONTEXT.md D-02 and ADR-0053.)*
-
-- [x] **PRICE-03**: A completed run reports its currency cost in `ExecutionMetadata.cost_estimate`
-  end-to-end; a model with no configured price yields `None` (never `0`), and the field's reserved
-  rustdoc note is updated to "produced by the Treasurer"
-
-### Spend ledger (LEDGR)
-
-- [x] **LEDGR-01**: A `TreasuryLedgerPort` with in-memory, SQLite and Postgres adapters passes one
-  shared contract-test suite, backed by a `007` migration in both
-  `crates/paladin-storage/migrations/{sqlite,postgres}/`
-
-- [x] **LEDGR-02**: Draws reserve then settle atomically, so concurrent draws never overspend —
-  when N draws race and only N−1 fit, exactly N−1 succeed, on every adapter
-
-- [x] **LEDGR-03**: Settlement is idempotent, keyed on run, superstep and attempt, so lease
-  redelivery, resume, retries and model fallback never charge twice
-
-- [x] **LEDGR-04**: Operator can view spend per tenant, API key, run and model over a time window
-  from the CLI, and spend appears in herald output and trace events
-
-### Tenant identity (TENANT)
-
-- [x] **TENANT-01**: Operator config maps each API key to a tenant and the authenticated
-  `Principal` carries `tenant_id`; a caller cannot assert its own tenant. The breaking change is
-  recorded in `MIGRATION.md` §9.2 and the `cargo semver-checks` allowlist
-
-- [x] **TENANT-02**: Every run records its submitting principal (API key id and tenant), so spend
-  and run reads are attributed to the caller
-
-### Allowances (ALLOW)
-
-- [x] **ALLOW-01**: Operator can set an `allowance` per tenant and per API key with a rolling period
-  and an optional lifetime cap, distinct from every existing `max_tokens` meaning; window boundaries
-  are computed in UTC from the store or server clock, never a worker's local clock
-
-- [x] **ALLOW-02**: Submitting a run while the caller's tenant or API-key allowance is exhausted is
-  refused at admission with a typed error, and no run is persisted
-
-- [x] **ALLOW-03**: A run in flight whose next draw would overspend halts cleanly — typed Treasurer
-  error, status `Halted`, last checkpoint kept — and can be resumed once the allowance is replenished
-  or the period resets; this holds on both engine-driven (`WarEngine`) and agent-loop
-  (`PaladinExecutionService`) runs, with the enforcement attachment point recorded in an ADR
-
-- [x] **ALLOW-04**: A configurable warn threshold (for example 80%) emits one trace event plus a
-  herald and webhook notice per window, without blocking the run
-
-- [x] **ALLOW-05**: The Treasurer derives the per-run `TokenBudget` from the remaining allowance and
-  works alongside `TokenBudget`, `ModelCallLimit`, `ToolCallLimit` and the Commissary without
-  replacing any of them; a guard keeps `Treasurer` a framework-only word
-
-### Rate pacing (PACE)
-
-- [x] **PACE-01**: `LlmError::RateLimitExceeded` carries a retry delay parsed from `Retry-After`
-  (delta-seconds or HTTP-date) and from provider rate-limit headers, with the header names verified
-  against official OpenAI and Anthropic documentation
-
-- [x] **PACE-02**: An `LlmPort` pacing decorator paces each provider and model in-process and backs
-  off with jitter on a 429, treating the retry delay as a minimum; it wraps every
-  `FallbackLlmAdapter` hop, and a mocked-429 test proves back-off rather than thrash
-
-- [x] **PACE-03**: With Redis configured, pacing state is shared across worker instances through an
-  atomic Lua script using the Redis server clock, so a 429 slows the whole fleet
-
-- [x] **PACE-04**: A distributed cache-stampede lock (set-if-absent with expiry, fencing token,
-  delete-only-if-owner) stops concurrent workers from issuing the same cached request twice
-
-- [x] **PACE-05**: When Redis is unavailable, pacing degrades to conservative per-process pacing
-  with a trace warning and never runs unpaced; this is covered by a test
-
-### Legacy clean break (LEGACY)
-
-- [x] **LEGACY-01**: Legacy `battalion::RetryPolicy`, `battalion::ErrorStrategy` and
-  `battalion::NodeError` are removed, while the same-named Aegis and Flow types stay untouched
-
-- [x] **LEGACY-02**: Legacy Formation, Phalanx and Campaign timeout handling is removed in favour of
-  Aegis timeouts
-
-- [x] **LEGACY-03**: `PaladinError::LlmError(String)` is removed, and the message-matching retry
-  check in `conclave_execution_service.rs` moves to the typed `LlmFailure` / `Transience` taxonomy
-
-- [x] **LEGACY-04**: The X-03 supersession is recorded in an ADR, and every removal has a
-  `MIGRATION.md` §9.2 row and a `cargo semver-checks` allowlist entry, with examples and docs updated
-
-### Base entity rename (ENTITY)
-
-*Minted 2026-10-12 from the Phase 48 code survey (`48-CONTEXT.md`). The base-layer wrapper
-`paladin_core::base::entity::node::Node<T>` predates the v0.10.0 superstep engine, whose graph
-vocabulary (`NodeId`, `NodeSpec`, `StateNode`, …) now outnumbers it ~5:1 and lives in public wire
-formats; the two senses of "node" already collide inside the engine. The entity side is renamed,
-the graph side is kept.*
-
-*Corrected 2026-10-14 (plan 48-09): ENTITY-01's storage list, ENTITY-04's type name and outcome, and ENTITY-05's baseline file were wrong or open in the survey; the shipped tree and 48-CONTEXT.md D-05/D-15 settle them. No requirement ID changed.*
-
-- [x] **ENTITY-01**: `paladin_core::base::entity::Entity<T>` replaces `Node<T>` with the payload
-  field renamed `node` → `data`; `Paladin`, `Council`, `Grove`, `User`, `Log`, `ContentItem` and
-  `PromptItem` are built on it; `#[serde(alias = "node")]` keeps every pre-rename persisted JSON
-  (Citadel snapshot files, stored Paladins, and any caller-owned store of entity JSON -- no
-  in-tree SQLite/MySQL table stores entity JSON; those repositories store columns and rebuild the
-  entity) deserializing, proven by a fixture test
-
-- [x] **ENTITY-02**: The old name's fate is decided before planning and recorded: by default
-  `Node<T>` and the `base::entity::node` module are removed outright under a Phase-48-only X-03
-  supersession recorded in an ADR (the ADR-0059 shape; `MIGRATION.md` §9.7 stays empty), or — if
-  the owner chooses X-03 as written — a `#[deprecated(since = "0.11.0")]` `Node<T>` alias and
-  re-exporting module keep compiling with no in-tree use and §9.7 schedules their removal for
-  v0.12.0
-
-- [x] **ENTITY-03**: Phase 44 left exactly one `NodeError` (the structured
-  `node_error::NodeError`); after Phase 48 that still holds and `tests/legacy_removal_guard.rs`
-  is still green, there is exactly one `Paladin` alias (the `citadel.rs:48` duplicate is
-  removed), and `NodeVersion`, `NodeVersionRepository`, `NodeVersionService` and
-  `InMemoryNodeVersionRepository` become `EntityVersion*`
-
-- [x] **ENTITY-04**: `Field`, `Collection`, `Element`, `FieldVersionService` and
-  `CollectionVersionService` (module `collection_versioning_service`) (zero consumers outside
-  `base/`) are each removed or kept with a written reason, and `Entity<T>::version`'s contract is
-  documented in rustdoc, including that only `ContentItem` currently honours it through the version
-  service -- Phase 48 outcome: all five retained pending review, the reason written in `base/mod.rs`
-  rustdoc (D-05, ADR-0060)
-
-- [x] **ENTITY-05**: The graph vocabulary (`NodeId`, `NodeSpec`, `StateNode`, `NodeContext`,
-  `NodeCache*`, `TraceEvent::Node*`, `wargraph-doc.schema.json`, the `node_cache` config section) is
-  untouched; an ADR reserves "node" for the graph sense and "Entity" for the base wrapper; the
-  CLAUDE.md/copilot naming table and the mdBook domain-model, design-patterns and crate-map pages
-  agree; a repository-scan test in the `tests/legacy_removal_guard.rs` shape (positive controls
-  included) pins the freeze and the absence of the old entity paths; every rename has a
-  `MIGRATION.md` §9.2 row with a set-equal
-  `.cargo/semver-checks-allowlist.toml` entry, the gated public-API baseline
-  `.project/current-exports.txt` is refreshed via `make api-surface-update` with a CHANGELOG entry,
-  and `cargo doc`, `make check-api-examples`, `make clean-code` and the 82 %
-  coverage floor stay green
-
-### Downstream adoption (ADOPT)
-
-*Added 2026-10-14 (Phase 49) from the web3sec handoff of 2026-10-08 (`49-HANDOFF-web3sec.md`).
-Paladin's only consumer is 631 commits behind `v0.10.1` and has frozen its own work until it adopts
-the release; the trial adoption found no Paladin defect. ADOPT-01..03 are consumer-side (executed
-in web3sec, closed here by the handoff's §9 return report); ADOPT-04..05 are Paladin-side.*
-
-*Scope cut 2026-10-14 (owner decision): ADOPT-01..03 are superseded. The consumer does not move to `v0.10.1`; it moves once, straight to `v0.11.0`, after Phases 50 and 51, with `MIGRATION.md` §9.8 "Library consumers: v0.10.1 → v0.11.0" as the spec (todo `2026-10-14-web3sec-single-bump-to-v0-11-0.md`). ADOPT-04 and ADOPT-05 are complete.*
-
-- [ ] **ADOPT-01** *(superseded 2026-10-14, see note above)*: The consumer pins `paladin` at exactly `v0.10.1` (`f7dae267`), detached, in
-  one commit that also carries the adaptation and `Cargo.lock`; the local-only submodule commit
-  `4b7bed87` is recorded as superseded (its seven planning files are byte-identical in `v0.10.1`)
-
-- [ ] **ADOPT-02** *(superseded 2026-10-14, see note above)*: Consumer call sites are adapted for B-1 (`Commissary::new`/`from_port` without
-  `is_exact_counter`), B-2 (`PaladinResult.usage: TokenUsage`) and B-3 (`TokenUsage`'s three
-  `Option<u32>` fields), with the D-2 token-usage mapping decided and documented — lossless
-  `TokenUsage` carried through `RoutineReport` preferred; the `total_tokens`-only fallback only
-  with a site comment and a tech-debt entry
-
-- [ ] **ADOPT-03** *(superseded 2026-10-14, see note above)*: The consumer workspace is green on the new pin: `cargo fmt --check`,
-  `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check --workspace` and
-  `cargo test --workspace` with ≥ 2,592 passed / 0 failed / 2 ignored, no `unwrap`/`expect`/
-  `panic!` added to library code, and no stale `is_exact_counter` / `token_count: report` call
-  site
-
-- [x] **ADOPT-04**: Paladin carries a compile-only consumer-surface muster — a test that imports
-  every path and takes every signature the consumer uses (handoff Appendix A, re-verified against
-  the consumer's actual `use` lines and the current tree) — green on `cargo test`, wired into the
-  existing gates, and proven red against a deliberately broken signature (e.g. a `bool` re-added
-  to `Commissary::new`)
-
-- [x] **ADOPT-05**: `MIGRATION.md` gains a consumer-facing upgrade note — the "no total-only
-  `TokenUsage` constructor" pitfall and the `v0.10.1` → `v0.11.0` break list the muster exposes
-  (`battalion::ErrorStrategy`, the legacy `battalion::NodeError`, `Node<T>` → `Entity<T>`,
-  `PaladinResult.cost`) — while no Paladin library API is changed, shimmed or deprecated for the
-  consumer: zero new §9.2 rows and zero `semver-checks` allowlist changes from this phase
-
-### Provider parity (PARITY)
-
-*Added 2026-10-14 (Phase 50) from the second web3sec handoff of 2026-10-13
-(`50-HANDOFF-web3sec-parity.md`). The consumer's config-only swap of its Anthropic agents onto
-Moonshot `kimi-k3` fails or silently degrades in five blocking and eleven degrading ways; most are
-cross-cutting, and several are defects in the three original adapters. `PROV-*` is spent (Phase
-17), so a new prefix. Decisions D-1..D-4 of the handoff are settled at discuss.*
-
-- [x] **PARITY-01**: A provider-swap matrix test with mock transports passes for all nine
-  providers — the same agent definition switched only through config builds and runs with
-  equivalent behaviour, or fails at build time with an error naming the provider, model and
-  parameter — covering manual and auto temperature on a `(1,1)` provider, the user prompt on the
-  wire, the per-step model in a fallback chain, and an empty `stop` completion
-
-- [x] **PARITY-02**: Parameter support is modelled per provider and per model (`Range` / `Fixed`
-  / `NotSent` for temperature, top_p, penalties and stop sequences), additive to
-  `ProviderCapabilities` unless an explicit X-03 supersession is recorded, and one documented
-  policy for a configured value the target does not accept — an ADR amending ADR-0004 — governs
-  every adapter, the originals included, with nothing substituted undiscoverably
-
-- [x] **PARITY-03**: Provider construction honours `llm.<provider>` config blocks (model,
-  base_url, timeout, max_retries, default max_tokens, context-window override) through a public
-  library API routed through `config/bridge.rs`; per-agent `provider` + `model` resolve through
-  the same path in `agent_host`; existing YAML loads unchanged; and the facade exports all nine
-  adapter/config pairs behind ADR-0046's features, with the public-API baseline refreshed and a
-  CHANGELOG entry
-
-- [x] **PARITY-04**: Per-model limits (context window, max output, reasoning support, fixed
-  sampling values, JSON-mode support) come from a dated registry with config overrides that
-  Commissary and `resolve_context_window` read, so `kimi-k3` is rationed against its real
-  1,048,576-token window and the stale Anthropic/DeepSeek defaults and model lists are replaced
-
-- [x] **PARITY-05**: Every adapter maps empty output (`EmptyCompletion` on any stop reason,
-  OpenAI included), refusal (a typed `LlmError::Refusal`, classified `Permanent`), usage cap
-  (live-verified per compat vendor), cache read/write and reasoning tokens the same way,
-  surfaces reasoning text on the normal and streaming paths, and sends stop sequences where the
-  vendor accepts them
-
-- [x] **PARITY-06**: Fallback chains send each hop its own model, key Cadence pacing on it, and
-  record the served model beside `SERVED_BY_METADATA_KEY`
-
-- [x] **PARITY-07**: All nine adapters are in the shared conformance suite (extended with
-  capability truthfulness, `response_format` wire shape, empty completion, refusal, usage fields
-  and the parameter-drop policy) and the credential-gated live smoke, and the mdBook has a
-  "Switching providers" page with the per-provider/per-model behaviour table plus
-  MIGRATION/CHANGELOG entries for every intentional break
-
-- [x] **PARITY-08**: The OpenAI adapter sends the prompt text (`query`, with `context` appended
-  when present) on the execution-service path, with a mock-transport regression test that is red
-  on the current tree and green after the fix
-
-### Reasoning effort (REASON)
-
-*Added 2026-10-14 (Phase 51) from the third web3sec handoff of 2026-10-13
-(`51-HANDOFF-web3sec-reasoning-effort.md`). Paladin carries no effort, thinking or budget parameter
-on the request path of any of the nine adapters, so the vendor default always applies — `max` on
-Moonshot `kimi-k3`, measured live to burn a 16,000-token output budget on reasoning and return no
-answer. Several vendors accept a wrong or unsupported effort field with HTTP 200 and ignore or
-coerce it, so the design is built around refusing before the HTTP call. Depends on Phase 50's
-parameter-support policy (PARITY-02), config-driven construction (PARITY-03), model-profile registry
-(PARITY-04), reasoning surfaces (PARITY-05) and per-hop fallback models (PARITY-06). The handoff
-read `v0.10.1`; the feature ships in v0.11.0. A new prefix, the fortieth. Decisions D-1..D-5 of the
-handoff are settled at discuss.*
-
-- [x] **REASON-01**: A `#[non_exhaustive]` `ReasoningEffort` enum (`Off`, `Auto`, `Minimal`,
-  `Low`, `Medium`, `High`, `XHigh`, `Max`, `Budget(u32)`) is settable per request
-  (`LlmRequest.reasoning` + `with_reasoning`, the `response_format` precedent), per agent (a
-  `#[serde(default)]` `PaladinData` field, a `PaladinBuilder` setter and a YAML `AgentDefinition`
-  field) and per provider (`llm.<provider>.reasoning_effort` through Phase 50's config-driven
-  construction), resolved request → agent → provider config → vendor default by
-  `PaladinExecutionService` on every request it builds — and an unset value produces a
-  byte-identical request body on every adapter
-
-- [x] **REASON-02**: Every adapter and preset declares its reasoning wire form — a non-`bool`
-  `ReasoningWire` field on `CompatRequestParameters` (no `Default`, so each preset author must
-  state a position; generic OpenAI-compatible defaults to `Unsupported`) and a private
-  model-aware `map_reasoning` in each native adapter — and maps each level exactly or returns a
-  new additive `LlmError::UnsupportedParameter { param, value, provider, model }`, classified
-  `Permanent`, before any HTTP call; a level the vendor lacks, a level gated off for that model,
-  `Off` on an always-thinking model, `Budget` where only levels exist and a level the vendor is
-  known to coerce silently all refuse, and nearest-level substitution is an explicit opt-in, off
-  by default, that logs `warn!` and records both requested and effective effort
-
-- [x] **REASON-03**: No preset emits a field its vendor ignores — a silent-no-op regression test
-  asserts the Kimi preset never emits top-level `reasoning_effort`, an offline mockito wire-body
-  case per adapter/preset pins the exact body sent for each level, and the credential-gated live
-  smoke proves per vendor, where a key exists, that an invalid effort is rejected (the field is
-  parsed) and that a higher level reports more `reasoning_tokens`
-
-- [x] **REASON-04**: Supported levels and budget bounds are per model, read from Phase 50's
-  dated model-profile registry (PARITY-04) with config overrides rather than from adapter-wide
-  constants, and each hop of a fallback chain resolves effort against its own model
-  (PARITY-06)
-
-- [x] **REASON-05**: Requested and effective effort are recorded in `LlmResponse.metadata` beside
-  `SERVED_BY_METADATA_KEY` and emitted on the Phase 28 trace stream; every adapter fills
-  `TokenUsage.reasoning_tokens` when the vendor reports it; and reasoning text reaches callers
-  through the typed shape settled at discuss (D-4) on the normal and streaming paths, building
-  on PARITY-05's surface rather than duplicating it
-
-- [x] **REASON-06**: `Budget(n)` is validated against the vendor's bounds (Anthropic
-  `budget_tokens` ≥ 1024 and < `max_tokens`; Qwen `thinking_budget` 1–32768; Gemini 2.5
-  `thinkingBudget` ranges, re-verified live) and the request's `max_tokens` before send;
-  `EmptyCompletion` stays the runtime backstop; and the effort/output-budget/timeout guidance is
-  documented so an agent on `kimi-k3` at the documented defaults answers instead of exhausting
-  its budget
-
-- [x] **REASON-07**: An ADR amending ADR-0004 records the fail-loud policy and its opt-in
-  fallback; the mdBook has a "Reasoning effort" page with the per-provider/per-model mapping
-  table; MIGRATION §9.2 and CHANGELOG carry the additive type, field, variant and config key
-  with the public-API baseline refreshed; and the 82 % coverage floor (ADR-0006) and the doc
-  tests are met
-
-### Consumer-surface readiness (SURFACE)
-
-*Added 2026-10-19 (Phase 50.1, inserted after Phase 50 and before Phase 51) from the fourth web3sec
-handoff of 2026-10-18 (`50.1-HANDOFF-web3sec-consumer-surface.md`). web3sec pre-measured the single
-v0.11.0 bump against the Phase 50 tip `21426037`: 112 compile errors in 3 of 12 crates, every one on a
-registered row, fixed mechanically, suite back at 2,592 / 0 / 2; re-measured at the sealed `a1128fc1`,
-147 with DR-17's 35, workspace clean once fixed. The exercise found six gaps in the
-consumer surface and the consumer guide, each cheapest before the tag. SURFACE-02 resolves the
-harmonisation todo of 2026-10-16 by owner decision (2026-10-18) and must land before Phase 51 extends
-the same nine types. Depends on PARITY-03/04 and ADOPT-04. A new prefix, the forty-first. Decisions
-D-A..D-D of the handoff plus D-E (the seed-rule conflict found at filing) are settled at discuss.*
-
-- [x] **SURFACE-01**: The Aegis family — `Aegis`, `ErrorHandlerSpec`, `TimeoutPolicy`, `StateDelta`,
-  `NodeError`, `NodeErrorSource`, `TimeoutKind`, `NodeId`, `Transience` — is nameable through the
-  `paladin` facade (whole `aegis` / `node_error` modules or selected items, D-A), so the MIGRATION
-  §9.8 DR-1, DR-2, DR-8 and DR-9 recipes compile with `paladin::` paths alone and no direct
-  `paladin-ai-core` dependency; the muster pins a `with_aegis(Aegis { on_error, timeout, .. })`
-  construction and a `node_errors[i].{node_id, attempt, transience, source}` read through the
-  facade; the four rows name the import path; additive, with `make api-surface-update` and a
-  CHANGELOG entry
-
-- [x] **SURFACE-02**: The nine `*Config` types (`OpenAIConfig`, `AnthropicConfig`, `DeepSeekConfig`,
-  `GeminiConfig`, `KimiConfig`, `QwenConfig`, `GrokConfig`, `OllamaConfig`,
-  `OpenAiCompatibleConfig`) construct with one `new(..)` shape (D-B; endpoint-only providers keep
-  their endpoint argument), every knob including `timeout_seconds` (and `base_url` where `new`
-  drops it) is settable through a `with_*` builder generated by the shared `config_knob_builders!`
-  macro, `from_env()` is unchanged, and the break is registered as a clean break (no deprecated
-  alias, ADR-0060 pattern) in `.cargo/semver-checks-allowlist.toml`, MIGRATION §9.2 rows and a
-  §9.8 DR row (DR-12's "not part of v0.11.0" sentence amended), with `make api-surface-update`
-  refreshed, every in-tree call site (examples, `config::bridge`, the provider factory, tests)
-  migrated in the same commits and the `paladin-llm` doctests showing the new shape
-
-- [x] **SURFACE-03**: `tests/consumer_surface_muster.rs` pins every item in handoff Appendix B —
-  `with_aegis` and the `node_errors` element shape; `LlmError::rate_limited` and the
-  `RateLimitExceeded { .. }`, `UsageLimitExceeded { .. }` and `ProcessingError(..)` arms;
-  `DeepSeekConfig::new` / `AnthropicConfig::new` in the SURFACE-02 shape with
-  `with_timeout_seconds`; `Commissary::for_model` / `dispense` / `verify_fits` and the `Stockpile`
-  fields; `MockLlmAdapter::with_response` / `with_responses` / `with_error` / `with_delay`;
-  `PaladinBuilder::new(llm).name(..).system_prompt(..).build().await`;
-  `MCPClient::connect_streamable_http` / `invoke_tool`; `PromptItem::parameters` /
-  `set_parameters`; the four-field `Armament` literal; and exhaustive matches on `FinishReason`
-  and `ArsenalError` (or both marked `#[non_exhaustive]` and registered in §9.2) — with at least
-  one new pin proven red first (`50.1-MUSTER-RED-EVIDENCE.md`), the muster compiling at the seal,
-  and D-C (a dedicated gate or CI step for `make check-consumer-surface`) recorded
-
-- [x] **SURFACE-04**: MIGRATION §9.8 "Library consumers" carries four additions a direct-adapter
-  consumer needs: a pointer list to the pre-`v0.10.0` §9.2 rows (P31 `TokenUsage` fields and
-  `from_total`, `PaladinResult.token_count` → `usage`, `StreamingResponse` `#[non_exhaustive]`;
-  P32 `Commissary::new` / `from_port` without `is_exact_counter`, `TokenCounter` /
-  `TokenCounterFactory` removal; P33 `RagRetrievalService` return type); the 429 behaviour row
-  (M-B-05: adapters no longer retry a 429, a directly built adapter has no pacing unless Cadence
-  is composed, with the `build_cadence` / `compose_llm` or SURFACE-05 recipe, and a spend-cap
-  429 is `UsageLimitExceeded`); one line that an `LlmPort` decorator must forward
-  `model_profile`; and the adapter-wide `max_context_tokens` consequence (Anthropic 200,000 →
-  1,000,000, DeepSeek 64,000 → 1,048,576, so `Commissary::from_port` rations 5× / 16× more) with
-  its two remedies (`context_window`, or `Commissary::for_model`) — so Phase 46's migration guide
-  inherits them
-
-- [x] **SURFACE-05**: A facade-reachable pacing-only composition path (a re-export of
-  `paladin_llm::cadence::with_cadence`, or a `pace_llm(llm, wiring)`) lets a direct-adapter
-  consumer wrap an `Arc<dyn LlmPort>` in Cadence through `paladin::` with no `PriceTable`,
-  proven by one doc test (or D-D records the deferral)
-
-- [x] **SURFACE-06**: `claude-opus-4-8` and `deepseek-v4-pro` resolve to seeded profiles with no
-  `paladin.unprofiled_model` for them, by the D-E option the operator chooses — a probe re-run on
-  the operator's keys for the two models, a documented listing-only seed tier, or a declined seed
-  with a §9.8 `model_overrides` recipe — without making the seed rule in `registry/seeded.rs` or
-  ADR-0061 untrue of the tree; `deepseek-v4-flash` is not seeded (absent from DeepSeek's own
-  listing)
-
-### Object storage (STORE)
-
-- [x] **STORE-01**: The dev/test compose stack and the Coverage, Integration Tests, Docker
-  Integration Tests and Kubernetes Smoke Test CI jobs run against RustFS pinned to an exact tag,
-  with bucket bootstrap replacing `mc`; no MinIO image remains in any live configuration
-
-- [x] **STORE-02**: The `FileStoragePort` contract suite (including presigned URLs, multipart
-  uploads and ETags) passes against RustFS; the existing S3 adapter is reused, and a new adapter
-  behind a feature flag is added only if that suite fails
-
-- [x] **STORE-03**: Storage docs are updated, and the decision on whether the production k8s
-  manifest also moves to RustFS is recorded
-
-### Platform (PLAT, continued)
-
-- [x] **PLAT-07**: `GET /runs` and every `/runs/{id}*` read route return only runs the calling
-  principal may see, enforced by one shared authorization function; another caller's run returns
-  404 (`WINDOWS.md` row 32). The admin-role override is decided in the phase
-
-- [x] **PLAT-08**: Legacy `Runnable::Agent` runs emit SSE live events and webhook deliveries like
-  graph runs (row 31)
-
-- [x] **PLAT-09**: The SSE `done` event matches the persisted status — `Cancelled` for a
-  caller-cancelled run and `Halted` with the Treasurer reason for a spend halt (D-14)
-
-### Observability (OBS, continued)
-
-- [x] **OBS-05**: `LogTraceSink` / `TraceDispatcher::emit` skips serialisation when logging is
-  disabled and reuses its buffers; the tracing-overhead benchmark is re-measured and either meets
-  PRD 07's ≤ 3 % bar or records a new accepted figure on the record (D-16, row 35)
-
-### Docs and hygiene (CURR, continued)
-
-- [x] **CURR-22**: The docs fixes assigned by the v0.10.0 acceptance audit are closed: "twelve
-  publishable crates" in `development-setup.md`, `release-automation.md` and `release-recovery.md`;
-  `paladin-eval` Trusted Publishing and Credential History rows; the CHANGELOG `[0.10.0]` heading
-  date
-
-- [x] **CURR-23**: A Treasurer mdBook page, a configuration reference for pricing, `allowance` and
-  the warn threshold, and a v0.10 → v0.11 `MIGRATION.md` guide are published
-
-- [x] **CURR-24**: Nyquist validation for Phases 22, 24, 29, 30, 34, 36 and 36.1 moves out of
-  `draft`, and Phase 28 is made `nyquist_compliant` or its gaps are recorded
-
-- [x] **CURR-25**: The three v2 debt lines (oversized service files, clone/lock contention,
-  dependency-allowlist drift) are each fixed or waived with a written reason
-
-### Release (SHIP, continued)
-
-- [ ] **SHIP-07**: v0.11.0 is released: all 12 publishable crates on crates.io at `0.11.0`, the tag
-  cut on a `main` merge commit, CHANGELOG and MIGRATION complete, and the publish-order gate green
+### Gate Repair (GATE)
+
+The project's own gates cannot see, or cannot fail on, most of this milestone's deliberate breaks.
+These land before any of them.
+
+- [x] **GATE-01**: `MIGRATION.md` has a section 12 for 0.12.0 with a 12.2 deliberate-break register, and `scripts/check-migration-allowlist.sh` (with its test) reads section 12.2
+- [x] **GATE-02**: `check-migration-allowlist.sh` fails when its target heading is missing or renamed, proven red on a planted defect (52 WR-02)
+- [x] **GATE-03**: `check-findings-log.sh` fails on a malformed `### DF-` heading and on vacuous final dispositions, each proven red on a planted defect (56 WR-01, WR-02)
+- [x] **GATE-04**: The crate-wide-allow mirror detects `warn`, workspace-metadata and non-double-quoted forms (52 WR-03)
+- [x] **GATE-05**: Write failures inside the release-body size-fit functions fail the release run instead of being swallowed (52 WR-01)
+- [x] **GATE-06**: `scripts/check-advisory-register.sh` fails when a locked crate version is already inside the patched range of its exception row, and when a row's `review_date` has passed
+- [ ] **GATE-07**: The semver baseline is re-pinned to the published `0.11.1` (`SEMVER_BASELINE_VERSION`, the `ci.yml` job name), with the required-check context rename sequenced with the maintainer so no PR is blocked
+- [x] **GATE-08**: `check-gates` runs a tracked-tree key-shape scan and a first-log-line credential probe (v0.11.1 retrospective)
+- [x] **GATE-09**: The MSRV literal is covered by a version-string check, so a manifest, CI, Dockerfile or docs literal that disagrees fails CI
+
+### Security Upgrade (SEC)
+
+- [x] **SEC-06**: ADRs record the MSRV raise to 1.94, the `chrono` / `chrono-tz` disposition and the `rmcp` version-pin policy before the migrations they govern
+- [ ] **SEC-07**: `rmcp` is at 3.12.x (floor 3.9.0) with the Arsenal MCP client compiling under `clippy -D warnings`, and the RUSTSEC-2026-0457 and -0462 exception rows are deleted from all three mirrored files
+- [ ] **SEC-08**: An MCP server that returns an endless response body is cut off at a bounded size, proven by a test; no custom Streamable HTTP client or `auth` feature bypasses rmcp's cap
+- [ ] **SEC-09**: An MCP client carrying a credential header does not forward it across a redirect, proven by a test, and rmcp error text is redacted before it is bounded
+- [ ] **SEC-10**: The workspace MSRV is 1.94 in the manifest, the `msrv` CI job, all three Dockerfiles, the devcontainers and every docs literal, with a MIGRATION note for consumers
+- [ ] **SEC-11**: `sqlx` is at 0.9.x with `runtime-tokio` + `tls-rustls-ring-webpki`, `mysql-rsa` off, and the locked `libsqlite3-sys` is >= 0.39.0 with a floor that stops it regressing; the RUSTSEC-2026-0459 row (and the `rsa` row if it leaves the lockfile) is deleted
+- [ ] **SEC-12**: A SQLite database created by Paladin on sqlx 0.8.6 opens and migrates cleanly under 0.9 for every migrator, proven by a test
+- [ ] **SEC-13**: `utoipa` 6, `utoipa-axum` 0.3 and `utoipa-swagger-ui` 10 land together; the `openapi.json` diff is measured, classified hunk by hunk and committed reviewed; the frozen v0.9 golden is untouched
+- [ ] **SEC-14**: The locked `zip` is >= 9.0.5 and all six `zip` exception rows are deleted
+- [ ] **SEC-15**: `chrono` is carried under a governed unmaintained-crate exception (owner, review trigger, compensating control) mirrored in `deny.toml`
+- [ ] **SEC-16**: `chrono-tz` is either replaced in `crates/paladin-storage/src/cron.rs` (timeboxed `croner` 5 + `jiff` spike) or, if the spike does not compile cleanly, carried under a governed exception with a stale-tzdata note
+- [ ] **SEC-17**: The unsound-crate warnings (`event-listener`, `rustix`, `scc`) are cleared by lockfile bumps or governed, and OSV-Scanner alerts 23-25 each have a fix or a governing exception
+- [x] **SEC-18**: Each of the twelve exception rows lapsing on 2026-12-31 is retired or re-dated with a written reason
+- [ ] **SEC-19**: Dependency major versions that appear in public signatures (`from_pool` pools, `OpenApiRouter`, `utoipa::openapi::OpenApi`, the rmcp types on `MCPClient`) each have a manual `MIGRATION.md` row
+- [ ] **SEC-20**: `make security` and `scripts/check-advisory-register.sh` pass with none of the seven interim exceptions added 2026-11-20 remaining
+
+### Durable-Runtime Correctness (FIXES)
+
+- [ ] **FIXES-04**: `paladin-eval` `RunStatusValue` has a `Cancelled` value, with its deliberate-break row in MIGRATION 12.2 (re-homed from v0.11.1)
+- [ ] **FIXES-07**: A run whose outcome write fails after its terminal status write keeps its outcome after redelivery, with fault injection at every write proving at most one execution and one Treasurer settlement (57 CR-01)
+- [ ] **FIXES-08**: Dropping an in-flight admission cannot refund a run that then commits (57 IN-03)
+- [ ] **FIXES-09**: The fence-marker TTL cap is either changed so a stale writer cannot overwrite a long-lived node-cache entry or recorded as accepted in an ADR-0058 note (57 IN-05)
+- [ ] **FIXES-10**: `local_cancel_signals_token` and `cross_instance_cancel_probe` pass 20 consecutive full-binary runs
+- [ ] **FIXES-11**: `treasury_spend_prints_one_row_per_currency` passes 20 consecutive full-binary runs (F-58-03)
+- [ ] **FIXES-12**: An unquoted Treasurer price with 19 significant digits loads without losing digits, or is refused at load
+
+### Credential and Config Hygiene (HYG)
+
+- [ ] **HYG-01**: The News API key is sent in a header, not the URL, and no error text can echo it (D-52-03-01)
+- [ ] **HYG-02**: A `${...}` placeholder left in the Treasurer webhook secret is refused at boot (54 WR-04)
+- [ ] **HYG-03**: An empty `APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET` does not wipe a YAML-configured secret (57 WR-01)
+- [ ] **HYG-04**: Worker pods mount only the configuration they use, without admin API keys (54 IN-02)
+- [ ] **HYG-05**: `s3_error_code` sanitises server-controlled text before embedding it (57 IN-04)
+- [ ] **HYG-06**: Onboarding does not report "All API keys validated successfully!" after a failed validation (56 WR-05)
+- [ ] **HYG-07**: Tests that mutate the environment cannot race concurrent env readers (56 WR-06), and the config round-trip test no longer claims an `APP_*` independence it does not have (56 WR-07)
+- [ ] **HYG-08**: `.devcontainer/Dockerfile.dev` pins the same `cargo-release` version the release process uses
+- [ ] **HYG-09**: The feature-stub TODOs in `trigger.rs` and `service_runner.rs` are each implemented, refused with a typed error, or removed
+
+### Model Registry and Pricing (MODEL)
+
+- [ ] **MODEL-01**: No deprecated `gpt-4` model id remains as a default or fixture in `crates/*/src`, `src/`, `crates/doc-examples` or `tests/`
+- [ ] **MODEL-02**: The thirteen illustrative `gpt-4` tokens in docs and examples, including the pricing-table key, are replaced or flagged
+- [ ] **MODEL-03**: A registry-membership check covers the remaining OpenAI model ids, so a retired id is caught
+- [ ] **MODEL-04**: A graph whose node models lack a price row is reported at graph registration, and the boot warning enumerates workflow assistants' node models
+- [ ] **MODEL-05**: The warn-once set is shared between boot and settle time through an additive `pub fn` in `paladin-llm`
+
+### Base-Layer Retirement (ENTITY)
+
+- [ ] **ENTITY-06**: `Battlefield`'s `FieldName` / `FieldSpec` are confirmed in writing as the replacement for the base-layer `Field` and `element` before anything is removed
+- [ ] **ENTITY-07**: `Field` and `element` are removed (Option C), `CollectionType` / `Item` and the two versioning services are kept, and the fenced `ContentListRepository` impls and `ingest_content` are deleted in the same break, each with a MIGRATION 12.2 row and allowlist entry
+- [ ] **ENTITY-08**: The entity-sense identifier renames are done on what remains (`node_id` fields, `get_node_field_versions`), and a repository-scan guard rule stops the retired names returning
+
+### z.ai Full Provider (ZAI)
+
+- [ ] **ZAI-01**: An operator can configure z.ai through an `llm.zai` YAML block (`${ZAI_API_KEY}` placeholder, env fallback); `LlmConfig.zai` ships with its MIGRATION 12.2 row and allowlist entry for both `paladin-llm` and the facade
+- [ ] **ZAI-02**: z.ai appears in `tests/provider_swap_matrix.rs` and the `config_example_roundtrip` fixtures, and the three `provider_factory` tests pass under `--no-default-features --features zai`
+- [ ] **ZAI-03**: z.ai finish reasons map explicitly: `sensitive` to a content-filter result, and `model_context_window_exceeded` to something other than `Length`
+- [ ] **ZAI-04**: z.ai 429 responses distinguish transient rate limits from balance and plan limits, so Cadence does not pace on a quota failure
+- [ ] **ZAI-05**: A dated live probe with a real `ZAI_API_KEY` is recorded (stop-sequence cap, quota-body shapes, the right default model), and the z.ai model table and effort profile are seeded from it (operator-gated, ADR-0061)
+- [ ] **ZAI-06**: Docs, rustdoc, `config.example.yml` and the switching-providers and reasoning-effort tables describe z.ai as a full provider, and the test pinning the block as unread is removed
+
+### OpenAI Responses API (PROV, RESP)
+
+- [ ] **PROV-05**: A developer can call an OpenAI pro-tier model through the existing OpenAI adapter with `generate`, over the Responses wire
+- [ ] **RESP-01**: The wire is chosen per model by an operator override and a built-in list of Responses-only ids; requests for every existing chat model are byte-identical to before
+- [ ] **RESP-02**: A developer can stream a pro-tier response with `generate_stream`; a stream that ends without a terminal event is an error
+- [ ] **RESP-03**: Requests send `store:false` by default and never use `previous_response_id`
+- [ ] **RESP-04**: Usage is settled once on `completed`, `incomplete` and `failed`, with reasoning tokens not double-counted, so the Treasurer charges a pro call exactly once
+- [ ] **RESP-05**: A pro-tier call has a longer per-model timeout and is never automatically retried after a timeout
+- [ ] **RESP-06**: Calling a Responses-only model on the chat wire returns a typed error that names the fix
+- [ ] **RESP-07**: A developer can send vision inputs and a structured `response_format` over the Responses wire
+- [ ] **RESP-08**: A developer can opt in to reasoning summaries on the Responses wire
+- [ ] **RESP-09**: A dated live probe with a spend ceiling is recorded first, and pro-tier model rows and price rows are seeded from it; until then the pro ids fail closed on pricing (operator-gated, ADR-0061)
+- [ ] **RESP-10**: The switching-providers and reasoning-effort docs cover the Responses wire, its `store` default and its timeout behaviour
+
+### Reasoning Budget (REASON)
+
+- [ ] **REASON-08**: An operator can set a reasoning-budget policy (`ignore`, `warn`, `refuse`, opt-in `raise`) whose default changes no existing request; an explicit `max_tokens` is never silently raised
+- [ ] **REASON-09**: An empty completion caused by reasoning spending the budget reports the effort and `reasoning_tokens` in its error
+- [ ] **REASON-10**: The docs explain the OpenAI compiled 4096 default and how to budget for reasoning models
+
+### Local Embeddings (EMBED)
+
+- [ ] **EMBED-01**: `LocalEmbeddingAdapter` from PR #68 is on `main`, rebased with the lockfile regenerated (not hand-merged) and path-dependency versions corrected
+- [ ] **EMBED-02**: A developer can embed text offline behind the off-by-default `local-embeddings` feature, which is not part of `full`
+- [ ] **EMBED-03**: Each setup failure (missing runtime library, missing model file, size or sha256 mismatch, telemetry guard) returns a distinct typed error that reads as permanent, not transient
+- [ ] **EMBED-04**: An operator can place the model files and ONNX Runtime library by following a documented setup recipe, and the Linux-only platform scope is stated
+- [ ] **EMBED-05**: The embedder reports `token_count` and signals when an input was truncated at 512 tokens
+- [ ] **EMBED-06**: The telemetry guard is kept with a cited source or relaxed where ONNX Runtime has no telemetry
+- [ ] **EMBED-07**: The claim that a Sanctum snapshot is refused across embedders is verified against the code, and the code or the docs are corrected to match
+- [ ] **EMBED-08**: The new dependency set passes `make security`, with the `paste` row kept with `tokenizers` provenance and the `fastembed` / `ort` pin comment stating the real reason
+- [ ] **EMBED-09**: The feature passes the `--all-features` clippy and `cargo doc -D warnings` bars, and `feature-flags.md`, `installation.md` and the `paladin-llm` feature table list it
+- [ ] **EMBED-10**: A human-run real-weights embedding run is recorded as evidence, and the coverage treatment of code that cannot run in CI is stated
+
+### CI and Docs (CIREL, DOCS)
+
+- [ ] **CIREL-11**: The Codecov upload either authenticates and fails the job on error or is removed, and no longer sweeps non-coverage JSON files (R-72)
+- [ ] **CIREL-12**: The bare-host coverage path (`make services-up`, password-protected Redis) is walked and recorded
+- [ ] **DOCS-09**: The testing guide has an `#[ignore]` inventory
+- [ ] **DOCS-10**: Copy-paste Cargo snippets name only features that exist (54 WR-01)
+- [ ] **DOCS-11**: Docs name no environment variable that no code reads, and the `paladin-cli` rename is complete, including the CLI's own messages (56 WR-08)
+- [ ] **DOCS-12**: `paladin-cli setup-check` prints sections in a stable order and shows no bare headings on a keyless run
+- [ ] **DOCS-13**: Rustdoc and wording defects are fixed: the `EmbeddingPort` literal backslash-n, the split doc comment in `worker.rs`, the stale "latest run" wording
+- [ ] **DOCS-14**: `CODEQL-DISMISSALS.md` line anchors are current, and `.planning/codebase/CONCERNS.md` and `TESTING.md` are refreshed
+- [ ] **DOCS-15**: The OpenAI 429 header-name evidence rests on a fetched quote, or is recorded as attestation-only
+
+### Release (SHIP)
+
+- [ ] **SHIP-11**: Every pending todo is closed or re-homed with an owner, and the stale `.planning/HANDOFF.json` is removed
+- [ ] **SHIP-12**: The seven section-11 sign-off boxes and the `v0.10.0` tag box are ticked by the maintainer or noted as superseded (R-73)
+- [ ] **SHIP-13**: The release is rehearsed on a `v0.12.0-rc.N` tag with all 12 crates publishing before the real tag
+- [ ] **SHIP-14**: `v0.12.0` is on crates.io for all 12 crates through Trusted Publishing, confirmed by registry read-back, with coverage at or above the 82 % floor and the crate-wide semver allows retired at the post-tag baseline re-pin
+- [ ] **SHIP-15**: The workspace and all twelve crates are bumped in lockstep to `0.12.0`, and `MIGRATION.md` section 12 carries a consumer upgrade statement covering every registered break and the MSRV raise
 
 ## v2 Requirements
 
-Deferred. Tracked but not in this roadmap. FUT-08 (currency cost), FUT-09 (rate pacing and
-stampede locks) and FUT-10 (RustFS) are promoted into this milestone as PRICE-*, PACE-* and STORE-*.
+Deferred to a future release. Tracked but not in this roadmap.
 
-### Platform & Tooling
+### Providers
 
-- **FUT-01**: Hand-polished Python/TypeScript SDKs
-- **FUT-02**: Full graphical IDE / live-editing studio
-- **FUT-03**: Multi-region/HA storage replication
-- **FUT-04**: Billing / usage metering (payment integration)
-- **FUT-05**: Multi-tenant orgs / RBAC beyond existing scopes and the API-key → tenant mapping
-- **FUT-13**: DNS-rebinding address pinning for the webhook SSRF guard
+- **PROV-06**: Anthropic `Budget(n)` refusal message names the config key an operator must set
+- **PROV-07**: Ollama and OpenAI-compatible probed and seeded; quota-body mapping verified
+- **PROV-08**: Grok vendor `cost_in_usd_ticks` / `num_sources_used` parsed and compared
+- **RESP-11**: Background mode for pro-tier calls
+- **RESP-12**: Wire-level tool calling on the Responses wire
+- **REASON-11**: Numeric per-model reasoning floors and an effort-to-share advisory (needs captured `finish_reason=length` bodies)
+- **REASON-12**: Opt-in retry with a larger budget
+- **ZAI-07**: z.ai Coding Plan recipe
 
-### Runtime
+### Embeddings
 
-- **FUT-06**: Automatic memory extraction/writing policies for the Vault
-- **FUT-07**: LLM-as-judge eval scoring
-- **FUT-11**: Long-context tier pricing (distinct unit prices above a context threshold, e.g. ~200K
-  tokens)
+- **EMBED-11**: Per-platform ONNX Runtime pins (arm64, macOS, Windows)
+- **EMBED-12**: A second local model spec
+- **EMBED-13**: `EmbeddingPort` query / document asymmetry
 
-- **FUT-12**: Multi-currency pricing and FX conversion (v0.11.0 prices in one operator currency)
+### Carried
+
+- **TENANT-11**: Backfill or `PATCH` re-assignment route for pre-Phase-41 unattributed schedules
+- **PACE-06**: A guard that warns when a `FallbackLlmAdapter` chain is built without Cadence
+- **PACE-07**: A node cache wired into the server composition root
+- **CIREL-10**: `cargo test --workspace --all-features` job in CI
 
 ## Out of Scope
 
-Explicitly excluded. Documented to prevent scope creep.
-
 | Feature | Reason |
 |---------|--------|
-| Exact per-call cost prediction before the response | Completion, cache and reasoning counts are unknowable pre-flight; every comparable system settles after the fact |
-| Bundled / default price table | Operator decision: prices come from config only; a bundled table goes stale in a published library |
-| Billing and payment integration | FUT-04; the Treasurer governs spend, it does not charge anyone |
-| Hosted spend dashboard | Spend is surfaced through heralds, CLI and traces; a UI is FUT-02 territory |
-| Retroactive allowance enforcement on historical runs | Allowances apply from configuration forward only |
-| Reworking `TokenBudget` / `ModelCallLimit` / `ToolCallLimit` or any Commissary (input-side) work | PRD §4; the Treasurer composes these, it does not replace them (ADR-0049, ADR-0050) |
-| Renaming `TokenBudget`, `TokenCounterPort`, `TokenUsage` or `max_tokens` | Locked by the two-officer model decisions |
-| Using `Treasurer` outside the framework vocabulary | Milestone 13 §5.3 guardrail: it must never mix with the downstream `GarrisonTreasury` term |
+| Finishing the content / general-data system (base-layer Option A) | A feature milestone needing a PRD; Option C was chosen |
+| Replacing `chrono` | In 168 public fields and persisted rows; 12 third-party crates pull it in regardless, so replacement would not clear the advisory |
+| A second OpenAI adapter for the Responses API | Would add another `LlmConfig` break, feature flag and a split Cadence budget; the wire lives inside `OpenAIAdapter` |
+| `async-openai` or any provider SDK | Brings a second `reqwest` major and bypasses the shared redaction and pacing plumbing |
+| `previous_response_id` chaining and hosted tools | Paladin keeps state in Garrison / Citadel; fallback chains cannot resume vendor-side state |
+| Routing existing chat models through the Responses wire | Would change the bytes of existing requests |
+| Silently raising a caller's `max_tokens` | Changes cost without telling anyone |
+| Seeding model rows from vendor docs without a probe | ADR-0061 evidence rule |
+| Run-time model download for local embeddings | The offline guarantee is the feature |
+| Adding `local-embeddings` to `full` | `ort` is a release candidate with no security-patch commitment |
+| `mysql-rsa`, rmcp `auth`, a custom Streamable HTTP client | Each re-opens an advisory this milestone closes |
+| Semgrep evaluation | Not requested; remains a recorded contingency |
 
 ## Traceability
 
@@ -478,89 +202,147 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| PRICE-01 | Phase 38 | Complete |
-| PRICE-02 | Phase 38 | Complete |
-| PRICE-03 | Phase 38 | Complete |
-| LEDGR-01 | Phase 39 | Complete |
-| LEDGR-02 | Phase 39 | Complete |
-| LEDGR-03 | Phase 39 | Complete |
-| LEDGR-04 | Phase 39 | Complete |
-| TENANT-01 | Phase 40 | Complete |
-| TENANT-02 | Phase 40 | Complete |
-| ALLOW-01 | Phase 41 | Complete |
-| ALLOW-02 | Phase 41 | Complete |
-| ALLOW-03 | Phase 42 | Complete |
-| ALLOW-04 | Phase 41 | Complete |
-| ALLOW-05 | Phase 42 | Complete |
-| PACE-01 | Phase 43 | Complete |
-| PACE-02 | Phase 43 | Complete |
-| PACE-03 | Phase 43 | Complete |
-| PACE-04 | Phase 43 | Complete |
-| PACE-05 | Phase 43 | Complete |
-| LEGACY-01 | Phase 44 | Complete |
-| LEGACY-02 | Phase 44 | Complete |
-| LEGACY-03 | Phase 44 | Complete |
-| LEGACY-04 | Phase 44 | Complete |
-| STORE-01 | Phase 45 | Complete |
-| STORE-02 | Phase 45 | Complete |
-| STORE-03 | Phase 45 | Complete |
-| PLAT-07 | Phase 40 | Complete |
-| PLAT-08 | Phase 45 | Complete |
-| PLAT-09 | Phase 42 | Complete |
-| OBS-05 | Phase 45 | Complete |
-| CURR-22 | Phase 46 | Complete |
-| CURR-23 | Phase 46 | Complete |
-| CURR-24 | Phase 46 | Complete |
-| CURR-25 | Phase 46 | Complete |
-| SHIP-07 | Phase 47 | Pending |
-| ENTITY-01 | Phase 48 | Complete |
-| ENTITY-02 | Phase 48 | Complete |
-| ENTITY-03 | Phase 48 | Complete |
-| ENTITY-04 | Phase 48 | Complete |
-| ENTITY-05 | Phase 48 | Complete |
-| ADOPT-01 | Phase 49 | Superseded (scope cut 2026-10-14) |
-| ADOPT-02 | Phase 49 | Superseded (scope cut 2026-10-14) |
-| ADOPT-03 | Phase 49 | Superseded (scope cut 2026-10-14) |
-| ADOPT-04 | Phase 49 | Complete |
-| ADOPT-05 | Phase 49 | Complete |
-| PARITY-01 | Phase 50 | Complete |
-| PARITY-02 | Phase 50 | Complete |
-| PARITY-03 | Phase 50 | Complete |
-| PARITY-04 | Phase 50 | Complete |
-| PARITY-05 | Phase 50 | Complete |
-| PARITY-06 | Phase 50 | Complete |
-| PARITY-07 | Phase 50 | Complete |
-| PARITY-08 | Phase 50 | Complete |
-| REASON-01 | Phase 51 | Complete |
-| REASON-02 | Phase 51 | Complete |
-| REASON-03 | Phase 51 | Complete |
-| REASON-04 | Phase 51 | Complete |
-| REASON-05 | Phase 51 | Complete |
-| REASON-06 | Phase 51 | Complete |
-| REASON-07 | Phase 51 | Complete |
-| SURFACE-01 | Phase 50.1 | Complete |
-| SURFACE-02 | Phase 50.1 | Complete |
-| SURFACE-03 | Phase 50.1 | Complete |
-| SURFACE-04 | Phase 50.1 | Complete |
-| SURFACE-05 | Phase 50.1 | Complete |
-| SURFACE-06 | Phase 50.1 | Complete |
+| GATE-01 | Phase 59 | Complete |
+| GATE-02 | Phase 59 | Complete |
+| GATE-03 | Phase 59 | Complete |
+| GATE-04 | Phase 59 | Complete |
+| GATE-05 | Phase 59 | Complete |
+| GATE-06 | Phase 59 | Complete |
+| GATE-07 | Phase 59 | Pending |
+| GATE-08 | Phase 59 | Complete |
+| GATE-09 | Phase 59 | Complete |
+| SEC-06 | Phase 59 | Complete |
+| SEC-07 | Phase 60 | Pending |
+| SEC-08 | Phase 60 | Pending |
+| SEC-09 | Phase 60 | Pending |
+| SEC-10 | Phase 63 | Pending |
+| SEC-11 | Phase 63 | Pending |
+| SEC-12 | Phase 63 | Pending |
+| SEC-13 | Phase 64 | Pending |
+| SEC-14 | Phase 64 | Pending |
+| SEC-15 | Phase 64 | Pending |
+| SEC-16 | Phase 64 | Pending |
+| SEC-17 | Phase 64 | Pending |
+| SEC-18 | Phase 59 | Complete |
+| SEC-19 | Phase 64 | Pending |
+| SEC-20 | Phase 64 | Pending |
+| FIXES-04 | Phase 61 | Pending |
+| FIXES-07 | Phase 61 | Pending |
+| FIXES-08 | Phase 61 | Pending |
+| FIXES-09 | Phase 61 | Pending |
+| FIXES-10 | Phase 61 | Pending |
+| FIXES-11 | Phase 61 | Pending |
+| FIXES-12 | Phase 61 | Pending |
+| HYG-01 | Phase 69 | Pending |
+| HYG-02 | Phase 69 | Pending |
+| HYG-03 | Phase 69 | Pending |
+| HYG-04 | Phase 69 | Pending |
+| HYG-05 | Phase 69 | Pending |
+| HYG-06 | Phase 69 | Pending |
+| HYG-07 | Phase 69 | Pending |
+| HYG-08 | Phase 69 | Pending |
+| HYG-09 | Phase 69 | Pending |
+| MODEL-01 | Phase 67 | Pending |
+| MODEL-02 | Phase 67 | Pending |
+| MODEL-03 | Phase 67 | Pending |
+| MODEL-04 | Phase 67 | Pending |
+| MODEL-05 | Phase 67 | Pending |
+| ENTITY-06 | Phase 62 | Pending |
+| ENTITY-07 | Phase 62 | Pending |
+| ENTITY-08 | Phase 62 | Pending |
+| ZAI-01 | Phase 65 | Pending |
+| ZAI-02 | Phase 65 | Pending |
+| ZAI-03 | Phase 65 | Pending |
+| ZAI-04 | Phase 65 | Pending |
+| ZAI-05 | Phase 65 | Pending |
+| ZAI-06 | Phase 65 | Pending |
+| PROV-05 | Phase 66 | Pending |
+| RESP-01 | Phase 66 | Pending |
+| RESP-02 | Phase 66 | Pending |
+| RESP-03 | Phase 66 | Pending |
+| RESP-04 | Phase 66 | Pending |
+| RESP-05 | Phase 66 | Pending |
+| RESP-06 | Phase 66 | Pending |
+| RESP-07 | Phase 66 | Pending |
+| RESP-08 | Phase 66 | Pending |
+| RESP-09 | Phase 66 | Pending |
+| RESP-10 | Phase 66 | Pending |
+| REASON-08 | Phase 67 | Pending |
+| REASON-09 | Phase 67 | Pending |
+| REASON-10 | Phase 67 | Pending |
+| EMBED-01 | Phase 68 | Pending |
+| EMBED-02 | Phase 68 | Pending |
+| EMBED-03 | Phase 68 | Pending |
+| EMBED-04 | Phase 68 | Pending |
+| EMBED-05 | Phase 68 | Pending |
+| EMBED-06 | Phase 68 | Pending |
+| EMBED-07 | Phase 68 | Pending |
+| EMBED-08 | Phase 68 | Pending |
+| EMBED-09 | Phase 68 | Pending |
+| EMBED-10 | Phase 68 | Pending |
+| CIREL-11 | Phase 70 | Pending |
+| CIREL-12 | Phase 70 | Pending |
+| DOCS-09 | Phase 70 | Pending |
+| DOCS-10 | Phase 70 | Pending |
+| DOCS-11 | Phase 70 | Pending |
+| DOCS-12 | Phase 70 | Pending |
+| DOCS-13 | Phase 70 | Pending |
+| DOCS-14 | Phase 70 | Pending |
+| DOCS-15 | Phase 70 | Pending |
+| SHIP-11 | Phase 71 | Pending |
+| SHIP-12 | Phase 71 | Pending |
+| SHIP-13 | Phase 71 | Pending |
+| SHIP-14 | Phase 71 | Pending |
+| SHIP-15 | Phase 71 | Pending |
 
 **Coverage:**
 
-- v1 requirements: 66 total
-- Mapped to phases: 66
-- Unmapped: 0 ✓
+- v1 requirements: 92 total
+- Mapped to phases: 92
+- Unmapped: 0
+
+| Phase | Requirements | Count |
+|-------|--------------|-------|
+| 59. Owner Decisions & Gate Repair | SEC-06, SEC-18, GATE-01, GATE-02, GATE-03, GATE-04, GATE-05, GATE-06, GATE-07, GATE-08, GATE-09 | 11 |
+| 60. rmcp 3 Migration | SEC-07, SEC-08, SEC-09 | 3 |
+| 61. Durable-Runtime Correctness | FIXES-04, FIXES-07, FIXES-08, FIXES-09, FIXES-10, FIXES-11, FIXES-12 | 7 |
+| 62. Base-Layer Retirement | ENTITY-06, ENTITY-07, ENTITY-08 | 3 |
+| 63. sqlx 0.9 & MSRV 1.94 | SEC-10, SEC-11, SEC-12 | 3 |
+| 64. utoipa Trio & Advisory Register Close-Out | SEC-13, SEC-14, SEC-15, SEC-16, SEC-17, SEC-19, SEC-20 | 7 |
+| 65. z.ai Full Provider | ZAI-01, ZAI-02, ZAI-03, ZAI-04, ZAI-05, ZAI-06 | 6 |
+| 66. OpenAI Responses Wire | PROV-05, RESP-01, RESP-02, RESP-03, RESP-04, RESP-05, RESP-06, RESP-07, RESP-08, RESP-09, RESP-10 | 11 |
+| 67. Model Registry, Pricing & Reasoning Budget | MODEL-01, MODEL-02, MODEL-03, MODEL-04, MODEL-05, REASON-08, REASON-09, REASON-10 | 8 |
+| 68. Local Embeddings (PR #68) | EMBED-01, EMBED-02, EMBED-03, EMBED-04, EMBED-05, EMBED-06, EMBED-07, EMBED-08, EMBED-09, EMBED-10 | 10 |
+| 69. Credential & Config Hygiene | HYG-01, HYG-02, HYG-03, HYG-04, HYG-05, HYG-06, HYG-07, HYG-08, HYG-09 | 9 |
+| 70. CI Evidence & Documentation Currency | CIREL-11, CIREL-12, DOCS-09, DOCS-10, DOCS-11, DOCS-12, DOCS-13, DOCS-14, DOCS-15 | 9 |
+| 71. Crate Release | SHIP-11, SHIP-12, SHIP-13, SHIP-14, SHIP-15 | 5 |
+
+Mapping notes:
+
+- SEC-18 (the twelve exception rows lapsing 2026-12-31) sits in Phase 59 beside the register guard
+  (GATE-06), not with the other SEC migrations: the lapse date falls inside this milestone's window,
+  so leaving it to a late phase would turn the guard red for every pull request on 2027-01-01.
+
+- SEC-19 (manual `MIGRATION.md` rows for dependency majors in public signatures) closes in Phase 64
+  as a completeness check; the `MCPClient` row is written by Phase 60 and the `from_pool` row by
+  Phase 63, each with the change that needs it.
+
+- MODEL-01..05 and REASON-08..10 share Phase 67: both are about what the framework knows about a model
+  before it spends money on it, and the registry checks read the rows Phases 65 and 66 seed or fail
+  closed.
+
+- Operator-gated and human-gated requirements stay inside their phases as separate tail plans, never
+  as phases of their own: ZAI-05 (Phase 65) and RESP-09 (Phase 66) need live-probe keys (ADR-0061);
+  EMBED-10 (Phase 68), CIREL-11 and CIREL-12 (Phase 70) and SHIP-12 (Phase 71) need a human; GATE-07
+  (Phase 59) needs the maintainer's ruleset edit.
+
+- FIXES-07 (Phase 61) is mechanism-neutral by design: reorder versus an atomic port operation is a
+  discuss-phase decision, and either must pass fault injection at every write.
+
+- SHIP-15 was added at roadmap approval (2026-12-02) to name the lockstep bump to `0.12.0` and the
+  `MIGRATION.md` section 12 consumer upgrade statement; MODEL-01..05 were renamed from REG-07..11 at
+  the same time, because v0.11.1 used `REG` for Register Hygiene.
 
 ---
-*Requirements defined: 2026-09-24*
-*Last updated: 2026-10-23 — Phase 51 complete: REASON-01..07 validated (traceability Complete; UAT 3/3, verification `passed` 7/7, security 61/61). Previous: 2026-10-19 — Phase 50.1 inserted (Consumer-Surface Readiness for v0.11.0, after Phase 50 and before Phase 51), SURFACE-01..06 minted from the fourth web3sec handoff (`50.1-HANDOFF-web3sec-consumer-surface.md`); Phases 38-51 plus 50.1, 66/66 requirements mapped, 100% coverage. Previous: 2026-10-14 — Phase 49 scope cut: ADOPT-01..03 superseded by one consumer move to `v0.11.0` after Phases 50-51; ADOPT-04..05 complete. Previous: 2026-10-14 — Phase 51 added (Adjustable Reasoning Effort), REASON-01..07 minted from the
-third web3sec handoff (`51-HANDOFF-web3sec-reasoning-effort.md`); Phases 38-51, 60/60 requirements
-mapped, 100% coverage. Previous: 2026-10-14 — Phase 50 added (Provider Parity & Configuration-Driven Model Swap),
-PARITY-01..08 minted from the second web3sec handoff (`50-HANDOFF-web3sec-parity.md`); Phases 38-50,
-53/53 requirements mapped, 100% coverage. Previous: 2026-10-14 — Phase 49 added (Downstream Adoption of v0.10.1), ADOPT-01..05 minted
-from the web3sec handoff (`49-HANDOFF-web3sec.md`); Phases 38-49, 45/45 requirements mapped, 100%
-coverage. Previous: 2026-10-12 — Phase 48 added (Base Entity Rename), ENTITY-01..05 minted from the
-code survey in `48-CONTEXT.md`; Phases 38-48, 40/40 requirements mapped, 100% coverage. Previous:
-2026-09-24 — roadmap created (`/gsd-new-project` roadmapper), Phases 38-47, 35/35 requirements
-mapped*
-*Corrected 2026-10-14 (plan 48-09): ENTITY-01's storage list, ENTITY-04's type name and outcome, and ENTITY-05's baseline file were wrong or open in the survey; the shipped tree and 48-CONTEXT.md D-05/D-15 settle them. No requirement ID changed.*
+*Requirements defined: 2026-12-02*
+*Last updated: 2026-12-02 after roadmap creation (Phases 59-71; 92/92 requirements mapped)*

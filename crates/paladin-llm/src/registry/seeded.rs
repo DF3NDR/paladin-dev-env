@@ -201,8 +201,12 @@ mod anthropic_table {
             // Listing: max_input_tokens=1000000, max_tokens=128000.
             .with_context_window(1_000_000)
             .with_max_output_tokens(128_000)
-            // Probe 1 (the default call) carried no reasoning text; the listing capabilities
-            // were truncated in the transcript, so reasoning is not evidenced.
+            // `reasoning` records whether the default call returned reasoning text
+            // (`ModelProfile.reasoning`). 50.1-SEED-PROBE.md probe 1, the default call:
+            // `reasoning text: absent`. 51-EFFORT-PROBE.md `### claude-opus-4-8`: 0 reasoning
+            // tokens on the default and adaptive calls, 41 only on the non-default `max` +
+            // `thinking: adaptive` request. So `false`; the effort data below carries what the
+            // model accepts.
             .with_reasoning(false)
             // Probes 12 and 13: NOT APPLICABLE, Anthropic has no JSON mode.
             .with_json_object(false)
@@ -3140,6 +3144,24 @@ mod gemini_table {
 }
 #[cfg(feature = "gemini")]
 pub(crate) use gemini_table::GEMINI;
+
+#[cfg(feature = "zai")]
+mod zai_table {
+    use crate::registry::SeededProfile;
+
+    /// Z.ai: empty. No operator live seed probe has been run for z.ai, so (per this file's
+    /// single-source rule: a value with no evidence in a probe transcript is not written here,
+    /// not from the vendor's documentation, not from memory) no model is seeded. Every z.ai model
+    /// runs on the adapter-wide fallback declared in `zai/adapter.rs`, visibly unprofiled
+    /// (D-07): its responses carry `paladin.unprofiled_model`, its reasoning effort is
+    /// unmeasured and its context window is whatever the operator sets.
+    ///
+    /// The `live_vendor_smoke` example is the tool that produces the evidence a later seed would
+    /// be written from.
+    pub(crate) static ZAI: &[SeededProfile] = &[];
+}
+#[cfg(feature = "zai")]
+pub(crate) use zai_table::ZAI;
 
 #[cfg(feature = "ollama")]
 mod ollama_table {

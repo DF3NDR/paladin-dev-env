@@ -16,19 +16,21 @@ let settings = paladin_ai_core::config::ApplicationSettings::from_file("config.y
 
 ## LLM Provider
 
-Nine providers are supported: `openai`, `anthropic`, `deepseek`, `kimi`, `qwen`, `grok`,
-`ollama`, `gemini`, and a generic operator-configured `openai-compatible` provider for any
-other OpenAI-compatible endpoint. Only the providers compiled in via the matching
+Ten providers are supported: `openai`, `anthropic`, `deepseek`, `kimi`, `qwen`, `grok`,
+`ollama`, `gemini`, `zai`, and a generic operator-configured `openai-compatible` provider for any
+other OpenAI-compatible endpoint. Nine of them have an `llm.<provider>` block; `zai` is
+configured through its `ZAI_*` environment variables only (see [Z.ai](#zai-environment-only)
+below). Only the providers compiled in via the matching
 `llm-<provider>` Cargo feature are usable at runtime; the compiled default remains
 `openai` + `anthropic` + `deepseek` (see [Feature Flags](../api-reference/feature-flags.md)).
 
 ```yaml
 llm:
-  default_provider: "openai"   # openai | anthropic | deepseek | kimi | qwen | grok | ollama | gemini | openai-compatible
+  default_provider: "openai"   # openai | anthropic | deepseek | kimi | qwen | grok | ollama | gemini | zai | openai-compatible
 
   openai:
     base_url: "https://api.openai.com/v1"
-    default_model: "gpt-4"
+    default_model: "gpt-4o-mini"
     default_temperature: 0.7
     timeout_seconds: 300
     max_retries: 3
@@ -120,11 +122,33 @@ llm:
 | `XAI_API_KEY` | Grok |
 | — (none required) | Ollama — self-hosted, no vendor credential (D-12) |
 | `GEMINI_API_KEY` | Gemini |
+| `ZAI_API_KEY` | Z.ai (Zhipu AI, GLM) — environment only, see [Z.ai](#zai-environment-only) |
 | `OPENAI_COMPATIBLE_API_KEY` | Generic OpenAI-compatible provider — **not** the same variable as `OPENAI_API_KEY`, a different credential for a different provider; the two names are one word apart, read both character-by-character before exporting either |
 | `APP_LLM_DEFAULT_PROVIDER` | Override default provider at runtime |
 
 > **Security:** Never put API keys in `config.yml`. Use environment variables or
 > a secrets manager (AWS Secrets Manager, HashiCorp Vault, Kubernetes Secrets).
+
+### Z.ai (environment only)
+
+Z.ai (Zhipu AI, GLM models; provider name `zai`, Cargo feature `llm-zai`) has **no `llm.zai`
+block** in this release. `LlmConfig` ignores keys it does not know, so a `zai:` section under
+`llm:` loads without error and is silently **not read**. It is configured through these
+environment variables:
+
+| Variable | Required | Default |
+|----------|----------|---------|
+| `ZAI_API_KEY` | yes | — |
+| `ZAI_BASE_URL` | no | `https://api.z.ai/api/paas/v4` |
+| `ZAI_MODEL` | no | `glm-5.3` |
+| `ZAI_TIMEOUT_SECONDS` | no | `300` (the vendor documents thinking as enabled by default) |
+
+With those set, `default_provider: "zai"` (or `APP_LLM_DEFAULT_PROVIDER=zai`) selects it, and an
+agent or a `model_fallback` hop can name `zai`. `ZAI_BASE_URL` must start with `http://` or
+`https://`. Z.ai documents a second endpoint for its GLM Coding Plan
+(`https://api.z.ai/api/coding/paas/v4`) and says Standard and Coding Plan keys are managed
+separately, with the key type deciding how calls are billed; point `ZAI_BASE_URL` there only with
+a Coding Plan key. An `llm.zai` block is planned for a later release.
 
 ### Live verification status
 
@@ -137,6 +161,7 @@ above carry their own dated status:
 | Grok (xAI) | Live-verified 2026-08-22 (plan 17-18): model list + a `generate()` round trip against `api.x.ai`. |
 | Kimi (Moonshot) | Live-verified 2026-08-22 (plan 17-19): model list + a `generate()` round trip against `api.moonshot.ai`, including its measured fixed-temperature constraint. |
 | Qwen (DashScope) | Live-verified 2026-08-23 (plan 17-21 gap closure): a model-list fetch (162 models at the shipped Singapore endpoint) and a `generate()` round trip both succeeded. See the region-scoping note above `qwen:` for the mandatory override outside the Singapore region. |
+| Z.ai (GLM) | **Not live-verified.** The base URL, default model, model list and temperature range were read on docs.z.ai on 2026-11-17; no live call, seed probe or effort probe has been run, so every model is unprofiled and an explicit reasoning effort is refused. |
 | Ollama | Not applicable — self-hosted, no vendor endpoint to verify. Its live exercise is the Docker Tier 2 suite (UAT test 3), passed on a GitHub Actions runner 2026-08-19. |
 
 ### Running against a local Ollama server (RT-FR-22)
@@ -246,7 +271,7 @@ garrison:
   # path: "./garrison.db"          # Required when garrison_type = "sqlite"
   max_entries: 100                  # Max conversation turns to retain
   max_tokens: 4000                  # Context-window token budget
-  tokenizer: "gpt-4"               # Model name for token counting
+  tokenizer: "gpt-4o-mini"               # Model name for token counting
   eviction_strategy: "importance_based"  # importance_based | fifo | sliding_window
   preserve_recent_count: 10        # Always keep at least N recent entries
 ```
@@ -480,6 +505,12 @@ no price is ever invented. What that means depends on the path:
 - A call made by a WarGraph node on an unpriced model settles nothing, so an allowance cannot
   bound it: the spend is not metered and does not reach the ledger. This is a known, open gap
   (`.planning/WINDOWS.md` row 67), not a guarantee; give every model a graph can reach a row.
+- At boot, when an allowance is configured, the server logs one warning under `paladin::pricing`
+  for every code-registered agent model and every stored agent-kind assistant model that has no
+  row, and boot continues. Every stored version of each agent-kind assistant present at boot is
+  checked, including pinned older ones. The warning does not check workflow graph-node models,
+  agents provisioned at runtime, or agent-kind assistants or versions created after boot, and it
+  does not refuse workflow assistants; see the [Treasurer guide](../architecture/treasurer.md#pricing-as-the-cost-source).
 
 ### Treasurer allowances
 
@@ -553,6 +584,12 @@ does, and `20.25` (81 %) does. A notice is claimed once per window and never gat
 
 With `http.auth.enabled: false` the open-access principal is the key `anonymous` in the tenant
 `open-access`, so `api_keys.anonymous` and `tenants.open-access` are accepted.
+
+Because those names stand for the open-access and unattributed principals, they are reserved:
+`paladin-server` also refuses to load a configuration that uses `open-access`, `unattributed` or `anonymous` as an
+`http.auth.api_keys` entry `name`, or `open-access` or `unattributed` as an `http.auth.api_keys`
+entry `tenant`, or as `http.auth.bearer_token.tenant` while the bearer token is enabled. The match
+is exact and case-sensitive.
 
 #### The derived token budget on agent routes
 
@@ -662,8 +699,9 @@ rollout and outage behaviour.
 - **`lock_ttl_secs`:** the lifetime of the cache stampede lock a library-built `WarEngine` takes
   around a cached node (`WarEngine::with_cadence`, shipped in the same release). Choose a value
   above the p99 duration of a cached node including its retries: the lock is not renewed, and a
-  waiter that outlasts it runs the node itself. `paladin-server` attaches no node cache, so the key
-  has no effect on the shipped server today.
+  waiter that outlasts it runs the node itself. `paladin-server` attaches no node cache
+  ([Node cache on the shipped server](../user-guides/fault-tolerance.md#node-cache-on-the-shipped-server)),
+  so the key has no effect on the shipped server today.
 
 `backend` has no environment override: the Redis URL travels only through the variable
 `url_env` names, so it never appears in a config file, a serialised config or a log line. A
@@ -748,7 +786,7 @@ export APP_CITADEL_AUTOSAVE_ENABLED=true
 llm:
   default_provider: "openai"
   openai:
-    default_model: "gpt-4"
+    default_model: "gpt-4o-mini"
     default_temperature: 0.7
 
 garrison:

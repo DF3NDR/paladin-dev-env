@@ -52,6 +52,39 @@ versioned assistants, schedules, signed webhooks); a machine-consumable trace st
 OTel / SSE sinks and the `paladin-eval` regression harness; and lossless token accounting with
 context rationing through the **Commissary**. `MIGRATION.md` §9 is the consumer's upgrade record.
 
+**Amended at the v0.11.0 close, 2026-10-27:** the workspace reads `0.11.0` and all twelve
+publishable crates are live on crates.io at `0.11.0` on one tag (`v0.11.0`, merge commit
+`70657919`, release run `40396108246`). The provider list above is stale: **nine** LLM providers
+ship (OpenAI, Anthropic, DeepSeek, Gemini, Kimi, Qwen, Grok, Ollama and OpenAI-compatible, plus
+Mock), each built from configuration through `LlmProviderFactory::create_from_config` against a
+dated per-model `ModelProfile` registry, with a provider-neutral `ReasoningEffort` sent exactly in
+each vendor's wire form or refused before HTTP. Paladin now also **governs spend**: an
+output-side **Treasurer** prices every call in the operator's currency (exact i64 nano-units,
+operator-only price table), settles it into a durable spend ledger (`TreasuryLedgerPort`:
+in-memory / SQLite / Postgres) attributed to tenant and API key, refuses a run at admission when
+a rolling allowance is exhausted (`429 allowance_exhausted`), halts an in-flight run resumably at
+its next superstep boundary (`SpendGuard`, typed `halt_reason`), and paces outbound calls against
+provider 429s through **Cadence** (in-process, Redis-shared, outage-resilient, with a fenced
+stampede lock). The base wrapper is `Entity<T>` ("node" means only a graph vertex, ADR-0060), the
+legacy Battalion error/retry/timeout surfaces are gone in favour of `BattalionConfig.aegis`, the
+dev/test object store is RustFS, and `MIGRATION.md` section 10 (v0.10.1 → v0.11.0) sits above the
+frozen §9 record. The only downstream consumer's surface is pinned by a compile-time muster.
+
+**Amended at the v0.11.1 close, 2026-11-07:** the workspace reads `0.11.1` and all twelve
+publishable crates are live on crates.io at `0.11.1` on one tag (`v0.11.1`, merge commit
+`251303bcd`, release run `42304251278`) — a patch release: no public Rust signature or type
+changed, and `MIGRATION.md` §11.8 tells a `0.11.0` consumer it moves without changing source (the
+one runtime caveat: nine config types no longer serialise their credential fields, M-B-48…M-B-52).
+What changed is what a first user meets: tenant isolation now covers threads, forks, cancels and
+job reads as well as runs (a thread belongs to the tenant of its earliest attributed run,
+ADR-0063); the server refuses an unexpanded `${VAR}` API key, an invalid configuration and a
+configured-but-unattached Treasurer at boot; the startup log and every config type's `Debug` are
+credential-free; no published crate panics from an unfinished stub; every copyable install pin,
+version label and model id in README, `docs/src`, `k8s/` and `examples/` is held to the tree by a
+gate (`check-version-strings`, `check-doc-models`); the CI semver job checks all twelve crates
+against the published baseline at patch; and the release body can be any size. The "22 runnable
+examples" and provider counts above remain amended as noted; nothing else in this section drifted.
+
 ## What This Planning Corpus Is
 
 **A historical record of twelve shipped milestones, plus a verified-defect and deferred-work
@@ -128,6 +161,53 @@ Reported test totals are deliberately excluded from the metric: across the corpu
 trustworthy enough to anchor a gate.
 
 ## Current State
+
+**Milestone v0.11.1 "Dogfood Cleanup" shipped — tag 2026-11-06, closed 2026-11-07.** 7 phases
+(52-58, integer phases only; no insertion, no mid-milestone extension), 84 plans, 172 tasks, 11 days
+from roadmap to tag (2026-10-27 → 2026-11-06; 443 commits on the release PR #64 per GitHub after
+PRs #61 and #62, `70657919` → `84686acfb` → `8b23cb4c5` → `251303bcd` → `6082a787e`). 52/53
+requirements satisfied; FIXES-04 (`RunStatusValue::Cancelled`) re-homed to the next minor by Phase
+55 D-05 and deliberately unticked. All 7 `VERIFICATION.md` files `passed`; audit **`passed`** —
+the first in this corpus — 0 gaps, 6/6 integration seams, 4/4 E2E flows, 6/6 pre-tag phases
+Nyquist-compliant, `tech_debt: []`, with the 135-row disposition register at 52 fixed / 37 waived /
+46 re-homed and 0 failures. Released on **one tag**: `v0.11.1` on merge commit `251303bcd`
+(2026-11-06, run `42304251278`) published all twelve crates at `0.11.1` through Trusted Publishing,
+GitHub Release with 10 assets, keyless scratch-crate smoke green — the second consecutive release
+needing no patch. Closeout type `override_closeout` (0 unverified phases; 45 open artifacts
+acknowledged, all pending todos, 41 of them the dated re-home register Phase 58 wrote by design).
+Archived: `milestones/v0.11.1-ROADMAP.md`, `v0.11.1-REQUIREMENTS.md`,
+`v0.11.1-MILESTONE-AUDIT.md`, `v0.11.1-phases/`. Quality at close: CI line coverage 92.86 % on the
+release PR head (floor 82 %, ADR-0006), `make test` 5593/0 on the Phase 57 head (full workspace
+and MSRV legs CI-attributed at the re-seal), `make security` green with four `zip` RustSec
+advisories carried as exceptions re-dated to 2027-03-31, one new ADR (0063) plus ADR-0033/0056/0058
+amended in place, `WINDOWS.md` `open_count: 0` (108 rows), review register 51 findings / 0 open,
+rustdoc 0 diagnostics with no crate-level suppression, MSRV 1.88. Full record: `MILESTONES.md`.
+Next: `/gsd-new-milestone` — new phases start at **Phase 59**.
+
+Before Phase 58, Phase 57 sealed the registers on 2026-11-05: `WINDOWS.md` `open_count: 0` (108 rows), zero undispositioned review warnings held by
+`scripts/check-review-dispositions.sh`, the three diagnosed debug sessions archived, the Phase 40
+judgment read recorded, the four `zip` RustSec exceptions re-dated to 2027-03-31, `make security`
+green, `make test` 5593/0 on the head. Open items carried into Phase 58: code-review CR-01 (run
+worker status-before-outcome write order), WR-01/WR-02, and the red `Generated SDK Clients smoke`
+CI job. Those carried items were dispositioned in Phase 58 (`58-AUDIT-DISPOSITIONS.md`, 135 rows, 0 failures).
+
+**Milestone v0.11.0 "Treasurer Spend Governance" shipped — closed 2026-10-27.** 15 phases
+(38-51, with 50.1 inserted; Phases 48-51 added mid-milestone from a code survey and three web3sec
+handoffs), 174 plans, 281 tasks, 34 days (2026-09-24 → 2026-10-27; 1,126 commits on the release
+PR #59 per GitHub, `df24689c` → `70657919` → `a49200da`). 63/66 requirements satisfied;
+ADOPT-01…03 superseded at source by the owner's 2026-10-14 scope cut and deliberately unticked.
+All 15 `VERIFICATION.md` files `passed`; audit `tech_debt`, 0 gaps, 8/8 integration seams wired,
+8/8 E2E flows, 15/15 phases Nyquist-compliant. Released on **one tag**: `v0.11.0` on merge commit
+`70657919` (2026-10-26, run `40396108246`) published all twelve crates at `0.11.0` through Trusted
+Publishing — the first release since `0.9.0` that needed no patch. Closeout type
+`override_closeout` (0 unverified phases; 9 open artifacts acknowledged — three root-cause-only
+debug sessions whose fixes landed in Phase 50, two tooling false positives, four pending todos).
+Archived: `milestones/v0.11.0-ROADMAP.md`, `v0.11.0-REQUIREMENTS.md`,
+`v0.11.0-MILESTONE-AUDIT.md`, `v0.11.0-phases/`. Quality at close: CI line coverage 92.74 % on
+the merge commit (floor 82 %, ADR-0006), `make security` green with three `zip` RustSec
+advisories carried as dated exceptions, eleven new ADRs (0052-0062), `WINDOWS.md` `open_count: 13`
+(all dispositioned as owned debt in the audit), MSRV 1.88. Full record: `MILESTONES.md`.
+v0.11.1 "Dogfood Cleanup" opened 2026-10-27 at Phase 52 (see above).
 
 **Milestone v0.10.0 "Durable Agent Execution Runtime" shipped — closed 2026-09-23.** 19 phases
 (22-37.1, with 22.1, 36.1 and 37.1 inserted), 231 plans (228 executed, 3 superseded by Phase
@@ -571,7 +651,113 @@ What v0.9.0 settled, in one paragraph each:
   proven end-to-end on `v0.8.1-rc.5`, the first fully-green release run in this project's
   history, with every declared human check closed by recorded UAT.
 
-## Current Milestone: v0.11.0 Treasurer Spend Governance
+## Current Milestone: v0.12.0 Hardening, Provider Completion and Local Embeddings
+
+**Goal:** Clear everything v0.11.1 deferred (the Phase 58 re-home register, the dependency security
+upgrades, the maintainer-only items), then finish the provider work and land the offline embedding
+adapter, shipping as `v0.12.0`. Started 2026-12-02; new phases start at **Phase 59**.
+
+**Target features:**
+- **Security upgrade** (`todos/pending/2026-11-18-security-advisory-upgrade.md`): `rmcp` 2.1.0 to
+  >= 3.9.0 first (RUSTSEC-2026-0462 is a live exposure with only a partial control), `sqlx` 0.8 to
+  0.9.1 (`libsqlite3-sys` >= 0.39.0), `utoipa` 5 to 6 with `utoipa-swagger-ui` 9 to 10 (lifts `zip`
+  to 9.x and retires the four standing `zip 3.0.0` exceptions), a recorded `chrono` / `chrono-tz`
+  disposition, the OSV-Scanner alerts 23-25, and every interim exception row added 2026-11-20
+  deleted by the step that makes it obsolete; `make security` green on no interim exceptions.
+- **Correctness defects:** the worker `nack`-and-redeliver outcome loss (57 CR-01), the
+  `AdmissionSettlement::drop` refund of a run that then commits (57 IN-03), the fence-marker TTL cap
+  (57 IN-05), the two `cancel_tests` timing races, the treasury-spend flake (F-58-03), and FIXES-04
+  (`RunStatusValue::Cancelled`).
+- **The rest of the Phase 58 re-home register** (33 todos addressed to `v0.12.0 Phase 1`):
+  credential and config hygiene (News API key in the URL, the Treasurer webhook-secret placeholder
+  and empty-env wipe, worker pods mounting admin keys, unsanitised `s3_error_code`), gate-script
+  false passes (findings-log, migration-allowlist, crate-wide-allow mirror, release-body `set -e`),
+  the semver baseline re-pin to `0.11.1`, the base-layer retirement, the `gpt-4` model-id sweep and
+  registry-membership check, and the docs and first-run fixes including the `#[ignore]` inventory.
+- **Provider completion:** PROV-05 OpenAI Responses API for the pro tier; z.ai as a full provider
+  (`llm.zai` config block, the deliberate `LlmConfig` semver break that makes this release 0.12.0,
+  swap matrix, live smoke evidence, seeded registry); the reasoning-budget hint for reasoning models.
+- **Local embedding adapter:** incorporate PR #68 (`feature/local-embeddings`, from the Web3
+  Security Paladin agent): `LocalEmbeddingAdapter` in `paladin-llm` behind the off-by-default
+  `local-embeddings` facade feature, BAAI/bge-small-en-v1.5 through ONNX Runtime (`fastembed` 7.1.0,
+  `ort` 2.0.0-rc.13, load-dynamic), operator-supplied model paths with size and sha256 checks, no
+  run-time download. The PR was cut from `70657919` (v0.11.0), so it is rebased onto `main`, taken
+  through `make api-surface` (never run on the PR) and `make security`.
+- **Maintainer items:** Codecov upload (R-72), the bare-host coverage walk, the v0.10.0 section-11
+  sign-off boxes (R-73, a human tick), the stale `.planning/HANDOFF.json`.
+- **Release:** `v0.12.0` on crates.io through Trusted Publishing.
+
+## Previous Milestone: v0.11.1 Dogfood Cleanup (shipped 2026-11-06, closed 2026-11-07)
+
+<details>
+<summary>Scope, decisions at open and scope guards as they stood — preserved verbatim; the shipped record is in <code>MILESTONES.md</code> and <code>milestones/v0.11.1-*</code></summary>
+
+**Goal:** Close the security, correctness, release-process and first-run gaps v0.11.0 left behind,
+plus whatever dogfooding v0.11.0 (the maintainer's own runs and the web3sec consumer's return against
+the `v0.11.0` tag) surfaces, so the `v0.11.1` tag ships with `WINDOWS.md` `open_count: 0` and a
+milestone audit that reads `passed` rather than `tech_debt`.
+
+**Target features:**
+- Release-process and CI repair — semver baseline re-pinned to 0.11.0 with `paladin-eval` added,
+  the crate-wide semver allows dropped, `check-migration-allowlist` wired into `ci.yml`, the
+  `main`-only E2E and publish-dry-run jobs run on PRs, the release-body builder's 131,072-byte argv
+  cap fixed (`jq --rawfile`), advisory CodeQL alerts triaged, issue #41 closed (inventory D1–D7).
+- Tenant isolation closure — one visibility gate for `/v1/threads/*`, run submission and fork;
+  the service-layer tenant check on cancel; error-body redaction on the run controller; the
+  principal/tenant check on `GET /agents/{id}/jobs/{job_id}`; a boot-time assertion that a
+  configured Treasurer is actually attached to the worker pool (A1–A5, A8 — the only S1 cluster).
+- First-run usability — unexpanded `${VAR}` HTTP auth keys refused at boot with a named error and
+  the examples made honest; README/docs/k8s version strings corrected and held by a
+  `check-version-strings` gate; crate changelog corrections in the 0.11.1 entries; stale doc, count
+  and link nits; the committed API-surface snapshot refreshed (B1/C1–C8, C10).
+- Correctness small fixes — the `todo!()` panic in `paladin-content` fenced, Failed-vs-Halted
+  mapping on the agent-kind run, `RunStatusValue::Cancelled` in `paladin-eval`, the `claude-opus-4-8`
+  seed row, hermetic `run_api_wiring` tests, the non-flaky cancel test, lint and stub leftovers
+  (B2–B6, E1–E5, E7).
+- Dogfood findings — one or more phases scoped from `.project/v0.11.1/02-dogfood-findings-log.md`
+  once the maintainer's runs and the web3sec return (`47-HANDOFF-web3sec.md` §6) are in; every
+  `DF-nn` entry dispositioned (in / out with a reason / duplicate) before the tag.
+- Register hygiene close-out — `/gsd-validate-phase` on the nine draft phases, SUMMARY frontmatter
+  repaired, WINDOWS rows 56/68/69/79 dispositioned, the three diagnosed debug sessions archived,
+  a bounded human read of the Phase 40 judgment-tier prohibitions (F1–F5).
+
+**Input of record:** `.project/v0.11.1/` (`00-README.md`, `01-carried-gaps-inventory.md`,
+`02-dogfood-findings-log.md`, `03-suggestions-and-scoping.md`), snapshot 2026-10-27 on `main` at
+`ebf04f1`. Inventory row ids (A1…G4) and finding ids (DF-nn) are the cross-reference keys. New
+phases start at **Phase 52**.
+
+**Decisions taken at milestone open (2026-10-27):**
+- OpenAI Responses API for the pro tier (G2) — **out**; stays the pending todo and becomes the first
+  item of the next feature milestone. v0.11.1 carries no feature item.
+- `${VAR}` in HTTP auth keys (B1) — **refuse at boot** with a named error naming the key; fix
+  `config.example.yml` and the `k8s/server/configmap.yaml` header. No new expansion path.
+- Research — skipped; the carried-gaps inventory is the research for a cleanup milestone.
+- Smaller decisions, as the outline recommends: A6 reserved tenant/key literals rejected (cheap
+  validation); A7 unattributed pre-Phase-41 schedules get a boot-time `warn!`, no backfill; B4
+  unpriced reachable models get a boot/admission warning, workflow assistants are not refused; B9
+  Grok vendor cost fields stay deferred; B10 "the server attaches no node cache" is documented, not
+  wired; B12 cache-key version kept and documented; D5 the publish-order reading is recorded as
+  accepted; D10 the eight crate-level `#![allow(rustdoc::…)]` are removed but the all-features CI
+  test job stays out; F5 a bounded human read of the Phase 40 subset only; G3 the base-layer
+  content/data items are reviewed and fenced, not finished.
+- Versioning — a patch bump under semver 0.x. If a security fix in the tenant-isolation theme forces
+  a persisted or public-surface break, the number becomes `v0.12.0`, decided when the break is
+  known, not at the tag.
+
+**Scope guards:** no new ports, adapters or HTTP routes except where a security fix needs one (a
+tenant column on threads is a migration, not a feature); no `MIGRATION.md` break unless forced by a
+security fix; stubs that panic are fenced with an `Err`, never finished; accepted contracts
+(inventory §H — ADR-0057 check-only boundary, streamed-call overshoot, agent-loop no-Waypoint, the
+OBS-05 waiver, the aggregate spend route, the FUT register) stay out; measurement work (Ollama /
+OpenAI-compatible probes, quota-body capture, retry-counter unification — C9) stays out unless a
+dogfood run on that provider hands over a captured body.
+
+</details>
+
+## Previous Milestone: v0.11.0 Treasurer Spend Governance (shipped 2026-10-27)
+
+<details>
+<summary>Scope, extensions and locked positions as they stood at close — preserved verbatim; the shipped record is in <code>MILESTONES.md</code> and <code>milestones/v0.11.0-*</code></summary>
 
 **Goal:** Give Paladin an output-side Treasurer that prices token usage in currency, keeps a durable
 spend ledger, enforces rolling per-tenant and per-API-key allowances, and paces requests against
@@ -670,6 +856,8 @@ never mix with the downstream `GarrisonTreasury` fixture term. The two-officer m
 ADR-0050) holds: the Commissary is untouched, and `TokenBudget`, `TokenCounterPort`, `TokenUsage`
 and `max_tokens` are not renamed. The existing rules still apply: MSRV 1.88, the 82 % coverage
 floor (ADR-0006), and tags cut on `main` merge commits (the Phase 29 two-SHA rule).
+
+</details>
 
 ## Previous Milestone: v0.10.0 Durable Agent Execution Runtime (shipped 2026-09-23)
 
@@ -795,6 +983,191 @@ unless a phase adopts them):
 ## Requirements
 
 ### Validated
+
+**Dogfood Cleanup — shipped v0.11.1 (tag 2026-11-06), closed 2026-11-07; crates at `0.11.1`**
+(Phases 52-58, 84 plans, 52/53 requirements verified, FIXES-04 re-homed). Archive:
+`.planning/milestones/v0.11.1-ROADMAP.md`. Requirements:
+`.planning/milestones/v0.11.1-REQUIREMENTS.md`. Audit: `.planning/milestones/v0.11.1-MILESTONE-AUDIT.md`
+(`passed`, 0 gaps). Phase records: `.planning/milestones/v0.11.1-phases/`.
+
+- ✓ Release-process and CI repair — semver gate re-pinned to the published `0.11.0` baseline at
+  `--release-type patch` through a tested `scripts/check-semver.sh` (12/12 crates incl. `paladin-eval`,
+  223 checks pass, zero-check tripwire, red proven on a scratch-branch leaf break, `Semver Checks
+  (vs v0.11.0)` required in the live ruleset); all six crate-wide semver allow tables removed and
+  `MIGRATION.md` §11 opened; `check-migration-allowlist` in the required cargo-deny job; Publish Dry
+  Run on every PR and End-to-End Tests under the `release` label; release body via `jq --rawfile`
+  with a shared size-fit helper (limit 125,000, reserve 5,000) proven on a 243,044-byte body; 37
+  CodeQL alerts registered in `CODEQL-DISMISSALS.md` and dismissed on the platform; issue #41 closed
+  (CIREL-01 … CIREL-07, CIREL-09; D1–D7) — Phase 52, verified 2026-10-30. CIREL-08 (the eight
+  `#![allow(rustdoc::…)]`) stays with Phase 55.
+- ✓ Tenant isolation closure — one visibility gate (`load_visible_thread`, `permits_thread`: a
+  thread belongs to the tenant of its latest run) on every `/v1/threads/*` route, held by an
+  OpenAPI-derived route matrix; `GET /v1/threads` a bounded owner-filtered walk; submit and fork
+  refuse a foreign thread with the missing-thread 404; `RunSubmissionService::cancel` tenant-checked
+  at the service layer; agent job reads scoped by agent id and tenant; unreadable rows hidden from a
+  tenant and redacted for an Admin; boot refuses a configured Treasurer without the engine-factory
+  path, rejects reserved tenant/key literals and warns once on `NULL created_by` schedules
+  (TENANT-03 … TENANT-10; A1–A5, A8) — Phase 53, verified 2026-10-31, ADR-0063; WINDOWS row 58
+  closed. Review warnings WR-01…03 (thread-list 500 on a newer-schema row, owner lockout from a
+  corrupt older row or a latest-run ownership transfer) carried as WINDOWS rows 85-87.
+- ✓ First-run usability — any `http.auth.api_keys[].key` containing `${` is refused at config
+  load with a message naming the entry (never the value), in every auth state and before the
+  listener binds; `config.example.yml` ships zero loadable keys; the k8s server config is the
+  `config.yml` key of `paladin-server-secrets` (`items` projection, `defaultMode 0440`,
+  `fsGroup 65532`), `configmap.yaml` retired; every README/docs/`k8s/` install pin, `Current
+  version` line, label and image tag reads the workspace version, held by `check-version-strings.sh`
+  in `make check-gates` and CI (four pattern classes, one exempt file, fails on an empty scan or
+  an unmatched class, observed red on a planted stale pin); memory/content changelog corrections
+  under `[Unreleased]`, ADR-0056 citing ADR-0057, count-free release comments, dangling
+  `[Unreleased]` link deleted, node-cache guide stating the server attaches no cache; FIRST-08
+  reconciled under D-18 (the two symbols live in `paladin-ports`, guarded by `make check-semver`)
+  (FIRST-01 … FIRST-09; B1, C1–C8, C10) — Phase 54, verified 2026-11-01, no new ADR. Residuals: the
+  provider-key `REPLACE_ME` placeholder accepted (AR-54-03); `make release` runs no version gate
+  before the tag (CR-01, carried to Phase 58).
+- ✓ Correctness fixes, test hygiene and lint bar — no `todo!()`/`unimplemented!()` reachable
+  outside `#[cfg(test)]` in a published crate, held by `scripts/check-no-stub-panics.sh` in `make
+  check-gates` and CI (624 files scanned, 0 findings; 88-assertion harness; its residual lexical
+  limits named in the script header); the 20 storage stubs return a typed `QueryError` and
+  `content_filtering_service.rs` is deleted; every unfinished content/base-layer item carries a
+  keep/fence/remove decision (`55-BASE-LAYER-REVIEW.md`); an agent-kind run whose model lost its
+  price at dispatch records `halted` with `HaltReason::ModelUnpriced` (M-B-31); boot warns once per
+  unpriced reachable model, stored agent versions included; the `claude-opus-4-8` `reasoning: false`
+  seed verified correct, not changed; hermetic `build_run_api_persists_*` tests through a
+  `pub(crate)` engine-port seam, the cancel test synchronised on `is_registered` instead of a sleep,
+  one `SELF_HOSTED_PROVIDERS` list, a 13-combination `paladin-llm` feature matrix clean, all eight
+  crate-level `#![allow(rustdoc::…)]` removed with both rustdoc bars green and ADR-0033 amended
+  (FIXES-01 … 03, 05, 06, TESTS-01 … 06, CIREL-08) — Phase 55, verified 2026-11-02. FIXES-04
+  (`RunStatusValue::Cancelled`) re-homed to the next minor under D-05, because both eval enums are
+  exhaustive and the variant would be a breaking change; WINDOWS row 73 fixed, row 67 waived.
+- ✓ Dogfood findings — the 36 `DF-nn` entries of `.project/v0.11.1/02-dogfood-findings-log.md`
+  (the maintainer's runs, the unkeyed and keyed first-run walks on the published `0.11.0` crates,
+  the local coverage walk and the web3sec return against `70657919`) each carry a final disposition
+  (24 `in v0.11.1`, 10 `out` with a todo pointer, 2 duplicates), held append-only and checked by
+  `scripts/check-findings-log.sh` (43-assertion harness, outside `check-gates`); every S1/S2 fixed
+  before the tag: whole-config startup log replaced by `settings_summary` and five config types given
+  a redacting `Debug` (DF-07, M-B-36, §11.8 rotation step); `paladin-server` validates after the
+  `APP_*` overlay and before any listener (DF-08/DF-26, M-B-37/38); one provider-probe module with
+  reply redaction and no redirects (DF-19); `config.example.yml` round-trips through both loaders
+  with every optional key (`tests/config_example_roundtrip.rs`, 14 tests)
+  (DOGF-01 … DOGF-06) — Phase 56, verified 2026-11-04, no new ADR. Owner calls at UAT: DF-18 stays
+  S3 / re-homed, the devcontainer coverage figure satisfies DOGF-05. Residual: a pre-existing
+  `sk-proj-…` key literal in `.project/…/LIVE_API_TESTS_FIX.md` surfaced by the security scan,
+  escalated to the maintainer.
+- ✓ Register hygiene close-out — `WINDOWS.md` at `open_count: 0` (108 rows: 55 fixed, 53 waived;
+  rows 56/68/69/79 dispositioned on superseding evidence, every other open row closed on re-run
+  tests or CI job ids, waived in the D-03 `Re-homed: owner=…revisit=…basis=` shape, or re-homed
+  with an owner and a date; the 57-10 triage minted rows 101-108); zero undispositioned review
+  warnings across the thirteen archived Phase 38-51 reviews, held by
+  `scripts/check-review-dispositions.sh` (`checked 51 finding(s) across 13 review file(s);
+  0 failure(s)`; register 43 closed / 8 waived / 0 open) with its 25-assertion shell harness under
+  `make test-shell-guards`; six gap-closure fixes landed as code rather than waivers (45 WR-04
+  terminal-event ordering, 51 WR-01 effort-refusal label, 41 WR-01 treasurer notice give-back,
+  43 WR-01/WR-04/WR-05 fence-marker TTL, cadence zero-delay and failure recording; M-B-41…M-B-47);
+  Phase 45 and 51 SUMMARY frontmatter carries STORE-02 and REASON-02/03/05/06; the three diagnosed
+  debug sessions archived as resolved; the bounded Phase 40 judgment-tier read recorded
+  (`57-JUDGMENT-READ.md`, 26 rows, owner confirm-all) and the Phase 42 subset accepted as-is;
+  the four `zip 3.0.0` RustSec exceptions (0367/0368/0369 and the new 0429) re-checked against
+  `utoipa-swagger-ui` 10.0.2 (still `zip ^9` behind a utoipa 6 migration) and re-dated to
+  2027-03-31 with `make security` green (REG-01 … REG-06; F1–F5) — Phase 57, verified 2026-11-05,
+  ADR-0063 amended, no new ADR. Code review (`57-REVIEW.md`, non-blocking): one critical carried
+  into Phase 58's inbox — the run worker writes `Completed`/`Failed` before the outcome, so a
+  failed outcome write followed by the new nack is dropped as a stale terminal message on
+  redelivery (CR-01) — plus an empty `APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET` wiping a YAML
+  secret (WR-01) and lenient evidence tokens in the disposition checker (WR-02). The
+  `Generated SDK Clients smoke` CI job is red on the phase head and owned by no row.
+- ✓ Crate release — the Phase 57 carry-overs dispositioned first (the SDK smoke fixed CI-side
+  in 58-01 by building the generated TypeScript client in its own directory; CR-01 and WR-01
+  re-homed as dated todos, WR-02 fixed by tightening the disposition checker's evidence rule); a
+  135-row pre-tag disposition register (`58-AUDIT-DISPOSITIONS.md`: 52 fixed, 37 waived, 46
+  re-homed, verifier `58-check-register.sh` at 0 failures) with one owner-named,
+  `recheck_by: 2026-11-09` todo per re-home (D-09); the `check-doc-models` gate retiring `gpt-4`
+  from 116 copyable sites; the credential fields of nine config types no longer serialised and
+  `RedisQueueConfig` / `MinioConfig` given a redacting `Debug` (M-B-48…M-B-52, the maintainer's
+  "fix before tag" on 56 WR-03/04/09 and R-95); the `sk-proj-…` literal scrubbed, the key rotated
+  2026-11-05 on the maintainer's statement, no history purge; the eight F-58-08 CodeQL alerts
+  (`rust/cleartext-logging`, false positives) governed in `CODEQL-DISMISSALS.md`; the lockstep
+  bump to `0.11.1` as three commits held by `check-version-strings` (52 strings, a one-line
+  `openapi.json` diff), twelve changelogs stamped to the tag day; MIGRATION §11.8
+  `### Library consumers: v0.11.0 → v0.11.1` in the maintainer's pointer-list wording; the pre-tag
+  audit `passed` after `AUDIT=validate-first` validated Phases 54 and 56; and the release itself —
+  PR #64 merged by the maintainer with a merge commit, annotated tag `v0.11.1` on `251303bcd`,
+  `release.yml` 12/12 jobs, 12/12 crates registry-verified with `trustpub_data`, a keyless
+  scratch-crate smoke, SHIP-08…10 ticked on a live re-read (SHIP-08 … SHIP-10) — Phase 58,
+  verified 2026-11-06 (5/5), no new ADR. Advisory residuals (`58-REVIEW.md`, 0 critical, 5
+  warnings): §11.8's "without changing source" is true at compile time while a
+  serialise-then-deserialise round trip of `MinioConfig` / `EmailAdapterConfig` no longer works
+  (WR-02, stated in M-B-50/51); `OtelConfig.headers` still serialises (WR-01).
+
+**Treasurer Spend Governance — shipped v0.11.0, closed 2026-10-27; crates at `0.11.0`**
+(Phases 38-51, 174 plans, 63/66 requirements verified, ADOPT-01…03 superseded). Archive:
+`.planning/milestones/v0.11.0-ROADMAP.md`. Requirements:
+`.planning/milestones/v0.11.0-REQUIREMENTS.md`. Audit:
+`.planning/milestones/v0.11.0-MILESTONE-AUDIT.md` (status `tech_debt`, 0 gaps).
+
+- ✓ Operator-configured per-model pricing → exact i64 nano-unit currency cost through a
+  `PricingLlmAdapter` decorator; `cost_estimate`, `PaladinResult.cost`, trace and herald cost
+  populated end to end, `None` for an unpriced model (PRICE-01 … PRICE-03; FUT-08) — v0.11.0,
+  Phase 38, ADR-0052/0053
+- ✓ Durable spend ledger (`TreasuryLedgerPort`: in-memory / SQLite / Postgres under one contract
+  suite), one aggregated settlement per superstep attempt and one per priced agent-loop call,
+  `CostDto` on `GET /runs*` and the agent-execute routes; HTTP exposes per-run cost only (audit G1)
+  (LEDGR-01 … LEDGR-04) — v0.11.0, Phase 39
+- ✓ API key → tenant on the `Principal`, every run attributed to its submitter, tenant-scoped run
+  reads inside each adapter's keyset query, `AuthConfig::validate()` at boot (TENANT-01 … 02,
+  PLAT-07) — v0.11.0, Phase 40, ADR-0054; `/v1/threads/*` scoping deferred (row 58)
+- ✓ `Treasurer` with rolling tumbling-window per-tenant / per-API-key allowances and an optional
+  lifetime cap, refused at admission (`429 allowance_exhausted`, store-clock `Retry-After`) on every
+  spend-starting route, schedules attributed to their creator, one durable deduped warn notice per
+  window delivered as trace event, herald line and signed webhook (ALLOW-01, 02, 04) — v0.11.0,
+  Phase 41, ADR-0056
+- ✓ Mid-run halt at the superstep boundary through `SpendGuard`, durable typed `halt_reason`,
+  fork-as-resume from the Halted Waypoint, Treasurer-derived per-run `TokenBudget` ending agent
+  runs with `AllowanceHalted`, `422 model_unpriced`, SSE `done` carrying `cancelled` / the halt
+  reason (ALLOW-03, 05, PLAT-09) — v0.11.0, Phase 42, ADR-0057 (ALLOW-03 agent-loop checkpoint
+  wording under the operator's accepted override of 2026-10-07)
+- ✓ Cadence: per-(provider, model) 429 pacing honouring `Retry-After`, no in-adapter retries,
+  Redis-shared Lua pacing proven live in CI, outage-resilient degradation, fenced stampede lock
+  coalescing cache misses (PACE-01 … PACE-05; FUT-09) — v0.11.0, Phase 43, ADR-0058
+- ✓ Legacy Battalion `RetryPolicy` / `ErrorStrategy` / `NodeError` / timeouts and
+  `PaladinError::LlmError(String)` removed; per-attempt Aegis bounds through one runner, typed
+  `node_errors`, `transience()` as the one classification source (LEGACY-01 … LEGACY-04) —
+  v0.11.0, Phase 44, ADR-0059 (X-03 superseded for Phase 44 only)
+- ✓ RustFS `1.0.0` replaces the terminal MinIO pin everywhere, proven by an 11-case
+  `FileStoragePort` contract suite that cannot pass vacuously (STORE-01 … STORE-03; FUT-10) —
+  v0.11.0, Phase 45, ADR-0055
+- ✓ `Runnable::Agent` runs stream SSE events and enqueue webhook deliveries (PLAT-08, row 31
+  closed); tracing sink serialisation optimised and re-measured at +19.36 % / +16.19 %, accepted
+  against PRD 07's ≤ 3 % bar (OBS-05, row 61 waived — the bar is not met) — v0.11.0, Phase 45
+- ✓ Base entity rename `Node<T>` → `Entity<T>` (payload `node` → `data`, serde read-aliases proven
+  on captured v0.10 JSON and a Citadel snapshot), five base items retained with a written reason,
+  "node" reserved for the graph sense and pinned by `tests/entity_rename_guard.rs`
+  (ENTITY-01 … ENTITY-05) — v0.11.0, Phase 48, ADR-0060
+- ✓ Compile-only consumer-surface muster proven red first and wired into the gates; MIGRATION
+  consumer note (ADOPT-04 … ADOPT-05) — v0.11.0, Phase 49; ADOPT-01 … 03 superseded by the single
+  web3sec move to `v0.11.0` (owner, 2026-10-14)
+- ✓ Provider parity: any agent moves between nine providers by configuration or the build refuses
+  naming provider, model and parameter; dated `ModelProfile` registry seeded only from live probes;
+  `create_from_config`; typed refusal, `LlmResponse.reasoning`, per-hop fallback models,
+  vendor-total usage reconciliation, `max_completion_tokens`; nine adapters in the conformance
+  suite, live smoke and the "Switching providers" page (PARITY-01 … PARITY-08) — v0.11.0, Phase
+  50, ADR-0061 (amending ADR-0004)
+- ✓ Consumer-surface readiness: the Aegis family on the facade, nine `*Config::new(api_key,
+  model)` shapes harmonised as a registered clean break, the muster extended with a red proof,
+  §9.8 gaps closed, a pacing-only composition path, `claude-opus-4-8` / `deepseek-v4-pro` and 48
+  further ids seeded (SURFACE-01 … SURFACE-06) — v0.11.0, Phase 50.1
+- ✓ Adjustable reasoning effort: one provider-neutral `ReasoningEffort` per request, agent and
+  provider sent exactly in each vendor's wire form or refused before HTTP
+  (`LlmError::UnsupportedParameter`), `LlmPort::check_reasoning` pre-judge, requested/effective
+  effort on response and trace, Kimi silent-no-op regression test, "Reasoning Effort" page
+  (REASON-01 … REASON-07; REASON-06 with Anthropic `Budget(n)` override-only and Gemini 2.5
+  `Unmeasured`, owner-accepted 2026-10-23) — v0.11.0, Phase 51, ADR-0062
+- ✓ Docs currency: twelve crates on the release pages, `paladin-eval` publishing rows, CHANGELOG
+  heading dates, `MIGRATION.md` section 10 above the frozen §9, Treasurer book page and
+  configuration reference, eight v0.10.0 Nyquist files reconciled, the three v2 debt lines as
+  WINDOWS rows (CURR-22 … CURR-25) — v0.11.0, Phase 46
+- ✓ `v0.11.0` tagged on merge commit `70657919`, release run `40396108246` green, all 12
+  publishable crates on crates.io at `0.11.0`, CHANGELOG and MIGRATION complete, publish-order
+  gate green, `Coverage` 92.74 % (SHIP-07) — v0.11.0, Phase 47
 
 **Durable Agent Execution Runtime — shipped v0.10.0, closed 2026-09-23; crates at `0.10.1`**
 (Phases 22-37.1, 231 plans, 88/89 requirements verified, SHIP-05 superseded). Archive:
@@ -1181,45 +1554,67 @@ while the code ships):
 
 ### Active
 
-**Milestone v0.11.0 "Treasurer Spend Governance"** — scoped requirements (REQ-IDs) are minted into
-`.planning/REQUIREMENTS.md` by `/gsd-new-milestone`. Scope summary (see *Current Milestone*):
+**Milestone v0.12.0 "Hardening, Provider Completion and Local Embeddings" (started 2026-12-02).**
+Requirement IDs are minted in `.planning/REQUIREMENTS.md`; the scope is *Current Milestone* above.
 
-- [ ] Operator-configured per-model pricing → currency cost; `cost_estimate` populated (FUT-08)
-- [ ] `Treasurer` service with rolling per-tenant / per-API-key allowances that refuse at admission
-      and halt a run in flight cleanly
-- [ ] Durable spend ledger (port + in-memory / SQLite / Postgres) surfaced in heralds, CLI, traces
-- [ ] Rate pacing on 429 / `Retry-After`, Redis-shared pacing, and a stampede lock (FUT-09)
-- [ ] Legacy Battalion error/retry/timeout surfaces and `PaladinError::LlmError` removed (X-03 supersession)
-- [x] RustFS replaces the terminal MinIO pin (FUT-10) — Phase 45, ADR-0055 (STORE-01..03)
-- [x] Base entity rename: `paladin_core::base::entity::Node<T>` → `Entity<T>` (payload `node` →
-      `data`, serde read-aliases for persisted JSON, clean break under a Phase-48-only X-03
-      supersession), five dormant base items retained with a written reason, "node" reserved for
-      the graph sense and pinned by `tests/entity_rename_guard.rs` — Phase 48, ADR-0060
-      (ENTITY-01..05), sealed 2026-10-14
-- [x] Adjustable reasoning effort: one provider-neutral `ReasoningEffort` per request, agent and
-      provider, honoured exactly on the vendor wire or refused before HTTP
-      (`LlmError::UnsupportedParameter`), per-model levels and budget bounds from the dated effort
-      probe, requested/effective effort on the response and trace, `LlmPort::check_reasoning`
-      pre-judge, the Kimi silent-no-op regression test and the mdBook "Reasoning Effort" page —
-      Phase 51, ADR-0062 (REASON-01..07), sealed 2026-10-23
-- [ ] `GET /runs*` per-caller scoping — ✓ Phase 40 (TENANT-01, TENANT-02, PLAT-07; ADR-0054;
-      verified 2026-09-30, UAT 5/5, security 26/26 closed; `/v1/threads/*` scoping deferred as
-      WINDOWS.md row 58, D-14); `Runnable::Agent` SSE/webhook emission — ✓ Phase 45 (PLAT-08);
-      SSE `done` → `Cancelled` (Phase 42)
-- [ ] Tracing overhead toward the ≤ 3 % bar — re-measured in Phase 45 at +19.36 % / +16.19 %
-      (OBS-05, Verdict AMEND, row 61 waived by maintainer acceptance); the bar itself is not met
-- [ ] Docs currency and Treasurer docs; Nyquist hygiene; v2 debt lines; v0.11.0 crates.io release
+- [ ] Security upgrade: `rmcp`, `sqlx`, `utoipa` / `utoipa-swagger-ui`, the `chrono` disposition,
+      OSV alerts 23-25; interim exceptions removed.
+- [ ] Correctness defects from the Phase 57 review and the test races (CR-01, IN-03, IN-05,
+      `cancel_tests`, F-58-03, FIXES-04).
+- [ ] The remaining Phase 58 re-home register items (hygiene, gate scripts, semver re-pin,
+      base-layer retirement, model-id sweep, docs).
+- [ ] Provider completion: PROV-05 OpenAI Responses API, z.ai full config integration, the
+      reasoning-budget hint.
+- [ ] Local embedding adapter from PR #68 behind `local-embeddings`.
+- [ ] Maintainer items (R-72, R-73, bare-host coverage walk) and the `v0.12.0` release.
 
 Carried-in open items (tracked, not requirements):
 
-- The user-owned local coverage-reproduction walkthrough (STATE.md *Deferred Items*, carried since
-  the v0.8.0 close; `recheck_by: 2026-10-16`).
-- Nyquist validation unreconciled for archived phases 05-21.
-- The v0.10.0 audit's `tech_debt` register (owners named in
-  `milestones/v0.10.0-MILESTONE-AUDIT.md`) and the five v0.9.0 debt items in
-  `milestones/v0.9.0-MILESTONE-AUDIT.md`.
+- Pending todos: 45 (12 maintainer-owned — Codecov `CODECOV_TOKEN` R-72, the §11 sign-off boxes
+  R-73, the three ungoverned OSV-Scanner alerts, the bare-host coverage walk, the empty
+  webhook-secret override, the OpenAI Responses API, and six smaller items), all listed with owner
+  and recheck date in STATE.md *Deferred Items*.
+- Nyquist validation unreconciled for archived Phases 05-21 (coverage TODO, not a failure);
+  `58-VALIDATION.md` `draft` (release phase, no requirement-bearing tasks beyond SHIP-08…10).
+- The four `zip 3.0.0` RustSec exceptions (RUSTSEC-2026-0367/0368/0369/0429), re-dated to
+  2027-03-31 in Phase 57; the lift waits on the utoipa 6 migration.
+- Maintainer statements on the record, not re-provable from the repository: the `sk-proj-…` key
+  rotated 2026-11-05 (R-84), no history purge (R-85), the eight F-58-08 CodeQL alerts dismissed on
+  the platform.
 
 ### Out of Scope
+
+**Audited at the v0.11.1 close (2026-11-07).** Every item below was re-read; none is reopened and
+none is deleted. The v0.11.1 milestone's own exclusions held as written: no new port, adapter or
+HTTP route shipped (the tenant fixes were additive and `v0.11.1` stayed a patch, 223 semver checks
+per crate at patch with 0 failures); stubs were fenced, not finished (the twenty storage stubs are
+typed refusals, the base-layer items carry rustdoc saying they are unfinished and a dated review);
+the ADR-0057 check-only contracts (rows 64/65/66), the OBS-05 overhead waiver (rows 35/61), the
+aggregate HTTP spend route (G1), the `TokenUsage.total_tokens` rule (D-02) and the FUT register
+were not touched. Two exclusions were tightened by the milestone's own decisions rather than
+reversed: `LlmRequest` built directly still gets omit-plus-`warn!` (B8, unchanged); and FIXES-04
+joined the deferred list by decision because the additive shape does not exist at patch level —
+it is a next-minor item, not an exclusion. The Snyk, CodeQL-advisory-only and no-Rust-SAST positions
+below still describe the shipped posture (CodeQL's eight F-58-08 `rust/cleartext-logging` alerts on
+the release head were all false positives on triage, which is the measured FP cost those positions
+predicted).
+
+**Audited at the v0.11.0 close (2026-10-27).** Every item below was re-read. Two positions the
+v0.11.0 milestone itself overturned are amended in place rather than deleted (the record stays
+readable): "Building the Treasurer in this line" and the §8 non-goals bullet's "currency cost
+accounting, rate-limit pacing" — the Treasurer, currency pricing (FUT-08), rate pacing (FUT-09)
+and RustFS (FUT-10) shipped in v0.11.0, so those three FUT ids are closed and the remaining
+v2 list is FUT-01…07, FUT-11…13. X-03's clean-break pattern was applied twice more under its own
+dated supersession (ADR-0059 for Phase 44, ADR-0060 for Phase 48) and once as a registered break
+without an ADR (the Phase 50.1 `*Config::new` harmonisation, owner decision 2026-10-18); the rule
+that a future milestone records its own supersession still holds. Everything else below still
+describes a shipped or superseded corpus position; nothing is reopened. New positions the v0.11.0
+milestone settled: a bundled or default price table (never — operator config only); exact
+pre-flight cost prediction (never — settle after the fact); billing or payment (FUT-04);
+retroactive allowance enforcement on historical runs; reworking or renaming `TokenBudget` /
+`TokenCounterPort` / `TokenUsage` / `max_tokens` or any Commissary work (the two-officer model,
+ADR-0049/0050); and `Treasurer` as a word outside the framework vocabulary (the downstream
+`GarrisonTreasury` guardrail). The full table is in `milestones/v0.11.0-REQUIREMENTS.md`.
 
 **Audited at the v0.10.0 close (2026-09-23).** The ingest-era items below were re-read; their
 reasoning still holds (all describe shipped or superseded corpus positions) and none is reopened.
@@ -1230,11 +1625,11 @@ Three positions the v0.10.0 milestone itself settled are added:
   `cargo semver-checks` allowlist row. X-03 otherwise still governs — a future milestone that wants
   further removals records its own supersession, it does not inherit this one. Phase 44 records its own supersession, ADR-0059, scoped to Phase 44 only (the legacy Battalion error/retry/timeout surfaces and the stringly LLM variant). Phase 48 records its own supersession, ADR-0060, scoped to Phase 48 only (the base entity wrapper rename, the version-family rename and the citadel placeholder unification; the five unused base items are retained pending review, not removed).
 - **Building the Treasurer in this line** — reserved by ADR-0050 for Milestone 14; the
-  `cost_estimate` rustdoc reservation and the downstream guardrail are the only in-tree traces.
+  `cost_estimate` rustdoc reservation and the downstream guardrail are the only in-tree traces. *(Overturned by the v0.11.0 milestone, 2026-10-27: the Treasurer shipped as Phases 38-43 under ADR-0052…0058; ADR-0050's reservation is discharged, the `GarrisonTreasury` guardrail still holds.)*
 - **Porting the engine to other languages, hand-polished SDKs, a graphical studio, HA storage
   replication, billing, multi-tenant RBAC, automatic Vault write policies, LLM-as-judge scoring,
   currency cost accounting, rate-limit pacing** — the corpus's own §8 non-goals, tracked as
-  FUT-01 … FUT-10 in the archived requirements, not as roadmap phases.
+  FUT-01 … FUT-10 in the archived requirements, not as roadmap phases. *(Amended at the v0.11.0 close: currency cost accounting (FUT-08), rate-limit pacing (FUT-09) and RustFS (FUT-10) shipped in v0.11.0; FUT-01…07 remain out of scope, and FUT-11…13 were added by the v0.11.0 requirements.)*
 
 - **Re-planning shipped Milestone 9-12 work** — the whole Milestone 9 orchestrator subsystem, the
   whole Milestone 10 tooling set, the mdbook and the whole Milestone 12 web API are **verified
@@ -1300,6 +1695,50 @@ Three positions the v0.10.0 milestone itself settled are added:
   benchmark baselines would be guesswork. Tracked as v2.
 
 ## Context
+
+**Current state stamp (v0.11.1 close, 2026-11-07):** 7 shipped planning milestones (v0.7.1,
+v0.8.0, v0.9.0, v0.10.0 — released as `0.10.1` — v0.11.0 and v0.11.1, on top of the twelve
+historical ones), 62 phases / 701 plans completed, ~422k lines across the first-party `.rs` files
+under `crates/` and `src/` (tests, fixtures and generated conformance cases included), twelve
+publishable crates at `0.11.1`, toolchain pinned 1.97.1, MSRV 1.88. Quality: CI line coverage
+92.86 % on the release PR head (floor 82 %; local devcontainer walk 92.79 % on the D-17 rule, the
+bare-host path unwalked), `make test` 5593/0 on the Phase 57 head with the full workspace and MSRV
+legs CI-attributed at the re-seal, `make security` green with four `zip` RustSec advisories as
+dated exceptions (2027-03-31), one new ADR (0063, `conforms`) and three amended in place
+(0033, 0056, 0058), `WINDOWS.md` `open_count: 0` / 108 rows (55 fixed, 53 waived), review register
+51 findings / 0 open, rustdoc 0 diagnostics under both ADR-0033 bars with no crate-level
+suppression, `cargo clippy --tests -D warnings` clean on `paladin-llm` across 13 feature
+combinations. Runtime posture: everything v0.11.0 had, with tenant isolation extended to threads,
+forks, cancels and job reads (thread owner = earliest attributed run), boot refusals for `${VAR}`
+API keys, invalid configuration and an unattached Treasurer, credential-free startup log and config
+`Debug`, secrets excluded from config `Serialize`, an unpriced agent-kind run halting resumably,
+and no reachable stub panic in a published crate. Release posture: two consecutive one-tag
+twelve-crate releases; semver at patch against the published baseline, allowlist, dry-run,
+end-to-end, version-string, model-id and stub-panic gates all before merge; the release body
+fitted, not capped. Known accepted deviations: tracing overhead +19.36 % / +16.19 % vs the ≤ 3 %
+bar (row 61, waived at two closes); HTTP spend is per-run only (G1); Anthropic `Budget(n)`
+override-only and Gemini 2.5 `Unmeasured` (REASON-06); the fence-marker TTL cap's 28-minute
+residual (EA-57-20); DNS-rebinding pinning not implemented (FUT-13). Open debt is the 45 pending
+todos (41 with `recheck_by: 2026-11-09`), none a verification gap.
+
+**Current state stamp (v0.11.0 close, 2026-10-27):** 6 shipped planning milestones (v0.7.1,
+v0.8.0, v0.9.0, v0.10.0 — released as `0.10.1` — and v0.11.0, on top of the twelve historical
+ones), 55 phases / 617 plans completed, ~410k lines across 654 first-party `.rs` files under
+`crates/` and `src/` (tests, fixtures and generated conformance cases included), twelve publishable
+crates at `0.11.0`, toolchain pinned 1.97.1, MSRV 1.88. Quality: CI line coverage 92.74 % on the
+release merge commit (floor 82 %; the sandbox cannot run the full workspace suite, so test totals
+are CI-attributed), `make security` green with three `zip` RustSec advisories as dated exceptions,
+eleven new ADRs (0052-0062, all `conforms`), `WINDOWS.md` `open_count: 13` / `waived_count: 39`
+with every open row owned in the audit. Runtime posture: everything v0.10.0 had, plus an
+output-side Treasurer (exact pricing, durable attributed ledger, admission refusal, resumable
+mid-run halt), Cadence pacing in-process and through Redis, nine configuration-swappable LLM
+providers with a dated per-model profile registry and exact-or-refuse reasoning effort, the
+`Entity<T>` base wrapper, Aegis-only Battalion fault handling, and RustFS as the reference object
+store. Release posture: one tag, twelve crates, no patch needed; the release-body size cap and the
+tokio advisory were caught offline before the tag. Known accepted deviations: tracing overhead
++19.36 % / +16.19 % vs the ≤ 3 % bar (row 61 waived); HTTP spend is per-run only (G1);
+`/v1/threads/*` untenanted (row 58); Anthropic `Budget(n)` override-only and Gemini 2.5
+`Unmeasured` (REASON-06).
 
 **Current state stamp (v0.10.0 close, 2026-09-23):** 5 shipped planning milestones (v0.7.1,
 v0.8.0, v0.9.0, v0.10.0 — released as `0.10.1` — on top of the twelve historical ones), 40 phases /
@@ -1911,6 +2350,7 @@ corpus:
 | [The base-layer wrapper becomes Entity<T> and "node" is reserved for the graph, as a clean break in v0.11.0](.planning/decisions/0060-base-entity-rename.md) (ADR-0060) | Supersedes corpus rule X-03 for Phase 48 only (decision (a)): ADR-0051 and ADR-0059 are copied as a shape, never inherited, and no deprecated alias is kept because a renamed field cannot be aliased. `Node<T>` becomes `Entity<T>` with payload `data`; persisted JSON keeps loading through serde read-aliases that are data compatibility, not an API shim, and a v0.10 binary cannot read v0.11 output (decision (c)). The five unused base items are retained pending the content / general data orchestration review, with a bounded list of entity-sense identifiers left inside them (decision (g)); the citadel placeholder types are unified with the real `PaladinData` / `PaladinStatus` (decision (h)); and "node" means a vertex in a WarGraph or Campaign graph while "Entity" means the base-layer wrapper, pinned by `tests/entity_rename_guard.rs` (decision (i)). | ✅ Implemented — Phase 48 (2026-10-14): `crates/paladin-core/src/base/entity/wrapper.rs`, `paladin-core/src/base/service/entity_version_service.rs`, `paladin-core/src/platform/container/{citadel,content,prompt}.rs`, `paladin-core/src/base/mod.rs`, `tests/entity_rename_guard.rs`, `entity_surfaces_are_renamed_in_the_tree`, `scanner_reports_planted_entity_rename_violations`, `pre_rename_citadel_snapshot_loads_through_file_citadel`, `entity_serde_compat` (11 tests), `entity_version_rejects_both_key_spellings`, `v0_10_citadel_statuses_load_into_the_unified_status`; Code Conformance `conforms` |
 | [Per-model parameter support: refuse an explicit value the target cannot honour, omit an auto-selected one visibly](.planning/decisions/0061-per-model-parameter-support-policy.md) (ADR-0061) | Amends ADR-0004 (supersedes its amendment A2 only). An explicit sampling parameter (temperature, `top_p`, penalties, stop sequences) that the target model cannot honour is refused at build time by name; an auto-selected value is omitted with a `warn!` and the `paladin.params_omitted` response-metadata key, never silently and never clamped. The shape is an additive `#[non_exhaustive]` `ModelProfile` returned by `LlmPort::model_profile` (default `None`), leaving `ProviderCapabilities` untouched; the Pricing, Cadence and Fallback decorators forward it (a fallback chain's profile is the intersection of its hops'). Owner readings R-1 (run-metadata reach: option-b, `PaladinResult.run_metadata` and the stream's terminal chunk) and R-2 (usage-cap evidence: all five compat presets accepted unverified) were answered 2026-10-16. | ✅ Implemented — Phase 50 (2026-10-16): `crates/paladin-ports/src/output/model_profile.rs`, `paladin-llm/src/{sampling,registry/mod,registry/seeded,response_guards,window,fallback}.rs`, `paladin-llm/src/config/{llm,layers,bridge}.rs`, `paladin-llm/src/provider_factory.rs`, `src/application/services/paladin/paladin_builder.rs`, `tests/provider_swap_matrix.rs`, `docs/src/user-guides/switching-providers.md` (drift test `switching_providers_page_lists_every_seeded_model`); Code Conformance `conforms` |
 | [Reasoning effort: one provider-neutral setting, honoured exactly or refused before HTTP](.planning/decisions/0062-reasoning-effort-fail-loud-policy.md) (ADR-0062) | Amends ADR-0004 and extends ADR-0061 to a parameter whose silent failure is expensive: at least four vendors answer HTTP 200 while ignoring or coercing the requested effort, and an unconfigured `kimi-k3` reasons at `max` and returns nothing. An explicit effort is sent in the vendor's exact native form or refused with `LlmError::UnsupportedParameter` before the call; substitution only under an explicit `reasoning_fallback`, with requested and effective values on the response and trace; per-model levels and budget bounds come only from the dated probe transcript (unprobed stays `Unmeasured`). | Accepted 2026-10-22 (Phase 51 plan 13). Shipped across plans 51-01..20; owner decisions at UAT 2026-10-23: Anthropic `Budget(n)` operator-override-only, Gemini 2.5 `Unmeasured`. Conformance across all nine adapters and a 54-combination host grid pin build, load and pre-flight verdicts equal to send time. |
+| [Threads and jobs are tenant-visible through the run-read rule](.planning/decisions/0063-thread-and-job-tenant-visibility.md) (ADR-0063) | Amends ADR-0054, which scoped the run routes and deferred the thread routes (Phase 40 D-14, WINDOWS row 58). A thread belongs to the tenant of its latest run (`RunReadScope::permits_thread`), a zero-run thread is Admin-only to read but open to birth, a job belongs to its enqueuing agent id and tenant, a hidden object answers exactly as a missing one, and one role-aware rule (`redact_store_error_for_scope`) hides an unreadable row from a tenant and redacts it for an Admin. No stored thread owner, so `GET /v1/threads` is a bounded over-fetch walk. | Accepted 2026-10-31 (Phase 53 plan 07), shipped across plans 53-01..06; residuals listed in the ADR (submit-on-unused-id oracle, timing, `UnknownSchemaVersion` stays 500, no-op factory). Owner UAT 2026-10-31: WR-01…03 carried as WINDOWS rows 85-87 (⚠️ Revisit before the `v0.11.1` tag). |
 
 **v0.9.0 (Phases 18-21) minted no new ADRs.** Its decisions were recorded as per-phase locked
 decisions (`D-xx`) in each phase's `CONTEXT.md`/`DISCUSSION-LOG.md`, now archived under
@@ -2057,6 +2497,104 @@ pipeline with the `v0.10.0` tag left in place (Phase 37.1 D-02 — ✓ Good); an
 sign-off boxes in `.project/v0.10.0/09-program-acceptance-audit.md` are ticked by a human, never an
 agent (Phase 29 D-17, Phase 37 D-00a — ✓ Good).
 
+**Phase 47 release decisions (v0.11.0, 2026-10-26).** Recorded in `47-CONTEXT.md` (D-00a..D-14)
+and `47-CI-EVIDENCE.md`, not restated in full: the root `[Unreleased]` entry was condensed in
+12,000-byte chunks under a byte-identity ledger so the GitHub release body fits its size limit (B-1,
+D-08; the maintainer's own read at UAT confirmed no claim was added and no breaking change, security
+note or removal dropped — ✓ Good); the `tokio` RUSTSEC advisory that made `cargo deny` red was cleared
+by a lockfile pin (B-2); the changelog stamps were redated to the day of the tag; two re-seal rows
+the sandbox could not run (`paladin-web`'s 0.9.0 semver baseline build, `make test`) were attributed
+to their green CI twins by maintainer decision; the tag was cut on the `main` merge commit per the
+two-SHA rule, and the `Coverage` figure was read after the fact through the GitHub job-logs API
+rather than inferred (D-00e — ✓ Good). The Codecov upload step's silent failure is a carried
+concern (STATE.md *Blockers/Concerns*).
+
+**Milestone v0.11.0 phase-level decisions.** The `D-nn` decisions each phase took are recorded in
+their `NN-CONTEXT.md` files under `milestones/v0.11.0-phases/`; the eleven ADRs the milestone
+produced (0052-0062) are indexed in `.planning/decisions/` and every one reads `conforms`. The ones
+a later milestone must honour, with outcomes: the mid-run enforcement attachment point at the
+`WarEngine` superstep boundary and in `PaladinExecutionService` (ADR-0052 — ✓ Good, proven by
+Phase 42); derive-on-read ledger balance with superstep-aggregate settlement and i64 nano-unit cost
+(ADR-0053 — ✓ Good); tenant-scoped run reads inside each adapter's query, `/v1/threads/*` deferred
+(ADR-0054 — ⚠️ Revisit, row 58); RustFS as the dev/test and reference object store (ADR-0055 —
+✓ Good); tumbling UTC windows, check-only admission with the accepted same-instant over-admission
+race and 2× boundary burst, fail-closed, no role bypass (ADR-0056 — ✓ Good; the race is row 65's
+accepted limitation); check-only boundary halt, fork-as-resume, dearest-axis derived agent budget
+(ADR-0057 — ✓ Good; worker-dispatched agent runs write no Waypoint, row 64 — ⚠️ Revisit); Cadence
+design with the Redis-outage blind spot accepted (ADR-0058 — ✓ Good; A1-A3 blind spot — ⚠️
+Revisit); the Phase 44-only X-03 supersession and the Aegis-only fault model (ADR-0059 — ✓ Good);
+`Entity<T>` with persisted-JSON read-aliases carved out of the no-shim rule, five base items
+retained pending review (ADR-0060 — ✓ Good; ENTITY-04 review — Pending); refuse an explicit
+unsupported parameter, omit an auto-selected one visibly (ADR-0061 amending ADR-0004 — ✓ Good);
+exact-or-refuse reasoning effort with Anthropic `Budget(n)` override-only and Gemini 2.5
+`Unmeasured` (ADR-0062 — ✓ Good; the two waivers — ⚠️ Revisit when the vendors publish bounds). Owner
+decisions outside the ADRs: full governance, per-tenant and per-API-key (2026-09-24 — ✓ Good);
+ADOPT-01…03 superseded by one web3sec move straight to `v0.11.0` (2026-10-14 — ✓ Good, the
+consumer bumps once); the `*Config::new` harmonisation as a registered clean break rather than a
+todo (2026-10-18 — ✓ Good); OBS-05's overhead figure accepted rather than met (2026-09-30 — ⚠️
+Revisit, the bar stands); Phase 47's one-PR, frozen-`main`, merge-commit tag cut with the
+maintainer alone performing the irreversible acts (D-00a..D-14 — ✓ Good, one tag sufficed);
+Phase 52's owner decisions, no ADR minted (PD-05-4): the semver gate evaluates at `--release-type
+patch` fixed by flag, never inferred from the version delta (the `0.9.0` baseline went blind that way
+— ✓ Good, 223 checks); the allowlist gate runs inside the already-required cargo-deny job rather than
+the semver job (PD-01-3 — ✓ Good); the ruleset stays at 46 contexts with `Semver Checks (vs v0.11.0)`
+required (PD-06-1, confirmed 2026-10-29 — ✓ Good); no CodeQL alert was code-fixed because none of the
+31 newly triaged was a genuine leak (✓ Good; alert 54's News API key-in-URL is a Phase 55 candidate);
+the release-body guard triggers at the limit but fits to limit-minus-reserve (PD-02-1 — ⚠️ Revisit
+after its first live use at the `v0.11.1` tag, D-12). Phase 53's owner decisions outside ADR-0063:
+v0.11.1 stays a patch release, every tenant fix additive (53-VERSION-DECISION.md, 223/223 semver
+checks at patch for all twelve packages — ✓ Good); the Treasurer boot guard's no-op-factory blind
+spot is accepted as a code-review control after an owner read of the shipped wiring (AC-N5, UAT
+2026-10-31 — ✓ Good); review warnings WR-01…03 carried as follow-ups (WINDOWS rows 85-87, proposed
+owner Phase 55) and WR-04/05 accepted as ADR-0063 residuals (UAT 2026-10-31 — ⚠️ Revisit, the three
+rows must close or be waived before the `v0.11.1` tag). Phase 54's owner decisions (no ADR; 54-CONTEXT
+D-01…D-18): any `${` in an HTTP API key is refused at config load regardless of `enabled` (D-01/D-02 —
+✓ Good, boot refusal proven at process level); the k8s server config is delivered as a Secret, not a
+ConfigMap (D-05 — ✓ Good, cluster apply confirmed by the maintainer at UAT 2026-11-01); the version gate
+matches four copyable pattern classes with a one-entry per-file exemption list and only checks, never
+rewrites (D-07/D-08/D-12 — ✓ Good; ⚠️ Revisit at Phase 58: `make release` does not run it before the
+tag, review CR-01); the crate changelog corrections ride a new `[Unreleased]` entry and ADR-0056 is
+amended in place (D-13/D-14 — ✓ Good); FIRST-08 reconciled by a dated note rather than padding the
+facade snapshot (D-18 — ✓ Good); the provider-key `REPLACE_ME` placeholder in the Secret template
+accepted as residual AR-54-03 (UAT 2026-11-01 — ✓ Good, SC1 scope is `http.auth.api_keys[].key`). Phase 56's owner decisions (no ADR; 56-CONTEXT D-01…D-17): the findings log is append-only and
+its checker stays out of `check-gates` (D-01/D-03 — ✓ Good, zero deleted lines since seed, 36/36
+dispositioned); S1/S2 fixes land in DF-id order with the id in every commit subject (D-06 — ✓ Good);
+the web3sec return is triaged only from the relayed verbatim text and the `confirm-triage` choice is
+the maintainer's (D-15/D-16 — ✓ Good, P1/P4/P11 confirmed at UAT 2026-11-04); the local coverage walk
+passes on integer-truncated same-commit figures (D-17 — ✓ Good, 92.79 % / 92.86 % on a devcontainer,
+bare-host path unwalked); DF-18's Quickstart `gpt-4` literal kept at S3 / re-homed to the 109-site
+sweep (UAT 2026-11-04 — ⚠️ Revisit: the first copied program exits 1 on a working key until that
+todo lands). Phase 57's owner decisions (no ADR minted; ADR-0063 and ADR-0058 amended in place; 57-CONTEXT D-01…D-43, PD-nn plan decisions): a thread's owner is its earliest attributed run, read through one defaulted `RunRepositoryPort::owner_run_for_thread` single-row method, additive so `v0.11.1` stays a patch (option-a, D-02 — ✓ Good, a later Admin or scheduled run never moves a thread; 56 `thread_controller` tests, three adapters); the review-disposition register is gated by `scripts/check-review-dispositions.sh`, which derives every expected id from the archived `NN-REVIEW.md` headings and never from the register, kept manual and outside `check-gates` (D-11/D-12 — ✓ Good, 0 failures over 51 findings; ⚠️ Revisit: 57-REVIEW WR-02, it accepts a non-evidence pointer as a closed row); the live findings the sweep turned up were triaged option-a — seven correctness/security items fixed in phase (WINDOWS rows 94-100) and eight other-class items waived with owner, revisit and basis (rows 101-108) (D-14 — ✓ Good, `open_count: 0` on 108 rows); RUSTSEC-2026-0429 joins the three `zip 3.0.0` exceptions under the same compensating control, the lift deferred to the utoipa 6 migration because `utoipa-swagger-ui` 10.0.2 also requires `utoipa ^6`, all four re-dated to 2027-03-31 (D-30/D-31/PD-01-2 — ✓ Good, `make security` exit 0); the Phase 40 judgment-tier read is the owner's blanket `confirm all` over 26 rows with the test/code split derived from evidence as 13/7, not copied from D-20 (D-20…D-22 — ✓ Good); an empty operator-webhook secret is treated as absent with one boot warning and nothing refused (PD-05-3 — ⚠️ Revisit: 57-REVIEW WR-01, an empty `APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET` silently wipes a YAML-configured secret, carried to Phase 58); the worker emits its terminal event only after the durable write and ack, and a failed second write on the success arm nacks with a 1 s delay (PD-13-2/PD-13-3 — ⚠️ Revisit: 57-REVIEW CR-01, the run's outcome is lost when only the second write fails, carried to Phase 58); the node-cache fence marker is capped at clamp(2 × entry ttl, 5 min, 30 min) rather than lengthening the counter (PD-16-1 — ✓ Good; residual EA-57-20, a holder more than 28 minutes late can still outlive the counter). Phase 58's owner decisions (no ADR; the Phase 47 release
+rules D-00a…D-00s carried as locked, 58-CONTEXT D-01…D-17, the maintainer's 58-05 and 58-10
+answers recorded verbatim in `58-CI-EVIDENCE.md`): one release PR from `claude/laughing-dirac-e0h2ax`
+with `main` frozen at `8b23cb4c5` until it merged, the merge commit as the tag target and the
+`release` label applied once after the bump push (D-01…D-03 — ✓ Good, tag equal to
+`merge_commit_sha`, not merely a descendant); one disposition register with three verdicts and a
+dated todo per re-home, `DATE=2026-11-09` (D-06/D-09 — ✓ Good, 135 rows / 0 failures, 41 todos;
+⚠️ Revisit: the same recheck date for all 41 is a backlog the next roadmap must plan first);
+`FLAKE=named-rerun` — exactly one re-run, only for the named `treasury_spend` failure, never in
+`release.yml` (amends D-00j — ✓ Good, 0/40 local failures and the flake filed as a todo);
+`WORDING=pointer-list` for the §11.8 consumer statement (D-10 — ✓ Good; ⚠️ Revisit: 58-REVIEW WR-02,
+"without changing source" is a compile-time truth with a runtime round-trip caveat stated in
+M-B-50/51); `KEY=rotated:2026-11-05` and `PURGE=none` — the literal stays in history, no
+force-push of `main` (R-84 fixed / R-85 waived on the maintainer's statement — ✓ Good, recorded as
+not re-provable); 56 WR-03/04/09 and R-95 fixed before the tag through inserted plans 58-15/58-16
+rather than re-homed (D-07 amended twice — ✓ Good, `skip_serializing` with no serde default, a
+redacting `Debug`, M-B-48…M-B-52); `CODEQL=dismiss-now` for the eight F-58-08
+`rust/cleartext-logging` alerts, the platform dismissal the maintainer's act (✓ Good, governed rows
+in `CODEQL-DISMISSALS.md`; the CodeQL advisory-only posture unchanged); `AUDIT=validate-first` —
+Phases 54 and 56 validated by a planning-only Nyquist audit so the milestone audit could read
+`passed` (✓ Good, recorded as planning-only, no human signature claimed); the SDK smoke treated as a
+tag precondition rather than a merge context and fixed CI-side (58-01 — ✓ Good); `check-doc-models`
+landed with the DF-18 sweep in the release phase rather than at Phase 56 UAT (58-03 — ✓ Good, 116
+sites; ⚠️ Revisit the deferral habit, v0.11.1 retrospective lesson 5). The Phase 52 PD-02-1
+release-body guard's first live use at the `v0.11.1` tag: a 17,049-character body against the
+125,000 limit, no fit triggered — the guard is proven only by its harness so far (— Pending).
+Phase 53's rows 85-87 closed in Phase 57 (57-02/57-03, option-a earliest-attributed-run owner) —
+the ⚠️ Revisit above is resolved. The v0.11.1 milestone decisions taken at open (2026-10-27 —
+Responses API out, `${VAR}` refused at boot, research skipped, patch bump unless a security fix
+forced a break) all held: ✓ Good, the milestone shipped as a patch with no feature item.
+
 ## Evolution
 
 This document evolves at phase transitions and milestone boundaries.
@@ -2077,6 +2615,92 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
+*Last updated: 2026-11-07 after the **v0.11.1 "Dogfood Cleanup" milestone close** (Phases 52-58,
+84 plans, 172 tasks, 52/53 requirements — FIXES-04 re-homed to the next minor; audit **`passed`**,
+0 gaps, `tech_debt: []`; one tag `v0.11.1` on `251303bcd`, 12/12 crates at `0.11.1`, coverage
+92.86 %). Full PROJECT.md review: "What This Is" amended (the `0.11.1` patch posture, tenant
+isolation to threads/forks/cancels/jobs, boot refusals, credential-free logs and `Debug`, the
+version-string and model-id gates); Core Value unchanged; Business Context absent; "Crate release"
+added to Validated under the shipped v0.11.1 heading; *Current Milestone* moved to *Previous
+Milestone* in a `<details>` block and *Next Milestone: not yet defined* opened; Active reset to
+undecided candidates; Out of Scope audited (nothing reopened); Context stamped; Phase 58's owner
+decisions added to Key Decisions with outcomes and the Phase 53 rows 85-87 revisit resolved.
+Archived under `milestones/v0.11.1-*`; `REQUIREMENTS.md` removed. Next: `/gsd-new-milestone` —
+new phases start at Phase 59.*
+
+---
+*Last updated: 2026-11-05 after **Phase 57: Register Hygiene Close-Out** completed and verified — 16
+plans (11 planned, 5 gap-closure fix plans added from the 57-10 triage), REG-01…06; verification
+`passed` 5/5 criteria, 6/6 requirements; `WINDOWS.md` `open_count: 0` (108 rows, 55 fixed, 53
+waived), review register 43 closed / 8 waived / 0 open, `make security` green with the four `zip`
+exceptions re-dated to 2027-03-31, `make test` 5593/0, 14 suites. "Register hygiene close-out"
+moved to Validated; ADR-0063 amended, no new ADR. Code review non-blocking: CR-01, WR-01, WR-02
+carried to Phase 58. Next: Phase 58.*
+
+*Last updated: 2026-11-04 after **Phase 56: Dogfood Findings** completed and verified — 14 plans,
+DOGF-01…06; verification `passed` 11/11, UAT 4/4 (DF-18 S3 accepted, devcontainer coverage walk
+accepted for DOGF-05, P1/P4/P11 confirmed, keyed-walk evidence confirmed), security 0 open (70
+threats, 5 accepted; one out-of-register finding escalated: a tracked `sk-proj-…` literal in
+`.project/…/LIVE_API_TESTS_FIX.md`). Every `DF-nn` dispositioned, the seven S1/S2 fixed and
+regression-tested, the startup log and config `Debug` no longer print credentials. "Dogfood
+findings" moved to Validated; no new ADR. Next: Phase 57.*
+
+*Last updated: 2026-11-02 after **Phase 55: Correctness Fixes, Test Hygiene & Lint Bar** completed and
+verified — 13 plans, 12 of 13 requirements satisfied and FIXES-04 re-homed to the next minor (D-05);
+verification `passed` 5/5; code review 0 critical / 3 warnings, all three fixed over five fix
+iterations (the stub-panic gate hardened against renamed, macro-built, `include!`-loaded and
+`#[path]`-moved stubs). Nothing reachable in a published crate panics from an unfinished stub, and the
+test suite and lint/rustdoc bars are hermetic and warning-free. "Correctness fixes, test hygiene and
+lint bar" moved to Validated; ADR-0033 amended, no new ADR. Next: Phase 56.*
+
+*Last updated: 2026-11-01 after **Phase 54: First-Run Usability** completed and verified — 9 plans,
+FIRST-01…09 (FIRST-08 reconciled under D-18); verification `passed` 5/5, UAT 3/3 (WR-02 accepted, kind
+apply and compose first-run checked by the maintainer), security 0 open (32 threats, 3 accepted). A
+copied example can no longer load a placeholder as a credential, every install snippet and version line
+reads 0.11.0 and `check-version-strings.sh` keeps it so in `make check-gates` and CI. "First-run
+usability" moved from Active to Validated; no ADR minted. CR-01 (pre-tag gate run) carried to Phase 58.
+Next: Phase 55.*
+
+---
+*Last updated: 2026-10-31 after **Phase 53: Tenant Isolation Closure** completed and verified — the
+milestone's only S1 cluster (8 plans, TENANT-03…10; verification `passed` 5/5 roadmap criteria and
+25/25 SPEC criteria, UAT 2/2, security 0 open). A tenant can no longer list, read, run against, fork,
+cancel or poll another tenant's threads, runs or jobs, and a configured Treasurer can no longer be
+silently dropped by worker-pool wiring. ADR-0063 minted; v0.11.1 stays a patch. "Tenant isolation
+closure" moved from Active to Validated; WINDOWS rows 85-87 opened for review warnings WR-01…03.
+Next: Phase 54.*
+
+---
+*Last updated: 2026-10-30 after **Phase 52: CI & Release Pipeline Repair** completed and verified —
+the first v0.11.1 phase (8 plans, CIREL-01…07 and 09; verification `passed` 5/5, UAT 3/3, security 0
+open). The gates every later phase runs under are now armed: semver against `0.11.0` at patch with a
+zero-check tripwire and a required context, the allows gone, allowlist/dry-run/E2E before merge, the
+release-body cap fixed, CodeQL triaged, issue #41 closed. "Release-process and CI repair" moved from
+Active to Validated; five owner decisions logged (no ADR). PR #61 merged to `main` on 2026-10-30
+(`84686acfb`); still ahead: the guard's first live run at the `v0.11.1` tag. Next: Phase 53.*
+
+---
+*Last updated: 2026-10-27 after the **v0.11.0 "Treasurer Spend Governance" milestone close**
+(Phases 38-51, 174 plans, 281 tasks, 63/66 requirements — ADOPT-01…03 superseded; audit
+`tech_debt`, 0 gaps; one tag `v0.11.0` on `70657919`, 12/12 crates at `0.11.0`, coverage 92.74 %).
+Full PROJECT.md review: "What This Is" amended (nine providers, the Treasurer, Cadence, `Entity<T>`,
+RustFS); Core Value unchanged; Business Context absent; sixteen shipped requirement groups moved to
+Validated; Active reset to undecided candidates for the next milestone; Out of Scope audited with
+the Treasurer reservation and the FUT-08/09/10 non-goals amended in place; Context stamped; eleven
+ADRs and five owner decisions added to Key Decisions with outcomes. Archived under
+`milestones/v0.11.0-*`; `REQUIREMENTS.md` removed. Next: `/gsd-new-milestone` — new phases start
+at Phase 52.*
+
+---
+*Last updated: 2026-10-26 after **Phase 47: v0.11.0 Crate Release** completed and verified —
+SHIP-07 validated (REQUIREMENTS.md traceability Complete); 10/10 plans in 10 sequential waves;
+verification `passed`, UAT 2/2 (the maintainer's B-1 condensation read; `Coverage` on merge commit
+`70657919` `Lines: 167104/180183 = 92.74%` vs the 82 % floor, read through the job-logs API);
+`v0.11.0` tagged on the PR #59 merge commit, 12 crates live through Trusted Publishing. No
+requirement invalidated or emerged; "What This Is" unchanged. All 15 phases of milestone v0.11.0 are
+complete: next, merge PR #60, then `/gsd-audit-milestone v0.11.0` and `/gsd-complete-milestone
+v0.11.0`.*
+
 *Last updated: 2026-10-24 after **Phase 46: Docs Currency & Hygiene** completed and verified —
 CURR-22..25 validated (REQUIREMENTS.md traceability Complete); 14/14 plans in 6 waves; verification
 `passed` 4/4; code review 0 critical / 3 warning / 5 info; STATE advanced to Phase 47.*
@@ -2423,3 +3047,13 @@ carried phase-level decisions; Constraints updated for `paladin-eval` and MSRV 1
 *Last updated: 2026-09-24 at the start of milestone v0.11.0 "Treasurer Spend Governance"
 (`/gsd-new-milestone`): *Next Milestone Goals* replaced by *Current Milestone*; Active re-seeded;
 new phases start at Phase 38.*
+
+*Last updated: 2026-11-06 after Phase 58 "Crate Release" completed and `v0.11.1` shipped
+(`/gsd-new-milestone`): *Next Milestone: not yet defined* replaced by *Current Milestone*; Active
+re-seeded from `.project/v0.11.1/`; the four shape decisions (Responses API out, `${VAR}` refused at
+boot, research skipped, smaller decisions per the outline) recorded; new phases start at Phase 52.*
+
+*Last updated: 2026-12-02 at the start of milestone v0.12.0 "Hardening, Provider Completion and
+Local Embeddings" (`/gsd-new-milestone`): *Next Milestone: not yet defined* replaced by *Current
+Milestone*; Active re-seeded from the pending todos and PR #68; research selected; new phases start
+at Phase 59.*

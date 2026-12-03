@@ -11,6 +11,20 @@ and this project follows lockstep workspace versioning.
 
 - `local-embeddings` feature (off by default, D-11): `paladin_llm::local::embedding` with `LocalEmbeddingAdapter`, `LocalEmbeddingConfig`, `LocalModelSpec`, `LOCAL_BGE_SMALL_SPEC` and `LocalEmbeddingError`. An offline `EmbeddingPort`: model files and the ONNX Runtime library are read from disk, checked by size and sha256 against the pinned spec (the same bytes are handed to `fastembed`), and a missing, short, altered or symlinked file is refused with the file named. The runtime library is loaded with `ort::init_from(<verified path>)`; the loader-path environment variable is never read. Construction is refused unless `ORT_DISABLE_TELEMETRY=1` is already set (the official runtime's telemetry uploader is on by default and the crate forbids `unsafe`). Inference runs on `spawn_blocking` behind a `Mutex`; `embed_batch` sorts by length, runs sub-batches of 8 and restores the caller's order. New optional dependencies `fastembed =7.1.0` (default features off, `ort-load-dynamic`; 7.1.0 keeps the crate at MSRV 1.88), `ort =2.0.0-rc.13` (`load-dynamic`) and `sha2`; the `local_embedding_deps` test bans `hf-hub`, `ureq` and `reqwest` from the feature's tree.
 
+- z.ai (Zhipu AI, GLM) provider adapter `paladin_llm::zai` (`ZaiAdapter`, `ZaiConfig`, `ZAI_DEFAULT_BASE_URL`, `ZAI_DEFAULT_MODEL`, `ZAI_FALLBACK_MODELS`; feature `zai`), a preset on the shared OpenAI-compatible `CompatEngine` that passes the shared conformance suite. `LlmProviderFactory` builds it by the name `zai` from `ZAI_API_KEY`, `ZAI_BASE_URL`, `ZAI_MODEL` and `ZAI_TIMEOUT_SECONDS`. There is no `llm.zai` config block yet (`LlmConfig` is unchanged), so an `llm.zai` section is not read; it is planned for a later release. Facts come from docs.z.ai, accessed 2026-11-17; the seeded model table is empty and the reasoning wire is `Unsupported` because no live probe exists, so every model is unprofiled and an explicit reasoning effort is refused. `ZaiConfig` redacts its key in `Debug` and the adapter never follows a redirect.
+
+### Changed
+
+- `LlmConfig::validate` accepts a `default_provider` that the provider registry knows but that has no `llm.<name>` field (today: `zai`, when the `zai` feature is compiled in). Before, it rejected such a name as unknown.
+
+## [0.11.1] - 2026-11-06
+
+### Fixed
+
+- `CadenceLlmAdapter` treats a zero provider delay (`Retry-After: 0`, a past HTTP-date, a zero reset header) as no provider delay, so the gate is at least the base back-off and the streak escalates. Before, the zero reached the port as `Some(0)` and opened a zero-length gate, so a gateway answering every 429 with `Retry-After: 0` disabled pacing. A non-zero provider delay is still honoured exactly (43-REVIEW WR-05, WINDOWS row 98, Phase 57 plan 57-15; `MIGRATION.md` section 11.1 `M-B-45`).
+
+- `CadenceLlmAdapter` records a 429 in a task spawned on the current tokio runtime that the call awaits, so dropping the call's future after the provider's response (an outer timeout, a run cancel, a grace-deadline abort) no longer loses the record and the fleet gate. A call that completes still returns only after the 429 is recorded (43-REVIEW WR-04, WINDOWS row 99, Phase 57 plan 57-15; `MIGRATION.md` section 11.1 `M-B-46`).
+
 ## [0.11.0] - 2026-10-26
 
 ### Added

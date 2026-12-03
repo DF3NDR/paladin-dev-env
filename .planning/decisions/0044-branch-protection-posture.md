@@ -4,6 +4,8 @@
 
 Accepted
 
+Amended 2026-12-03 (Phase 59).
+
 **Date:** 2026-08-14
 
 ## Context
@@ -68,6 +70,19 @@ protected rather than needing a second retrofit.
 
 Both exclusions' measurement — Docker Build's 3762 seconds against a required-set critical path of
 roughly seven minutes — is recorded here by number, not left implicit in the ruleset JSON alone.
+
+**Amended 2026-12-03 (Phase 59, GATE-07; D-17, D-18).** The semver required context is the version-free
+`Semver Checks`. Phase 52 had added it as a context carrying the baseline version in its name, which
+would have forced a ruleset edit on every baseline re-pin. The baseline now lives only in
+`SEMVER_BASELINE_VERSION` in `scripts/check-semver.sh`, so a re-pin, including SHIP-14's post-tag
+re-pin, is a one-line script edit with no ruleset change. The context count stays 46: one context
+replaced, none added or dropped. The rename ran once through a two-PR bridge so no pull request was
+ever blocked on a context no job produced: the first PR added the `Semver Checks` job beside the
+old-named one, the maintainer swapped the live required context, and the second PR deleted the
+old-named job and updated `protect-main-branch.json` in the same commit. The maintainer swap and the
+post-swap read-back of ruleset `20868126` are recorded in
+`.planning/phases/59-owner-decisions-gate-repair/59-CI-EVIDENCE.md`. The required-check set,
+review count and bypass posture above are otherwise unchanged.
 
 ## Considered Options
 

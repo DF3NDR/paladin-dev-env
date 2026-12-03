@@ -47,10 +47,10 @@ Run and require success for:
 - cargo clippy --workspace -- -D warnings
 - cargo doc --workspace --no-deps
 - cargo audit
-- `make check-semver` (cargo-semver-checks for every publishable crate against the published 0.11.0
-  baseline at patch level)
+- `make check-semver` (cargo-semver-checks for every publishable crate against the published baseline
+  (`SEMVER_BASELINE_VERSION`) at patch level)
 - The release PR carries the `release` label before review (a maintainer act), so `End-to-End
-  Tests` runs before the merge; `Publish Dry Run` and `Semver Checks (vs v0.11.0)` run on every PR.
+  Tests` runs before the merge; `Publish Dry Run` and `Semver Checks` run on every PR.
 
 ## 5. Dry-Run Publish Validation
 
@@ -70,8 +70,8 @@ Use:
 - `cargo publish --workspace --dry-run` (or `make publish-dry-run`)
 
 `paladin-doc-examples` is skipped automatically because it is marked `publish = false`.
-The `semver` CI job checks all twelve crates, `paladin-eval` included, against the published 0.11.0
-baseline; the dry-run packaging and dependency resolution of every crate are verified here too.
+The `Semver Checks` CI job checks all twelve crates, `paladin-eval` included, against the published
+baseline (`SEMVER_BASELINE_VERSION` in `scripts/check-semver.sh`); the dry-run packaging and dependency resolution of every crate are verified here too.
 
 The workspace form resolves intra-workspace dependencies from local paths instead of against the
 crates.io registry, so every crate — including one that depends on a sibling not yet

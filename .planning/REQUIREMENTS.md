@@ -31,7 +31,7 @@ These land before any of them.
 - [x] **GATE-04**: The crate-wide-allow mirror detects `warn`, workspace-metadata and non-double-quoted forms (52 WR-03)
 - [x] **GATE-05**: Write failures inside the release-body size-fit functions fail the release run instead of being swallowed (52 WR-01)
 - [x] **GATE-06**: `scripts/check-advisory-register.sh` fails when a locked crate version is already inside the patched range of its exception row, and when a row's `review_date` has passed
-- [ ] **GATE-07**: The semver baseline is re-pinned to the published `0.11.1` (`SEMVER_BASELINE_VERSION`, the `ci.yml` job name), with the required-check context rename sequenced with the maintainer so no PR is blocked
+- [x] **GATE-07**: The semver baseline is re-pinned to the published `0.11.1` (`SEMVER_BASELINE_VERSION`, the `ci.yml` job name), with the required-check context rename sequenced with the maintainer so no PR is blocked
 - [x] **GATE-08**: `check-gates` runs a tracked-tree key-shape scan and a first-log-line credential probe (v0.11.1 retrospective)
 - [x] **GATE-09**: The MSRV literal is covered by a version-string check, so a manifest, CI, Dockerfile or docs literal that disagrees fails CI
 
@@ -208,7 +208,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | GATE-04 | Phase 59 | Complete |
 | GATE-05 | Phase 59 | Complete |
 | GATE-06 | Phase 59 | Complete |
-| GATE-07 | Phase 59 | Pending |
+| GATE-07 | Phase 59 | Complete |
 | GATE-08 | Phase 59 | Complete |
 | GATE-09 | Phase 59 | Complete |
 | SEC-06 | Phase 59 | Complete |

@@ -4,16 +4,16 @@ milestone: v0.12.0
 milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-71) — in progress
 current_phase: 59
 current_phase_name: owner-decisions-gate-repair
-status: executing
-stopped_at: Completed 59-11-PLAN.md
-last_updated: "2026-12-03T03:43:46.920Z"
+status: verifying
+stopped_at: Completed 59-12-PLAN.md
+last_updated: "2026-12-03T17:04:39.140Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 59 execution started
 progress:
   total_phases: 1
-  completed_phases: 0
+  completed_phases: 1
   total_plans: 12
-  completed_plans: 11
+  completed_plans: 12
 ---
 
 # Project State
@@ -55,10 +55,10 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 Phase: 59 (owner-decisions-gate-repair) — EXECUTING
 Plan: 12 of 12
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-02 — Phase 59 execution started
 
-Progress: [█████████░] 92% (0 of 13 phases)
+Progress: [██████████] 100% (0 of 13 phases)
 
 ## Performance Metrics
 
@@ -459,6 +459,7 @@ Progress: [█████████░] 92% (0 of 13 phases)
 | Phase 59 P09 | 25min | 2 tasks | 6 files |
 | Phase 59 P10 | 35min | 2 tasks | 5 files |
 | Phase 59 P11 | 25min | 3 tasks | 1 files |
+| Phase 59 P12 | 20min | 2 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -539,6 +540,8 @@ kept here:
 - [Phase 59]: 59-10: the first-log-line probe is a static lexer-based scan (comments and literal contents blanked, delimiters balanced across lines) with no allowlist for rule 1; the tracing ?config sigil counts as Debug rendering; the boot-the-binary probe is deferred
 - [Phase 59]: 59-11: the GATE-07 required-context swap stayed maintainer-only; the agent verified it by read-only GETs (Semver Checks required, old context absent, 46 contexts, strict on, 3 rulesets)
 - [Phase 59]: 59-11: PR 2 branch is claude/inspiring-rubin-pf3kvg (reset to origin/main 6d5d5dc) instead of chore/59-semver-bridge-close; session push restriction
+- [Phase 59]: 59-12: the old-named semver job was deleted and the committed ruleset record moved to the version-free `Semver Checks` in one commit (57e0679), after the 59-11 post-swap read-back; GATE-07 bridge closed (46 contexts)
+- [Phase 59]: 59-12: ADR-0044 amended (2026-12-03): a baseline re-pin, SHIP-14's included, is a one-line `SEMVER_BASELINE_VERSION` edit with no ruleset change (D-17)
 
 ### Pending Todos
 
@@ -1049,8 +1052,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-03T03:43:46.905Z
-Stopped at: Completed 59-11-PLAN.md
+Last session: 2026-12-03T17:04:16.393Z
+Stopped at: Completed 59-12-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

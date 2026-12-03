@@ -6,9 +6,9 @@ current_phase: 60
 current_phase_name: rmcp 3 Migration
 status: executing
 stopped_at: Completed 59-12-PLAN.md
-last_updated: "2026-12-03T22:36:31.216Z"
+last_updated: "2026-12-03T23:51:54.149Z"
 last_activity: 2026-12-03
-last_activity_desc: Phase 59 complete, transitioned to Phase 60
+last_activity_desc: Phase 60 execution started
 progress:
   total_phases: 2
   completed_phases: 1
@@ -25,7 +25,7 @@ See: .planning/PROJECT.md (updated 2026-11-07 after the v0.11.1 milestone close)
 **Core value:** A Rust developer can compose and run multi-agent workflows against any supported
 LLM provider through stable port abstractions — without their own domain code depending on a
 provider, transport, or storage implementation.
-**Current focus:** Phase 59 — owner-decisions-gate-repair
+**Current focus:** Phase 60 — rmcp 3 Migration
 created from the 47 pending todos, PR #68 and `.planning/research/SUMMARY.md`: 13 phases (59-71),
 92/92 requirements mapped. Next: Phase 59 (Owner Decisions & Gate Repair). Owner decisions at
 scoping: MSRV 1.94, base-layer Option C, PR #68 Linux-only with the researched gaps closed.
@@ -53,10 +53,10 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 ## Current Position
 
-Phase: 60 — rmcp 3 Migration
-Plan: Not started
-Status: Ready to execute
-Last activity: 2026-12-03 — Phase 59 complete, transitioned to Phase 60
+Phase: 60 (rmcp 3 Migration) — EXECUTING
+Plan: 1 of 4
+Status: Executing Phase 60
+Last activity: 2026-12-03 — Phase 60 execution started
 
 Progress: [██████████] 100% (0 of 13 phases)
 

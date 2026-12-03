@@ -188,6 +188,30 @@ jobs:
       - name: Check no stub panics in published crates (FIXES-01)
         run: ./scripts/check-no-stub-panics.sh
 
+      # Phase 59 GATE-08: scans every file `git ls-files` lists (`.planning/`
+      # included) for credential key shapes. The pre-commit gitleaks hook reads
+      # staged files only, so `pre-commit run --all-files` scans nothing and a
+      # committed key literal passed every gate until a person read it. CI runs
+      # each gate script itself and does not call `make check-gates`, so the
+      # gate needs its own step. The checkout above carries the git index.
+      - name: Check tracked tree for credential key shapes (GATE-08)
+        run: ./scripts/check-key-shapes.sh
+
+      # Phase 59 GATE-08: static probe over the startup path of every binary
+      # (src/main.rs, src/bin/*.rs, src/config/setup.rs). A log or print macro
+      # that renders a whole config with Debug is how v0.11.0 printed every API
+      # key at startup (DF-07). CI runs each gate script itself and does not
+      # call `make check-gates`, so the gate needs its own step.
+      - name: Check startup logging renders no configuration (GATE-08)
+        run: ./scripts/check-first-log-line.sh
+
+      # Phase 59 GATE-08 / DF-18: check-doc-models was a member of
+      # `make check-gates` but no CI step ran it, so a deprecated model id in
+      # docs, examples/ or the README could not fail a pull request. A gate
+      # that never runs on a PR cannot fail one.
+      - name: Check docs carry no deprecated model ids (DF-18)
+        run: ./scripts/check-doc-models.sh
+
       # Phase 52 D-06 / CIREL-03: scripts/check-migration-allowlist.sh is the
       # single implementation of the semver-allowlist set-equality gate (the
       # inline awk copy that used to live in the `semver` job was deleted). It
@@ -435,6 +459,39 @@ jobs:
       # prints one check line per package, fails any package that evaluated
       # zero checks, and annotates the run with every package's count.
       - name: Check semver against the published v0.11.0 baseline
+        run: ./scripts/check-semver.sh
+
+  # Version-free required-check name (Phase 59, GATE-07; D-17, D-18). Runs the
+  # same ./scripts/check-semver.sh at the same single baseline
+  # (SEMVER_BASELINE_VERSION in that script) as the `semver` job above, so
+  # there is no second baseline and no override path. It is added beside the
+  # old-named job, not instead of it, so both display names report on the PR
+  # that introduces it; the old-named job is removed by the follow-up PR after
+  # the maintainer swaps the ruleset required context to `Semver Checks`.
+  semver-checks:
+    name: Semver Checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: semver-checks
+
+      # Same tagged release as the `semver` job (T-22-SC).
+      - name: Install cargo-semver-checks
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-semver-checks@0.50.0
+
+      - name: Check semver against the published baseline (SEMVER_BASELINE_VERSION in scripts/check-semver.sh)
         run: ./scripts/check-semver.sh
 
   # Unit tests

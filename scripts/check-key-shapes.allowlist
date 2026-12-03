@@ -1,0 +1,27 @@
+# check-key-shapes.allowlist
+#
+# Exemptions for scripts/check-key-shapes.sh (GATE-08). One entry per line:
+#
+#   <path>|<literal>|<reason>
+#
+# <path> is relative to the repository root and <literal> is the exact matched
+# text. A key-shape hit is exempt only when that exact literal appears in that
+# exact path: one literal in one path, never a whole file, directory or
+# keyword, so a NEW real key added to a file that already has an exempt
+# literal still fails the gate. Every entry needs a reason that says why the
+# literal is not a live credential; an entry is never a way to avoid removing
+# a real key. An entry that exempts no hit fails the gate as STALE_ALLOW, so
+# delete an entry when its literal is gone. A malformed line is
+# ALLOW_MALFORMED and an empty reason is ALLOW_NO_REASON.
+#
+# This file is itself tracked and scanned: a literal is exempt on its own entry
+# line only in the literal field. The same text in a comment or a reason fails.
+# Blank lines and lines starting with '#' are ignored.
+crates/paladin-llm/src/redaction.rs|AKIAIOSFODNN7EXAMPLE|unit-test fixture: the AWS documentation's published placeholder access key id, fed to the redactor to prove it is scrubbed; not a credential
+crates/paladin-storage/src/minio.rs|AKIAIOSFODNN7EXAMPLE|unit-test fixture: the AWS documentation's published placeholder access key id used as a dummy MinioConfig access_key and asserted back; not a credential
+crates/paladin-llm/src/redaction.rs|sk-ant-api03-abcdefghij0123456789|unit-test input for redact_secret_patterns: a made-up Anthropic-shaped value in a JSON string, fed to the redactor to prove it is scrubbed; not a credential
+crates/paladin-llm/src/redaction.rs|eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dGhpc19pc19hX3NpZ25hdHVyZQ|unit-test input for redact_secret_patterns: a made-up JWT-shaped value fed to the redactor to prove it is scrubbed; not a credential
+src/application/cli/tests/command_tests.rs|sk-ant-test12345678901234567890|unit-test fixture: a placeholder Anthropic-shaped key asserted only to start with the sk-ant prefix; not a credential
+src/application/cli/tests/command_tests.rs|sk-test123456789012345678901234567890|unit-test fixture: a placeholder OpenAI-shaped key asserted only to start with sk-; not a credential
+src/application/cli/tests/mod.rs|sk-ant-valid-anthropic-key-for-testing-12345678|unit-test helper mock_valid_anthropic_key returns a placeholder Anthropic-shaped value for format validation tests; not a credential
+tests/cli/integration_tests.rs|sk-ant-mock-anthropic-key|integration-test fixture: a placeholder Anthropic-shaped value set into ANTHROPIC_API_KEY of a child process under test; not a credential

@@ -14,6 +14,7 @@ files:
   - .planning/quick/261117-t5c-we-need-to-create-a-new-ai-provider-adap/261117-t5c-PLAN.md
 owner: v0.12.0 milestone
 dispositioned_by: quick task 261117-t5c (owner decision 2026-11-17, env-only now, config block next milestone)
+resolves_phase: 65
 ---
 
 ## Problem

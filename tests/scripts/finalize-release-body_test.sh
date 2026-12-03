@@ -1286,6 +1286,111 @@ else
     FAILED=$((FAILED + 1))
 fi
 
+# --- Cases 30a-30e (GATE-05, T-59-12): a failed write or read inside the
+#     size-fit path fails the call. Every probe calls the function inside
+#     `if !` (the call context where errexit is off) through the
+#     FINALIZE_RELEASE_BODY_LIB_ONLY seam. Targets sit under a directory that
+#     does not exist, or are removed or replaced mid-run by a wrapper around
+#     release_body_fit (not chmod: the sandbox runs as uid 0, which ignores
+#     file modes). Each case pins the NAMED error, because the unchecked
+#     version can still exit non-zero further on by accident. ---------------
+
+# frb_probe SUBDIR SABOTAGE WORK -> builds an over-limit composed body, then
+# runs _frb_fit_composed_body_in WORK under `if !` in a subshell. SABOTAGE is
+# one of none, drop_fitted, drop_err or dir_output and is applied by a wrapper
+# around release_body_fit AFTER the real fit succeeds. Sets $PROBE_STATUS,
+# $PROBE_OUT (the output body path) and $PROBE_ERR (stderr text).
+frb_probe() {
+    local subdir="$1" sabotage="$2" work="$3"
+    local dir="${SCRATCH}/${subdir}"
+    mkdir -p "${dir}"
+    make_long_curated "${dir}/curated.md" 100
+    PROBE_OUT="${dir}/out.md"
+    (
+        # shellcheck source=scripts/finalize-release-body.sh
+        FINALIZE_RELEASE_BODY_LIB_ONLY=1 source "${GUARD}"
+        export PALADIN_RELEASE_BODY_LIMIT=4000
+        _frb_load_fit_lib || exit 3
+        eval "$(declare -f release_body_fit | sed '1s/^release_body_fit /_probe_orig_release_body_fit /')"
+        release_body_fit() {
+            _probe_orig_release_body_fit "$@" || return $?
+            case "${sabotage}" in
+                drop_fitted) rm -f -- "$2" ;;
+                drop_err) rm -f -- "$(dirname -- "$2")/fit.err" ;;
+                dir_output) rm -f -- "${PROBE_OUT}" && mkdir -- "${PROBE_OUT}" ;;
+                *) : ;;
+            esac
+        }
+        curated="$(cat "${dir}/curated.md")"$'\n'
+        assets=$'paladin-linux-amd64.tar.gz\npaladin-linux-arm64.tar.gz'
+        compose_release_body "${curated}" abc123 "ghcr.io/df3ndr/paladin-dev-env:9.9.9" 450 \
+            "${assets}" "" "paladin-v9.9.9.cdx.json" "${PROBE_OUT}" || exit 4
+        if ! _frb_fit_composed_body_in "${work}" "${PROBE_OUT}" "${curated}" v9.9.9 test/repo \
+            abc123 "ghcr.io/df3ndr/paladin-dev-env:9.9.9" 450 "${assets}" "" "paladin-v9.9.9.cdx.json"; then
+            exit 1
+        fi
+        exit 0
+    ) 2>"${dir}/probe.err"
+    PROBE_STATUS=$?
+    PROBE_ERR="$(cat "${dir}/probe.err")"
+}
+
+# assert_probe_fails DESC NEEDLE -> the last probe failed non-zero and its
+# stderr names NEEDLE.
+assert_probe_fails() {
+    local desc="$1" needle="$2"
+    ASSERTIONS=$((ASSERTIONS + 1))
+    if [ "${PROBE_STATUS}" -ne 0 ] && grep -qF -- "${needle}" <<<"${PROBE_ERR}"; then
+        echo "PASS: ${desc}"
+    else
+        echo "FAIL: ${desc} -- expected non-zero exit and '${needle}' (exit ${PROBE_STATUS})"
+        echo "${PROBE_ERR}" | sed 's/^/  | /'
+        FAILED=$((FAILED + 1))
+    fi
+}
+
+# Case 30a: the curated scratch file cannot be written.
+frb_probe case30a none "${SCRATCH}/case30a/no-such-work-dir"
+assert_probe_fails "case30a: an unwritable curated scratch file fails with a named error" \
+    "ERROR: _frb_fit_composed_body_in: cannot write ${SCRATCH}/case30a/no-such-work-dir/curated.md"
+
+# Case 30b: the recomposed body cannot be written (the output path became a
+# directory after the first compose).
+mkdir -p "${SCRATCH}/case30b/work"
+frb_probe case30b dir_output "${SCRATCH}/case30b/work"
+assert_probe_fails "case30b: an unwritable recomposed body fails with a named error" \
+    "ERROR: compose_release_body: cannot write ${PROBE_OUT}"
+
+# Case 30c: compose_release_body itself returns non-zero and names the path.
+mkdir -p "${SCRATCH}/case30c"
+(
+    # shellcheck source=scripts/finalize-release-body.sh
+    FINALIZE_RELEASE_BODY_LIB_ONLY=1 source "${GUARD}"
+    if ! compose_release_body "${CURATED1}" abc123 "ghcr.io/df3ndr/paladin-dev-env:1.2.3" 450 "" "" "" \
+        "${SCRATCH}/case30c/no-such-dir/body.md"; then
+        exit 1
+    fi
+    exit 0
+) 2>"${SCRATCH}/case30c/probe.err"
+PROBE_STATUS=$?
+PROBE_ERR="$(cat "${SCRATCH}/case30c/probe.err")"
+assert_probe_fails "case30c: compose_release_body to an unwritable path fails with a named error" \
+    "ERROR: compose_release_body: cannot write ${SCRATCH}/case30c/no-such-dir/body.md"
+
+# Case 30d: the fitted file vanishes before it is read back. Unchecked, the
+# read is swallowed by the command substitution and an empty curated section
+# is published with exit 0.
+mkdir -p "${SCRATCH}/case30d/work"
+frb_probe case30d drop_fitted "${SCRATCH}/case30d/work"
+assert_probe_fails "case30d: an unreadable fitted file fails with a named error" \
+    "ERROR: _frb_fit_composed_body_in: cannot read ${SCRATCH}/case30d/work/curated-fitted.md"
+
+# Case 30e: the captured fit stderr vanishes before it is relayed.
+mkdir -p "${SCRATCH}/case30e/work"
+frb_probe case30e drop_err "${SCRATCH}/case30e/work"
+assert_probe_fails "case30e: an unreadable captured fit log fails with a named error" \
+    "ERROR: _frb_fit_composed_body_in: cannot read ${SCRATCH}/case30e/work/fit.err"
+
 # --- The real tree must never be mutated by this test: scripts/ and
 #     .github/workflows/ (this guard only invokes the stubbed GH_BIN, never
 #     the real `gh`, and never writes into the repo tree). -------------------

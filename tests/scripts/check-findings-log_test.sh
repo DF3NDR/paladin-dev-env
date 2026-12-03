@@ -220,7 +220,7 @@ for form in "${NO_POINTER_FORMS[@]}"; do
         ":$(last_line): DF-01: NO_POINTER"
 done
 
-BAD_OUT_FORMS=('out' 'out ()' 'out (  )' 'out — no parens' 'out (unterminated')
+BAD_OUT_FORMS=('out' 'out — no parens' 'out (unterminated' 'out (x) trailing' 'out (a (b) trailing')
 n=0
 for form in "${BAD_OUT_FORMS[@]}"; do
     n=$((n + 1))
@@ -229,6 +229,65 @@ for form in "${BAD_OUT_FORMS[@]}"; do
     assert_fire "${FX}" "disposition '${form}' fires BAD_OUT" \
         ":$(last_line): DF-01: BAD_OUT"
 done
+
+# GATE-03 (Phase 59): a final disposition that is syntactically valid but vacuous is a
+# named failure -- an empty out reason, a stop-list pointer, a duplicate cycle or chain.
+VACUOUS_OUT_FORMS=('out ()' 'out (  )' 'out ( )' '**out** ()' 'out (``)')
+n=0
+for form in "${VACUOUS_OUT_FORMS[@]}"; do
+    n=$((n + 1))
+    fresh "vacuous-out-${n}"
+    replace_in "${DISPOSED}" "- **Disposition:** ${form}"
+    assert_fire "${FX}" "disposition '${form}' (empty reason) fires VACUOUS_OUT" \
+        ":$(last_line): DF-01: VACUOUS_OUT"
+done
+
+VACUOUS_POINTER_FORMS=('in v0.11.1 — TBD' 'in v0.11.1 — n/a' 'in v0.11.1 — todo' 'in v0.11.1: None'
+    'in v0.11.1 — **TBC**' 'in v0.11.1 — N/A.')
+n=0
+for form in "${VACUOUS_POINTER_FORMS[@]}"; do
+    n=$((n + 1))
+    fresh "vacuous-pointer-${n}"
+    replace_in "${DISPOSED}" "- **Disposition:** ${form}"
+    assert_fire "${FX}" "disposition '${form}' (stop-list pointer) fires VACUOUS_POINTER" \
+        ":$(last_line): DF-01: VACUOUS_POINTER"
+done
+
+fresh dup-cycle
+plant_entry DF-03 'duplicate of DF-04'
+plant_entry DF-04 'duplicate of DF-03'
+assert_fire "${FX}" "DF-03 and DF-04 each duplicate the other: DUPLICATE_CYCLE on both" \
+    "DF-03: DUPLICATE_CYCLE" "DF-04: DUPLICATE_CYCLE"
+
+fresh dup-chain-open
+plant_entry DF-05 'duplicate of DF-06'
+plant_entry DF-06 'open'
+assert_fire "${FX}" "a duplicate whose target is still open fires DUPLICATE_CHAIN" \
+    "DF-05: DUPLICATE_CHAIN" "DF-06: OPEN"
+
+fresh dup-chain-dup
+plant_entry DF-02 'duplicate of DF-01'
+plant_entry DF-03 'duplicate of DF-02'
+assert_fire "${FX}" "a duplicate whose target is itself a duplicate fires DUPLICATE_CHAIN" \
+    "DF-03: DUPLICATE_CHAIN"
+assert_output_lacks "the first link of a chain (target is disposed) stays green" "DF-02: "
+
+fresh vacuous-determinism
+plant_entry DF-02 'out ()'
+plant_entry DF-03 'in v0.11.1 — TBD'
+plant_entry DF-04 'duplicate of DF-05'
+plant_entry DF-05 'duplicate of DF-04'
+assert_fire "${FX}" "vacuous dispositions are all listed" \
+    "DF-02: VACUOUS_OUT" "DF-03: VACUOUS_POINTER" "DF-04: DUPLICATE_CYCLE" "DF-05: DUPLICATE_CYCLE"
+VAC_FIRST="${LAST_OUTPUT}"
+run_guard "${FX}"
+ASSERTIONS=$((ASSERTIONS + 1))
+if [ "${LAST_OUTPUT}" = "${VAC_FIRST}" ]; then
+    echo "PASS (determinism): two runs on a vacuous-disposition log print byte-identical output"
+else
+    echo "FAIL: two runs on the vacuous-disposition log printed different output"
+    FAILED=$((FAILED + 1))
+fi
 
 fresh dup-target-absent
 plant_entry DF-02 'duplicate of DF-09'
@@ -264,6 +323,39 @@ plant_entry DF-01 'in v0.11.1 — b'
 assert_fire "${FX}" "a repeated id that is also lower than the previous heading is DUPLICATE_ID" \
     ":${HEADING_LINE}: DF-01: DUPLICATE_ID"
 assert_output_lacks "DUPLICATE_ID takes precedence over NOT_INCREASING" "NOT_INCREASING"
+
+# GATE-03 (Phase 59): a heading that starts '### DF-' but fails the strict form
+# '### DF-<n> — <title>' is a named BAD_HEADING finding, never a dropped entry.
+fresh bad-heading-suffix
+plant ""
+plant "### DF-02a title"
+BAD_HEADING_LINE="$(last_line)"
+plant "- **Disposition:** open"
+assert_fire "${FX}" "'### DF-02a title' (id touches a letter) fires BAD_HEADING, not a dropped entry" \
+    ":${BAD_HEADING_LINE}: DF-02a: BAD_HEADING"
+
+fresh bad-heading-underscore
+plant ""
+plant "### DF-7_x title"
+BAD_HEADING_LINE="$(last_line)"
+plant "- **Disposition:** in v0.11.1 — fine"
+assert_fire "${FX}" "'### DF-7_x title' fires BAD_HEADING" \
+    ":${BAD_HEADING_LINE}: DF-7_x: BAD_HEADING"
+
+fresh bad-heading-no-bleed
+plant_entry DF-02 'in v0.11.1 — a'
+plant ""
+plant "### DF-03a oops"
+plant "- **Disposition:** open"
+assert_fire "${FX}" "bullets under a malformed heading are not attributed to the entry above" \
+    "BAD_HEADING"
+assert_output_lacks "the entry above a malformed heading keeps its own disposition" "DF-02: OPEN"
+
+fresh adjacency-dup
+plant_entry DF-03 'in v0.11.1 — a'
+plant_entry DF-03 'in v0.11.1 — b'
+assert_fire "${FX}" "two headings with the same DF number collide as DUPLICATE_ID (adjacency)" \
+    ":${HEADING_LINE}: DF-03: DUPLICATE_ID"
 
 # --- Named failures: the checker never passes vacuously ----------------------
 
@@ -350,6 +442,16 @@ fresh out-nested
 replace_in "${DISPOSED}" '- **Disposition:** out (fixed by Phase 54 — FIRST-02 (proof: make check-version-strings))'
 assert_silent "${FX}" "'out (…)' with nested parentheses passes (greedy to the last paren)" \
     "parsed 1 entry"
+
+fresh out-nested-balanced
+replace_in "${DISPOSED}" '- **Disposition:** out (re-homed to (Phase 60) per R-12)'
+assert_silent "${FX}" "a balanced nested reason 'out (re-homed to (Phase 60) per R-12)' passes" \
+    "parsed 1 entry"
+
+fresh dup-chain-fine
+plant_entry DF-02 'duplicate of DF-01'
+assert_silent "${FX}" "a duplicate whose target carries a final in/out disposition passes" \
+    "parsed 2 entries"
 
 fresh out-simple
 replace_in "${DISPOSED}" '- **Disposition:** **out** (not reproducible on HEAD)'

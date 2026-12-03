@@ -115,7 +115,7 @@ deny = [
 [advisories]
 ignore = [
     # --- Vulnerability advisories (mirrored from .cargo/audit.toml; see SECURITY-EXCEPTIONS.md) ---
-    "RUSTSEC-2023-0071", # rsa (timing side-channel) — transitive dev/test dep of sqlx-mysql
+    "RUSTSEC-2023-0071", # rsa (timing side-channel) — transitive via sqlx-mysql under the optional mysql feature; fixed by rsa >= 0.10.0, reached by sqlx 0.9 in Phase 63
     "RUSTSEC-2025-0111", # tokio-tar (path-traversal) — transitive dev/test dep of testcontainers
     "RUSTSEC-2026-0187", # lopdf (stack-overflow) — transitive via pdf-extract (paladin-content)
     "RUSTSEC-2026-0194", # quick-xml (quadratic attr parsing DoS) — transitive via rust-s3/aws-creds (optional s3)
@@ -126,7 +126,7 @@ ignore = [
     "RUSTSEC-2026-0429", # zip (extract aborts on a symlink entry with a large declared size, DoS) — build-dependency of utoipa-swagger-ui (paladin-web), build time only
     "RUSTSEC-2026-0457", # rmcp (OAuth client SSRF filter) — rmcp's `auth` feature is off, OAuth client not compiled; fixed by rmcp >= 3.7.0 in v0.12.0
     "RUSTSEC-2026-0462", # rmcp (unbounded Streamable HTTP response buffering, DoS) — LIVE exposure, partial control only; fixed by rmcp >= 3.9.0 in v0.12.0
-    "RUSTSEC-2026-0459", # libsqlite3-sys (bundled SQLite < 3.54.0, crafted db/-wal pair, local) — transitive via sqlx 0.8; fixed by sqlx 0.9.x in v0.12.0
+    "RUSTSEC-2026-0459", # libsqlite3-sys (bundled SQLite < 3.54.0, crafted db/-wal pair, local) — transitive via sqlx 0.8; fixed by sqlx 0.9.x in Phase 63
     "RUSTSEC-2026-0545", # zip (AES authentication code not checked) — build-dependency of utoipa-swagger-ui, `aes-crypto` off, build time only
     "RUSTSEC-2026-0548", # zip (ZipStreamReader local-header names) — build-dependency of utoipa-swagger-ui, ZipStreamReader unused, build time only
 
@@ -135,11 +135,11 @@ ignore = [
     "RUSTSEC-2025-0057", # fxhash (unmaintained) — transitive via selectors/scraper (optional web-scraping)
     "RUSTSEC-2025-0119", # number_prefix (unmaintained) — transitive via indicatif (CLI progress-bar formatting)
     "RUSTSEC-2025-0134", # rustls-pemfile (unmaintained) — transitive via tonic/testcontainers (dev/test PEM parsing)
-    "RUSTSEC-2024-0436", # paste (unmaintained) — transitive via utoipa (paladin-web OpenAPI generation)
-    "RUSTSEC-2026-0249", # smartstring (unmaintained) — transitive via rxml/minidom under rust-s3's optional s3 feature
+    "RUSTSEC-2024-0436", # paste (unmaintained) — transitive via utoipa-axum 0.2 (paladin-web OpenAPI generation); utoipa-axum 0.3 uses pastey, Phase 64
+    "RUSTSEC-2026-0249", # smartstring (unmaintained) — transitive via rxml/minidom under rust-s3's optional s3 feature; rust-s3 >= 0.38 drops it
     "RUSTSEC-2024-0449", # unsafe-libyaml (unmaintained) — transitive via serde_yaml 0.9 (paladin-eval, optional cli feature); migrate to serde-saphyr later
-    "RUSTSEC-2026-0543", # chrono (unmaintained) — workspace date-time type, no patched version; jiff/time decision owned by v0.12.0
-    "RUSTSEC-2026-0555", # chrono-tz (unmaintained) — time zones in paladin-storage, no patched version; follows the chrono decision
+    "RUSTSEC-2026-0543", # chrono (unmaintained) — workspace date-time type, no patched version; stays on 0.4.x under a governed exception (ADR-0065)
+    "RUSTSEC-2026-0555", # chrono-tz (unmaintained) — time zones in paladin-storage, no patched version; Phase 64 replacement spike (ADR-0065)
 ]
 
 # ---------------------------------------------------------------------------

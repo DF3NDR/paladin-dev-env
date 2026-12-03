@@ -210,7 +210,7 @@ check-codeql-dismissals: ## Verify CODEQL-DISMISSALS.md is schema-complete, non-
 	@./scripts/check-codeql-dismissals.sh
 
 .PHONY: check-migration-allowlist
-check-migration-allowlist: ## Verify the MIGRATION.md §11.2 register is set-equal to .cargo/semver-checks-allowlist.toml (row-level, PRIM-05; crate-wide allows mirrored)
+check-migration-allowlist: ## Verify the MIGRATION.md §12.2 register is set-equal to .cargo/semver-checks-allowlist.toml (row-level, PRIM-05; crate-wide allows mirrored)
 	@./scripts/check-migration-allowlist.sh
 
 .PHONY: check-publish-order
@@ -228,6 +228,14 @@ check-version-strings: ## Verify every copyable version string (README, docs/src
 .PHONY: check-doc-models
 check-doc-models: ## Verify docs/src, examples/ and README.md carry no deprecated model id in a copyable form (DF-18)
 	@./scripts/check-doc-models.sh
+
+.PHONY: check-key-shapes
+check-key-shapes: ## Fail when a credential-shaped literal is committed anywhere in the tracked tree, .planning/ included (GATE-08)
+	@./scripts/check-key-shapes.sh
+
+.PHONY: check-first-log-line
+check-first-log-line: ## Fail when startup code renders a whole config with Debug in a log or print macro (GATE-08)
+	@./scripts/check-first-log-line.sh
 
 .PHONY: check-no-stub-panics
 check-no-stub-panics: ## Fail on a todo!/unimplemented! reachable outside #[cfg(test)] in a published crate (FIXES-01)
@@ -282,7 +290,7 @@ check-semver: ## Run cargo-semver-checks for every publishable crate against the
 	@./scripts/check-semver.sh
 
 .PHONY: check-gates
-check-gates: check-changelogs check-crate-names check-advisory-register check-workflow-suppressions check-workflow-triggers check-codeql-dismissals check-migration-allowlist check-publish-order check-dependency-allowlist check-version-strings check-no-stub-panics check-doc-models ## Run all offline release-gate guards
+check-gates: check-changelogs check-crate-names check-advisory-register check-workflow-suppressions check-workflow-triggers check-codeql-dismissals check-migration-allowlist check-publish-order check-dependency-allowlist check-version-strings check-no-stub-panics check-doc-models check-key-shapes check-first-log-line ## Run all offline release-gate guards
 
 .PHONY: test-shell-guards
 # Loops over every tests/scripts/*_test.sh rather than a hardcoded list, so

@@ -10,12 +10,14 @@
 
 [advisories]
 # RUSTSEC-2023-0071: RSA timing side-channel via rsa 0.9.x
-#   rsa is a transitive dep of sqlx-mysql (dev/test dependency).
-#   No fixed version is available upstream; revisit when sqlx upgrades rsa.
+#   rsa is a transitive dep of sqlx-mysql, compiled only under the optional `mysql` feature of
+#   paladin-storage. rsa 0.10.0 is the patched release; sqlx-mysql 0.9.x reaches it (measured
+#   2026-12-02), so the fix is the sqlx 0.9 migration in Phase 63.
 #
 # RUSTSEC-2025-0111: tokio-tar path-traversal via tokio-tar 0.3.x
 #   tokio-tar is a transitive dep of testcontainers (dev/test dependency only).
-#   No fixed version is available upstream; revisit when testcontainers upgrades.
+#   No patched tokio-tar exists, but testcontainers 0.25.1 and later no longer depend on it
+#   (measured 2026-12-02); the lift is a testcontainers manifest bump, not a lockfile bump.
 #
 # --- New 2026 advisories in transitive deps of optional features (no upstream fix) ---
 # These are DoS-class advisories in third-party crates pulled only by optional features
@@ -27,13 +29,14 @@
 #   lopdf is transitive via `pdf-extract`, an unconditional dependency of `paladin-content`;
 #   reachability is gated one level up, by whether the facade's optional `paladin-content`
 #   dependency is enabled (see ADR-0032). The fix requires `pdf-extract` >= 0.12 (a breaking
-#   jump that also pulls a fresh `ttf-parser` advisory); deferred. Revisit when `pdf-extract`
-#   ships lopdf >= 0.42 without new advisories.
+#   jump that also pulls a fresh unmaintained-class `ttf-parser` notice, measured by trial resolve
+#   2026-12-02); deferred. Revisit when the `ttf-parser` notice is governed or no longer applies.
 #
 # RUSTSEC-2026-0194 / -0195: quick-xml quadratic attribute parsing / unbounded namespace
 #   allocation (DoS). The remaining < 0.41 instance is transitive via `rust-s3`/`aws-creds`
-#   (optional `s3`); no `rust-s3` release uses quick-xml >= 0.41 yet. The `rss`/`atom_syndication`
-#   path was upgraded to quick-xml 0.41. Revisit when `rust-s3` bumps quick-xml.
+#   (optional `s3`); `rust-s3` 0.38.0 and later use quick-xml 0.41 (measured 2026-12-02), so the
+#   lift is a `rust-s3` manifest requirement bump in `paladin-storage`, not a lockfile bump. The
+#   `rss`/`atom_syndication` path was upgraded to quick-xml 0.41.
 #
 # RUSTSEC-2026-0367 / -0368 / -0369 / -0429: zip 3.0.0 extraction advisories (SUID/SGID bits,
 #   symlink targets outside the destination, permissions applied through symlinks, abort on a
@@ -55,7 +58,7 @@
 #
 # RUSTSEC-2026-0459: libsqlite3-sys 0.30.1 bundles SQLite < 3.54.0 (uninitialized memory via a
 #   crafted database/-wal pair, local vector). sqlx-sqlite 0.8.x caps libsqlite3-sys at ^0.30.1;
-#   fixed by sqlx 0.9.x with libsqlite3-sys >= 0.39.0.
+#   fixed by sqlx 0.9.x with libsqlite3-sys >= 0.39.0 (Phase 63).
 #
 # RUSTSEC-2026-0545 / -0548: zip 3.0.0 (AES authentication code not checked; ZipStreamReader
 #   local-header names). Same build-dependency of utoipa-swagger-ui as the four zip rows above:

@@ -1,0 +1,1 @@
+No external API integration: Phase 59 edits repository guard scripts, their harnesses, ADRs, the advisory register and CI wiring; "Google API key" names a credential shape the key-shape scanner detects, and the GitHub REST calls are read-only `gh api` read-backs of the branch ruleset and check runs by the bridge plan, not a product integration.

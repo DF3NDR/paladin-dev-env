@@ -10,6 +10,7 @@ files:
 owner: v0.12.0 Phase 1
 recheck_by: 2026-11-09
 dispositioned_by: Phase 58 close-out (PR #65 CI, 2026-11-06)
+resolves_phase: 61
 ---
 
 ## Problem

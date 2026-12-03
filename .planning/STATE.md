@@ -1,19 +1,19 @@
 ---
 gsd_state_version: 1.0
-milestone: v0.11.1
-milestone_name: Dogfood Cleanup (Phases 52-58) — shipped v0.11.1 2026-11-06, closed 2026-11-07
-status: Awaiting next milestone
-stopped_at: Milestone v0.11.1 closed and archived 2026-11-07; next /gsd-new-milestone (new phases start at Phase 59)
-last_updated: "2026-11-07T14:37:15.353Z"
-last_activity: 2026-11-17
-last_activity_desc: Completed quick task 261117-t5c: z.ai provider adapter
+milestone: v0.12.0
+milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-71) — in progress
+current_phase: 59
+current_phase_name: owner-decisions-gate-repair
+status: executing
+stopped_at: Completed 59-10-PLAN.md
+last_updated: "2026-12-02T20:53:19.663Z"
+last_activity: 2026-12-02
+last_activity_desc: Phase 59 execution started
 progress:
-  total_phases: 7
-  completed_phases: 7
-  total_plans: 84
-  completed_plans: 84
-current_phase: 58
-current_phase_name: Crate Release
+  total_phases: 1
+  completed_phases: 0
+  total_plans: 12
+  completed_plans: 10
 ---
 
 # Project State
@@ -25,8 +25,10 @@ See: .planning/PROJECT.md (updated 2026-11-07 after the v0.11.1 milestone close)
 **Core value:** A Rust developer can compose and run multi-agent workflows against any supported
 LLM provider through stable port abstractions — without their own domain code depending on a
 provider, transport, or storage implementation.
-**Current focus:** Planning the next milestone — `/gsd-new-milestone` (questioning → research →
-requirements → roadmap). New phases start at **Phase 59**. No active phase, no `REQUIREMENTS.md`.
+**Current focus:** Phase 59 — owner-decisions-gate-repair
+created from the 47 pending todos, PR #68 and `.planning/research/SUMMARY.md`: 13 phases (59-71),
+92/92 requirements mapped. Next: Phase 59 (Owner Decisions & Gate Repair). Owner decisions at
+scoping: MSRV 1.94, base-layer Option C, PR #68 Linux-only with the researched gaps closed.
 
 **Previous milestone:** v0.11.1 "Dogfood Cleanup" closed 2026-11-07 (tag 2026-11-06) — 7 phases
 (52-58, integer phases only; no insertion, no extension), 84 plans, 172 tasks, 52/53 requirements
@@ -51,12 +53,12 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 ## Current Position
 
-Phase: Milestone v0.11.1 complete
-Plan: —
-Status: Awaiting next milestone
-Last activity: 2026-11-17 - Completed quick task 261117-t5c: z.ai provider adapter
+Phase: 59 (owner-decisions-gate-repair) — EXECUTING
+Plan: 11 of 12
+Status: Ready to execute
+Last activity: 2026-12-02 — Phase 59 execution started
 
-Progress: [████████████████████] 7/7 phases (v0.11.1) — plans [████████████████████] 84/84 ([██████████] 100%)
+Progress: [████████░░] 83% (0 of 13 phases)
 
 ## Performance Metrics
 
@@ -446,6 +448,16 @@ Progress: [████████████████████] 7/7 pha
 | Phase 58 P12 | about 5h20m incl. checkpoint pauses | 3 tasks | 0 files committed (plan forbids commits) |
 | Phase 58 P13 | 10min | 3 tasks | 3 files |
 | Phase 58 P14 | 20min | 3 tasks | 8 files |
+| Phase 59 P01 | ~20min | 3 tasks | 4 files |
+| Phase 59 P02 | ~25min | 3 tasks | 3 files |
+| Phase 59 P03 | 30min | 3 tasks | 6 files |
+| Phase 59 P04 | 25min | 2 tasks | 2 files |
+| Phase 59 P05 | 20min | 2 tasks | 5 files |
+| Phase 59 P06 | 35min | 2 tasks | 2 files |
+| Phase 59 P07 | 15min | 2 tasks | 3 files |
+| Phase 59 P08 | 35min | 2 tasks | 4 files |
+| Phase 59 P09 | 25min | 2 tasks | 6 files |
+| Phase 59 P10 | 35min | 2 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -467,41 +479,63 @@ kept here:
   `treasury_spend_prints_one_row_per_currency` failure, never in `release.yml`); post-tag commits
   reach `main` only through a documentation-only `chore/NN-close` branch and PR; registry proof is
   a sparse-index read plus a keyless scratch-crate smoke, never the workflow log.
+
 - **Patch-or-minor is decided when the first break is known, with cargo-semver-checks at
   `--release-type patch` against the published baseline as the arbiter** (Phase 53
   `53-VERSION-DECISION.md`, Phase 58 D-11). The semver baseline is `0.11.0` until the re-pin todo
   lands (`2026-11-05-repin-semver-baseline-to-0-11-1.md`); every gate added since Phase 52 fails on
   an empty scan and is proven red on a planted defect before it is trusted.
+
 - **FIXES-04 (`RunStatusValue::Cancelled`) is a minor-version change by decision** (Phase 55 D-05,
   register R-13): adding the variant or marking either `paladin-eval` enum `#[non_exhaustive]` is
   major at patch; the next minor's first phase owns it (`UPDATE_EVAL_SCHEMA=1`).
+
 - **A thread belongs to the tenant of its earliest attributed run** (`owner_run_for_thread`, Phase
   57 D-02 amending ADR-0063's latest-run rule); hidden equals missing on every tenant route; a job
   belongs to its enqueuing `(agent id, tenant)`; a newer-schema owner row is skipped in lists and a
   `404` on single reads.
+
 - **Carried findings get one of three verdicts and nothing else** — fixed (commit and test named),
   waived (owner, revisit, basis) or re-homed (owner, `recheck_by`, a pending todo) — under a
   verifier that derives its expected ids from the source documents (`58-check-register.sh`,
   `scripts/check-review-dispositions.sh`, `scripts/check-findings-log.sh`). The 41 Phase 58
   re-homes all carry `recheck_by: 2026-11-09`; 33 are addressed to `v0.12.0 Phase 1`.
+
 - **Maintainer statements that are not re-provable from the repository are recorded as such:** the
   `sk-proj-…` key rotated 2026-11-05 (R-84 fixed), no history purge (R-85 waived, `PURGE=none`),
   the eight F-58-08 CodeQL alerts dismissed on the platform (`CODEQL=dismiss-now`), Phases 54 and
   56 Nyquist-validated by a planning-only audit (`AUDIT=validate-first`).
+
 - **Secrets never serialise and never print:** nine config types carry `skip_serializing` with no
   serde default on their credential fields (M-B-48…M-B-52); `Settings`, `ApiKeyConfig`,
   `QueueConfig`, `FileStorageConfig`, `EmailAdapterConfig`, `RedisQueueConfig` and `MinioConfig`
   print `<redacted>` in `Debug`; the startup line is `settings_summary` (counts only). A
   serialise-then-deserialise round trip of `MinioConfig` / `EmailAdapterConfig` no longer works by
   design (58-REVIEW WR-02, stated in M-B-50/51).
+
 - **Boot refusals are fail-closed and name the key, never the value:** any `${` in an
   `http.auth.api_keys[].key`, an invalid `Settings` after the `APP_*` overlay, a configured
   Treasurer without the engine-factory worker path, reserved tenant/key literals. An empty
   operator-webhook secret is treated as absent with one warning (PD-05-3; the env-wipes-YAML case
   is a maintainer-owned todo).
+
 - **Still accepted, not met:** OBS-05 tracing overhead (rows 35/61, two closes); DNS-rebinding
   pinning (FUT-13); the fence-marker TTL cap's 28-minute residual (EA-57-20); the bare-host
   coverage path (DOGF-05 accepted on the devcontainer figure).
+
+- [Phase 59]: 59-01: MSRV 1.94 (ADR-0064), chrono 0.4.x governed exception + one-plan chrono-tz spike (ADR-0065), rmcp caret "3.12" (ADR-0066)
+- [Phase 59]: 59-02: register rows dated by retiring phase (rmcp 2027-01-15, rsa/libsqlite3-sys 2027-02-15, zip/paste/chrono-tz 2027-03-01, chrono 2027-06-30); long-lived families staggered 2027-06-15..07-30; no retirement
+- [Phase 59]: 59-03: OPEN_REGISTER is a named constant (12), heading checks fence-aware, workspace lints table is a named failure WORKSPACE_LINT_OVERRIDE
+- [Phase 59]: 59-04: strict findings-log heading form; vacuous dispositions (empty out, stop-list pointer, duplicate cycle/chain) are named failures
+- [Phase 59]: 59-05: fitted-file read uses cat && printf x so a failed read is not masked by the trailing printf; compose_release_body names its own write failure
+- [Phase 59]: 59-06: MSRV literals are equality classes for claims (phrases, manifests, ci.yml msrv job) and a major.minor floor class for build toolchains (Dockerfiles, rust-toolchain.toml)
+- [Phase 59]: 59-07: semver baseline has one source (SEMVER_BASELINE_VERSION in check-semver.sh, read by its test via CHECK_SEMVER_LIB_ONLY); version-free `Semver Checks` job added beside the old-named job, ruleset JSON untouched until the maintainer swap (59-11)
+- [Phase 59]: 59-08: register rows carry patched and unaffected arrays copied from RustSec [versions]; the guard fails only when every locked version of the crate is inside them (CLAUSE4), so a two-version crate with one vulnerable instance stays green
+- [Phase 59]: 59-08: review_date is red only when earlier than today (UTC), the date itself is green, a date within 30 days warns without changing the exit status (CLAUSE5)
+- [Phase 59]: 59-09: a tracked allowlist is exempt from the key-shape scan only on the literal field of a valid entry line, so the same text in a comment or reason still fails; exemption is per literal and per path, never per file
+- [Phase 59]: 59-09: key shapes are token-bounded (AWS, fixed-length GitHub, Google, z.ai on both sides, open-ended shapes on the left), so the six 21-character AKIA-prefixed strings RESEARCH counted are not hits; 9 real hits across 6 files are fixtures, allowlisted by 8 reasoned entries
+- [Phase 59]: 59-10: rule 2 (credential-named field in a derived-Debug config type) is kept; the four real-tree false positives share three field names (api_keys, bearer_token, auth_token_env), recorded as named exclusions alongside max_tokens and the _prefix/_budget/_counter/_tokens suffixes
+- [Phase 59]: 59-10: the first-log-line probe is a static lexer-based scan (comments and literal contents blanked, delimiters balanced across lines) with no allowlist for rule 1; the tracing ?config sigil counts as Debug rendering; the boot-the-binary probe is deferred
 
 ### Pending Todos
 
@@ -528,18 +562,22 @@ Treasurer price losing digits, the DeepSeek reasoning-budget hint). By owner: 33
   "superseded by §13" note); three OSV-Scanner alerts (23-25) with no governing exception; the
   bare-host coverage walk; the empty `APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET` wiping a YAML secret
   (57 WR-01); the worker `nack`-and-redeliver outcome loss (57 CR-01, a correctness defect).
+
 - **Correctness items addressed to `v0.12.0 Phase 1`:** `AdmissionSettlement::drop` can refund an
   admission for a run that then commits (57 IN-03); two `cancel_tests` race the run's completion
   (filed 2026-11-06 after a post-close CI flake on `chore/58-close`); the `treasury_spend` test-level
   flake (F-58-03, named-rerun rule in force); `s3_error_code` embeds server text unsanitised (57
   IN-04); the News API key travelling in the URL (D-52-03-01); a `${...}` placeholder in the
   Treasurer webhook secret not refused (54 WR-04).
+
 - **Post-release advisory from `58-REVIEW.md` (0 critical, 5 warnings):** §11.8's "without changing
   source" holds at compile time while a `MinioConfig` / `EmailAdapterConfig` round trip no longer
   works (WR-02, stated in M-B-50/51); `OtelConfig.headers` still serialises (WR-01).
+
 - **Environment:** the sandbox cannot run `cargo test --workspace` or the MSRV leg (CI-attributed
   by D-00e, three milestones running) and has no Docker socket; `58-VALIDATION.md` reads `draft`
   (release phase, no requirement-bearing tasks beyond SHIP-08…10).
+
 - **Branch state at close:** `main` is `6082a787e` (PR #65 merge); the archive lands on
   `claude/laughing-dirac-e0h2ax`, restarted from `main`, and reaches `main` through a
   documentation-only PR like PR #60 and PR #65.
@@ -805,6 +843,7 @@ close notes this section carried for Phases 38-51 are archived with their phases
 - Milestone v0.11.0 closed 2026-10-27: Phases 38-51 archived to `milestones/v0.11.0-*`; ROADMAP.md collapsed; next phases start at 52
 - Milestone v0.11.1 "Dogfood Cleanup" roadmap created 2026-10-27: Phases 52-58 — CI & Release Pipeline Repair (52), Tenant Isolation Closure (53), First-Run Usability (54), Correctness Fixes / Test Hygiene / Lint Bar (55), Dogfood Findings (56, scope filled from the findings log), Register Hygiene Close-Out (57), Crate Release (58); 53 requirements mapped (CIREL-08 placed in 55 beside TESTS-03/04); integer phases only, no insertions yet
 - Milestone v0.11.1 closed 2026-11-07 (tag `v0.11.1` 2026-11-06): Phases 52-58 archived to `milestones/v0.11.1-*` and `v0.11.1-phases/`; ROADMAP.md collapsed to a `<details>` block; the roadmap held its shape (no insertion, no extension); next phases start at 59
+- Milestone v0.12.0 "Hardening, Provider Completion and Local Embeddings" roadmap created 2026-12-02: Phases 59-71 — Owner Decisions & Gate Repair (59), rmcp 3 Migration (60), Durable-Runtime Correctness (61), Base-Layer Retirement (62), sqlx 0.9 & MSRV 1.94 (63), utoipa Trio & Advisory Register Close-Out (64), z.ai Full Provider (65), OpenAI Responses Wire (66), Model Registry / Pricing / Reasoning Budget (67), Local Embeddings (68), Credential & Config Hygiene (69), CI Evidence & Documentation Currency (70), Crate Release (71); 92 requirements mapped (SEC-18 placed in 59 for the 2026-12-31 lapse date, REG and REASON share 67); integer phases only; 60, 61, 62, 65 and 69 each need only Phase 59, the provider track 65-67 runs parallel to the dependency chain 60-64, 68 follows 64; the FIXES-07 mechanism is left to Phase 61's discuss step
 
 ## Deferred Items
 
@@ -1007,11 +1046,22 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-11-07 (milestone close)
-Stopped at: Milestone v0.11.1 closed and archived; next `/gsd-new-milestone` (new phases start at Phase 59)
+Last session: 2026-12-02T20:53:19.646Z
+Stopped at: Completed 59-10-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
+
+- **Milestone v0.12.0 roadmap is drafted (2026-12-02):** `.planning/ROADMAP.md` (Phases 59-71),
+  the `REQUIREMENTS.md` traceability table (92/92) and this file are written and uncommitted.
+  After approval, start with `/gsd-discuss-phase 59` (or `/gsd-plan-phase 59`). Flags from the
+  roadmap step: (1) GATE-06's new `review_date` check may be red on arrival because the two
+  `rmcp` rows lapse at the milestone start, so re-date them with a reason or land the guard with
+  Phase 60's deletion; (2) SEC-18 is calendar-bound: twelve exception rows lapse on 2026-12-31;
+  (3) the FIXES-07 mechanism (reorder versus atomic port operation) is a Phase 61 discuss-phase
+  decision; (4) human and operator gates stay inside their phases: GATE-07 (ruleset context
+  rename), ZAI-05 (`ZAI_API_KEY`), RESP-09 (OpenAI pro-tier key and a spend ceiling), EMBED-10,
+  CIREL-11 / CIREL-12 and SHIP-12.
 
 - **Milestone v0.11.1 is closed (2026-11-07).** Archive: `milestones/v0.11.1-ROADMAP.md`,
   `v0.11.1-REQUIREMENTS.md`, `v0.11.1-MILESTONE-AUDIT.md` (`passed`), `v0.11.1-phases/`; record:

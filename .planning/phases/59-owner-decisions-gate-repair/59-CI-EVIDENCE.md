@@ -28,7 +28,9 @@ committed; working tree clean before and after the sweep).
 **Tools absent from the sandbox (CI is the measurement):** `cargo-semver-checks` (both `Semver Checks (vs v0.11.0)`
 and `Semver Checks` at baseline 0.11.1), `cargo-audit` (`Security Audit`), `cargo-deny`
 (`License & Dependency Policy`), `shellcheck` / `actionlint` (pre-commit / `Workflow Lint`), `gitleaks`. None of
-these was installed or run locally; their results are recorded under `## PR 1
+these was installed or run locally; their results are recorded under "PR 1" below.
+
+## PR 1
 
 PR #69 (`https://github.com/DF3NDR/paladin-dev-env/pull/69`), head branch `claude/inspiring-rubin-pf3kvg`, merged
 2026-12-03 00:43:42Z by the maintainer (GitHub login `Am0rfu5`) as merge commit

@@ -28,9 +28,9 @@ It delivers (SEC-07, SEC-08, SEC-09):
   `MCPClient` is `#[doc(hidden)]` and outside the API-surface snapshot.
 
 ADR-0066 decided the pin policy and left "moving the lock from 2.1.0 to 3.x" to this phase. This
-context was generated from that ADR without a discuss-phase interview. The locked decisions below
-are the ADR's five decisions; everything the ADR does not decide is listed under Claude's
-Discretion.
+context was generated from that ADR without a discuss-phase interview. D-01 to D-05 below are the
+ADR's five decisions; D-06 and D-07 are owner decisions taken after research; everything else is
+listed under Claude's Discretion.
 
 </domain>
 
@@ -70,6 +70,18 @@ written here with their phase ("Phase 59 D-07") so they are not confused with th
   `fastembed =7.1.0` and `ort =2.0.0-rc.13` stay exact pins and are not touched here. Their
   disposition is settled in Phase 68. (Phase 59 D-08.)
 
+### Owner decisions after research (2026-12-03)
+- **D-06:** Paladin builds its own stock `reqwest_mcp::Client` with redirect policy `Policy::none()`
+  and hands it to `rmcp`'s Streamable HTTP transport; no redirect is followed, same-origin or
+  cross-origin. `rmcp` 3.12's default client follows same-origin 307/308 and re-sends the bearer
+  token and custom headers (measured in 60-RESEARCH.md), which would break the house rule. A stock
+  `reqwest` client built by Paladin is not a "custom Streamable HTTP client" in the sense of SC2
+  and D-03: `rmcp`'s own `StreamableHttpClient` implementation and its size caps stay in force
+  (60-RESEARCH.md Option B).
+- **D-07:** `MCPClient` carries the configured bearer and header values (zeroized, no `Debug`) so
+  `rmcp` error text is redacted by exact match first, then by pattern, and only then bounded to
+  512 characters.
+
 ### Claude's Discretion
 ADR-0066 does not decide the following. They are open to research and planning, inside the locked
 decisions above and the project's security instructions:
@@ -80,10 +92,8 @@ decisions above and the project's security instructions:
   the roadmap says that list may be incomplete for tests and examples.
 - The exact 3.12.x patch version the lock resolves to.
 - The design of the SEC-08 test: the scripted server, and where and how the bound is asserted.
-- The design of the SEC-09 tests, and how the client's redirect behaviour is established. The
-  roadmap notes that same-origin redirect following in `rmcp` 3.6.0 is known from changelog lines
-  only, which is why SEC-09 demands a test.
-- Where `rmcp` error text is redacted before it is bounded.
+- The design of the SEC-09 tests, inside D-06 and D-07.
+- Where in the `MCPClient` error mapping the D-07 redaction is applied.
 - The wording and placement of the `MIGRATION.md` row for `server_capabilities()`.
 - Whether this phase also corrects the "3.9.0 floor" wording that ROADMAP.md and REQUIREMENTS.md
   still carry (see Specific Ideas).

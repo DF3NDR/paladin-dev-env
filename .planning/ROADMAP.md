@@ -385,10 +385,22 @@ progress — are detailed below.*
 **Plans**: 4 plans
 
 Plans:
+**Wave 1**
+
 - [ ] 60-01-PLAN.md — Tracer: atomic rmcp 3.12 lock move with the RUSTSEC-2026-0457/-0462 rows deleted, the guard harness retargeted, and an endless-body MCP server cut off at 16 MiB (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
 - [ ] 60-02-PLAN.md — Response limits pinned and proven at every SEC-08 edge; two-origin redirect tests and the Paladin-built no-redirect client (D-06) (wave 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
 - [ ] 60-03-PLAN.md — `MCPClient` carries zeroized secrets; rmcp error text redacted (exact, then pattern) before it is bounded to 512 characters (D-07) (wave 3)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+
 - [ ] 60-04-PLAN.md — MIGRATION section 12 and CHANGELOG entries, the 3.12.0 floor wording, stale-comment sweep and the phase gate (wave 4)
+
 **Scope notes**:
 
 - First among the dependency migrations because it is the only live exposure and it is MSRV-neutral. The research compile trial found three real edits (rename `ClientInfo` to `ClientConfig`, since the deprecated alias fails `clippy -D warnings`; `MCPClient::server_capabilities()` returning `Option<Arc<ServerPeerInfo>>`; the test fixture's `call_tool` returning `CallToolResponse`); that list may be incomplete for tests and examples.

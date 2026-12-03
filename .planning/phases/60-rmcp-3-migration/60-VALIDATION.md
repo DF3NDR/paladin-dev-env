@@ -38,6 +38,10 @@ created: 2026-12-03
 
 ## Per-Task Verification Map
 
+> The plans carry guarded forms of the expect-zero checks below (the command must exit 0 and show an
+> `rmcp v3.` line before a zero count is trusted; the `StreamableHttpClient for` grep must exit 1, not 2).
+> Where this table and a PLAN.md differ, the PLAN.md command is the one to run.
+
 | Task ID | Plan | Wave | Requirement | Threat Ref | Secure Behavior | Test Type | Automated Command | File Exists | Status |
 |---------|------|------|-------------|------------|-----------------|-----------|-------------------|-------------|--------|
 | 60-01-T1 | 60-01 | 1 | SEC-07 | T-60-02 | `rmcp` resolves at 3.12.x; `auth` feature and `oauth2` absent | shell check | `cargo tree -i rmcp --depth 0 --all-features`; `test "$(cargo tree -e features -i rmcp --all-features \| grep -c 'feature "auth')" = 0`; `test "$(grep -c 'name = "oauth2"' Cargo.lock)" = 0` | ✅ | ⬜ pending |

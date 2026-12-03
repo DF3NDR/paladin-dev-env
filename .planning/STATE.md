@@ -4,15 +4,15 @@ milestone: v0.12.0
 milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-71) — in progress
 current_phase: 60
 current_phase_name: rmcp 3 Migration
-status: planning
+status: executing
 stopped_at: Completed 59-12-PLAN.md
-last_updated: "2026-12-03T18:22:01.446Z"
+last_updated: "2026-12-03T22:36:31.216Z"
 last_activity: 2026-12-03
 last_activity_desc: Phase 59 complete, transitioned to Phase 60
 progress:
-  total_phases: 1
+  total_phases: 2
   completed_phases: 1
-  total_plans: 12
+  total_plans: 16
   completed_plans: 12
 ---
 
@@ -55,7 +55,7 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 Phase: 60 — rmcp 3 Migration
 Plan: Not started
-Status: Ready to plan
+Status: Ready to execute
 Last activity: 2026-12-03 — Phase 59 complete, transitioned to Phase 60
 
 Progress: [██████████] 100% (0 of 13 phases)

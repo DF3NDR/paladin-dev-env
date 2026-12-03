@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 59
 current_phase_name: owner-decisions-gate-repair
 status: executing
-stopped_at: Completed 59-10-PLAN.md
-last_updated: "2026-12-02T20:53:19.663Z"
+stopped_at: Completed 59-11-PLAN.md
+last_updated: "2026-12-03T03:43:46.920Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 59 execution started
 progress:
   total_phases: 1
   completed_phases: 0
   total_plans: 12
-  completed_plans: 10
+  completed_plans: 11
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 59 (owner-decisions-gate-repair) — EXECUTING
-Plan: 11 of 12
+Plan: 12 of 12
 Status: Ready to execute
 Last activity: 2026-12-02 — Phase 59 execution started
 
-Progress: [████████░░] 83% (0 of 13 phases)
+Progress: [█████████░] 92% (0 of 13 phases)
 
 ## Performance Metrics
 
@@ -458,6 +458,7 @@ Progress: [████████░░] 83% (0 of 13 phases)
 | Phase 59 P08 | 35min | 2 tasks | 4 files |
 | Phase 59 P09 | 25min | 2 tasks | 6 files |
 | Phase 59 P10 | 35min | 2 tasks | 5 files |
+| Phase 59 P11 | 25min | 3 tasks | 1 files |
 
 ## Accumulated Context
 
@@ -536,6 +537,8 @@ kept here:
 - [Phase 59]: 59-09: key shapes are token-bounded (AWS, fixed-length GitHub, Google, z.ai on both sides, open-ended shapes on the left), so the six 21-character AKIA-prefixed strings RESEARCH counted are not hits; 9 real hits across 6 files are fixtures, allowlisted by 8 reasoned entries
 - [Phase 59]: 59-10: rule 2 (credential-named field in a derived-Debug config type) is kept; the four real-tree false positives share three field names (api_keys, bearer_token, auth_token_env), recorded as named exclusions alongside max_tokens and the _prefix/_budget/_counter/_tokens suffixes
 - [Phase 59]: 59-10: the first-log-line probe is a static lexer-based scan (comments and literal contents blanked, delimiters balanced across lines) with no allowlist for rule 1; the tracing ?config sigil counts as Debug rendering; the boot-the-binary probe is deferred
+- [Phase 59]: 59-11: the GATE-07 required-context swap stayed maintainer-only; the agent verified it by read-only GETs (Semver Checks required, old context absent, 46 contexts, strict on, 3 rulesets)
+- [Phase 59]: 59-11: PR 2 branch is claude/inspiring-rubin-pf3kvg (reset to origin/main 6d5d5dc) instead of chore/59-semver-bridge-close; session push restriction
 
 ### Pending Todos
 
@@ -1046,8 +1049,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-02T20:53:19.646Z
-Stopped at: Completed 59-10-PLAN.md
+Last session: 2026-12-03T03:43:46.905Z
+Stopped at: Completed 59-11-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

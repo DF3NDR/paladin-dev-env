@@ -2,13 +2,13 @@
 gsd_state_version: 1.0
 milestone: v0.12.0
 milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-71) — in progress
-current_phase: 59
-current_phase_name: owner-decisions-gate-repair
-status: verifying
+current_phase: 60
+current_phase_name: rmcp 3 Migration
+status: planning
 stopped_at: Completed 59-12-PLAN.md
-last_updated: "2026-12-03T17:04:39.140Z"
-last_activity: 2026-12-02
-last_activity_desc: Phase 59 execution started
+last_updated: "2026-12-03T18:22:01.446Z"
+last_activity: 2026-12-03
+last_activity_desc: Phase 59 complete, transitioned to Phase 60
 progress:
   total_phases: 1
   completed_phases: 1
@@ -53,10 +53,10 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 ## Current Position
 
-Phase: 59 (owner-decisions-gate-repair) — EXECUTING
-Plan: 12 of 12
-Status: Phase complete — ready for verification
-Last activity: 2026-12-02 — Phase 59 execution started
+Phase: 60 — rmcp 3 Migration
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-12-03 — Phase 59 complete, transitioned to Phase 60
 
 Progress: [██████████] 100% (0 of 13 phases)
 
@@ -64,7 +64,7 @@ Progress: [██████████] 100% (0 of 13 phases)
 
 **Velocity:**
 
-- Total plans completed: 673
+- Total plans completed: 685
 - Average duration: —
 - Total execution time: —
 
@@ -132,6 +132,7 @@ Progress: [██████████] 100% (0 of 13 phases)
 | 56 | 14 | - | - |
 | 57 | 16 | - | - |
 | 58 | 16 | - | - |
+| 59 | 12 | - | - |
 
 *Updated after each plan completion*
 

@@ -2,7 +2,7 @@
 # check-semver.sh
 #
 # The single implementation of the semver gate (CIREL-01, D-01, Phase 52 plan
-# 52-01). CI's `semver` job (display name "Semver Checks (vs v0.11.0)") and
+# 52-01). CI's `semver-checks` job (display name "Semver Checks") and
 # the local recipe `make check-semver` both run THIS file, so the command a
 # maintainer runs on a laptop is literally the command CI runs.
 #

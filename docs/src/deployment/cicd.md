@@ -62,7 +62,7 @@ blocking a merge into `main`.
 | `osv-scanner` | OSV Scanner | Google OSV database scan of `Cargo.lock`; SARIF uploaded for PR annotation | Required |
 | `api-surface` | API Surface Tracking | `cargo public-api` diff against `.project/current-exports.txt`, plus deprecation-warning checks | Required |
 | `msrv` | MSRV (Rust 1.88) | `cargo check --workspace --all-features --all-targets` at the pinned MSRV | Advisory |
-| `semver` | Semver Checks (vs v0.11.0) | `scripts/check-semver.sh` running `cargo-semver-checks` for all twelve publishable crates against the published 0.11.0 baseline at `--release-type patch`, failing on zero checks | Required |
+| `semver-checks` | Semver Checks | `scripts/check-semver.sh` running `cargo-semver-checks` for all twelve publishable crates against the published version in `SEMVER_BASELINE_VERSION` (0.11.1) at `--release-type patch`, failing on zero checks | Required |
 | `test` | Unit Tests (stable / beta) | `cargo test --workspace --lib --bins` and `cargo test --workspace --doc`, matrixed over stable and beta | Required |
 | `examples` | Example Muster (Feature Matrix) | Builds all 47 `examples/*.rs` targets across a 4-invocation feature matrix | Required |
 | `crate-isolation` | Crate Isolation (`<crate>`) | Each of the 10 matrixed workspace crates builds and tests independently, with and without default features | Required |
@@ -84,8 +84,8 @@ blocking a merge into `main`.
 | `benchmark-regression-signal` | Benchmark Regression Signal (Non-Blocking) | Criterion regression check on PRs/dispatch; `continue-on-error: true` | Advisory |
 | `publish-dry-run` | Publish Dry Run | `cargo publish --workspace --dry-run`; every push and pull request | Required |
 
-The committed ruleset record lists 46 required contexts: `Publish Dry Run` and `Semver Checks (vs
-v0.11.0)` were added in Phase 52 (D-08). The live ruleset changes only when the maintainer applies
+The committed ruleset record lists 46 required contexts: `Publish Dry Run` and `Semver Checks`
+were added in Phase 52 (D-08; the semver context became version-free in Phase 59, D-17). The live ruleset changes only when the maintainer applies
 the committed file with the `PUT` documented in [Branch Protection](../appendix/branch-protection.md),
 so the **Required** marks on those two rows describe the committed record until that step is done.
 `End-to-End Tests` needs no ruleset change: a job skipped by its job-level `if:` reports success to

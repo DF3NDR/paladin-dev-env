@@ -47,10 +47,10 @@ Run and require success for:
 - cargo clippy --workspace -- -D warnings
 - cargo doc --workspace --no-deps
 - cargo audit
-- `make check-semver` (cargo-semver-checks for every publishable crate against the published 0.11.0
-  baseline at patch level)
+- `make check-semver` (cargo-semver-checks for every publishable crate against the published baseline
+  (`SEMVER_BASELINE_VERSION`) at patch level)
 - The release PR carries the `release` label before review (a maintainer act), so `End-to-End
-  Tests` runs before the merge; `Publish Dry Run` and `Semver Checks (vs v0.11.0)` run on every PR.
+  Tests` runs before the merge; `Publish Dry Run` and `Semver Checks` run on every PR.
 
 ## 5. Dry-Run Publish Validation
 

@@ -97,10 +97,10 @@ Isolation (paladin-memory)`, `Crate Isolation (paladin-notifications)`, `Crate I
 (paladin-ports)`, `Crate Isolation (paladin-storage)`, `Crate Isolation (paladin-web)`, `Docker
 Integration Tests`, `End-to-End Tests`, `Example Muster (Feature Matrix)`, `Feature Matrix Summary`,
 `Integration Tests`, `License & Dependency Policy`, `OSV Scanner`, `Publish Dry Run`, `Security
-Audit`, `Semver Checks (vs v0.11.0)`, `Unit Tests (beta)`, `Unit Tests (stable)`, `Workflow Lint`,
+Audit`, `Semver Checks`, `Unit Tests (beta)`, `Unit Tests (stable)`, `Workflow Lint`,
 `pre-commit run --all-files`.
 
-**Updated 2026-10-28 (Phase 52, D-08).** `Publish Dry Run` and `Semver Checks (vs v0.11.0)` were
+**Updated 2026-10-28 (Phase 52, D-08).** `Publish Dry Run` and the semver check were
 added to the committed payload, so the committed set is now 46 contexts. `End-to-End Tests` was
 already required and needs no change: it runs on a pull request only when the maintainer has applied
 the `release` label, and a job skipped by its job-level `if:` reports success to required-check
@@ -108,6 +108,15 @@ evaluation, so a label-less pull request is not blocked, while a labelled pull r
 its failure blocks the merge (precedent: PR #59 merged with it skipped). The change takes effect
 only after the maintainer applies it with the `PUT` under "Updating an already-applied ruleset"
 below and reads the ruleset back; until then the live ruleset still carries the previous 44.
+
+**Updated 2026-12-03 (Phase 59, D-17, D-18).** The semver required context is now the version-free
+`Semver Checks`; the Phase 52 name carried the baseline version, so every re-pin would have meant
+editing the ruleset. The rename ran as a two-PR bridge: the first PR added the `Semver Checks` job
+beside the old-named one, the maintainer swapped the live required context, and the second PR deleted
+the old job and updated this committed record in the same commit. The count stays 46: one context
+replaced, none added or dropped. The baseline now lives only in `SEMVER_BASELINE_VERSION` in
+`scripts/check-semver.sh`, so a re-pin is a one-line script edit with no ruleset change. The live read-back
+is recorded in `.planning/phases/59-owner-decisions-gate-repair/59-CI-EVIDENCE.md`.
 
 **Two jobs are deliberately excluded from the required set: `Docker Build` and `Kubernetes Smoke
 Test`.** Both still run on every push and pull request — they simply do not block the merge button.

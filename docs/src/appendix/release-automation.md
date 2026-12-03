@@ -144,7 +144,7 @@ half of the release is done by hand through a PR instead.
 6. Open a PR from the branch to `main`, then apply the `release` label to it before requesting
    review. Applying the label is a maintainer act; there is no auto-labeller. The label makes
    `End-to-End Tests` run on the PR, so it reports before the irreversible merge; `Publish Dry Run`
-   and `Semver Checks (vs v0.11.0)` run on every PR with no label. Adding the label re-runs the whole
+   and `Semver Checks` run on every PR with no label. Adding the label re-runs the whole
    `ci.yml`, including the roughly 63-minute Docker build. Merge once every required check is green.
 7. Create an annotated tag `v<version>` on the merge commit and push it directly to `origin`. A
    branch push to `main` is blocked by the ruleset above, but tag creation carries a

@@ -382,7 +382,13 @@ progress — are detailed below.*
   2. An MCP server that returns an endless response body is cut off at a bounded size, shown by a test against a scripted server, and no custom Streamable HTTP client and no `rmcp` `auth` feature exists in the tree to bypass the library's cap.
   3. An MCP client carrying a credential header does not forward it across a redirect to another origin, shown by a test, and `rmcp` error text is redacted before it is bounded, shown by a test that plants a credential in the error body.
 
-**Plans**: TBD
+**Plans**: 4 plans
+
+Plans:
+- [ ] 60-01-PLAN.md — Tracer: atomic rmcp 3.12 lock move with the RUSTSEC-2026-0457/-0462 rows deleted, the guard harness retargeted, and an endless-body MCP server cut off at 16 MiB (wave 1)
+- [ ] 60-02-PLAN.md — Response limits pinned and proven at every SEC-08 edge; two-origin redirect tests and the Paladin-built no-redirect client (D-06) (wave 2)
+- [ ] 60-03-PLAN.md — `MCPClient` carries zeroized secrets; rmcp error text redacted (exact, then pattern) before it is bounded to 512 characters (D-07) (wave 3)
+- [ ] 60-04-PLAN.md — MIGRATION section 12 and CHANGELOG entries, the 3.12.0 floor wording, stale-comment sweep and the phase gate (wave 4)
 **Scope notes**:
 
 - First among the dependency migrations because it is the only live exposure and it is MSRV-neutral. The research compile trial found three real edits (rename `ClientInfo` to `ClientConfig`, since the deprecated alias fails `clippy -D warnings`; `MCPClient::server_capabilities()` returning `Option<Arc<ServerPeerInfo>>`; the test fixture's `call_tool` returning `CallToolResponse`); that list may be incomplete for tests and examples.
@@ -637,7 +643,7 @@ progress — are detailed below.*
 | 38-51 | v0.11.0 | 174/174 | ✅ Shipped | 2026-10-27 |
 | 52-58 | v0.11.1 | 84/84 | ✅ Shipped | 2026-11-06 |
 | 59. Owner Decisions & Gate Repair | v0.12.0 | 12/12 | Complete    | 2026-12-03 |
-| 60. rmcp 3 Migration | v0.12.0 | 0/TBD | Not started | - |
+| 60. rmcp 3 Migration | v0.12.0 | 0/4 | Planned | - |
 | 61. Durable-Runtime Correctness | v0.12.0 | 0/TBD | Not started | - |
 | 62. Base-Layer Retirement | v0.12.0 | 0/TBD | Not started | - |
 | 63. sqlx 0.9 & MSRV 1.94 | v0.12.0 | 0/TBD | Not started | - |

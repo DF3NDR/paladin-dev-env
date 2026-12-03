@@ -1,0 +1,1 @@
+No external API integration: Phase 60 upgrades the existing Arsenal MCP client (rmcp 2.1.0 to 3.12) and hardens it; it adds no MCP capability (still initialize, tools/list, tools/call as in Phase 12.1).

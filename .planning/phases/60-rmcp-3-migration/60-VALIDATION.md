@@ -40,14 +40,20 @@ created: 2026-12-03
 
 | Task ID | Plan | Wave | Requirement | Threat Ref | Secure Behavior | Test Type | Automated Command | File Exists | Status |
 |---------|------|------|-------------|------------|-----------------|-----------|-------------------|-------------|--------|
-| TBD | TBD | TBD | SEC-07 | — | `rmcp` resolves at 3.12.x; `auth` feature and `oauth2` absent | shell check | `cargo tree -i rmcp --depth 0`; `cargo tree -e features -i rmcp --all-features \| grep -c 'feature "auth'` prints `0`; `grep -c 'name = "oauth2"' Cargo.lock` prints `0` | ✅ | ⬜ pending |
-| TBD | TBD | TBD | SEC-07 | — | Workspace compiles and lints on 3.12.x | build | `cargo check --workspace --all-features --all-targets`; `cargo clippy --workspace --all-targets --all-features -- -D warnings` | ✅ | ⬜ pending |
-| TBD | TBD | TBD | SEC-07 | — | Both exception rows gone from all three mirrors; lock outside patched range | guard | `make check-advisory-register`; `make test-shell-guards`; `make security` | ❌ W0 (harness needs retarget) | ⬜ pending |
-| TBD | TBD | TBD | SEC-07 | — | Existing MCP behaviour intact | integration | `cargo test -p paladin-ai --test lib -- integration::mcp_ --test-threads=1` | ✅ | ⬜ pending |
-| TBD | TBD | TBD | SEC-08 | TBD | Endless JSON body on `initialize` and after the handshake is cut at a bounded size; oversize `Content-Length` rejected unread | integration | `cargo test -p paladin-ai --test lib -- integration::mcp_streamable_http_test::streamable_http_endless` | ❌ W0 | ⬜ pending |
-| TBD | TBD | TBD | SEC-08 | TBD | No custom Streamable HTTP client and no `auth` feature in the tree | verification commands | grep plus the `cargo tree` commands above (no new guard, D-04) | ✅ | ⬜ pending |
-| TBD | TBD | TBD | SEC-09 | TBD | Credential header never reaches a second origin across a redirect | integration | `cargo test -p paladin-ai --test lib -- integration::mcp_streamable_http_test::streamable_http_cross_origin_redirect` | ❌ W0 | ⬜ pending |
-| TBD | TBD | TBD | SEC-09 | TBD | `rmcp` error text is redacted, then bounded | unit + integration | `cargo test -p paladin-ai --lib arsenal::mcp_protocol`; `cargo test -p paladin-ai --test lib -- streamable_http_error_text_is_redacted` | ❌ W0 | ⬜ pending |
+| 60-01-T1 | 60-01 | 1 | SEC-07 | T-60-02 | `rmcp` resolves at 3.12.x; `auth` feature and `oauth2` absent | shell check | `cargo tree -i rmcp --depth 0 --all-features`; `test "$(cargo tree -e features -i rmcp --all-features \| grep -c 'feature "auth')" = 0`; `test "$(grep -c 'name = "oauth2"' Cargo.lock)" = 0` | ✅ | ⬜ pending |
+| 60-01-T1 | 60-01 | 1 | SEC-07 | — | Workspace compiles and lints on 3.12.x | build | `cargo check --workspace --all-features --all-targets`; `cargo clippy --workspace --all-targets --all-features -- -D warnings` | ✅ | ⬜ pending |
+| 60-01-T1 | 60-01 | 1 | SEC-07 | T-60-03 | Both exception rows gone from all three mirrors in the lock-move commit; lock outside patched range | guard | `make check-advisory-register`; `bash tests/scripts/check-advisory-register_test.sh`; `make test-shell-guards`; `make security` | ✅ (harness retargeted inside 60-01-T1, proven green on the unchanged tree first) | ⬜ pending |
+| 60-01-T1 (re-run by every later task) | 60-01..04 | 1-4 | SEC-07 | — | Existing MCP behaviour intact | integration | `cargo test -p paladin-ai --test lib -- integration::mcp_ --test-threads=1` | ✅ | ⬜ pending |
+| 60-01-T1 | 60-01 | 1 | SEC-08 | T-60-01 | Endless JSON body on `initialize` cut at 16 MiB (red on 2.1.0 first) | integration | `cargo test -p paladin-ai --test lib -- integration::mcp_streamable_http_test::streamable_http_endless_initialize_body_is_cut_at_bound --test-threads=1` | ❌ created in 60-01-T1 | ⬜ pending |
+| 60-02-T1 | 60-02 | 2 | SEC-08 | T-60-01, T-60-06 | Endless body after the handshake cut; exactly-at-cap accepted; `Content-Length` cap+1 rejected unread; limits pinned | integration + unit | `cargo test -p paladin-ai --test lib -- integration::mcp_streamable_http_test::streamable_http_endless integration::mcp_streamable_http_test::streamable_http_response_exactly_at_cap_is_accepted integration::mcp_streamable_http_test::streamable_http_oversize_content_length_is_rejected_unread --test-threads=1`; `cargo test -p paladin-ai --lib arsenal::mcp_protocol::tests::build_streamable_http_config_pins_response_size_limits` | ❌ created in 60-02-T1 | ⬜ pending |
+| 60-02-T2, 60-04-T2 | 60-02, 60-04 | 2, 4 | SEC-08 | T-60-07, T-60-02 | No custom Streamable HTTP client and no `auth` feature in the tree | verification commands | `grep -rn 'StreamableHttpClient for' src crates tests examples` prints nothing, plus the `cargo tree` commands above (no new guard, D-04) | ✅ | ⬜ pending |
+| 60-02-T2 | 60-02 | 2 | SEC-09 | T-60-05 | Credential header never reaches a second origin across a 301/302/303/307/308 redirect | integration | `cargo test -p paladin-ai --test lib -- integration::mcp_streamable_http_test::streamable_http_cross_origin_redirect_never_reaches_second_origin --test-threads=1` | ❌ created in 60-02-T2 | ⬜ pending |
+| 60-02-T2 | 60-02 | 2 | SEC-09 | T-60-05 | Same-origin 307/308 not followed (D-06; red on rmcp's default client first) | integration | `cargo test -p paladin-ai --test lib -- integration::mcp_streamable_http_test::streamable_http_same_origin_redirect_is_not_followed --test-threads=1` | ❌ created in 60-02-T2 | ⬜ pending |
+| 60-03-T1 | 60-03 | 3 | SEC-09 | T-60-10, T-60-11 | Sanitiser redacts exact secrets, then patterns, then bounds to 512 chars (straddle, empty, encoding, overlap) | unit | `cargo test -p paladin-ai --lib arsenal::mcp_protocol` | ❌ created in 60-03-T1 | ⬜ pending |
+| 60-03-T1 | 60-03 | 3 | SEC-09 | T-60-09 | `rmcp` handshake error text is redacted, then bounded (400 body echoing the token and header value) | integration | `cargo test -p paladin-ai --test lib -- integration::mcp_streamable_http_test::streamable_http_error_text_is_redacted_then_bounded --test-threads=1` | ❌ created in 60-03-T1 | ⬜ pending |
+| 60-03-T2 | 60-03 | 3 | SEC-09 | T-60-09, T-60-11 | Post-handshake error text (tool `isError`, JSON-RPC error) is redacted with the carried secrets, then bounded | integration | `cargo test -p paladin-ai --test lib -- integration::mcp_streamable_http_test::streamable_http_post_handshake_error_text_is_redacted_then_bounded --test-threads=1` | ❌ created in 60-03-T2 | ⬜ pending |
+| 60-04-T1 | 60-04 | 4 | SEC-07 | T-60-17 | Manual MIGRATION 12.2 row for `server_capabilities()`; deliberate-break gate green | gate | `make check-migration-allowlist`; `make check-changelogs` | ✅ | ⬜ pending |
+| 60-04-T2 | 60-04 | 4 | SEC-07..09 | T-60-16 | Phase gate | gate | `make clean-code && make security && cargo test && make api-surface && make check-gates && make test-shell-guards` | ✅ | ⬜ pending |
 
 *Status: ⬜ pending · ✅ green · ❌ red · ⚠️ flaky*
 
@@ -55,10 +61,13 @@ created: 2026-12-03
 
 ## Wave 0 Requirements
 
-- [ ] `tests/scripts/check-advisory-register_test.sh` — retargeted off RUSTSEC-2026-0457/-0462 and `rmcp`, so the lock-move commit can be green
-- [ ] `tests/integration/mcp_streamable_http_test.rs` — SEC-08 scripted-server tests, shown red on 2.1.0 before the lock moves
-- [ ] `tests/integration/mcp_streamable_http_test.rs` — SEC-09 two-origin redirect tests
-- [ ] `src/infrastructure/adapters/arsenal/mcp_protocol.rs` `mod tests` — SEC-09 sanitiser unit tests (straddle, exact secret, pattern, bound)
+There is no separate Wave 0 plan: each item below is written test-first inside the task that needs it,
+and its red run is recorded in that plan's SUMMARY.
+
+- [ ] `tests/scripts/check-advisory-register_test.sh` — retargeted off RUSTSEC-2026-0457/-0462 and `rmcp` (60-01-T1 step 2, run green on the unchanged register before the lock moves), so the lock-move commit can be green
+- [ ] `tests/integration/mcp_streamable_http_test.rs` — SEC-08 handshake test shown red on 2.1.0 before the lock moves (60-01-T1 step 1); post-handshake and boundary tests (60-02-T1, teeth shown by mutation)
+- [ ] `tests/integration/mcp_streamable_http_test.rs` — SEC-09 two-origin redirect tests (60-02-T2; same-origin red on rmcp's default client)
+- [ ] `src/infrastructure/adapters/arsenal/mcp_protocol.rs` `mod tests` — SEC-09 sanitiser unit tests: straddle, exact secret, pattern, bound, empty, encoding, overlap (60-03-T1)
 
 No framework install is needed.
 

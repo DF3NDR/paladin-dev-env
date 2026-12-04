@@ -4,16 +4,16 @@ milestone: v0.12.0
 milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-71) — in progress
 current_phase: 60
 current_phase_name: rmcp 3 Migration
-status: executing
-stopped_at: Completed 60-03-PLAN.md
-last_updated: "2026-12-04T02:08:12.970Z"
+status: verifying
+stopped_at: Completed 60-04-PLAN.md
+last_updated: "2026-12-04T02:26:09.437Z"
 last_activity: 2026-12-03
 last_activity_desc: Phase 60 execution started
 progress:
   total_phases: 2
-  completed_phases: 1
+  completed_phases: 2
   total_plans: 16
-  completed_plans: 15
+  completed_plans: 16
 ---
 
 # Project State
@@ -55,10 +55,10 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 Phase: 60 (rmcp 3 Migration) — EXECUTING
 Plan: 4 of 4
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-03 — Phase 60 execution started
 
-Progress: [█████████░] 94% (0 of 13 phases)
+Progress: [██████████] 100% (0 of 13 phases)
 
 ## Performance Metrics
 
@@ -464,6 +464,7 @@ Progress: [█████████░] 94% (0 of 13 phases)
 | Phase 60 P01 | 42min | 1 tasks | 11 files |
 | Phase 60 P02 | 55min | 2 tasks | 2 files |
 | Phase 60 P03 | 75min | 2 tasks | 3 files |
+| Phase 60 P04 | 50min | 2 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -550,6 +551,7 @@ kept here:
 - [Phase ?]: Phase 60-02: rmcp is handed a Paladin-built reqwest client with Policy::none() (D-06) and the three response limits are pinned to Paladin constants (D-03); no custom StreamableHttpClient
 - [Phase ?]: Phase 60-03: carry bearer/header secrets in zeroized RemoteSecrets and sanitise all rmcp error text redact-then-bound (512 chars) at the MCPClient boundary; auth classification runs on raw text first
 - [Phase ?]: Phase 60-03: made paladin-llm redact_jwt_triples linear (was quadratic on long base64url runs, 264s for 256 KiB)
+- [Phase ?]: Phase 60-04: MIGRATION 12.2 holds a manual N row for MCPClient::server_capabilities (doc(hidden)); the allowlist guard test now counts Y rows, not all rows
 
 ### Pending Todos
 
@@ -1060,8 +1062,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-04T02:08:12.942Z
-Stopped at: Completed 60-03-PLAN.md
+Last session: 2026-12-04T02:26:09.412Z
+Stopped at: Completed 60-04-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

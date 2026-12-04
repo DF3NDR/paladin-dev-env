@@ -399,7 +399,7 @@ Plans:
 
 **Wave 4** *(blocked on Wave 3 completion)*
 
-- [ ] 60-04-PLAN.md — MIGRATION section 12 and CHANGELOG entries, the 3.12.0 floor wording, stale-comment sweep and the phase gate (wave 4)
+- [x] 60-04-PLAN.md — MIGRATION section 12 and CHANGELOG entries, the 3.12.0 floor wording, stale-comment sweep and the phase gate (wave 4)
 
 **Scope notes**:
 

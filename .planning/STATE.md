@@ -5,12 +5,12 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 61
 current_phase_name: Durable-Runtime Correctness
 status: planning
-stopped_at: Phase 60 complete, ready to plan Phase 61
-last_updated: "2026-12-04T02:48:07.444Z"
+stopped_at: Phase 61 context gathered
+last_updated: "2026-12-04T14:37:05.665Z"
 last_activity: 2026-12-04
 last_activity_desc: Phase 60 complete, transitioned to Phase 61
 progress:
-  total_phases: 2
+  total_phases: 3
   completed_phases: 2
   total_plans: 16
   completed_plans: 16
@@ -572,6 +572,7 @@ Treasurer price losing digits, the DeepSeek reasoning-budget hint). By owner: 33
 - ⚠️ [Phase 60] `MCPStreamableHttpAdapter` derives `Debug` over `custom_headers`, so `{:?}` would
   print header values (T-60-13, transferred; no current call site). Follow-up: a redacting `Debug`
   as `BearerToken` has.
+
 - ⚠️ [Phase 60] COVERAGE.md declares no external API integration while the api-coverage gate
   detected 3 MCP/API signals (advisory, non-blocking) — confirm the declaration.
 
@@ -1069,9 +1070,9 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-04T02:50:00Z
-Stopped at: Phase 60 complete, ready to plan Phase 61
-Resume file: None
+Last session: 2026-12-04T14:37:05.084Z
+Stopped at: Phase 61 context gathered
+Resume file: .planning/phases/61-durable-runtime-correctness/61-CONTEXT.md
 
 ## Operator Next Steps
 

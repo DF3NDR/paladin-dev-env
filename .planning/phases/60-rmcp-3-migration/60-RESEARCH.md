@@ -178,8 +178,8 @@ No new direct dependency is added; `rmcp` is already a direct dependency (offici
         │   (size limits enforced HERE, per response)              │   │ error body: prefix <= 64 KiB into the error text
         ▼                                                         │   ▼
  ClientConfig::default().serve(transport)  (handshake, 30 s bound) ── ServiceError / ClientInitializeError
-        │                                                         
-        ▼                                                         
+        │
+        ▼
  map_streamable_http_connect_error / map_service_error / map_tool_result_error   (mcp_protocol.rs:352-398)
         │  [recommended] sanitize: redact (exact secrets + patterns) THEN bound (512 chars)
         ▼

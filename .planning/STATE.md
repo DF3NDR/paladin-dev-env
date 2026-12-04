@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 61
 current_phase_name: Durable-Runtime Correctness
 status: executing
-stopped_at: Completed 61-01-PLAN.md
-last_updated: "2026-12-04T18:19:19.075Z"
+stopped_at: Completed 61-02-PLAN.md
+last_updated: "2026-12-04T19:14:42.162Z"
 last_activity: 2026-12-04
 last_activity_desc: Phase 61 execution started
 progress:
   total_phases: 3
   completed_phases: 2
   total_plans: 24
-  completed_plans: 17
+  completed_plans: 18
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 61 (Durable-Runtime Correctness) — EXECUTING
-Plan: 2 of 8
+Plan: 3 of 8
 Status: Ready to execute
 Last activity: 2026-12-04 — Phase 61 execution started
 
-Progress: [████████████████████] 16/16 plans ([███████░░░] 71%) — v0.12.0: Phases 59-60 of 13 complete
+Progress: [████████████████████] 16/16 plans ([████████░░] 75%) — v0.12.0: Phases 59-60 of 13 complete
 
 ## Performance Metrics
 
@@ -467,6 +467,7 @@ Progress: [████████████████████] 16/16 p
 | Phase 60 P03 | 75min | 2 tasks | 3 files |
 | Phase 60 P04 | 50min | 2 tasks | 7 files |
 | Phase 61 P01 | 1 session | 2 tasks | 15 files |
+| Phase 61 P02 | 1 session plus one checkpoint resume | 2 tasks | 3 files |
 
 ## Accumulated Context
 
@@ -555,6 +556,7 @@ kept here:
 - [Phase 60]: Phase 60-03: made paladin-llm redact_jwt_triples linear (was quadratic on long base64url runs, 264s for 256 KiB)
 - [Phase 60]: Phase 60-04: MIGRATION 12.2 holds a manual N row for MCPClient::server_capabilities (doc(hidden)); the allowlist guard test now counts Y rows, not all rows
 - [Phase ?]: 61-01: transition_with_outcome is a required port method (no default body); trait_method_added allowed crate-wide for paladin-ports until the 0.12.0 re-pin
+- [Phase ?]: 61-02: money rule decided from the parsed f64: more than 15 significant digits (f64::DIGITS) is refused, integers and quoted strings untouched; 18+ digit collapse residual accepted (T-61-09)
 
 ### Pending Todos
 
@@ -1072,8 +1074,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-04T18:19:19.052Z
-Stopped at: Completed 61-01-PLAN.md
+Last session: 2026-12-04T19:14:42.140Z
+Stopped at: Completed 61-02-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

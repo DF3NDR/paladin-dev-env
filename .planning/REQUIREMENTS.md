@@ -61,7 +61,7 @@ These land before any of them.
 - [ ] **FIXES-09**: The fence-marker TTL cap is either changed so a stale writer cannot overwrite a long-lived node-cache entry or recorded as accepted in an ADR-0058 note (57 IN-05)
 - [ ] **FIXES-10**: `local_cancel_signals_token` and `cross_instance_cancel_probe` pass 20 consecutive full-binary runs
 - [ ] **FIXES-11**: `treasury_spend_prints_one_row_per_currency` passes 20 consecutive full-binary runs (F-58-03)
-- [ ] **FIXES-12**: An unquoted Treasurer price with 19 significant digits loads without losing digits, or is refused at load
+- [x] **FIXES-12**: An unquoted Treasurer price with 19 significant digits loads without losing digits, or is refused at load
 
 ### Credential and Config Hygiene (HYG)
 
@@ -232,7 +232,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | FIXES-09 | Phase 61 | Pending |
 | FIXES-10 | Phase 61 | Pending |
 | FIXES-11 | Phase 61 | Pending |
-| FIXES-12 | Phase 61 | Pending |
+| FIXES-12 | Phase 61 | Complete |
 | HYG-01 | Phase 69 | Pending |
 | HYG-02 | Phase 69 | Pending |
 | HYG-03 | Phase 69 | Pending |

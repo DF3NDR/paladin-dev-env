@@ -427,7 +427,7 @@ Plans:
 **Wave 1**
 
 - [x] 61-01-PLAN.md — Tracer: required `RunRepositoryPort::transition_with_outcome`, contract clauses first, atomic in-memory/SQLite/Postgres adapters, every implementor forwarding, the 12.2 break registered in the same commit (FIXES-07) (wave 1)
-- [ ] 61-02-PLAN.md — Lossless-or-refuse money deserializer on all seven Treasurer money fields; a 19-digit unquoted price refused at load (FIXES-12) (wave 1)
+- [x] 61-02-PLAN.md — Lossless-or-refuse money deserializer on all seven Treasurer money fields; a 19-digit unquoted price refused at load (FIXES-12) (wave 1)
 - [ ] 61-03-PLAN.md — Cancel tests gated instead of racing; treasury spend tests over an explicit window after the last settlement (FIXES-10, FIXES-11) (wave 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*

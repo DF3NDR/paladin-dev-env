@@ -49,13 +49,6 @@
 # --- Added 2026-11-20: fixes are version migrations owned by the v0.12.0 milestone ---
 # Governance (scope, compensating control, review date) is in SECURITY-EXCEPTIONS.md.
 #
-# RUSTSEC-2026-0457: rmcp 2.1.0 OAuth client SSRF filter. rmcp's `auth` feature is not enabled
-#   anywhere in the workspace, so the OAuth client is not compiled. Fixed by rmcp >= 3.7.0.
-#
-# RUSTSEC-2026-0462: rmcp 2.1.0 unbounded response body buffering in the Streamable HTTP client.
-#   LIVE EXPOSURE with a partial control only: a malicious or compromised operator-configured
-#   remote MCP server can exhaust the process's memory. Fixed by rmcp >= 3.9.0.
-#
 # RUSTSEC-2026-0459: libsqlite3-sys 0.30.1 bundles SQLite < 3.54.0 (uninitialized memory via a
 #   crafted database/-wal pair, local vector). sqlx-sqlite 0.8.x caps libsqlite3-sys at ^0.30.1;
 #   fixed by sqlx 0.9.x with libsqlite3-sys >= 0.39.0 (Phase 63).
@@ -74,8 +67,6 @@ ignore = [
     "RUSTSEC-2026-0368",
     "RUSTSEC-2026-0369",
     "RUSTSEC-2026-0429",
-    "RUSTSEC-2026-0457",
-    "RUSTSEC-2026-0462",
     "RUSTSEC-2026-0459",
     "RUSTSEC-2026-0545",
     "RUSTSEC-2026-0548",

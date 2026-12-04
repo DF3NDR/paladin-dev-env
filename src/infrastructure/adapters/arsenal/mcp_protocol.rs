@@ -30,7 +30,7 @@
 
 use crate::core::platform::container::arsenal::{Armament, ArsenalError};
 use http::{HeaderName, HeaderValue};
-use rmcp::model::{CallToolRequestParams, CallToolResult, ClientInfo, InitializeResult, Tool};
+use rmcp::model::{CallToolRequestParams, CallToolResult, ClientConfig, ServerPeerInfo, Tool};
 use rmcp::service::{ClientInitializeError, RunningService};
 use rmcp::transport::streamable_http_client::{
     StreamableHttpClientTransport, StreamableHttpClientTransportConfig,
@@ -61,7 +61,7 @@ const STREAMABLE_HTTP_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
 #[doc(hidden)]
 pub struct MCPClient {
     /// The running rmcp client-role service (post-handshake).
-    running: RunningService<RoleClient, ClientInfo>,
+    running: RunningService<RoleClient, ClientConfig>,
 }
 
 impl MCPClient {
@@ -90,7 +90,7 @@ impl MCPClient {
         }))
         .map_err(|e| ArsenalError::TransportError(format!("failed to spawn MCP server: {e}")))?;
 
-        let running = ClientInfo::default()
+        let running = ClientConfig::default()
             .serve(transport)
             .await
             .map_err(|e| ArsenalError::ProtocolError(format!("MCP handshake failed: {e}")))?;
@@ -207,7 +207,7 @@ impl MCPClient {
             // and does NOT implement rmcp's `StreamableHttpClient` trait.
             let transport =
                 StreamableHttpClientTransport::<reqwest_mcp::Client>::from_config(config);
-            ClientInfo::default().serve(transport).await
+            ClientConfig::default().serve(transport).await
         })
         .await;
 
@@ -222,7 +222,11 @@ impl MCPClient {
     /// info rmcp captured during the handshake performed by `connect_stdio`.
     /// Previously an always-`None`, `#[allow(dead_code)]` field in the
     /// hand-rolled engine; now genuinely populated.
-    pub fn server_capabilities(&self) -> Option<Arc<InitializeResult>> {
+    ///
+    /// The value is rmcp 3's [`ServerPeerInfo`], whose `server_info` is an
+    /// `Option<Implementation>` (it was a required field in rmcp 2); read it
+    /// with `.server_info.as_ref()`.
+    pub fn server_capabilities(&self) -> Option<Arc<ServerPeerInfo>> {
         self.running.peer_info()
     }
 

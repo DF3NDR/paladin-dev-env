@@ -25,8 +25,8 @@ use axum::response::{IntoResponse, Response};
 use paladin::core::platform::container::arsenal::ArsenalError;
 use paladin::infrastructure::adapters::arsenal::mcp_protocol::MCPClient;
 use rmcp::model::{
-    CallToolRequestParams, CallToolResult, ContentBlock, Implementation, ListToolsResult,
-    PaginatedRequestParams, ServerCapabilities, ServerInfo, Tool,
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
+    ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
 };
 use rmcp::service::RequestContext;
 use rmcp::transport::streamable_http_server::{
@@ -57,8 +57,8 @@ const ECHO_TOOL_NAME: &str = "echo";
 struct FixtureServer;
 
 impl ServerHandler for FixtureServer {
-    fn get_info(&self) -> ServerInfo {
-        ServerInfo::new(ServerCapabilities::builder().enable_tools().build())
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new(
                 "paladin-streamable-http-fixture",
                 "1.0.0",
@@ -82,7 +82,7 @@ impl ServerHandler for FixtureServer {
         &self,
         request: CallToolRequestParams,
         _context: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, McpError> {
+    ) -> Result<CallToolResponse, McpError> {
         if request.name != ECHO_TOOL_NAME {
             return Err(McpError::invalid_params(
                 format!("unknown tool `{}`", request.name),
@@ -90,9 +90,7 @@ impl ServerHandler for FixtureServer {
             ));
         }
         let message = extract_echo_message(request.arguments.as_ref())?;
-        Ok(CallToolResult::success(vec![ContentBlock::text(format!(
-            "echo: {message}"
-        ))]))
+        Ok(CallToolResult::success(vec![ContentBlock::text(format!("echo: {message}"))]).into())
     }
 }
 
@@ -228,12 +226,13 @@ async fn handle_malformed_request(body: Bytes) -> Response {
                 .get("id")
                 .cloned()
                 .unwrap_or(serde_json::Value::Null);
-            // Field shape cross-checked against rmcp-2.1.0's
+            // Field shape cross-checked against rmcp 3.12's
             // `model::InitializeResult` Serialize impl: `protocolVersion`,
             // `capabilities`, `serverInfo` are the required fields;
-            // `protocolVersion` uses the same literal as
-            // `ProtocolVersion::LATEST` ("2025-11-25" in this pinned
-            // version). An empty `capabilities` object is valid -- every
+            // `protocolVersion` "2025-11-25" is
+            // `ProtocolVersion::LATEST_WITH_INITIALIZE` in rmcp 3.12 (`LATEST`
+            // is 2026-07-28, a version with no initialize handshake). An
+            // empty `capabilities` object is valid -- every
             // `ServerCapabilities` field is `Option`.
             let response_body = serde_json::json!({
                 "jsonrpc": "2.0",
@@ -335,6 +334,180 @@ async fn spawn_silent_fixture_server() -> (String, CancellationToken) {
     (format!("http://{addr}/mcp"), ct)
 }
 
+/// Size of each chunk the endless-body fixture streams (64 KiB of spaces).
+const ENDLESS_BODY_CHUNK_BYTES: usize = 64 * 1024;
+/// The endless-body fixture stops by itself after this many bytes (256 MiB)
+/// so a regression (a client with no response cap) fails the test quickly
+/// instead of exhausting memory or hanging.
+const ENDLESS_BODY_SERVER_HARD_STOP_BYTES: usize = 256 * 1024 * 1024;
+/// The most the endless-body fixture may have written by the time the client
+/// has cut the response off: 4x the 16 MiB response cap, 2x headroom over the
+/// worst measured kernel/socket buffering overshoot (21 to 29 MiB).
+const MAX_BYTES_SENT_BEFORE_CUT: usize = 64 * 1024 * 1024;
+/// The substring of rmcp's `ResponseBodyTooLarge` Display text that names the
+/// 16 MiB (16777216 byte) JSON response cap. `ArsenalError` carries only a
+/// string, so this is the practical typed-match substitute (SEC-08).
+const RMCP_RESPONSE_CAP_TEXT: &str = "exceeded the maximum size of 16777216 bytes";
+
+/// State for [`handle_endless_body_request`]: which JSON-RPC method gets the
+/// endless reply, and how many body bytes the server has yielded so far.
+#[derive(Clone)]
+struct EndlessFixtureState {
+    endless_method: &'static str,
+    sent: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+/// An `application/json` response body of ASCII spaces, 64 KiB per chunk,
+/// that never ends on its own (it stops at
+/// [`ENDLESS_BODY_SERVER_HARD_STOP_BYTES`]). Each chunk is added to `sent`
+/// BEFORE it is yielded, so `sent` is an upper bound on what a client could
+/// have read.
+fn endless_json_body(sent: std::sync::Arc<std::sync::atomic::AtomicUsize>) -> axum::body::Body {
+    let stream = futures::stream::unfold(sent, |sent| async move {
+        let already = sent.load(std::sync::atomic::Ordering::SeqCst);
+        if already >= ENDLESS_BODY_SERVER_HARD_STOP_BYTES {
+            return None;
+        }
+        sent.fetch_add(
+            ENDLESS_BODY_CHUNK_BYTES,
+            std::sync::atomic::Ordering::SeqCst,
+        );
+        let chunk = Bytes::from(vec![b' '; ENDLESS_BODY_CHUNK_BYTES]);
+        Some((Ok::<Bytes, std::convert::Infallible>(chunk), sent))
+    });
+    axum::body::Body::from_stream(stream)
+}
+
+/// Handles one raw JSON-RPC POST for [`spawn_endless_body_fixture_server`]:
+/// the method named by `endless_method` gets a `200 application/json` reply
+/// whose body never ends; `initialize` (when it is not the endless method)
+/// gets the same valid result as [`handle_malformed_request`];
+/// `notifications/initialized` is accepted; anything else is a 404.
+async fn handle_endless_body_request(
+    State(state): State<EndlessFixtureState>,
+    body: Bytes,
+) -> Response {
+    let request: serde_json::Value = match serde_json::from_slice(&body) {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::BAD_REQUEST, "invalid JSON-RPC request").into_response(),
+    };
+    let method = request
+        .get("method")
+        .and_then(|m| m.as_str())
+        .unwrap_or_default();
+
+    if method == state.endless_method {
+        return (
+            StatusCode::OK,
+            [(header::CONTENT_TYPE, "application/json")],
+            endless_json_body(state.sent.clone()),
+        )
+            .into_response();
+    }
+
+    match method {
+        "initialize" => {
+            let id = request
+                .get("id")
+                .cloned()
+                .unwrap_or(serde_json::Value::Null);
+            let response_body = serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": {
+                    "protocolVersion": "2025-11-25",
+                    "capabilities": {},
+                    "serverInfo": {"name": "endless-body-fixture", "version": "1.0.0"}
+                }
+            });
+            (
+                StatusCode::OK,
+                [(header::CONTENT_TYPE, "application/json")],
+                response_body.to_string(),
+            )
+                .into_response()
+        }
+        "notifications/initialized" => StatusCode::ACCEPTED.into_response(),
+        _ => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// Spawns a hostile server that answers JSON-RPC method `endless_method`
+/// with an endless `application/json` body. Returns its `/mcp` endpoint URI,
+/// a `CancellationToken` that shuts it down, and the byte counter the
+/// endless body increments as it writes.
+async fn spawn_endless_body_fixture_server(
+    endless_method: &'static str,
+) -> (
+    String,
+    CancellationToken,
+    std::sync::Arc<std::sync::atomic::AtomicUsize>,
+) {
+    let ct = CancellationToken::new();
+    let sent = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let router = Router::new()
+        .route("/mcp", axum::routing::post(handle_endless_body_request))
+        .with_state(EndlessFixtureState {
+            endless_method,
+            sent: sent.clone(),
+        });
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind an ephemeral localhost port");
+    let addr = listener.local_addr().expect("resolve bound local addr");
+
+    tokio::spawn({
+        let ct = ct.clone();
+        async move {
+            let _ = axum::serve(listener, router)
+                .with_graceful_shutdown(async move { ct.cancelled_owned().await })
+                .await;
+        }
+    });
+
+    (format!("http://{addr}/mcp"), ct, sent)
+}
+
+/// SEC-08 (handshake path, RUSTSEC-2026-0462): a server that streams an
+/// endless `application/json` body in answer to `initialize` is cut off at
+/// rmcp's 16 MiB response cap. `connect` returns a `ProtocolError` naming the
+/// cap, and the server wrote well under 4x the cap before the cut. On rmcp
+/// 2.1.0, which has no response cap, the server writes its full 256 MiB.
+#[tokio::test]
+async fn streamable_http_endless_initialize_body_is_cut_at_bound() {
+    let (uri, ct, sent) = spawn_endless_body_fixture_server("initialize").await;
+
+    let result =
+        MCPClient::connect_streamable_http_with_timeout(&uri, None, None, Duration::from_secs(30))
+            .await;
+
+    // Let the server's stream settle so the byte count is final.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    match result {
+        Err(ArsenalError::ProtocolError(msg)) => assert!(
+            msg.contains(RMCP_RESPONSE_CAP_TEXT),
+            "expected the error to name the response cap `{RMCP_RESPONSE_CAP_TEXT}`, got: {msg}"
+        ),
+        Err(other) => {
+            panic!("expected ArsenalError::ProtocolError, got a different error: {other}")
+        }
+        Ok(_) => {
+            panic!("expected the endless initialize body to be cut off, but connect succeeded")
+        }
+    }
+
+    let bytes_sent = sent.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(
+        bytes_sent < MAX_BYTES_SENT_BEFORE_CUT,
+        "the server wrote {bytes_sent} bytes before the client cut the body off; \
+         expected fewer than {MAX_BYTES_SENT_BEFORE_CUT} (4x the 16 MiB cap)"
+    );
+
+    ct.cancel();
+}
+
 /// SC2 (hermetic): a correct bearer token completes the full
 /// `initialize -> notifications/initialized -> tools/list -> tools/call`
 /// round-trip against the real in-process spec-strict server.
@@ -350,7 +523,11 @@ async fn streamable_http_round_trip_with_correct_bearer_token_succeeds() {
         .server_capabilities()
         .expect("server capabilities should be populated after a successful handshake");
     assert_eq!(
-        capabilities.server_info.name,
+        capabilities
+            .server_info
+            .as_ref()
+            .expect("server identity populated after handshake")
+            .name,
         "paladin-streamable-http-fixture"
     );
 

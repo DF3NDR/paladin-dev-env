@@ -562,17 +562,14 @@ impl<'de> Deserialize<'de> for Times {
 
 /// The vocabulary [`Assertion::RunStatus`] compares against.
 ///
-/// Mirrors every status of `paladin_core::platform::container::trace::RunFinishStatus`
-/// except `Cancelled`.
+/// Mirrors every status of `paladin_core::platform::container::trace::RunFinishStatus`.
 /// That core type carries no `schemars::JsonSchema` derive (ADR-0015: `paladin-core`
 /// does not take the `schemars` dependency), so this crate mirrors the vocabulary
 /// locally -- exactly the pattern `WarGraphDoc`'s `NodeKindDoc` uses for `NodeSpec`.
 ///
-/// A run that finished `cancelled` matches no `run_status` value until the next minor,
-/// which adds `Cancelled` together with a schema refresh. A variant cannot be added in
-/// v0.11.1, because this enum and [`Assertion`] are exhaustive public enums of a
-/// published crate and the patch-level semver gate treats either change as major
-/// (FIXES-04, re-homed).
+/// `Cancelled` was added in v0.12.0 (FIXES-04) as a registered deliberate break: a
+/// variant on this exhaustive public enum of a published crate is major-class (see
+/// MIGRATION.md section 12.2), so a downstream exhaustive `match` gains a `Cancelled` arm.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum RunStatusValue {
@@ -584,6 +581,8 @@ pub enum RunStatusValue {
     Halted,
     /// The run suspended awaiting Parley input.
     AwaitingInput,
+    /// The run was cancelled.
+    Cancelled,
 }
 
 /// One assertion evaluated against a case's captured trace records and final
@@ -648,8 +647,8 @@ pub enum Assertion {
     /// `route_taken`: the sequence of node ids in `NodeStarted` order contains this
     /// list as a subsequence.
     RouteTaken(Vec<String>),
-    /// `run_status`: the run's terminal status equals this value. A cancelled run matches
-    /// no value (see [`RunStatusValue`]).
+    /// `run_status`: the run's terminal status equals this value (see
+    /// [`RunStatusValue`]).
     RunStatus(RunStatusValue),
     /// `total_tokens_max`: the run's total token usage does not exceed this bound.
     TotalTokensMax(u64),
@@ -1065,6 +1064,12 @@ cases: []
             message.contains("made_up_kind"),
             "error message {message:?} does not name the unrecognised tag"
         );
+    }
+
+    #[test]
+    fn run_status_cancelled_deserialises_from_yaml() {
+        let parsed: Assertion = serde_yaml::from_str("run_status: cancelled").expect("parses");
+        assert_eq!(parsed, Assertion::RunStatus(RunStatusValue::Cancelled));
     }
 
     #[test]

@@ -40,3 +40,10 @@ lint = "trait_method_added"
 migration_row = "paladin-ports | `RunRepositoryPort`"
 requirement_id = "FIXES-07"
 justification = "transition_with_outcome is a required method so every RunRepositoryPort implementor writes a run's status and outcome atomically; the allow is crate-wide for paladin-ports (every trait, not only this one) until the 0.12.0 baseline re-pin retires it."
+
+[[entry]]
+crate = "paladin-eval"
+lint = "enum_variant_added"
+migration_row = "paladin-eval | `RunStatusValue`"
+requirement_id = "FIXES-04"
+justification = "RunStatusValue gains a Cancelled variant so a scenario can assert run_status: cancelled; adding a variant to an exhaustive public enum is major-class, and the allow is crate-wide for paladin-eval until the 0.12.0 baseline re-pin retires it."

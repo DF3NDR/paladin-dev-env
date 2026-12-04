@@ -38,7 +38,7 @@ These land before any of them.
 ### Security Upgrade (SEC)
 
 - [x] **SEC-06**: ADRs record the MSRV raise to 1.94, the `chrono` / `chrono-tz` disposition and the `rmcp` version-pin policy before the migrations they govern
-- [x] **SEC-07**: `rmcp` is at 3.12.x (floor 3.9.0) with the Arsenal MCP client compiling under `clippy -D warnings`, and the RUSTSEC-2026-0457 and -0462 exception rows are deleted from all three mirrored files
+- [x] **SEC-07**: `rmcp` is at 3.12.x (floor 3.12.0, caret `"3.12"` per ADR-0066) with the Arsenal MCP client compiling under `clippy -D warnings`, and the RUSTSEC-2026-0457 and -0462 exception rows are deleted from all three mirrored files
 - [x] **SEC-08**: An MCP server that returns an endless response body is cut off at a bounded size, proven by a test; no custom Streamable HTTP client or `auth` feature bypasses rmcp's cap
 - [x] **SEC-09**: An MCP client carrying a credential header does not forward it across a redirect, proven by a test, and rmcp error text is redacted before it is bounded
 - [ ] **SEC-10**: The workspace MSRV is 1.94 in the manifest, the `msrv` CI job, all three Dockerfiles, the devcontainers and every docs literal, with a MIGRATION note for consumers

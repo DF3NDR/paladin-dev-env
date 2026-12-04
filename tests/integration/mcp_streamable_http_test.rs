@@ -103,7 +103,7 @@ impl ServerHandler for FixtureServer {
 /// directly -- `MCPClient::invoke_tool`'s public API cannot construct the
 /// "absent arguments" wire shape itself (rmcp's
 /// `CallToolRequestParams::with_arguments` always wraps its map in
-/// `Some(..)`, even when empty, per rmcp-2.1.0's own source), so this
+/// `Some(..)`, even when empty, per rmcp 3.12's own source), so this
 /// function is the seam the "absent" shape is proven against.
 fn extract_echo_message(
     arguments: Option<&serde_json::Map<String, serde_json::Value>>,
@@ -255,16 +255,19 @@ async fn handle_malformed_request(body: Bytes) -> Response {
         // Everything else -- including `tools/list` -- gets HTTP 200 with a
         // deliberately truncated, unparseable body. Deliberately returned as
         // a bare `String` (Content-Type: text/plain, axum's default) rather
-        // than labelled `application/json`: verified directly against the
-        // vendored rmcp-2.1.0 client source
-        // (`transport/common/reqwest/streamable_http_client.rs::post_message`),
-        // a 200 response body that fails to deserialize as
-        // `ServerJsonRpcMessage` is silently treated as an accepted no-op
-        // WHEN the response carries a `Content-Type: application/json`
-        // header -- which would make this fixture hang instead of failing
-        // loud. A non-JSON content type routes the same truncated body
-        // through rmcp's `UnexpectedContentType` error path instead, so the
-        // client fails immediately.
+        // than labelled `application/json`: checked against the rmcp 3.12
+        // client source
+        // (`transport/common/reqwest/streamable_http_client.rs::post_message`).
+        // In 3.12 a 200 `application/json` body that fails to deserialize as
+        // `ServerJsonRpcMessage` is an `UnexpectedServerResponse` error with
+        // a short preview when the POST awaits a reply (a request such as
+        // `tools/list`), and an accepted no-op only for a POST that awaits
+        // none (a notification). On rmcp 2.1.0 it was an accepted no-op for
+        // both, which made this fixture hang instead of failing loud. The
+        // fixture keeps its `text/plain` answer unchanged: a non-JSON
+        // content type routes the same truncated body through rmcp's
+        // `UnexpectedContentType` error path, so the client fails
+        // immediately on either version.
         _ => (
             StatusCode::OK,
             "{\"jsonrpc\": \"2.0\", \"id\": 1, \"result\": {\"tools\": [ }TRUNCATED".to_string(),
@@ -1120,7 +1123,7 @@ async fn streamable_http_invoke_unknown_tool_maps_to_error() {
 /// The first shape is asserted directly against `extract_echo_message`
 /// rather than through `MCPClient::invoke_tool`: rmcp's
 /// `CallToolRequestParams::with_arguments` always wraps its argument map in
-/// `Some(..)`, even when empty (verified against rmcp-2.1.0's own source),
+/// `Some(..)`, even when empty (checked against rmcp 3.12's own source),
 /// so the public client API can construct the "empty map" wire shape but
 /// never the "absent arguments" one -- `extract_echo_message` is the
 /// boundary where that shape is actually enforced, so it is also where it is

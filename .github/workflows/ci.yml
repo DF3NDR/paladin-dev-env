@@ -364,11 +364,11 @@ jobs:
   # including every optional adapter, at the floor version -- not just the
   # default feature set -- so a feature-gated dependency that silently needs
   # a newer compiler cannot hide behind `default-features`. 1.88 is the
-  # measured floor: `rmcp`'s exact `=2.1.0` pin's `transport-child-process`
-  # feature reaches `process-wrap ^9.0` (needs rustc >= 1.87), and
-  # RUSTSEC-2026-0009's fix (`time` >= 0.3.47) needs rustc >= 1.88 -- the
-  # higher of the two sets the floor, clearing the advisory with no new
-  # security exception (D-06/D-07).
+  # measured floor: RUSTSEC-2026-0009's fix (`time` >= 0.3.47) needs
+  # rustc >= 1.88, which clears the advisory with no new security
+  # exception (D-06/D-07). `rmcp` no longer sets the floor: rmcp 3.12
+  # (caret requirement `"3.12"`, ADR-0066) declares rust-version 1.88
+  # itself, so it agrees with the floor rather than raising it.
   msrv:
     name: MSRV (Rust 1.88)
     runs-on: ubuntu-latest

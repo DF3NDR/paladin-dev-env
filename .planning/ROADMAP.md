@@ -378,7 +378,7 @@ progress — are detailed below.*
 **Requirements**: SEC-07, SEC-08, SEC-09
 **Success Criteria** (what must be TRUE):
 
-  1. `rmcp` resolves at 3.12.x with a 3.9.0 floor, the Arsenal MCP client compiles under `cargo clippy -D warnings`, `cargo check --workspace --all-features --all-targets` is green, and the RUSTSEC-2026-0457 and -0462 exception rows are deleted from all three mirrored files in the same change with `make security` and the register guard passing.
+  1. `rmcp` resolves at 3.12.x with a 3.12.0 floor (caret requirement `"3.12"`, ADR-0066), the Arsenal MCP client compiles under `cargo clippy -D warnings`, `cargo check --workspace --all-features --all-targets` is green, and the RUSTSEC-2026-0457 and -0462 exception rows are deleted from all three mirrored files in the same change with `make security` and the register guard passing.
   2. An MCP server that returns an endless response body is cut off at a bounded size, shown by a test against a scripted server, and no custom Streamable HTTP client and no `rmcp` `auth` feature exists in the tree to bypass the library's cap.
   3. An MCP client carrying a credential header does not forward it across a redirect to another origin, shown by a test, and `rmcp` error text is redacted before it is bounded, shown by a test that plants a credential in the error body.
 

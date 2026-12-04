@@ -414,7 +414,10 @@ assert_silent "${f_mig}" "${f_allow}" "allowlist entries in the reverse order of
 
 # --- 12f. The REAL MIGRATION.md carries `## 12.3 ` after `## 12.2 ` (the
 #          window's terminator exists), both before the frozen `# 10.` part,
-#          and holds no data row between them (the open register is empty). ------
+#          and holds no deliberate-breaking (Y) data row between them while the
+#          real allowlist is empty. A manual N row (for example a
+#          `#[doc(hidden)]` item invisible to cargo-semver-checks) is a legal
+#          data row and is not read by the gate. ---------------------------------
 ASSERTIONS=$((ASSERTIONS + 1))
 real_mig="${WORKSPACE_ROOT}/MIGRATION.md"
 l112="$(grep -n '^## 12\.2 ' "${real_mig}" | head -n1 | cut -d: -f1)"
@@ -427,12 +430,20 @@ elif ! { [ "${l112}" -lt "${l113}" ] && [ "${l113}" -lt "${l10}" ]; }; then
     echo "FAIL: real MIGRATION.md order is wrong: '## 12.2 ' at ${l112}, '## 12.3 ' at ${l113}, '# 11. ' at ${l10}"
     FAILED=$((FAILED + 1))
 else
-    window_rows="$(sed -n "$((l112 + 1)),$((l113 - 1))p" "${real_mig}" | { grep -c '^| `' || true; })"
+    # Same marker rule as scripts/check-migration-allowlist.sh: a deliberate
+    # break is any field from 6 on that is exactly Y or starts with Y then a
+    # space, em dash or hyphen.
+    window_rows="$(sed -n "$((l112 + 1)),$((l113 - 1))p" "${real_mig}" | { grep '^| `' || true; } | awk -F'|' '{
+        for (k = 6; k <= NF; k++) {
+            v = $k; gsub(/^[ \t]+|[ \t]+$/, "", v);
+            if (v == "Y" || v ~ /^Y[ \t—-]/) { n++; break }
+        }
+    } END { print n + 0 }')"
     if [ "${window_rows}" -ne 0 ]; then
-        echo "FAIL: real MIGRATION.md has ${window_rows} data row(s) between '## 12.2 ' and '## 12.3 ' (expected an empty register)"
+        echo "FAIL: real MIGRATION.md has ${window_rows} deliberate-breaking (Y) data row(s) between '## 12.2 ' and '## 12.3 ' (expected none while the allowlist is empty)"
         FAILED=$((FAILED + 1))
     else
-        echo "PASS (shape): real MIGRATION.md has '## 12.3 ' (line ${l113}) after '## 12.2 ' (line ${l112}), before '# 11.' (line ${l10}), with no data row between"
+        echo "PASS (shape): real MIGRATION.md has '## 12.3 ' (line ${l113}) after '## 12.2 ' (line ${l112}), before '# 11.' (line ${l10}), with no deliberate-breaking row between"
     fi
 fi
 

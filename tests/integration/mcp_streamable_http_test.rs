@@ -1222,3 +1222,108 @@ async fn streamable_http_handshake_timeout_returns_timeout_error() {
 
     ct.cancel();
 }
+
+// --- SEC-09 / D-07: server error text is redacted, then bounded ---
+
+/// Bearer token the echo tests send. The echoing servers repeat it WITHOUT a
+/// `Bearer ` prefix, so only the exact-match pass (not the pattern pass) can
+/// remove it.
+const ECHO_TEST_BEARER_TOKEN: &str = "echo-probe-bearer-5813";
+/// Name of the custom credential header the echo tests send.
+const ECHO_TEST_HEADER_NAME: &str = "x-api-key";
+/// Value of the custom credential header the echo tests send.
+const ECHO_TEST_HEADER_VALUE: &str = "echo-probe-header-2290";
+/// Padding (100 KiB) the echoing servers append after the echoed secrets.
+const ECHO_PADDING_BYTES: usize = 100 * 1024;
+/// Upper bound on the characters of an error text after sanitising: the 512
+/// character excerpt plus the elision marker plus Paladin's own prefix.
+const SANITISED_ERROR_MAX_CHARS: usize = 640;
+
+/// The credentials every echo test sends.
+fn echo_test_headers() -> HashMap<axum::http::HeaderName, axum::http::HeaderValue> {
+    let mut headers = HashMap::new();
+    headers.insert(
+        axum::http::HeaderName::from_static(ECHO_TEST_HEADER_NAME),
+        axum::http::HeaderValue::from_static(ECHO_TEST_HEADER_VALUE),
+    );
+    headers
+}
+
+/// Records the request, then answers 400 `text/plain` with a body that echoes
+/// both credentials and an `sk-` shaped value, followed by 100 KiB of padding.
+async fn handle_echoing_error_request(State(log): State<RequestLog>, request: Request) -> Response {
+    record_request(&log, request).await;
+    let body = format!(
+        "upstream rejected credential {ECHO_TEST_BEARER_TOKEN} and header \
+         {ECHO_TEST_HEADER_VALUE}; also saw sk-live-ZZZZ; {}",
+        "p".repeat(ECHO_PADDING_BYTES)
+    );
+    (
+        StatusCode::BAD_REQUEST,
+        [(header::CONTENT_TYPE, "text/plain")],
+        body,
+    )
+        .into_response()
+}
+
+/// Spawns a server that answers every `POST /mcp` with the echoing 400 above.
+/// Returns its `/mcp` URL, its shutdown token and its request log.
+async fn spawn_echoing_error_server() -> (String, CancellationToken, RequestLog) {
+    let log: RequestLog = Default::default();
+    let router = Router::new()
+        .route("/mcp", axum::routing::post(handle_echoing_error_request))
+        .with_state(log.clone());
+    let (addr, ct) = serve_scripted_origin(router).await;
+    (format!("http://{addr}/mcp"), ct, log)
+}
+
+/// SEC-09 / D-07 handshake path: a 4xx body that echoes both credentials and an
+/// `sk-` value, plus 100 KiB of padding, yields a short error text that carries
+/// none of the three.
+#[tokio::test]
+async fn streamable_http_error_text_is_redacted_then_bounded() {
+    let (uri, ct, log) = spawn_echoing_error_server().await;
+
+    let result = MCPClient::connect_streamable_http_with_timeout(
+        &uri,
+        Some(ECHO_TEST_BEARER_TOKEN),
+        Some(echo_test_headers()),
+        Duration::from_secs(10),
+    )
+    .await;
+
+    // Vacuity: the server really was sent the credentials it echoes.
+    {
+        let requests = log.lock().await;
+        let carried = requests.iter().any(|r| {
+            r.headers
+                .get(header::AUTHORIZATION)
+                .and_then(|v| v.to_str().ok())
+                == Some(format!("Bearer {ECHO_TEST_BEARER_TOKEN}").as_str())
+        });
+        assert!(
+            carried,
+            "the server never received the bearer token, so the leak checks would be vacuous: \
+             {requests:?}"
+        );
+    }
+
+    let msg = match result {
+        Err(ArsenalError::ProtocolError(msg)) | Err(ArsenalError::AuthFailed(msg)) => msg,
+        Err(other) => panic!("expected ProtocolError or AuthFailed, got: {other}"),
+        Ok(_) => panic!("expected the 400 answer to fail the handshake"),
+    };
+    assert!(!msg.contains(ECHO_TEST_BEARER_TOKEN), "token leaked: {msg}");
+    assert!(
+        !msg.contains(ECHO_TEST_HEADER_VALUE),
+        "header value leaked: {msg}"
+    );
+    assert!(!msg.contains("sk-live-ZZZZ"), "sk- value leaked: {msg}");
+    assert!(
+        msg.chars().count() <= SANITISED_ERROR_MAX_CHARS,
+        "error text is {} characters, expected at most {SANITISED_ERROR_MAX_CHARS}",
+        msg.chars().count()
+    );
+
+    ct.cancel();
+}

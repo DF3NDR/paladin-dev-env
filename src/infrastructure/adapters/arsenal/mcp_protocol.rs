@@ -43,6 +43,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::process::Command;
 use tokio::time::timeout;
+use zeroize::{Zeroize, ZeroizeOnDrop};
 
 /// Bounded timeout wrapped around the ENTIRE Streamable-HTTP connect +
 /// `initialize -> notifications/initialized` handshake (T-12.1-06) — mirrors
@@ -50,6 +51,75 @@ use tokio::time::timeout;
 /// hung/unreachable remote server must fold to a typed `ArsenalError::Timeout`,
 /// never hang the caller indefinitely.
 const STREAMABLE_HTTP_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The credentials a remote MCP client was configured with (the bearer token
+/// and every custom-header value), held only so server-controlled error text
+/// can have them removed by exact match before it reaches an `ArsenalError`
+/// (SEC-09, D-07).
+///
+/// Deliberately implements none of `Debug`, `Display`, `Clone` or `Serialize`,
+/// so no `{:?}`, log line or serialiser can print the values; it derives only
+/// `Zeroize` and `ZeroizeOnDrop`, so the memory is wiped when the client drops.
+/// This mirrors `BearerToken` in `mcp_streamable_http_adapter.rs`. Values are
+/// kept longest first, so a secret that contains another is replaced whole.
+#[derive(Default, Zeroize, ZeroizeOnDrop)]
+struct RemoteSecrets(Vec<String>);
+
+impl RemoteSecrets {
+    /// Collects the secrets out of a connect call's arguments.
+    ///
+    /// Keeps the bearer token when non-empty and every custom-header value that
+    /// is valid UTF-8 and non-empty (an empty secret would match everywhere, and
+    /// a non-UTF-8 value cannot appear in text), drops duplicates, and sorts the
+    /// result longest first.
+    fn from_connect_args(
+        bearer_token: Option<&str>,
+        custom_headers: Option<&HashMap<HeaderName, HeaderValue>>,
+    ) -> Self {
+        let mut values: Vec<String> = bearer_token
+            .into_iter()
+            .map(str::to_owned)
+            .chain(
+                custom_headers
+                    .into_iter()
+                    .flat_map(HashMap::values)
+                    .filter_map(|v| std::str::from_utf8(v.as_bytes()).ok())
+                    .map(str::to_owned),
+            )
+            .filter(|v| !v.is_empty())
+            .collect();
+        values.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+        values.dedup();
+        Self(values)
+    }
+
+    /// The carried secrets, longest first.
+    fn iter(&self) -> impl Iterator<Item = &str> {
+        self.0.iter().map(String::as_str)
+    }
+}
+
+/// Makes server-controlled error text safe to embed in an `ArsenalError`
+/// (SEC-09, D-07): every carried secret is removed by exact match, then
+/// credential-shaped patterns are removed, and only then is the text bounded to
+/// `RESPONSE_EXCERPT_CHAR_BUDGET` (512) characters.
+///
+/// The order is load-bearing: redact, then bound. Bounding first can cut a
+/// secret at the boundary and leave its prefix in the output, so a secret
+/// starting near character 512 would leak. The bound counts characters (Unicode
+/// scalar values), not bytes. Exact matching is a byte-exact, case-sensitive
+/// substring match, so an encoded or case-altered echo of a secret is left to
+/// the pattern pass.
+fn sanitize_remote_text(text: &str, secrets: &RemoteSecrets) -> String {
+    let exact = secrets.iter().fold(text.to_owned(), |acc, secret| {
+        paladin_llm::redaction::redact_credentials(&acc, secret)
+    });
+    let redacted = paladin_llm::redaction::redact_secret_patterns(&exact);
+    paladin_llm::redaction::bounded_excerpt(
+        &redacted,
+        paladin_llm::redaction::RESPONSE_EXCERPT_CHAR_BUDGET,
+    )
+}
 
 /// MCP client for interacting with tool servers, backed by the official
 /// `rmcp` SDK.
@@ -93,7 +163,12 @@ impl MCPClient {
         let running = ClientConfig::default()
             .serve(transport)
             .await
-            .map_err(|e| ArsenalError::ProtocolError(format!("MCP handshake failed: {e}")))?;
+            .map_err(|e| {
+                ArsenalError::ProtocolError(format!(
+                    "MCP handshake failed: {}",
+                    sanitize_remote_text(&e.to_string(), &RemoteSecrets::default())
+                ))
+            })?;
 
         Ok(Self { running })
     }
@@ -209,6 +284,9 @@ impl MCPClient {
         custom_headers: Option<HashMap<HeaderName, HeaderValue>>,
         handshake_timeout: Duration,
     ) -> Result<Self, ArsenalError> {
+        // D-07: remember the credentials (before `custom_headers` moves into
+        // the config) so server error text can be redacted by exact match.
+        let secrets = RemoteSecrets::from_connect_args(bearer_token, custom_headers.as_ref());
         let config = build_streamable_http_config(uri, bearer_token, custom_headers);
         // D-06: Paladin builds the HTTP client (no redirect is ever followed)
         // instead of letting rmcp build its own default one.
@@ -230,7 +308,7 @@ impl MCPClient {
 
         match served {
             Ok(Ok(running)) => Ok(Self { running }),
-            Ok(Err(e)) => Err(map_streamable_http_connect_error(e)),
+            Ok(Err(e)) => Err(map_streamable_http_connect_error(e, &secrets)),
             Err(_elapsed) => Err(ArsenalError::Timeout(handshake_timeout.as_secs())),
         }
     }
@@ -424,12 +502,21 @@ fn build_streamable_http_config(
 /// Streamable-HTTP transport) to a fail-loud `ArsenalError`, distinguishing
 /// an auth/credential rejection (401/403-shaped) from a general
 /// transport/protocol fault (T-12.1-06/D-03).
-fn map_streamable_http_connect_error(e: ClientInitializeError) -> ArsenalError {
-    let msg = e.to_string();
-    if looks_like_auth_failure(&msg) {
-        ArsenalError::AuthFailed(msg)
+///
+/// Classification runs on the raw rmcp text, so a 401/403 still maps to
+/// `AuthFailed`; only the sanitised text (redacted, then bounded, D-07) is
+/// embedded in the returned error.
+fn map_streamable_http_connect_error(
+    e: ClientInitializeError,
+    secrets: &RemoteSecrets,
+) -> ArsenalError {
+    let raw = e.to_string();
+    let is_auth_failure = looks_like_auth_failure(&raw);
+    let sanitized = sanitize_remote_text(&raw, secrets);
+    if is_auth_failure {
+        ArsenalError::AuthFailed(sanitized)
     } else {
-        ArsenalError::ProtocolError(format!("MCP handshake failed: {msg}"))
+        ArsenalError::ProtocolError(format!("MCP handshake failed: {sanitized}"))
     }
 }
 
@@ -555,6 +642,128 @@ mod tests {
         let result = CallToolResult::error(vec![ContentBlock::text("no rows matched")]);
         let err = map_tool_result_error(&result);
         assert!(err.to_string().contains("no rows matched"));
+    }
+
+    // --- SEC-09 / D-07: redact (exact, then pattern), then bound ---
+
+    /// Builds a secret set from a bearer token and header values, the way a
+    /// connect call does.
+    fn secrets_from(bearer: Option<&str>, header_values: &[&str]) -> RemoteSecrets {
+        let headers: HashMap<HeaderName, HeaderValue> = header_values
+            .iter()
+            .enumerate()
+            .map(|(i, v)| {
+                let name = HeaderName::from_bytes(format!("x-test-{i}").as_bytes())
+                    .expect("valid header name");
+                (name, HeaderValue::from_str(v).expect("valid header value"))
+            })
+            .collect();
+        RemoteSecrets::from_connect_args(bearer, Some(&headers))
+    }
+
+    #[test]
+    fn sanitize_remote_text_redacts_secret_straddling_the_bound_before_bounding() {
+        // The secret starts at character 505, so the 512-character bound would
+        // keep exactly its first 7 characters if it ran before redaction.
+        const SECRET: &str = "opaqueMcpSecret7Q2wZ";
+        let text = format!("{}{}{}", "x".repeat(505), SECRET, "y".repeat(100));
+        let secrets = secrets_from(Some(SECRET), &[]);
+
+        let out = sanitize_remote_text(&text, &secrets);
+
+        assert!(!out.contains(SECRET), "the secret survived: {out}");
+        assert!(
+            !out.contains(&SECRET[..7]),
+            "a 7-character prefix of the secret survived the bound: {out}"
+        );
+    }
+
+    #[test]
+    fn sanitize_remote_text_redacts_exact_opaque_header_value() {
+        const VALUE: &str = "hdr-value-9Kq3";
+        let secrets = secrets_from(None, &[VALUE]);
+
+        let out = sanitize_remote_text(&format!("rejected header {VALUE} today"), &secrets);
+
+        assert!(!out.contains(VALUE), "the header value survived: {out}");
+        assert!(out.contains("rejected header"), "context was lost: {out}");
+    }
+
+    #[test]
+    fn sanitize_remote_text_redacts_patterns_without_configured_secrets() {
+        let out = sanitize_remote_text(
+            "sent Bearer abc123 and sk-live-ZZZZ and key=abcd1234 end",
+            &RemoteSecrets::default(),
+        );
+
+        assert!(!out.contains("abc123"), "bearer value survived: {out}");
+        assert!(!out.contains("live-ZZZZ"), "sk- value survived: {out}");
+        assert!(!out.contains("abcd1234"), "key= value survived: {out}");
+    }
+
+    #[test]
+    fn sanitize_remote_text_bounds_to_512_chars() {
+        let text = "p".repeat(100 * 1024);
+
+        let out = sanitize_remote_text(&text, &RemoteSecrets::default());
+
+        assert!(out.chars().count() < 600, "not bounded: {}", out.len());
+        assert!(out.contains("[truncated,"), "no elision marker: {out}");
+    }
+
+    #[test]
+    fn remote_secrets_and_sanitize_handle_empty_input() {
+        let mut headers = HashMap::new();
+        headers.insert(
+            HeaderName::from_static("x-empty"),
+            HeaderValue::from_static(""),
+        );
+        headers.insert(
+            HeaderName::from_static("x-binary"),
+            HeaderValue::from_bytes(&[0xff, 0xfe]).expect("opaque bytes are a valid header value"),
+        );
+
+        assert_eq!(
+            RemoteSecrets::from_connect_args(Some(""), Some(&headers))
+                .iter()
+                .count(),
+            0
+        );
+        assert_eq!(
+            RemoteSecrets::from_connect_args(None, None).iter().count(),
+            0
+        );
+        assert_eq!(RemoteSecrets::default().iter().count(), 0);
+        let empty = RemoteSecrets::from_connect_args(Some(""), Some(&headers));
+        assert_eq!(sanitize_remote_text("", &empty), "");
+        assert_eq!(sanitize_remote_text("abc", &empty), "abc");
+    }
+
+    #[test]
+    fn sanitize_remote_text_counts_chars_not_bytes() {
+        let text = "\u{e9}".repeat(600);
+
+        let out = sanitize_remote_text(&text, &RemoteSecrets::default());
+
+        assert!(out.starts_with(&"\u{e9}".repeat(512)));
+        assert!(
+            !out.starts_with(&"\u{e9}".repeat(513)),
+            "the bound kept more than 512 characters"
+        );
+        assert!(out.contains("[truncated, 1200 total bytes]"), "{out}");
+    }
+
+    #[test]
+    fn sanitize_remote_text_redacts_longer_overlapping_secret_first() {
+        let secrets = secrets_from(Some("abc123"), &["abc123-extended"]);
+
+        let out = sanitize_remote_text("x abc123-extended y", &secrets);
+
+        assert!(!out.contains("abc123"), "short secret survived: {out}");
+        assert!(
+            !out.contains("-extended"),
+            "the longer secret was split: {out}"
+        );
     }
 
     // --- Streamable-HTTP transport (D-02/D-03/T-12.1-06) ---

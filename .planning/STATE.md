@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 61
 current_phase_name: Durable-Runtime Correctness
 status: executing
-stopped_at: Completed 61-03-PLAN.md
-last_updated: "2026-12-04T19:24:22.934Z"
+stopped_at: Completed 61-04-PLAN.md
+last_updated: "2026-12-04T20:27:41.464Z"
 last_activity: 2026-12-04
 last_activity_desc: Phase 61 execution started
 progress:
   total_phases: 3
   completed_phases: 2
   total_plans: 24
-  completed_plans: 19
+  completed_plans: 20
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 61 (Durable-Runtime Correctness) — EXECUTING
-Plan: 4 of 8
+Plan: 5 of 8
 Status: Ready to execute
 Last activity: 2026-12-04 — Phase 61 execution started
 
-Progress: [████████████████████] 16/16 plans ([████████░░] 79%) — v0.12.0: Phases 59-60 of 13 complete
+Progress: [████████████████████] 16/16 plans ([████████░░] 83%) — v0.12.0: Phases 59-60 of 13 complete
 
 ## Performance Metrics
 
@@ -469,6 +469,7 @@ Progress: [████████████████████] 16/16 p
 | Phase 61 P01 | 1 session | 2 tasks | 15 files |
 | Phase 61 P02 | 1 session plus one checkpoint resume | 2 tasks | 3 files |
 | Phase 61 P03 | 1 session | 3 tasks | 2 files |
+| Phase 61 P04 | 2 sessions | 2 tasks | 2 files |
 
 ## Accumulated Context
 
@@ -560,6 +561,7 @@ kept here:
 - [Phase ?]: 61-02: money rule decided from the parsed f64: more than 15 significant digits (f64::DIGITS) is refused, integers and quoted strings untouched; 18+ digit collapse residual accepted (T-61-09)
 - [Phase ?]: 61-03: cancel-test gate lives in the graph node (RunGate semaphores), not the engine factory; outer 30 s wall-clock bounds removed from both cancel tests (D-16)
 - [Phase ?]: 61-03: treasury spend flake (F-58-03) exposure eliminated via explicit until after last settle; root cause not established (D-19)
+- [Phase ?]: 61-04: every worker terminal write goes through transition_with_outcome; no in-place retry (D-18); FailAt reduced to Terminal
 
 ### Pending Todos
 
@@ -1077,8 +1079,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-04T19:24:22.912Z
-Stopped at: Completed 61-03-PLAN.md
+Last session: 2026-12-04T20:27:41.442Z
+Stopped at: Completed 61-04-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

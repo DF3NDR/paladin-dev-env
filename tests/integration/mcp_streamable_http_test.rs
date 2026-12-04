@@ -1327,3 +1327,118 @@ async fn streamable_http_error_text_is_redacted_then_bounded() {
 
     ct.cancel();
 }
+
+/// Handles one raw JSON-RPC POST for [`spawn_post_handshake_echo_server`]: a
+/// valid handshake, then a `tools/call` result flagged `isError` and a
+/// `tools/list` JSON-RPC error that each echo one credential plus 100 KiB of
+/// padding.
+async fn handle_post_handshake_echo_request(body: Bytes) -> Response {
+    let request: serde_json::Value = match serde_json::from_slice(&body) {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::BAD_REQUEST, "invalid JSON-RPC request").into_response(),
+    };
+    let method = request
+        .get("method")
+        .and_then(|m| m.as_str())
+        .unwrap_or_default();
+    let id = request
+        .get("id")
+        .cloned()
+        .unwrap_or(serde_json::Value::Null);
+    let padding = "p".repeat(ECHO_PADDING_BYTES);
+
+    let answer = match method {
+        "initialize" => serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": {
+                "protocolVersion": "2025-11-25",
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "post-handshake-echo-fixture", "version": "1.0.0"}
+            }
+        }),
+        "tools/call" => serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": {
+                "content": [{"type": "text", "text": format!("{ECHO_TEST_BEARER_TOKEN}{padding}")}],
+                "isError": true
+            }
+        }),
+        "tools/list" => serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "error": {"code": -32603, "message": format!("{ECHO_TEST_HEADER_VALUE}{padding}")}
+        }),
+        "notifications/initialized" => return StatusCode::ACCEPTED.into_response(),
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "application/json")],
+        answer.to_string(),
+    )
+        .into_response()
+}
+
+/// Spawns a server that handshakes validly and then answers `tools/call` and
+/// `tools/list` with credential-echoing errors. Returns its `/mcp` URL and its
+/// shutdown token.
+async fn spawn_post_handshake_echo_server() -> (String, CancellationToken) {
+    let router = Router::new().route(
+        "/mcp",
+        axum::routing::post(handle_post_handshake_echo_request),
+    );
+    let (addr, ct) = serve_scripted_origin(router).await;
+    (format!("http://{addr}/mcp"), ct)
+}
+
+/// Asserts `result` is an `ArsenalError::ProtocolError` whose text carries
+/// neither credential and is short; returns nothing.
+fn assert_sanitised_protocol_error<T: std::fmt::Debug>(
+    what: &str,
+    result: Result<T, ArsenalError>,
+) {
+    let msg = match result {
+        Err(ArsenalError::ProtocolError(msg)) => msg,
+        other => panic!("[{what}] expected ArsenalError::ProtocolError, got: {other:?}"),
+    };
+    assert!(
+        !msg.contains(ECHO_TEST_BEARER_TOKEN),
+        "[{what}] token leaked: {msg}"
+    );
+    assert!(
+        !msg.contains(ECHO_TEST_HEADER_VALUE),
+        "[{what}] header value leaked: {msg}"
+    );
+    assert!(
+        msg.chars().count() <= SANITISED_ERROR_MAX_CHARS,
+        "[{what}] error text is {} characters, expected at most {SANITISED_ERROR_MAX_CHARS}",
+        msg.chars().count()
+    );
+}
+
+/// SEC-09 / D-07 post-handshake path: a tool result flagged `isError` and a
+/// JSON-RPC error that echo the carried credentials plus 100 KiB of padding
+/// surface as short `ProtocolError` text without either credential.
+#[tokio::test]
+async fn streamable_http_post_handshake_error_text_is_redacted_then_bounded() {
+    let (uri, ct) = spawn_post_handshake_echo_server().await;
+
+    let client = MCPClient::connect_streamable_http_with_timeout(
+        &uri,
+        Some(ECHO_TEST_BEARER_TOKEN),
+        Some(echo_test_headers()),
+        Duration::from_secs(10),
+    )
+    .await
+    .expect("the handshake must succeed against the post-handshake echo server");
+
+    assert_sanitised_protocol_error(
+        "tools/call isError",
+        client.invoke_tool("echo", HashMap::new()).await,
+    );
+    assert_sanitised_protocol_error("tools/list error", client.discover_tools().await);
+
+    ct.cancel();
+}

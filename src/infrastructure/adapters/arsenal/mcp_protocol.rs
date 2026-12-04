@@ -132,6 +132,9 @@ fn sanitize_remote_text(text: &str, secrets: &RemoteSecrets) -> String {
 pub struct MCPClient {
     /// The running rmcp client-role service (post-handshake).
     running: RunningService<RoleClient, ClientConfig>,
+    /// The credentials this client was configured with, used only to redact
+    /// server-controlled error text (SEC-09, D-07). Never formatted or logged.
+    secrets: RemoteSecrets,
 }
 
 impl MCPClient {
@@ -141,7 +144,9 @@ impl MCPClient {
     /// # Errors
     ///
     /// Returns `ArsenalError::TransportError` if the subprocess fails to
-    /// spawn, or `ArsenalError::ProtocolError` if the MCP handshake fails.
+    /// spawn, or `ArsenalError::ProtocolError` if the MCP handshake fails. The
+    /// handshake error text comes from the server and is redacted and bounded
+    /// to 512 characters.
     ///
     /// # Example
     ///
@@ -170,7 +175,10 @@ impl MCPClient {
                 ))
             })?;
 
-        Ok(Self { running })
+        Ok(Self {
+            running,
+            secrets: RemoteSecrets::default(),
+        })
     }
 
     /// Connects to a remote Streamable-HTTP MCP server (D-02 remote half),
@@ -205,6 +213,10 @@ impl MCPClient {
     ///   timeout.
     /// - `ArsenalError::ProtocolError`/`ArsenalError::TransportError` for any
     ///   other handshake/transport fault.
+    ///
+    /// Error text that came from the server is redacted (the configured bearer
+    /// token and custom-header values by exact match, then credential-shaped
+    /// patterns) and then bounded to 512 characters.
     ///
     /// # Example
     ///
@@ -261,6 +273,10 @@ impl MCPClient {
     /// - `ArsenalError::ProtocolError`/`ArsenalError::TransportError` for any
     ///   other handshake/transport fault.
     ///
+    /// Error text that came from the server is redacted (the configured bearer
+    /// token and custom-header values by exact match, then credential-shaped
+    /// patterns) and then bounded to 512 characters.
+    ///
     /// # Example
     ///
     /// ```no_run
@@ -307,7 +323,7 @@ impl MCPClient {
         .await;
 
         match served {
-            Ok(Ok(running)) => Ok(Self { running }),
+            Ok(Ok(running)) => Ok(Self { running, secrets }),
             Ok(Err(e)) => Err(map_streamable_http_connect_error(e, &secrets)),
             Err(_elapsed) => Err(ArsenalError::Timeout(handshake_timeout.as_secs())),
         }
@@ -333,7 +349,8 @@ impl MCPClient {
     /// # Errors
     ///
     /// Returns `ArsenalError` if communication fails or the server rejects
-    /// the request.
+    /// the request. Error text from the server is redacted and bounded to 512
+    /// characters.
     ///
     /// # Example
     ///
@@ -352,7 +369,7 @@ impl MCPClient {
             .running
             .list_all_tools()
             .await
-            .map_err(map_service_error)?;
+            .map_err(|e| map_service_error(e, &self.secrets))?;
 
         Ok(tools.into_iter().map(tool_to_armament).collect())
     }
@@ -362,7 +379,8 @@ impl MCPClient {
     /// # Errors
     ///
     /// Returns `ArsenalError` if communication fails, the server reports a
-    /// tool-execution error, or the result carries no usable content.
+    /// tool-execution error, or the result carries no usable content. Error
+    /// text from the server is redacted and bounded to 512 characters.
     ///
     /// # Example
     ///
@@ -389,10 +407,10 @@ impl MCPClient {
             .running
             .call_tool(params)
             .await
-            .map_err(map_service_error)?;
+            .map_err(|e| map_service_error(e, &self.secrets))?;
 
         if result.is_error.unwrap_or(false) {
-            return Err(map_tool_result_error(&result));
+            return Err(map_tool_result_error(&result, &self.secrets));
         }
 
         extract_tool_result_value(&result)
@@ -536,27 +554,31 @@ fn looks_like_auth_failure(msg: &str) -> bool {
 }
 
 /// Map an rmcp transport/service error to a fail-loud `ArsenalError`, never
-/// panicking on an unexpected variant (T-12.1-01).
-fn map_service_error(e: ServiceError) -> ArsenalError {
+/// panicking on an unexpected variant (T-12.1-01). Text that came from the
+/// server is redacted and bounded first (SEC-09, D-07).
+fn map_service_error(e: ServiceError, secrets: &RemoteSecrets) -> ArsenalError {
     match e {
         ServiceError::Timeout { timeout } => ArsenalError::Timeout(timeout.as_secs()),
-        ServiceError::TransportSend(err) => ArsenalError::TransportError(err.to_string()),
+        ServiceError::TransportSend(err) => {
+            ArsenalError::TransportError(sanitize_remote_text(&err.to_string(), secrets))
+        }
         ServiceError::TransportClosed => {
             ArsenalError::TransportError("MCP transport closed".to_string())
         }
-        other => ArsenalError::ProtocolError(other.to_string()),
+        other => ArsenalError::ProtocolError(sanitize_remote_text(&other.to_string(), secrets)),
     }
 }
 
 /// Map a tool result flagged `is_error` to a fail-loud `ArsenalError`,
-/// surfacing the server's own error text.
-fn map_tool_result_error(result: &CallToolResult) -> ArsenalError {
+/// surfacing the server's own error text after it is redacted and bounded
+/// (SEC-09, D-07).
+fn map_tool_result_error(result: &CallToolResult, secrets: &RemoteSecrets) -> ArsenalError {
     let text = result
         .content
         .iter()
-        .find_map(|block| block.as_text().map(|t| t.text.clone()))
-        .unwrap_or_else(|| "MCP tool reported an error".to_string());
-    ArsenalError::ProtocolError(text)
+        .find_map(|block| block.as_text().map(|t| t.text.as_str()))
+        .unwrap_or("MCP tool reported an error");
+    ArsenalError::ProtocolError(sanitize_remote_text(text, secrets))
 }
 
 /// Extract a usable `Value` from a successful tool result: prefer structured
@@ -640,7 +662,7 @@ mod tests {
     #[test]
     fn map_tool_result_error_surfaces_server_text() {
         let result = CallToolResult::error(vec![ContentBlock::text("no rows matched")]);
-        let err = map_tool_result_error(&result);
+        let err = map_tool_result_error(&result, &RemoteSecrets::default());
         assert!(err.to_string().contains("no rows matched"));
     }
 

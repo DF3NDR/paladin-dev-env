@@ -3846,6 +3846,8 @@ mod fault_matrix {
         last_lease: Mutex<Option<LeaseToken>>,
         acks: AtomicUsize,
         nacks: AtomicUsize,
+        /// When set, the next `ack` fails once (counted, lease untouched) and clears the flag.
+        fail_next_ack: AtomicBool,
     }
 
     impl ZeroDelayRequeueQueue {
@@ -3855,7 +3857,13 @@ mod fault_matrix {
                 last_lease: Mutex::new(None),
                 acks: AtomicUsize::new(0),
                 nacks: AtomicUsize::new(0),
+                fail_next_ack: AtomicBool::new(false),
             }
+        }
+
+        /// Make the next `ack` fail with a backend error, once.
+        fn fail_next_ack(&self) {
+            self.fail_next_ack.store(true, Ordering::SeqCst);
         }
 
         fn acks(&self) -> usize {
@@ -3910,6 +3918,11 @@ mod fault_matrix {
 
         async fn ack(&self, token: &LeaseToken) -> Result<(), QueueError> {
             self.acks.fetch_add(1, Ordering::SeqCst);
+            if self.fail_next_ack.swap(false, Ordering::SeqCst) {
+                return Err(QueueError::Backend {
+                    message: "injected ack failure".to_string(),
+                });
+            }
             self.inner.ack(token).await
         }
 
@@ -3948,6 +3961,8 @@ mod fault_matrix {
     struct RecordingAgentPort {
         repository: Arc<InMemoryRunRepository>,
         executions: ExecLog,
+        /// When set, every execution is recorded and then fails (an LLM outage).
+        fails: bool,
     }
 
     impl RecordingAgentPort {
@@ -3955,6 +3970,15 @@ mod fault_matrix {
             Self {
                 repository,
                 executions,
+                fails: false,
+            }
+        }
+
+        /// A port whose every execution is recorded and then fails.
+        fn failing(repository: Arc<InMemoryRunRepository>, executions: ExecLog) -> Self {
+            Self {
+                fails: true,
+                ..Self::new(repository, executions)
             }
         }
     }
@@ -3966,6 +3990,9 @@ mod fault_matrix {
             _paladin: &Paladin,
             _input: &str,
         ) -> Result<PaladinResult, PaladinError> {
+            if self.fails {
+                return Err(PaladinError::ExecutionError(AGENT_FAILURE_TEXT.to_string()));
+            }
             Ok(PaladinResult {
                 output: "agent completed".to_string(),
                 ..Default::default()
@@ -4143,6 +4170,9 @@ mod fault_matrix {
         /// agent run has no Waypoint, so the redelivery re-runs it (1); a graph run whose
         /// Waypoint is already durable resumes it without running a node (0).
         before_apply_extra_executions: usize,
+        /// LLM calls one execution makes, checked against the scripted LLM's call count on the
+        /// routes that have one (the money measure of the agent budget routes).
+        llm_calls_per_execution: usize,
     }
 
     /// Agent completion: the output rides the row.
@@ -4152,6 +4182,7 @@ mod fault_matrix {
         outcome_present: |run| run.output.is_some(),
         executions_without_fault: 1,
         before_apply_extra_executions: 1,
+        llm_calls_per_execution: 0,
     };
 
     /// Graph completion: the final Waypoint id rides the row (a graph run has no `output`).
@@ -4161,6 +4192,7 @@ mod fault_matrix {
         outcome_present: |run| run.final_waypoint_id.is_some(),
         executions_without_fault: 1,
         before_apply_extra_executions: 0,
+        llm_calls_per_execution: 0,
     };
 
     /// What a fault-free dry run of a [`Route`] measured.
@@ -4207,6 +4239,8 @@ mod fault_matrix {
         /// Every `SettlementKey` the Treasurer ledger was asked to settle, in order; `None` for a
         /// route with no ledger attached.
         settlements: Option<Vec<SettlementKey>>,
+        /// LLM calls the scripted LLM saw, for the routes that have one.
+        llm_calls: Option<usize>,
         /// Counted repository writes (while armed).
         writes: usize,
         /// The name of every counted write, in order.
@@ -4224,6 +4258,8 @@ mod fault_matrix {
         ledger: Option<Arc<RecordingTreasuryLedger>>,
         /// The graph routes' Waypoint store, for evidence about the durable thread state.
         waypoints: Option<Arc<InMemoryWaypointStore>>,
+        /// The agent budget routes' scripted LLM, whose call count is the money measure.
+        llm: Option<Arc<paladin_llm::mock::MockLlmAdapter>>,
         route: Route,
         run_id: RunId,
         events: Option<
@@ -4235,13 +4271,25 @@ mod fault_matrix {
 
     /// Build a fresh pool, repository, queue and port, submit one agent run, and arm the fault.
     async fn cell(fail_nth: Option<usize>, mode: FaultMode) -> Cell {
+        agent_cell(AGENT_COMPLETION, false, fail_nth, mode).await
+    }
+
+    /// [`cell`] for any route over the plain recording agent port: `fails` makes every
+    /// execution fail after it is recorded.
+    async fn agent_cell(
+        route: Route,
+        fails: bool,
+        fail_nth: Option<usize>,
+        mode: FaultMode,
+    ) -> Cell {
         let repository = Arc::new(FaultInjectingRepository::new(fail_nth, mode));
         let queue = Arc::new(ZeroDelayRequeueQueue::new());
         let executions: ExecLog = Arc::default();
-        let port = Arc::new(RecordingAgentPort::new(
-            repository.inner(),
-            executions.clone(),
-        ));
+        let port = Arc::new(if fails {
+            RecordingAgentPort::failing(repository.inner(), executions.clone())
+        } else {
+            RecordingAgentPort::new(repository.inner(), executions.clone())
+        });
         let repo_port: Arc<dyn RunRepositoryPort> = repository.clone();
         let queue_port: Arc<dyn RunQueuePort> = queue.clone();
         let (pool, bus) = agent_pool_over(port, repo_port.clone(), queue_port.clone());
@@ -4257,7 +4305,8 @@ mod fault_matrix {
             executions,
             ledger: None,
             waypoints: None,
-            route: AGENT_COMPLETION,
+            llm: None,
+            route,
             run_id,
             events: Some(events),
         }
@@ -4316,6 +4365,7 @@ mod fault_matrix {
             executions,
             ledger: Some(ledger),
             waypoints: None,
+            llm: None,
             route: GRAPH_COMPLETION,
             run_id,
             events: None,
@@ -4623,6 +4673,7 @@ mod fault_matrix {
             executions,
             ledger: None,
             waypoints: Some(store),
+            llm: None,
             route: spec.route,
             run_id,
             events: None,
@@ -4638,6 +4689,7 @@ mod fault_matrix {
             outcome_present: |run| run.final_waypoint_id.is_some(),
             executions_without_fault: 1,
             before_apply_extra_executions: 0,
+            llm_calls_per_execution: 0,
         },
         graph: parking_graph,
         setup: Setup::Plain,
@@ -4652,6 +4704,7 @@ mod fault_matrix {
             outcome_present: |run| run.final_waypoint_id.is_some(),
             executions_without_fault: 1,
             before_apply_extra_executions: 0,
+            llm_calls_per_execution: 0,
         },
         graph: parking_then_completing_graph,
         setup: Setup::ParkThenAnswer,
@@ -4666,6 +4719,7 @@ mod fault_matrix {
             outcome_present: |run| run.final_waypoint_id.is_some(),
             executions_without_fault: 0,
             before_apply_extra_executions: 0,
+            llm_calls_per_execution: 0,
         },
         graph: two_node_chain,
         setup: Setup::CancelBeforeDispatch,
@@ -4680,6 +4734,7 @@ mod fault_matrix {
             outcome_present: |run| run.halt_reason.is_some() && run.final_waypoint_id.is_some(),
             executions_without_fault: 0,
             before_apply_extra_executions: 0,
+            llm_calls_per_execution: 0,
         },
         graph: two_node_chain,
         setup: Setup::SpendHalt,
@@ -4694,6 +4749,7 @@ mod fault_matrix {
             outcome_present: |run| run.error.is_some(),
             executions_without_fault: 0,
             before_apply_extra_executions: 0,
+            llm_calls_per_execution: 0,
         },
         graph: graph_the_engine_rejects,
         setup: Setup::Plain,
@@ -4712,10 +4768,228 @@ mod fault_matrix {
             },
             executions_without_fault: 0,
             before_apply_extra_executions: 0,
+            llm_calls_per_execution: 0,
         },
         graph: two_node_chain,
         setup: Setup::CorruptFork,
     };
+
+    // --- the agent routes (plan 61-07 Task 3) --------------------------------------------------
+
+    /// Agent failure: every execution fails after it is recorded, `persist_failure` writes
+    /// `Failed` with the redacted error. An agent run has no Waypoint, so a redelivery after a
+    /// terminal write that changed nothing runs the agent again.
+    const AGENT_FAILURE: Route = Route {
+        name: "agent failure",
+        expected_status: RunStatus::Failed,
+        outcome_present: |run| run.error.is_some(),
+        executions_without_fault: 1,
+        before_apply_extra_executions: 1,
+        llm_calls_per_execution: 0,
+    };
+
+    /// Agent budget halt at dispatch: the allowance was spent while the run sat in the queue,
+    /// the worker re-derives, finds it exhausted and halts BEFORE any LLM call.
+    const AGENT_BUDGET_HALT_AT_DISPATCH: Route = Route {
+        name: "agent budget halt at dispatch",
+        expected_status: RunStatus::Halted,
+        outcome_present: |run| run.halt_reason.is_some() && run.output.is_none(),
+        executions_without_fault: 0,
+        before_apply_extra_executions: 0,
+        llm_calls_per_execution: 0,
+    };
+
+    /// Agent derived-budget halt after a call: the second scripted response crosses the derived
+    /// token budget; the partial output is kept with the typed reason. One execution makes two
+    /// LLM calls, and a redelivery after a terminal write that changed nothing makes two more.
+    const AGENT_BUDGET_HALT_AFTER_CALL: Route = Route {
+        name: "agent budget halt after a call",
+        expected_status: RunStatus::Halted,
+        outcome_present: |run| run.halt_reason.is_some() && run.output.is_some(),
+        executions_without_fault: 1,
+        before_apply_extra_executions: 1,
+        llm_calls_per_execution: 2,
+    };
+
+    /// A [`PaladinPort`] that records `(run_id, persisted attempt)` for every scoped execution and
+    /// delegates to the real shared agent port, so the derived budget the worker puts on the
+    /// `RunScope` still cuts the loop.
+    struct RecordingDelegatingPort {
+        inner: Arc<dyn PaladinPort>,
+        repository: Arc<InMemoryRunRepository>,
+        executions: ExecLog,
+    }
+
+    #[async_trait]
+    impl PaladinPort for RecordingDelegatingPort {
+        async fn execute(
+            &self,
+            paladin: &Paladin,
+            input: &str,
+        ) -> Result<PaladinResult, PaladinError> {
+            self.inner.execute(paladin, input).await
+        }
+
+        async fn execute_scoped(
+            &self,
+            paladin: &Paladin,
+            input: &str,
+            heartbeat: &HeartbeatHandle,
+            scope: &RunScope,
+        ) -> Result<PaladinResult, PaladinError> {
+            if let Some(run_id) = &scope.run_id {
+                let attempt = persisted_attempt(&self.repository, run_id).await;
+                self.executions
+                    .lock()
+                    .expect("mutex poisoned")
+                    .push((run_id.clone(), attempt));
+            }
+            self.inner
+                .execute_scoped(paladin, input, heartbeat, scope)
+                .await
+        }
+
+        async fn execute_stream(
+            &self,
+            _paladin: &Paladin,
+            _input: &str,
+        ) -> Result<PaladinStream, PaladinError> {
+            unreachable!("this test never streams")
+        }
+
+        fn validate(&self, paladin: &Paladin) -> Result<(), PaladinError> {
+            self.inner.validate(paladin)
+        }
+    }
+
+    /// Build a fresh agent pool over a real `PaladinExecutionService` (a scripted LLM answering
+    /// 100 tokens per response), a Treasurer with a lifetime ceiling of 1_500_000 nanos for
+    /// `acme` / `svc-a` (150 tokens at 10_000 nanos each), and a run submitted by that principal.
+    /// `spent_to_ceiling` settles the whole ceiling on the ledger before dispatch, so the worker
+    /// halts at dispatch without calling the LLM; otherwise the second response crosses the
+    /// derived budget. Mirrors `agent_budget::harness_over`, which is private to that module.
+    /// No event bus is wired: a bus only adds a fixed drain wait to every agent exit.
+    async fn agent_budget_cell(
+        route: Route,
+        spent_to_ceiling: bool,
+        fail_nth: Option<usize>,
+        mode: FaultMode,
+    ) -> Cell {
+        use crate::application::services::paladin::paladin_execution_service::PaladinExecutionService;
+        use crate::application::services::treasurer::{AllowancePolicy, ScopeAllowance, Treasurer};
+        use crate::infrastructure::resilience::circuit_breaker::CircuitBreaker;
+        use paladin_core::platform::container::cost::{PriceRow, PriceTable};
+        use paladin_core::platform::container::principal::{RunAttribution, TenantId};
+        use paladin_core::platform::container::treasury_ledger::LedgerScope;
+        use paladin_llm::mock::MockLlmAdapter;
+
+        const PRICE_PER_MILLION: i64 = 10_000_000_000;
+        const CEILING_NANOS: i64 = 1_500_000;
+        let usd = || CurrencyCode::new("USD").expect("USD is valid");
+
+        let repository = Arc::new(FaultInjectingRepository::new(fail_nth, mode));
+        let queue = Arc::new(ZeroDelayRequeueQueue::new());
+        let repo_port: Arc<dyn RunRepositoryPort> = repository.clone();
+        let queue_port: Arc<dyn RunQueuePort> = queue.clone();
+
+        let ledger = Arc::new(InMemoryTreasuryLedger::default());
+        let ledger_port: Arc<dyn TreasuryLedgerPort> = ledger.clone();
+        let policy = AllowancePolicy::new(usd(), 80).with_api_key(
+            "svc-a",
+            ScopeAllowance::new(86_400, i64::MAX).with_lifetime(CEILING_NANOS),
+        );
+        let prices = Arc::new(PriceTable::new(usd()).with_row(
+            "gpt-4",
+            PriceRow::new(PRICE_PER_MILLION, PRICE_PER_MILLION).unwrap(),
+        ));
+        let treasurer = Arc::new(Treasurer::new(policy, ledger_port.clone()).with_pricing(prices));
+        if spent_to_ceiling {
+            ledger_port
+                .settle(SettleRequest::unreserved(
+                    LedgerScope::new("acme", "svc-a"),
+                    SettlementKey::new(RunId::new_v7(), 1, 1),
+                    Cost::new(CEILING_NANOS, usd()),
+                    std::collections::BTreeMap::from([("gpt-4".to_string(), CEILING_NANOS)]),
+                ))
+                .await
+                .expect("the pre-spend settlement is accepted");
+        }
+
+        let llm = Arc::new(
+            MockLlmAdapter::new()
+                .with_response("chunk")
+                .with_token_usage(0, 100, 100),
+        );
+        let service = PaladinExecutionService::new(
+            llm.clone(),
+            Arc::new(CircuitBreaker::new(5, 2, Duration::from_secs(30))),
+            None,
+            None,
+        );
+        let executions: ExecLog = Arc::default();
+        let port = Arc::new(RecordingDelegatingPort {
+            inner: shared_agent_port(service),
+            repository: repository.inner(),
+            executions: executions.clone(),
+        });
+
+        let run_id = RunId::new_v7();
+        let thread_id = ThreadId::new(format!("thread-{run_id}")).unwrap();
+        let run = Run::new(
+            run_id.clone(),
+            thread_id.clone(),
+            AssistantRef {
+                assistant_id: "code-agent".to_string(),
+                version: 1,
+            },
+            serde_json::json!({ "input": "hi" }),
+        )
+        .with_submitted_by(RunAttribution::new(TenantId::new("acme").unwrap(), "svc-a"));
+        repo_port.insert(&run).await.unwrap();
+        queue_port
+            .enqueue(QueuedRun {
+                run_id: run_id.clone(),
+                thread_id,
+                attempt: 1,
+                enqueued_at: chrono::Utc::now(),
+            })
+            .await
+            .unwrap();
+
+        let store = Arc::new(InMemoryWaypointStore::new());
+        let resolver: Arc<dyn AssistantResolver> = Arc::new(agent_budget::LoopingAgentResolver {
+            model: "gpt-4".to_string(),
+        });
+        let engine = Arc::new(WarEngine::new(Arc::new(UnusedPaladinPort), store.clone()));
+        let pool = RunWorkerPool::new(
+            engine,
+            store,
+            repo_port,
+            queue_port,
+            resolver,
+            Duration::from_secs(30),
+        )
+        .with_paladin_port(port)
+        .with_treasurer(treasurer)
+        .with_trace_config(crate::config::trace::TraceConfig {
+            log_sink: false,
+            ..crate::config::trace::TraceConfig::default()
+        });
+        repository.arm();
+        Cell {
+            pool,
+            bus: None,
+            repository,
+            queue,
+            executions,
+            ledger: None,
+            waypoints: None,
+            llm: Some(llm),
+            route,
+            run_id,
+            events: None,
+        }
+    }
 
     /// The D-18 (a) violation in `run`, if any: the row shows the route's terminal status
     /// without that status's outcome fields, or shows any other terminal status at all.
@@ -4784,6 +5058,7 @@ mod fault_matrix {
             nacks: cell.queue.nacks(),
             executions: cell.executions.lock().expect("mutex poisoned").clone(),
             settlements: cell.ledger.as_ref().map(|ledger| ledger.keys()),
+            llm_calls: cell.llm.as_ref().map(|llm| llm.call_count()),
             writes: cell.repository.writes(),
             write_log: cell.repository.write_log(),
         }
@@ -4824,6 +5099,13 @@ mod fault_matrix {
             );
         }
         let attempts: Vec<u32> = report.executions.iter().map(|(_, a)| *a).collect();
+        if let Some(calls) = report.llm_calls {
+            assert_eq!(
+                calls,
+                report.executions.len() * route.llm_calls_per_execution,
+                "every LLM call belongs to a recorded execution, none is spent twice: {ctx}"
+            );
+        }
         if route.executions_without_fault == 0 {
             assert!(
                 report.executions.is_empty()
@@ -5326,5 +5608,97 @@ mod fault_matrix {
         })
         .await;
         assert_eq!(measured.k, 2, "{measured:?}");
+    }
+
+    // --- the agent routes: matrix tests ---------------------------------------------------------
+
+    /// D-04, D-18: agent failure. A fault at every counted write in both modes; the redelivery
+    /// after a terminal write that changed nothing runs the agent once more under the bumped
+    /// attempt (an agent run has no Waypoint), and one after a write that landed does not.
+    #[tokio::test]
+    async fn agent_failure_fault_matrix_holds_the_d18_invariants() {
+        let measured = run_matrix(AGENT_FAILURE, |n, mode| {
+            agent_cell(AGENT_FAILURE, true, n, mode)
+        })
+        .await;
+        assert_eq!(measured.k, 2, "{measured:?}");
+    }
+
+    /// D-04, D-18: agent budget halt at dispatch. The allowance is already spent when the run
+    /// dispatches: zero executions and zero LLM calls in every row, `Halted` with its typed
+    /// reason in every final state.
+    #[tokio::test]
+    async fn agent_budget_halt_at_dispatch_fault_matrix_holds_the_d18_invariants() {
+        let measured = run_matrix(AGENT_BUDGET_HALT_AT_DISPATCH, |n, mode| {
+            agent_budget_cell(AGENT_BUDGET_HALT_AT_DISPATCH, true, n, mode)
+        })
+        .await;
+        assert_eq!(measured.k, 2, "{measured:?}");
+    }
+
+    /// D-04, D-18: agent derived-budget halt after a call. One execution makes two LLM calls and
+    /// is then cut; the halt keeps the partial output. A terminal write that landed never
+    /// re-calls the LLM (exactly 2 calls), and one that changed nothing re-runs the agent once
+    /// under the bumped attempt (exactly 4 calls), never more.
+    #[tokio::test]
+    async fn agent_budget_halt_after_a_call_fault_matrix_holds_the_d18_invariants() {
+        let measured = run_matrix(AGENT_BUDGET_HALT_AFTER_CALL, |n, mode| {
+            agent_budget_cell(AGENT_BUDGET_HALT_AFTER_CALL, false, n, mode)
+        })
+        .await;
+        assert_eq!(measured.k, 2, "{measured:?}");
+    }
+
+    /// D-18 (b): an agent completion whose terminal write COMMITS and whose `ack` then fails.
+    /// `run_once` returns the queue error (no nack after a failed ack, as today), the harness
+    /// nacks the leftover lease, and the redelivery is acked by the stale-message arm: exactly
+    /// one execution, the row `Completed` with its output.
+    #[tokio::test]
+    async fn agent_completion_whose_ack_fails_is_not_re_executed() {
+        let cell = cell(None, FaultMode::BeforeApply).await;
+        cell.queue.fail_next_ack();
+
+        let first = cell.pool.run_once().await;
+        assert!(
+            first.is_err(),
+            "the failed ack propagates and is not nacked by run_once, got {first:?}"
+        );
+        assert_eq!(cell.queue.nacks(), 0, "no nack after a failed ack");
+        let committed = cell
+            .repository
+            .inner()
+            .get(&cell.run_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            committed.status,
+            RunStatus::Completed,
+            "the write committed"
+        );
+        cell.queue.nack_last_lease().await;
+
+        let report = drive_to_quiescence(&cell).await;
+        assert_eq!(report.run.status, RunStatus::Completed, "{report:?}");
+        assert_eq!(
+            report.run.output,
+            Some(serde_json::Value::String("agent completed".to_string())),
+            "{report:?}"
+        );
+        assert_eq!(
+            report.executions.len(),
+            1,
+            "executed exactly once: {report:?}"
+        );
+        assert_eq!(
+            report.run.attempt, 1,
+            "a stale redelivery never bumps: {report:?}"
+        );
+        assert!(report.violations.is_empty(), "{report:?}");
+        assert_eq!(
+            report.acks, 2,
+            "the failed ack and the stale-message ack: {report:?}"
+        );
+        assert_eq!(report.nacks, 1, "only the harness's nack: {report:?}");
     }
 }

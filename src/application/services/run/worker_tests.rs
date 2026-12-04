@@ -3640,9 +3640,16 @@ mod fault_matrix {
 
     use std::sync::Mutex;
 
+    use paladin_core::platform::container::cost::{Cost, CurrencyCode};
     use paladin_core::platform::container::heartbeat::HeartbeatHandle;
     use paladin_core::platform::container::run_scope::RunScope;
+    use paladin_core::platform::container::treasury_ledger::{
+        ReservationId, ReserveRequest, SettleOutcome, SettleRequest, SettlementKey, SpendQuery,
+        SpendRow,
+    };
     use paladin_ports::output::run_queue_port::{LeaseToken, LeasedRun, QueueError};
+    use paladin_ports::output::treasury_ledger_port::{TreasuryLedgerError, TreasuryLedgerPort};
+    use paladin_storage::treasury::in_memory::InMemoryTreasuryLedger;
 
     /// How the Nth counted write fails.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -3659,6 +3666,9 @@ mod fault_matrix {
         inner: Arc<InMemoryRunRepository>,
         armed: AtomicBool,
         writes: AtomicUsize,
+        /// The name of every counted call, in order (the dry run reads the terminal write's
+        /// index from it).
+        write_log: Mutex<Vec<&'static str>>,
         fail_nth: Option<usize>,
         mode: FaultMode,
     }
@@ -3669,6 +3679,7 @@ mod fault_matrix {
                 inner: Arc::new(InMemoryRunRepository::new()),
                 armed: AtomicBool::new(false),
                 writes: AtomicUsize::new(0),
+                write_log: Mutex::new(Vec::new()),
                 fail_nth,
                 mode,
             }
@@ -3684,16 +3695,22 @@ mod fault_matrix {
             self.writes.load(Ordering::SeqCst)
         }
 
+        /// The name of every counted call, in call order.
+        fn write_log(&self) -> Vec<&'static str> {
+            self.write_log.lock().expect("mutex poisoned").clone()
+        }
+
         /// The wrapped repository, for reads that bypass the fault.
         fn inner(&self) -> Arc<InMemoryRunRepository> {
             self.inner.clone()
         }
 
-        /// Count one mutating call; `true` when this is the one to fail.
-        fn should_fail(&self) -> bool {
+        /// Count one mutating call named `kind`; `true` when this is the one to fail.
+        fn should_fail(&self, kind: &'static str) -> bool {
             if !self.armed.load(Ordering::SeqCst) {
                 return false;
             }
+            self.write_log.lock().expect("mutex poisoned").push(kind);
             let count = self.writes.fetch_add(1, Ordering::SeqCst) + 1;
             self.fail_nth == Some(count)
         }
@@ -3739,7 +3756,7 @@ mod fault_matrix {
             to: RunStatus,
             at: chrono::DateTime<chrono::Utc>,
         ) -> Result<(), RunRepositoryError> {
-            let fail = self.should_fail();
+            let fail = self.should_fail("update_status");
             self.faulted(fail, self.inner.update_status(run_id, from, to, at))
                 .await
         }
@@ -3749,7 +3766,7 @@ mod fault_matrix {
             run_id: &RunId,
             outcome: RunOutcomeRecord,
         ) -> Result<(), RunRepositoryError> {
-            let fail = self.should_fail();
+            let fail = self.should_fail("record_outcome");
             self.faulted(fail, self.inner.record_outcome(run_id, outcome))
                 .await
         }
@@ -3762,7 +3779,7 @@ mod fault_matrix {
             at: chrono::DateTime<chrono::Utc>,
             outcome: RunOutcomeRecord,
         ) -> Result<(), RunRepositoryError> {
-            let fail = self.should_fail();
+            let fail = self.should_fail("transition_with_outcome");
             self.faulted(
                 fail,
                 self.inner
@@ -3794,7 +3811,7 @@ mod fault_matrix {
         }
 
         async fn bump_attempt(&self, run_id: &RunId) -> Result<u32, RunRepositoryError> {
-            let fail = self.should_fail();
+            let fail = self.should_fail("bump_attempt");
             match (fail, self.mode) {
                 (true, FaultMode::BeforeApply) => Err(Self::injected()),
                 (true, FaultMode::AfterApply) => {
@@ -3814,7 +3831,7 @@ mod fault_matrix {
         }
 
         async fn clear_pending_responses(&self, run_id: &RunId) -> Result<(), RunRepositoryError> {
-            let fail = self.should_fail();
+            let fail = self.should_fail("clear_pending_responses");
             self.faulted(fail, self.inner.clear_pending_responses(run_id))
                 .await
         }
@@ -3902,25 +3919,35 @@ mod fault_matrix {
         }
     }
 
+    /// Every `(run_id, attempt)` an execution instrument saw, in order.
+    type ExecLog = Arc<Mutex<Vec<(RunId, u32)>>>;
+
+    /// Read the attempt the run row persists right now (what the Treasurer settles under,
+    /// 39-07), `0` when the row cannot be read.
+    async fn persisted_attempt(repository: &InMemoryRunRepository, run_id: &RunId) -> u32 {
+        repository
+            .get(run_id)
+            .await
+            .ok()
+            .flatten()
+            .map_or(0, |run| run.attempt)
+    }
+
     /// A [`PaladinPort`] that records every `(run_id, attempt)` it is asked to execute and
     /// succeeds. The run scope carries the run id; the attempt is the run row's persisted counter
     /// at the moment of execution (what the Treasurer settles under, 39-07), read from the same
     /// repository the worker writes. So this list is the execution and settlement record.
     struct RecordingAgentPort {
         repository: Arc<InMemoryRunRepository>,
-        executions: Mutex<Vec<(RunId, u32)>>,
+        executions: ExecLog,
     }
 
     impl RecordingAgentPort {
-        fn new(repository: Arc<InMemoryRunRepository>) -> Self {
+        fn new(repository: Arc<InMemoryRunRepository>, executions: ExecLog) -> Self {
             Self {
                 repository,
-                executions: Mutex::new(Vec::new()),
+                executions,
             }
-        }
-
-        fn executions(&self) -> Vec<(RunId, u32)> {
-            self.executions.lock().expect("mutex poisoned").clone()
         }
     }
 
@@ -3945,13 +3972,7 @@ mod fault_matrix {
             scope: &RunScope,
         ) -> Result<PaladinResult, PaladinError> {
             if let Some(run_id) = &scope.run_id {
-                let attempt = self
-                    .repository
-                    .get(run_id)
-                    .await
-                    .ok()
-                    .flatten()
-                    .map_or(0, |run| run.attempt);
+                let attempt = persisted_attempt(&self.repository, run_id).await;
                 self.executions
                     .lock()
                     .expect("mutex poisoned")
@@ -3973,6 +3994,180 @@ mod fault_matrix {
         }
     }
 
+    /// A [`TreasuryLedgerPort`] that records every `settle` call's key, delegating everything
+    /// else to a real `InMemoryTreasuryLedger` -- mirrors `worker.rs`'s own
+    /// `RecordingTreasuryLedger` (39-07), which is private to that file's test module. It records
+    /// the CALL, not the ledger's idempotent outcome, so an attempted second settlement of a key
+    /// is visible even though the real ledger would deduplicate it.
+    #[derive(Default)]
+    struct RecordingTreasuryLedger {
+        inner: InMemoryTreasuryLedger,
+        keys: Mutex<Vec<SettlementKey>>,
+    }
+
+    impl RecordingTreasuryLedger {
+        fn keys(&self) -> Vec<SettlementKey> {
+            self.keys.lock().expect("mutex poisoned").clone()
+        }
+    }
+
+    #[async_trait]
+    impl TreasuryLedgerPort for RecordingTreasuryLedger {
+        async fn reserve(
+            &self,
+            request: ReserveRequest,
+        ) -> Result<ReservationId, TreasuryLedgerError> {
+            self.inner.reserve(request).await
+        }
+
+        async fn release(&self, reservation: ReservationId) -> Result<(), TreasuryLedgerError> {
+            self.inner.release(reservation).await
+        }
+
+        async fn settle(
+            &self,
+            request: SettleRequest,
+        ) -> Result<SettleOutcome, TreasuryLedgerError> {
+            self.keys
+                .lock()
+                .expect("mutex poisoned")
+                .push(request.key.clone());
+            self.inner.settle(request).await
+        }
+
+        async fn spend(&self, query: SpendQuery) -> Result<Vec<SpendRow>, TreasuryLedgerError> {
+            self.inner.spend(query).await
+        }
+
+        async fn store_now(&self) -> Result<chrono::DateTime<chrono::Utc>, TreasuryLedgerError> {
+            self.inner.store_now().await
+        }
+    }
+
+    /// A [`PaladinPort`] for a graph run's Paladin node: returns a priced result (45,000,000 nanos
+    /// USD) and records `(run_id, attempt)` for the one run in the cell -- the attempt read from
+    /// the run row at execution time, exactly as the engine's settlement context carries it.
+    /// Mirrors `worker.rs`'s `PricedPaladinPort`, which is private to that file's test module.
+    struct PricedGraphPort {
+        repository: Arc<InMemoryRunRepository>,
+        run_id: RunId,
+        executions: ExecLog,
+    }
+
+    #[async_trait]
+    impl PaladinPort for PricedGraphPort {
+        async fn execute(
+            &self,
+            _paladin: &Paladin,
+            input: &str,
+        ) -> Result<PaladinResult, PaladinError> {
+            let attempt = persisted_attempt(&self.repository, &self.run_id).await;
+            self.executions
+                .lock()
+                .expect("mutex poisoned")
+                .push((self.run_id.clone(), attempt));
+            Ok(PaladinResult {
+                output: input.to_string(),
+                cost: Some(Cost::new(45_000_000, CurrencyCode::new("USD").unwrap())),
+                ..Default::default()
+            })
+        }
+
+        async fn execute_stream(
+            &self,
+            _paladin: &Paladin,
+            _input: &str,
+        ) -> Result<PaladinStream, PaladinError> {
+            unreachable!("this test never streams")
+        }
+
+        fn validate(&self, _paladin: &Paladin) -> Result<(), PaladinError> {
+            Ok(())
+        }
+    }
+
+    /// A single-node, single-superstep workflow with one Paladin node, modeled `"gpt-4"`.
+    /// Mirrors `worker.rs`'s `priced_paladin_graph`.
+    fn priced_paladin_graph() -> Arc<WarGraph> {
+        use paladin_battalion::engine::InputMapping;
+        use paladin_core::base::entity::Entity;
+        use paladin_core::platform::container::battlefield::{DispatchRule, FieldName, FieldSpec};
+        use paladin_core::platform::container::paladin::PaladinData;
+
+        let field = FieldName::new("summary").unwrap();
+        let schema = BattlefieldSchema::new(vec![FieldSpec::new(
+            field.clone(),
+            DispatchRule::LastWrite,
+            None,
+            false,
+        )]);
+        let mut graph = WarGraph::new(schema, EngineLimits::default());
+        let node_id = NodeId::new("summarizer");
+        let paladin: Paladin = Entity::new(
+            PaladinData {
+                name: "summarizer".to_string(),
+                model: "gpt-4".to_string(),
+                ..Default::default()
+            },
+            Some("summarizer".to_string()),
+        );
+        graph.add_node(
+            node_id.clone(),
+            NodeSpec::paladin(paladin, InputMapping::new("summarize this"), field),
+        );
+        graph.add_entry(node_id);
+        Arc::new(graph)
+    }
+
+    /// What distinguishes one terminal route in the matrix (D-04): the status its run must end
+    /// in, the outcome fields that status must carry on the row, and what a fail-before-apply
+    /// terminal write costs in extra executions.
+    #[derive(Clone, Copy)]
+    struct Route {
+        name: &'static str,
+        /// The one terminal status the route ends in; every other terminal status is a violation.
+        expected_status: RunStatus,
+        /// The fields `map_outcome` (graph) or the agent path writes for `expected_status`.
+        outcome_present: fn(&Run) -> bool,
+        /// How many times the route executes (LLM calls) fault-free, asserted against the dry run.
+        executions_without_fault: usize,
+        /// Executions a terminal write that changed nothing adds on redelivery (D-18 (c)): an
+        /// agent run has no Waypoint, so the redelivery re-runs it (1); a graph run whose
+        /// Waypoint is already durable resumes it without running a node (0).
+        before_apply_extra_executions: usize,
+    }
+
+    /// Agent completion: the output rides the row.
+    const AGENT_COMPLETION: Route = Route {
+        name: "agent completion",
+        expected_status: RunStatus::Completed,
+        outcome_present: |run| run.output.is_some(),
+        executions_without_fault: 1,
+        before_apply_extra_executions: 1,
+    };
+
+    /// Graph completion: the final Waypoint id rides the row (a graph run has no `output`).
+    const GRAPH_COMPLETION: Route = Route {
+        name: "graph completion",
+        expected_status: RunStatus::Completed,
+        outcome_present: |run| run.final_waypoint_id.is_some(),
+        executions_without_fault: 1,
+        before_apply_extra_executions: 0,
+    };
+
+    /// What a fault-free dry run of a [`Route`] measured.
+    #[derive(Debug, Clone)]
+    struct Measured {
+        /// Counted writes the route makes (K).
+        k: usize,
+        /// The 1-based index of the terminal `transition_with_outcome` among those writes.
+        terminal_index: usize,
+        /// The attempts the dry run executed under, in order.
+        attempts: Vec<u32>,
+        /// The run row's attempt counter after the dry run.
+        attempt: u32,
+    }
+
     /// Everything one drive to quiescence observed.
     #[derive(Debug)]
     struct DriveReport {
@@ -3984,22 +4179,32 @@ mod fault_matrix {
         steps: usize,
         acks: usize,
         nacks: usize,
-        /// Every `(run_id, attempt)` the agent port executed, in order.
+        /// Every `(run_id, attempt)` the route executed, in order.
         executions: Vec<(RunId, u32)>,
+        /// Every `SettlementKey` the Treasurer ledger was asked to settle, in order; `None` for a
+        /// route with no ledger attached.
+        settlements: Option<Vec<SettlementKey>>,
         /// Counted repository writes (while armed).
         writes: usize,
+        /// The name of every counted write, in order.
+        write_log: Vec<&'static str>,
     }
 
     /// The pieces one matrix cell runs over.
     struct Cell {
         pool: RunWorkerPool<InMemoryWaypointStore>,
-        bus: Arc<super::super::events::RunEventBus>,
+        /// The agent routes bind an event bus; the graph routes run without one.
+        bus: Option<Arc<super::super::events::RunEventBus>>,
         repository: Arc<FaultInjectingRepository>,
         queue: Arc<ZeroDelayRequeueQueue>,
-        port: Arc<RecordingAgentPort>,
+        executions: ExecLog,
+        ledger: Option<Arc<RecordingTreasuryLedger>>,
+        route: Route,
         run_id: RunId,
-        events: tokio::sync::broadcast::Receiver<
-            paladin_core::platform::container::run::RunStreamEvent,
+        events: Option<
+            tokio::sync::broadcast::Receiver<
+                paladin_core::platform::container::run::RunStreamEvent,
+            >,
         >,
     }
 
@@ -4007,23 +4212,106 @@ mod fault_matrix {
     async fn cell(fail_nth: Option<usize>, mode: FaultMode) -> Cell {
         let repository = Arc::new(FaultInjectingRepository::new(fail_nth, mode));
         let queue = Arc::new(ZeroDelayRequeueQueue::new());
-        let port = Arc::new(RecordingAgentPort::new(repository.inner()));
+        let executions: ExecLog = Arc::default();
+        let port = Arc::new(RecordingAgentPort::new(
+            repository.inner(),
+            executions.clone(),
+        ));
         let repo_port: Arc<dyn RunRepositoryPort> = repository.clone();
         let queue_port: Arc<dyn RunQueuePort> = queue.clone();
-        let (pool, bus) = agent_pool_over(port.clone(), repo_port.clone(), queue_port.clone());
+        let (pool, bus) = agent_pool_over(port, repo_port.clone(), queue_port.clone());
         let (run_id, thread_id) = submit(&repo_port, &queue_port, "code-agent").await;
         bus.bind(thread_id, run_id.clone()).await;
         let events = bus.subscribe(&run_id).await.expect("bound");
         repository.arm();
         Cell {
             pool,
-            bus,
+            bus: Some(bus),
             repository,
             queue,
-            port,
+            executions,
+            ledger: None,
+            route: AGENT_COMPLETION,
             run_id,
-            events,
+            events: Some(events),
         }
+    }
+
+    /// Build a fresh graph-route pool over a priced Paladin node, a recording Treasurer ledger
+    /// and a per-run engine factory (the worker attaches a ledger only to a factory-built
+    /// engine), submit one run against it, and arm the fault.
+    async fn graph_completion_cell(fail_nth: Option<usize>, mode: FaultMode) -> Cell {
+        use tokio_util::sync::CancellationToken;
+
+        let repository = Arc::new(FaultInjectingRepository::new(fail_nth, mode));
+        let queue = Arc::new(ZeroDelayRequeueQueue::new());
+        let repo_port: Arc<dyn RunRepositoryPort> = repository.clone();
+        let queue_port: Arc<dyn RunQueuePort> = queue.clone();
+        let (run_id, _thread_id) = submit(&repo_port, &queue_port, "priced").await;
+
+        let executions: ExecLog = Arc::default();
+        let port = Arc::new(PricedGraphPort {
+            repository: repository.inner(),
+            run_id: run_id.clone(),
+            executions: executions.clone(),
+        });
+        let ledger = Arc::new(RecordingTreasuryLedger::default());
+        let ledger_port: Arc<dyn TreasuryLedgerPort> = ledger.clone();
+
+        let store = Arc::new(InMemoryWaypointStore::new());
+        let resolver: Arc<dyn AssistantResolver> =
+            Arc::new(CodeWorkflowResolver::new().register("priced", priced_paladin_graph()));
+        let base_engine = Arc::new(WarEngine::new(port.clone(), store.clone()));
+        let factory_store = store.clone();
+        let factory_port = port;
+        let engine_factory: Arc<
+            dyn Fn(CancellationToken) -> WarEngine<InMemoryWaypointStore> + Send + Sync,
+        > = Arc::new(move |_token| WarEngine::new(factory_port.clone(), factory_store.clone()));
+        let pool = RunWorkerPool::new(
+            base_engine,
+            store,
+            repo_port,
+            queue_port,
+            resolver,
+            Duration::from_secs(30),
+        )
+        .with_engine_factory(engine_factory)
+        .with_treasury_ledger(ledger_port)
+        .with_trace_config(crate::config::trace::TraceConfig {
+            log_sink: false,
+            ..crate::config::trace::TraceConfig::default()
+        });
+        repository.arm();
+        Cell {
+            pool,
+            bus: None,
+            repository,
+            queue,
+            executions,
+            ledger: Some(ledger),
+            route: GRAPH_COMPLETION,
+            run_id,
+            events: None,
+        }
+    }
+
+    /// The D-18 (a) violation in `run`, if any: the row shows the route's terminal status
+    /// without that status's outcome fields, or shows any other terminal status at all.
+    fn row_violation(route: &Route, run: &Run) -> Option<String> {
+        if run.status == route.expected_status {
+            return (!(route.outcome_present)(run))
+                .then(|| format!("{} without its outcome", run.status));
+        }
+        matches!(
+            run.status,
+            RunStatus::Completed | RunStatus::Failed | RunStatus::Halted | RunStatus::Cancelled
+        )
+        .then(|| {
+            format!(
+                "unexpected terminal status {} (route ends in {})",
+                run.status, route.expected_status
+            )
+        })
     }
 
     /// Record a D-18 (a) violation when the row shows a terminal status without its outcome.
@@ -4035,16 +4323,7 @@ mod fault_matrix {
             .await
             .expect("read")
             .expect("the run exists");
-        let partial = match run.status {
-            RunStatus::Completed => run.output.is_none().then_some("Completed without output"),
-            RunStatus::Failed => run.error.is_none().then_some("Failed without error"),
-            RunStatus::Halted => run
-                .halt_reason
-                .is_none()
-                .then_some("Halted without halt_reason"),
-            _ => None,
-        };
-        if let Some(what) = partial {
+        if let Some(what) = row_violation(&cell.route, &run) {
             violations.push(format!("after step {after_step}: {what}: {run:?}"));
         }
         run
@@ -4081,21 +4360,40 @@ mod fault_matrix {
             steps,
             acks: cell.queue.acks(),
             nacks: cell.queue.nacks(),
-            executions: cell.port.executions(),
+            executions: cell.executions.lock().expect("mutex poisoned").clone(),
+            settlements: cell.ledger.as_ref().map(|ledger| ledger.keys()),
             writes: cell.repository.writes(),
+            write_log: cell.repository.write_log(),
         }
     }
 
-    /// The D-04 and D-18 invariants for the agent completion route with the fault at write `n`
-    /// of `k` in `mode`.
-    fn assert_agent_invariants(report: &DriveReport, n: usize, k: usize, mode: FaultMode) {
-        let ctx = format!("n={n} of k={k}, mode={mode:?}, report={report:?}");
+    /// The D-04 and D-18 invariants for `route` with the fault at write `n` of `m.k` in `mode`.
+    ///
+    /// * (a) no reader-visible row shows a terminal status without its outcome;
+    /// * (b) a terminal write that applied but reported an error is followed by no re-execution
+    ///   and no second settlement, and the redelivery is acked by the stale-message arm;
+    /// * (c) a terminal write that changed nothing leaves the row `Running`, and redelivery
+    ///   bumps the attempt and adds exactly the route's documented extra executions;
+    /// * no `(run_id, attempt)` executes twice, no settlement key is settled twice, and every
+    ///   settlement carries the attempt of an execution that happened.
+    fn assert_route_invariants(
+        report: &DriveReport,
+        route: &Route,
+        m: &Measured,
+        n: usize,
+        mode: FaultMode,
+    ) {
+        let ctx = format!(
+            "route={} n={n} of k={} (terminal write at {}), mode={mode:?}, report={report:?}",
+            route.name, m.k, m.terminal_index
+        );
         assert!(report.violations.is_empty(), "D-18 (a): {ctx}");
-        assert_eq!(report.run.status, RunStatus::Completed, "{ctx}");
+        assert_eq!(report.run.status, route.expected_status, "{ctx}");
         assert!(
-            report.run.output.is_some(),
+            (route.outcome_present)(&report.run),
             "the outcome is on the row: {ctx}"
         );
+
         let mut seen = std::collections::HashSet::new();
         for pair in &report.executions {
             assert!(
@@ -4103,38 +4401,126 @@ mod fault_matrix {
                 "no (run_id, attempt) executes twice: {ctx}"
             );
         }
-        if n == k {
+        let attempts: Vec<u32> = report.executions.iter().map(|(_, a)| *a).collect();
+
+        if let Some(keys) = &report.settlements {
+            let mut settled = std::collections::HashSet::new();
+            for key in keys {
+                assert!(
+                    settled.insert(key.clone()),
+                    "no SettlementKey is settled twice ({key:?}): {ctx}"
+                );
+                assert!(
+                    attempts.contains(&key.attempt),
+                    "a settlement carries the attempt of an execution that made it ({key:?}): {ctx}"
+                );
+            }
+            assert_eq!(
+                keys.len(),
+                report.executions.len(),
+                "one settlement per execution, none without one: {ctx}"
+            );
+        }
+
+        let at_terminal = n == m.terminal_index;
+        if at_terminal {
             assert!(
                 report.nacks >= 1,
                 "a failed terminal write is nacked for redelivery, never swallowed: {ctx}"
             );
         }
-        if n == k && mode == FaultMode::AfterApply {
-            assert_eq!(
-                report.executions.len(),
-                1,
-                "a landed terminal commit is never re-executed: {ctx}"
-            );
-            assert!(
-                report.acks >= 1,
-                "the stale-message arm acked the redelivery: {ctx}"
-            );
-        }
-        if n == k && mode == FaultMode::BeforeApply {
-            let attempts: Vec<u32> = report.executions.iter().map(|(_, a)| *a).collect();
-            assert_eq!(
-                attempts,
-                vec![1, 2],
-                "a terminal write that changed nothing re-executes under a bumped attempt: {ctx}"
-            );
+        match (at_terminal, mode) {
+            (true, FaultMode::AfterApply) => {
+                assert_eq!(
+                    report.executions.len(),
+                    route.executions_without_fault,
+                    "a landed terminal commit is never re-executed: {ctx}"
+                );
+                assert!(
+                    report.acks >= 1,
+                    "the stale-message arm acked the redelivery: {ctx}"
+                );
+                assert_eq!(
+                    report.run.attempt, m.attempt,
+                    "a stale redelivery does not bump the attempt: {ctx}"
+                );
+            }
+            (true, FaultMode::BeforeApply) => {
+                assert_eq!(
+                    report.executions.len(),
+                    route.executions_without_fault + route.before_apply_extra_executions,
+                    "a terminal write that changed nothing re-executes exactly as documented: {ctx}"
+                );
+                assert_eq!(
+                    report.run.attempt,
+                    m.attempt + 1,
+                    "the redelivery of the still-Running row bumped the attempt: {ctx}"
+                );
+                if route.before_apply_extra_executions == 1 {
+                    let mut expected = m.attempts.clone();
+                    expected.push(m.attempt + 1);
+                    assert_eq!(
+                        attempts, expected,
+                        "the extra execution runs under the bumped attempt: {ctx}"
+                    );
+                }
+            }
+            (false, _) => {}
         }
         if n == 1 {
             assert_eq!(
                 report.executions.len(),
-                1,
+                route.executions_without_fault,
                 "a failed claim write executes the run once in total: {ctx}"
             );
         }
+    }
+
+    /// Sweep a fault over every counted write of a route, in both modes. K and the terminal
+    /// write's index are MEASURED by a fault-free dry run of the same scenario, never assumed.
+    async fn run_matrix<F, Fut>(route: Route, build: F) -> Measured
+    where
+        F: Fn(Option<usize>, FaultMode) -> Fut,
+        Fut: std::future::Future<Output = Cell>,
+    {
+        let dry = build(None, FaultMode::BeforeApply).await;
+        let baseline = drive_to_quiescence(&dry).await;
+        let ctx = format!("route={} dry run: {baseline:?}", route.name);
+        assert!(baseline.violations.is_empty(), "{ctx}");
+        assert_eq!(baseline.run.status, route.expected_status, "{ctx}");
+        assert!((route.outcome_present)(&baseline.run), "{ctx}");
+        assert_eq!(
+            baseline.executions.len(),
+            route.executions_without_fault,
+            "{ctx}"
+        );
+        assert_eq!(baseline.nacks, 0, "a fault-free run never nacks: {ctx}");
+        assert_eq!(
+            baseline.steps, 2,
+            "one dispatch, then the empty queue: {ctx}"
+        );
+        let terminal_index = baseline
+            .write_log
+            .iter()
+            .rposition(|kind| *kind == "transition_with_outcome")
+            .map(|index| index + 1)
+            .unwrap_or_else(|| panic!("the route makes a terminal write: {ctx}"));
+        let measured = Measured {
+            k: baseline.writes,
+            terminal_index,
+            attempts: baseline.executions.iter().map(|(_, a)| *a).collect(),
+            attempt: baseline.run.attempt,
+        };
+        assert!(measured.k >= measured.terminal_index, "{ctx}");
+
+        for n in 1..=measured.k {
+            for mode in [FaultMode::BeforeApply, FaultMode::AfterApply] {
+                let cell = build(Some(n), mode).await;
+                let report = drive_to_quiescence(&cell).await;
+                assert_route_invariants(&report, &route, &measured, n, mode);
+            }
+        }
+        measured
     }
 
     /// CR-01 (57-REVIEW, D-18 (b)): an agent completion whose terminal write COMMITS but reports
@@ -4152,7 +4538,7 @@ mod fault_matrix {
             matches!(first, Ok(true)),
             "a failed terminal write nacks and returns Ok(true), got {first:?}"
         );
-        let events = drain_events(&mut cell.events);
+        let events = drain_events(cell.events.as_mut().expect("the agent cell binds a bus"));
         assert_eq!(terminal_count(&events), 0, "no terminal event: {events:?}");
         assert_eq!(
             (cell.queue.acks(), cell.queue.nacks()),
@@ -4184,26 +4570,24 @@ mod fault_matrix {
     /// BOTH modes, holds every invariant. K is measured by a fault-free dry run, not assumed.
     #[tokio::test]
     async fn agent_completion_fault_matrix_holds_the_d18_invariants() {
-        let dry = cell(None, FaultMode::BeforeApply).await;
-        let baseline = drive_to_quiescence(&dry).await;
-        let k = baseline.writes;
+        let measured = run_matrix(AGENT_COMPLETION, cell).await;
         assert!(
-            k >= 2,
-            "the route writes at least claim and terminal: {baseline:?}"
+            measured.k >= 2,
+            "the route writes at least claim and terminal: {measured:?}"
         );
-        assert_eq!(baseline.run.status, RunStatus::Completed, "{baseline:?}");
-        assert_eq!(baseline.executions.len(), 1, "{baseline:?}");
-        assert_eq!(
-            baseline.steps, 2,
-            "one dispatch, then the empty queue: {baseline:?}"
-        );
+    }
 
-        for n in 1..=k {
-            for mode in [FaultMode::BeforeApply, FaultMode::AfterApply] {
-                let cell = cell(Some(n), mode).await;
-                let report = drive_to_quiescence(&cell).await;
-                assert_agent_invariants(&report, n, k, mode);
-            }
-        }
+    /// T-61-25, D-18 (a), (b), (c): the graph completion route with a priced Paladin node and a
+    /// recording Treasurer ledger. A fault at EVERY counted write, in BOTH modes, never settles
+    /// a `SettlementKey` twice, never settles under an attempt that did not execute, and (a
+    /// graph run's Waypoint being durable) never re-runs the node after a terminal write that
+    /// landed OR one that changed nothing: the redelivery resumes the `Completed` Waypoint.
+    #[tokio::test]
+    async fn graph_completion_fault_matrix_never_settles_a_key_twice() {
+        let measured = run_matrix(GRAPH_COMPLETION, graph_completion_cell).await;
+        assert!(
+            measured.k >= 2,
+            "the route writes at least claim and terminal: {measured:?}"
+        );
     }
 }

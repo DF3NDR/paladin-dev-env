@@ -126,6 +126,25 @@ terminal write already implies, lock renewal for the Redis fence, and every othe
   `.cargo/semver-checks-allowlist.toml` before or with the change, so
   `scripts/check-migration-allowlist.sh` reconciles (Phase 59).
 
+### Decided at plan time (2026-12-04, after research)
+
+- **D-18:** FIXES-07's "at most one execution and one Treasurer settlement" is read as the
+  **narrower invariant**, because settlement happens during execution, before the terminal write
+  (61-RESEARCH.md Open Question 1, Pitfall 1). The plan proves: (a) no reader ever sees a partial
+  terminal row; (b) a terminal commit that landed, even if it reported an error, is never followed
+  by a re-execution or a second settlement, and the outcome is on the row; (c) a terminal commit
+  that changed nothing leaves the row `Running`, and redelivery re-executes under a bumped attempt.
+  Case (c) is the existing at-least-once window, documented as such in the plan's must-haves and a
+  `MIGRATION.md` 12.1 row. No in-place retry loop is added to the terminal write. The fault matrix
+  runs in both modes (fail-before-apply and fail-after-apply).
+- **D-19:** FIXES-11 ships the **cause-independent fix**, since research could not establish the
+  root cause (0 failures in about 2,600 local runs): an explicit `until` taken after the last
+  settle, an assertion that every `settle` returned `Settled`, and the rendered table printed on
+  assertion failure, applied to `treasury_spend_prints_one_row_per_currency` and its sibling tracer
+  test. The 20-run bar still applies. The evidence file records that the exposure was eliminated,
+  not that the cause was proven. No CI-side reproduction loop is planned. This supersedes the
+  earlier "find the race before a fix is planned" note below.
+
 ### Claude's Discretion
 
 - **Required versus default port method for D-01** (the owner said "you decide"). Guidance for the

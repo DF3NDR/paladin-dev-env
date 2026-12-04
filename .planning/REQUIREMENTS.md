@@ -55,7 +55,7 @@ These land before any of them.
 
 ### Durable-Runtime Correctness (FIXES)
 
-- [ ] **FIXES-04**: `paladin-eval` `RunStatusValue` has a `Cancelled` value, with its deliberate-break row in MIGRATION 12.2 (re-homed from v0.11.1)
+- [x] **FIXES-04**: `paladin-eval` `RunStatusValue` has a `Cancelled` value, with its deliberate-break row in MIGRATION 12.2 (re-homed from v0.11.1)
 - [x] **FIXES-07**: A run whose outcome write fails after its terminal status write keeps its outcome after redelivery, with fault injection at every write proving at most one execution and one Treasurer settlement (57 CR-01)
 - [x] **FIXES-08**: Dropping an in-flight admission cannot refund a run that then commits (57 IN-03)
 - [ ] **FIXES-09**: The fence-marker TTL cap is either changed so a stale writer cannot overwrite a long-lived node-cache entry or recorded as accepted in an ADR-0058 note (57 IN-05)
@@ -226,7 +226,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | SEC-18 | Phase 59 | Complete |
 | SEC-19 | Phase 64 | Pending |
 | SEC-20 | Phase 64 | Pending |
-| FIXES-04 | Phase 61 | Pending |
+| FIXES-04 | Phase 61 | Complete |
 | FIXES-07 | Phase 61 | Complete |
 | FIXES-08 | Phase 61 | Complete |
 | FIXES-09 | Phase 61 | Pending |

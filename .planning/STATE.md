@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 61
 current_phase_name: Durable-Runtime Correctness
 status: executing
-stopped_at: Completed 61-05-PLAN.md
-last_updated: "2026-12-04T21:40:31.715Z"
+stopped_at: Completed 61-06-PLAN.md
+last_updated: "2026-12-04T21:54:32.493Z"
 last_activity: 2026-12-04
 last_activity_desc: Phase 61 execution started
 progress:
   total_phases: 3
   completed_phases: 2
   total_plans: 24
-  completed_plans: 21
+  completed_plans: 22
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 61 (Durable-Runtime Correctness) — EXECUTING
-Plan: 6 of 8
+Plan: 7 of 8
 Status: Ready to execute
 Last activity: 2026-12-04 — Phase 61 execution started
 
-Progress: [████████████████████] 16/16 plans ([█████████░] 88%) — v0.12.0: Phases 59-60 of 13 complete
+Progress: [████████████████████] 16/16 plans ([█████████░] 92%) — v0.12.0: Phases 59-60 of 13 complete
 
 ## Performance Metrics
 
@@ -471,6 +471,7 @@ Progress: [████████████████████] 16/16 p
 | Phase 61 P03 | 1 session | 3 tasks | 2 files |
 | Phase 61 P04 | 2 sessions | 2 tasks | 2 files |
 | Phase 61 P05 | 2 sessions | 2 tasks | 2 files |
+| Phase 61 P06 | two sessions | 2 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -564,6 +565,7 @@ kept here:
 - [Phase ?]: 61-03: treasury spend flake (F-58-03) exposure eliminated via explicit until after last settle; root cause not established (D-19)
 - [Phase ?]: 61-04: every worker terminal write goes through transition_with_outcome; no in-place retry (D-18); FailAt reduced to Terminal
 - [Phase ?]: 61-05: persist, enqueue and settle a submission in one detached task (spawn on current runtime, inline with none); AdmissionSettlement guard is a last-resort give-back with no row read
+- [Phase ?]: 61-06: RunStatusValue stays exhaustive; Cancelled added as a registered deliberate break (FIXES-04), asserted at assertion level only
 
 ### Pending Todos
 
@@ -1081,8 +1083,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-04T21:40:31.690Z
-Stopped at: Completed 61-05-PLAN.md
+Last session: 2026-12-04T21:54:32.469Z
+Stopped at: Completed 61-06-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

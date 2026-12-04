@@ -1811,29 +1811,27 @@ impl<W: WaypointPort + 'static> RunWorkerPool<W> {
                     return persisted;
                 }
                 async {
-                    let written: Result<(), RunRepositoryError> = async {
-                        self.repository
-                            .update_status(
-                                &run.run_id,
-                                RunStatus::Running,
-                                RunStatus::Completed,
-                                chrono::Utc::now(),
-                            )
-                            .await?;
-                        self.repository
-                            .record_outcome(
-                                &run.run_id,
-                                RunOutcomeRecord {
-                                    error: None,
-                                    output: Some(serde_json::Value::String(result.output)),
-                                    final_waypoint_id: None,
-                                    halt_reason: None,
-                                },
-                            )
-                            .await?;
-                        Ok(())
-                    }
-                    .await;
+                    // FIXES-07, D-02 (57-REVIEW CR-01): status and output land in ONE atomic
+                    // write. With two writes, a commit that landed but reported an error left
+                    // a `Completed` row with no output that the redelivery acked as stale. One
+                    // write cannot be observed half-applied, and a failure that changed nothing
+                    // leaves the row `Running` so the redelivery runs it again -- no in-place
+                    // retry (D-18).
+                    let written: Result<(), RunRepositoryError> = self
+                        .repository
+                        .transition_with_outcome(
+                            &run.run_id,
+                            RunStatus::Running,
+                            RunStatus::Completed,
+                            chrono::Utc::now(),
+                            RunOutcomeRecord {
+                                error: None,
+                                output: Some(serde_json::Value::String(result.output)),
+                                final_waypoint_id: None,
+                                halt_reason: None,
+                            },
+                        )
+                        .await;
                     match written {
                         Ok(()) => {
                             self.queue.ack(&leased.token).await?;

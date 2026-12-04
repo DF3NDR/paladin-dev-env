@@ -12,7 +12,7 @@
 //! reaching for a crate-private one.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -1424,6 +1424,9 @@ enum FailAt {
     StatusTo(RunStatus),
     /// Every `record_outcome` call.
     Outcome,
+    /// `transition_with_outcome` whose target status is this one (the atomic terminal write,
+    /// FIXES-07, D-02); the dispatch-time claim flip is a plain `update_status` and is delegated.
+    Terminal(RunStatus),
 }
 
 /// A [`RunRepositoryPort`] double that delegates to an [`InMemoryRunRepository`] except for the
@@ -1491,6 +1494,9 @@ impl RunRepositoryPort for FailingWriteRepository {
         at: chrono::DateTime<chrono::Utc>,
         outcome: RunOutcomeRecord,
     ) -> Result<(), RunRepositoryError> {
+        if matches!(&self.fail_at, FailAt::Terminal(target) if *target == to) {
+            return Err(Self::injected());
+        }
         self.inner
             .transition_with_outcome(run_id, from, to, at, outcome)
             .await
@@ -1635,12 +1641,13 @@ async fn drive_agent_run_collecting_events(
     (result, run_id, events)
 }
 
-/// 45-REVIEW WR-04 (D-14, P-13-1): a completed agent run whose `Completed` status write fails
-/// publishes NO terminal event -- the row is still `running` and the message is redelivered --
-/// and the worker nacks instead of propagating the repository error.
+/// 45-REVIEW WR-04 (D-14, P-13-1), FIXES-07 (D-02): a completed agent run whose atomic terminal
+/// write (status and output together) fails publishes NO terminal event -- the row is still
+/// `running` and the message is redelivered -- and the worker nacks instead of propagating the
+/// repository error.
 #[tokio::test]
-async fn agent_completion_whose_status_write_fails_emits_no_terminal_event_and_nacks() {
-    let repository = Arc::new(FailingWriteRepository::new(FailAt::StatusTo(
+async fn agent_completion_whose_terminal_write_fails_emits_no_terminal_event_and_nacks() {
+    let repository = Arc::new(FailingWriteRepository::new(FailAt::Terminal(
         RunStatus::Completed,
     )));
     let repo_port: Arc<dyn RunRepositoryPort> = repository.clone();
@@ -1657,36 +1664,12 @@ async fn agent_completion_whose_status_write_fails_emits_no_terminal_event_and_n
 
     assert!(
         matches!(result, Ok(true)),
-        "a failed status write nacks and returns Ok(true), got {result:?}"
+        "a failed terminal write nacks and returns Ok(true), got {result:?}"
     );
     assert_eq!(terminal_count(&events), 0, "got {events:?}");
     assert_eq!((queue.acks(), queue.nacks()), (0, 1), "nack, never ack");
     let run = repo_port.get(&run_id).await.unwrap().unwrap();
     assert_eq!(run.status, RunStatus::Running, "the row never committed");
-}
-
-/// 45-REVIEW WR-04 (D-14, P-13-1): the same for a completed run whose outcome write fails.
-#[tokio::test]
-async fn agent_completion_whose_outcome_write_fails_emits_no_terminal_event_and_nacks() {
-    let repository = Arc::new(FailingWriteRepository::new(FailAt::Outcome));
-    let repo_port: Arc<dyn RunRepositoryPort> = repository.clone();
-    let queue = Arc::new(AckNackQueue::new(false));
-    let queue_port: Arc<dyn RunQueuePort> = queue.clone();
-    let (pool, bus) = agent_pool_over(
-        Arc::new(AlwaysSucceedsPaladinPort),
-        repo_port.clone(),
-        queue_port.clone(),
-    );
-
-    let (result, _run_id, events) =
-        drive_agent_run_collecting_events(&pool, &bus, &repo_port, &queue_port).await;
-
-    assert!(
-        matches!(result, Ok(true)),
-        "a failed outcome write nacks and returns Ok(true), got {result:?}"
-    );
-    assert_eq!(terminal_count(&events), 0, "got {events:?}");
-    assert_eq!((queue.acks(), queue.nacks()), (0, 1), "nack, never ack");
 }
 
 /// 45-REVIEW WR-04 (D-14, P-13-1): a completed run whose `ack` fails publishes no terminal
@@ -3624,5 +3607,589 @@ pub(super) mod agent_budget {
             h.repository.get(&run_id).await.unwrap().unwrap().status,
             RunStatus::Completed
         );
+    }
+}
+
+// --- Phase 61 (FIXES-07, D-04, D-18): the two-mode fault-injection matrix ---------------------
+
+/// The reusable fault-injection harness for the terminal write routes (plan 61-04 proves the
+/// agent completion route; plan 61-07 reuses it for the rest).
+///
+/// For every mutating repository write N on a route, in both modes (the write fails *before* it
+/// applies, or it applies and then reports an error), the harness drives the pool to quiescence
+/// and checks the D-18 invariants: no reader ever sees a terminal row without its outcome, a
+/// terminal commit that landed is never followed by a re-execution, and no `(run_id, attempt)`
+/// pair executes twice. There are no sleeps: requeues are zero-delay and the driver is a bounded
+/// loop over `run_once`.
+mod fault_matrix {
+    use super::*;
+
+    use std::sync::Mutex;
+
+    use paladin_core::platform::container::heartbeat::HeartbeatHandle;
+    use paladin_core::platform::container::run_scope::RunScope;
+    use paladin_ports::output::run_queue_port::{LeaseToken, LeasedRun, QueueError};
+
+    /// How the Nth counted write fails.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum FaultMode {
+        /// The write is refused without being applied: the row is unchanged.
+        BeforeApply,
+        /// The write is applied and then reports an error: the row has changed.
+        AfterApply,
+    }
+
+    /// A [`RunRepositoryPort`] double that counts the mutating calls the worker makes while
+    /// `armed` and fails the `fail_nth` one exactly once, in the chosen [`FaultMode`].
+    struct FaultInjectingRepository {
+        inner: Arc<InMemoryRunRepository>,
+        armed: AtomicBool,
+        writes: AtomicUsize,
+        fail_nth: Option<usize>,
+        mode: FaultMode,
+    }
+
+    impl FaultInjectingRepository {
+        fn new(fail_nth: Option<usize>, mode: FaultMode) -> Self {
+            Self {
+                inner: Arc::new(InMemoryRunRepository::new()),
+                armed: AtomicBool::new(false),
+                writes: AtomicUsize::new(0),
+                fail_nth,
+                mode,
+            }
+        }
+
+        /// Start counting. Called after the harness's own setup writes, so setup is never counted.
+        fn arm(&self) {
+            self.armed.store(true, Ordering::SeqCst);
+        }
+
+        /// How many mutating calls were counted while armed.
+        fn writes(&self) -> usize {
+            self.writes.load(Ordering::SeqCst)
+        }
+
+        /// The wrapped repository, for reads that bypass the fault.
+        fn inner(&self) -> Arc<InMemoryRunRepository> {
+            self.inner.clone()
+        }
+
+        /// Count one mutating call; `true` when this is the one to fail.
+        fn should_fail(&self) -> bool {
+            if !self.armed.load(Ordering::SeqCst) {
+                return false;
+            }
+            let count = self.writes.fetch_add(1, Ordering::SeqCst) + 1;
+            self.fail_nth == Some(count)
+        }
+
+        fn injected() -> RunRepositoryError {
+            RunRepositoryError::Backend {
+                source: "injected write failure".into(),
+            }
+        }
+
+        /// Apply `write` against the delegate under the fault policy for this call.
+        async fn faulted<F>(&self, fail: bool, write: F) -> Result<(), RunRepositoryError>
+        where
+            F: std::future::Future<Output = Result<(), RunRepositoryError>>,
+        {
+            if !fail {
+                return write.await;
+            }
+            match self.mode {
+                FaultMode::BeforeApply => Err(Self::injected()),
+                FaultMode::AfterApply => {
+                    write.await?;
+                    Err(Self::injected())
+                }
+            }
+        }
+    }
+
+    #[async_trait]
+    impl RunRepositoryPort for FaultInjectingRepository {
+        async fn insert(&self, run: &Run) -> Result<(), RunRepositoryError> {
+            self.inner.insert(run).await
+        }
+
+        async fn get(&self, run_id: &RunId) -> Result<Option<Run>, RunRepositoryError> {
+            self.inner.get(run_id).await
+        }
+
+        async fn update_status(
+            &self,
+            run_id: &RunId,
+            from: RunStatus,
+            to: RunStatus,
+            at: chrono::DateTime<chrono::Utc>,
+        ) -> Result<(), RunRepositoryError> {
+            let fail = self.should_fail();
+            self.faulted(fail, self.inner.update_status(run_id, from, to, at))
+                .await
+        }
+
+        async fn record_outcome(
+            &self,
+            run_id: &RunId,
+            outcome: RunOutcomeRecord,
+        ) -> Result<(), RunRepositoryError> {
+            let fail = self.should_fail();
+            self.faulted(fail, self.inner.record_outcome(run_id, outcome))
+                .await
+        }
+
+        async fn transition_with_outcome(
+            &self,
+            run_id: &RunId,
+            from: RunStatus,
+            to: RunStatus,
+            at: chrono::DateTime<chrono::Utc>,
+            outcome: RunOutcomeRecord,
+        ) -> Result<(), RunRepositoryError> {
+            let fail = self.should_fail();
+            self.faulted(
+                fail,
+                self.inner
+                    .transition_with_outcome(run_id, from, to, at, outcome),
+            )
+            .await
+        }
+
+        async fn list(&self, query: RunQuery) -> Result<RunPage, RunRepositoryError> {
+            self.inner.list(query).await
+        }
+
+        async fn active_run_for_thread(
+            &self,
+            thread_id: &ThreadId,
+        ) -> Result<Option<Run>, RunRepositoryError> {
+            self.inner.active_run_for_thread(thread_id).await
+        }
+
+        async fn request_cancel(&self, run_id: &RunId) -> Result<RunStatus, RunRepositoryError> {
+            self.inner.request_cancel(run_id).await
+        }
+
+        async fn is_cancel_requested(
+            &self,
+            thread_id: &ThreadId,
+        ) -> Result<bool, RunRepositoryError> {
+            self.inner.is_cancel_requested(thread_id).await
+        }
+
+        async fn bump_attempt(&self, run_id: &RunId) -> Result<u32, RunRepositoryError> {
+            let fail = self.should_fail();
+            match (fail, self.mode) {
+                (true, FaultMode::BeforeApply) => Err(Self::injected()),
+                (true, FaultMode::AfterApply) => {
+                    self.inner.bump_attempt(run_id).await?;
+                    Err(Self::injected())
+                }
+                (false, _) => self.inner.bump_attempt(run_id).await,
+            }
+        }
+
+        async fn record_resume(
+            &self,
+            run_id: &RunId,
+            responses: Vec<ParleyResponse>,
+        ) -> Result<u32, RunRepositoryError> {
+            self.inner.record_resume(run_id, responses).await
+        }
+
+        async fn clear_pending_responses(&self, run_id: &RunId) -> Result<(), RunRepositoryError> {
+            let fail = self.should_fail();
+            self.faulted(fail, self.inner.clear_pending_responses(run_id))
+                .await
+        }
+    }
+
+    /// A [`RunQueuePort`] double over an [`InMemoryRunQueue`] that requeues with ZERO delay
+    /// whatever delay the worker asks for (the in-memory queue schedules with `std::time::Instant`,
+    /// which tokio's paused time does not advance), counts acks and nacks, and remembers the last
+    /// leased token so the harness can nack a lease a failed `run_once` left behind.
+    struct ZeroDelayRequeueQueue {
+        inner: InMemoryRunQueue,
+        last_lease: Mutex<Option<LeaseToken>>,
+        acks: AtomicUsize,
+        nacks: AtomicUsize,
+    }
+
+    impl ZeroDelayRequeueQueue {
+        fn new() -> Self {
+            Self {
+                inner: InMemoryRunQueue::new(),
+                last_lease: Mutex::new(None),
+                acks: AtomicUsize::new(0),
+                nacks: AtomicUsize::new(0),
+            }
+        }
+
+        fn acks(&self) -> usize {
+            self.acks.load(Ordering::SeqCst)
+        }
+
+        fn nacks(&self) -> usize {
+            self.nacks.load(Ordering::SeqCst)
+        }
+
+        /// Nack the most recently leased message (the graph path and a failed claim write return
+        /// `Err` from `run_once` without acking or nacking their lease).
+        async fn nack_last_lease(&self) {
+            let token = self.last_lease.lock().expect("mutex poisoned").take();
+            if let Some(token) = token {
+                self.nack(&token, Duration::ZERO)
+                    .await
+                    .expect("the harness nacks a live lease");
+            }
+        }
+    }
+
+    #[async_trait]
+    impl RunQueuePort for ZeroDelayRequeueQueue {
+        async fn enqueue(&self, run: QueuedRun) -> Result<(), QueueError> {
+            self.inner.enqueue(run).await
+        }
+
+        async fn dequeue(&self, lease: Duration) -> Result<Option<LeasedRun>, QueueError> {
+            let leased = self.inner.dequeue(lease).await?;
+            if let Some(leased) = &leased {
+                *self.last_lease.lock().expect("mutex poisoned") = Some(leased.token.clone());
+            }
+            Ok(leased)
+        }
+
+        async fn extend_lease(
+            &self,
+            token: &LeaseToken,
+            lease: Duration,
+        ) -> Result<(), QueueError> {
+            self.inner.extend_lease(token, lease).await
+        }
+
+        async fn ack(&self, token: &LeaseToken) -> Result<(), QueueError> {
+            self.acks.fetch_add(1, Ordering::SeqCst);
+            self.inner.ack(token).await
+        }
+
+        async fn nack(
+            &self,
+            token: &LeaseToken,
+            _requeue_delay: Duration,
+        ) -> Result<(), QueueError> {
+            self.nacks.fetch_add(1, Ordering::SeqCst);
+            self.inner.nack(token, Duration::ZERO).await
+        }
+
+        async fn depth(&self) -> Result<u64, QueueError> {
+            self.inner.depth().await
+        }
+    }
+
+    /// A [`PaladinPort`] that records every `(run_id, attempt)` it is asked to execute and
+    /// succeeds. The run scope carries the run id; the attempt is the run row's persisted counter
+    /// at the moment of execution (what the Treasurer settles under, 39-07), read from the same
+    /// repository the worker writes. So this list is the execution and settlement record.
+    struct RecordingAgentPort {
+        repository: Arc<InMemoryRunRepository>,
+        executions: Mutex<Vec<(RunId, u32)>>,
+    }
+
+    impl RecordingAgentPort {
+        fn new(repository: Arc<InMemoryRunRepository>) -> Self {
+            Self {
+                repository,
+                executions: Mutex::new(Vec::new()),
+            }
+        }
+
+        fn executions(&self) -> Vec<(RunId, u32)> {
+            self.executions.lock().expect("mutex poisoned").clone()
+        }
+    }
+
+    #[async_trait]
+    impl PaladinPort for RecordingAgentPort {
+        async fn execute(
+            &self,
+            _paladin: &Paladin,
+            _input: &str,
+        ) -> Result<PaladinResult, PaladinError> {
+            Ok(PaladinResult {
+                output: "agent completed".to_string(),
+                ..Default::default()
+            })
+        }
+
+        async fn execute_scoped(
+            &self,
+            paladin: &Paladin,
+            input: &str,
+            _heartbeat: &HeartbeatHandle,
+            scope: &RunScope,
+        ) -> Result<PaladinResult, PaladinError> {
+            if let Some(run_id) = &scope.run_id {
+                let attempt = self
+                    .repository
+                    .get(run_id)
+                    .await
+                    .ok()
+                    .flatten()
+                    .map_or(0, |run| run.attempt);
+                self.executions
+                    .lock()
+                    .expect("mutex poisoned")
+                    .push((run_id.clone(), attempt));
+            }
+            self.execute(paladin, input).await
+        }
+
+        async fn execute_stream(
+            &self,
+            _paladin: &Paladin,
+            _input: &str,
+        ) -> Result<PaladinStream, PaladinError> {
+            unreachable!("this test never streams")
+        }
+
+        fn validate(&self, _paladin: &Paladin) -> Result<(), PaladinError> {
+            Ok(())
+        }
+    }
+
+    /// Everything one drive to quiescence observed.
+    #[derive(Debug)]
+    struct DriveReport {
+        /// The run row after the last step.
+        run: Run,
+        /// Every D-18 (a) violation seen after any step.
+        violations: Vec<String>,
+        /// `run_once` calls made before the queue emptied.
+        steps: usize,
+        acks: usize,
+        nacks: usize,
+        /// Every `(run_id, attempt)` the agent port executed, in order.
+        executions: Vec<(RunId, u32)>,
+        /// Counted repository writes (while armed).
+        writes: usize,
+    }
+
+    /// The pieces one matrix cell runs over.
+    struct Cell {
+        pool: RunWorkerPool<InMemoryWaypointStore>,
+        bus: Arc<super::super::events::RunEventBus>,
+        repository: Arc<FaultInjectingRepository>,
+        queue: Arc<ZeroDelayRequeueQueue>,
+        port: Arc<RecordingAgentPort>,
+        run_id: RunId,
+        events: tokio::sync::broadcast::Receiver<
+            paladin_core::platform::container::run::RunStreamEvent,
+        >,
+    }
+
+    /// Build a fresh pool, repository, queue and port, submit one agent run, and arm the fault.
+    async fn cell(fail_nth: Option<usize>, mode: FaultMode) -> Cell {
+        let repository = Arc::new(FaultInjectingRepository::new(fail_nth, mode));
+        let queue = Arc::new(ZeroDelayRequeueQueue::new());
+        let port = Arc::new(RecordingAgentPort::new(repository.inner()));
+        let repo_port: Arc<dyn RunRepositoryPort> = repository.clone();
+        let queue_port: Arc<dyn RunQueuePort> = queue.clone();
+        let (pool, bus) = agent_pool_over(port.clone(), repo_port.clone(), queue_port.clone());
+        let (run_id, thread_id) = submit(&repo_port, &queue_port, "code-agent").await;
+        bus.bind(thread_id, run_id.clone()).await;
+        let events = bus.subscribe(&run_id).await.expect("bound");
+        repository.arm();
+        Cell {
+            pool,
+            bus,
+            repository,
+            queue,
+            port,
+            run_id,
+            events,
+        }
+    }
+
+    /// Record a D-18 (a) violation when the row shows a terminal status without its outcome.
+    async fn check_row(cell: &Cell, after_step: usize, violations: &mut Vec<String>) -> Run {
+        let run = cell
+            .repository
+            .inner()
+            .get(&cell.run_id)
+            .await
+            .expect("read")
+            .expect("the run exists");
+        let partial = match run.status {
+            RunStatus::Completed => run.output.is_none().then_some("Completed without output"),
+            RunStatus::Failed => run.error.is_none().then_some("Failed without error"),
+            RunStatus::Halted => run
+                .halt_reason
+                .is_none()
+                .then_some("Halted without halt_reason"),
+            _ => None,
+        };
+        if let Some(what) = partial {
+            violations.push(format!("after step {after_step}: {what}: {run:?}"));
+        }
+        run
+    }
+
+    /// Drive `run_once` until the queue is empty (at most 8 steps), nacking the lease a failed
+    /// step left behind, and checking the row after every step.
+    async fn drive_to_quiescence(cell: &Cell) -> DriveReport {
+        const MAX_STEPS: usize = 8;
+        let mut violations = Vec::new();
+        let mut steps = 0;
+        let mut quiescent = false;
+        while steps < MAX_STEPS {
+            let outcome = cell.pool.run_once().await;
+            steps += 1;
+            check_row(cell, steps, &mut violations).await;
+            match outcome {
+                Ok(true) => {}
+                Ok(false) => {
+                    quiescent = true;
+                    break;
+                }
+                Err(_) => cell.queue.nack_last_lease().await,
+            }
+        }
+        assert!(
+            quiescent,
+            "the queue did not empty within {MAX_STEPS} steps: {violations:?}"
+        );
+        let run = check_row(cell, steps, &mut violations).await;
+        DriveReport {
+            run,
+            violations,
+            steps,
+            acks: cell.queue.acks(),
+            nacks: cell.queue.nacks(),
+            executions: cell.port.executions(),
+            writes: cell.repository.writes(),
+        }
+    }
+
+    /// The D-04 and D-18 invariants for the agent completion route with the fault at write `n`
+    /// of `k` in `mode`.
+    fn assert_agent_invariants(report: &DriveReport, n: usize, k: usize, mode: FaultMode) {
+        let ctx = format!("n={n} of k={k}, mode={mode:?}, report={report:?}");
+        assert!(report.violations.is_empty(), "D-18 (a): {ctx}");
+        assert_eq!(report.run.status, RunStatus::Completed, "{ctx}");
+        assert!(
+            report.run.output.is_some(),
+            "the outcome is on the row: {ctx}"
+        );
+        let mut seen = std::collections::HashSet::new();
+        for pair in &report.executions {
+            assert!(
+                seen.insert(pair.clone()),
+                "no (run_id, attempt) executes twice: {ctx}"
+            );
+        }
+        if n == k {
+            assert!(
+                report.nacks >= 1,
+                "a failed terminal write is nacked for redelivery, never swallowed: {ctx}"
+            );
+        }
+        if n == k && mode == FaultMode::AfterApply {
+            assert_eq!(
+                report.executions.len(),
+                1,
+                "a landed terminal commit is never re-executed: {ctx}"
+            );
+            assert!(
+                report.acks >= 1,
+                "the stale-message arm acked the redelivery: {ctx}"
+            );
+        }
+        if n == k && mode == FaultMode::BeforeApply {
+            let attempts: Vec<u32> = report.executions.iter().map(|(_, a)| *a).collect();
+            assert_eq!(
+                attempts,
+                vec![1, 2],
+                "a terminal write that changed nothing re-executes under a bumped attempt: {ctx}"
+            );
+        }
+        if n == 1 {
+            assert_eq!(
+                report.executions.len(),
+                1,
+                "a failed claim write executes the run once in total: {ctx}"
+            );
+        }
+    }
+
+    /// CR-01 (57-REVIEW, D-18 (b)): an agent completion whose terminal write COMMITS but reports
+    /// an error emits no terminal event and is nacked; after redelivery the row is `Completed`
+    /// with its output, the run executed exactly once, and the redelivery was acked by
+    /// `run_once`'s stale-message arm without re-execution.
+    #[tokio::test]
+    async fn agent_completion_whose_terminal_write_commits_but_errors_keeps_its_outcome_after_redelivery()
+     {
+        // The dry run's write count: the claim flip is write 1, the terminal write is write 2.
+        let mut cell = cell(Some(2), FaultMode::AfterApply).await;
+
+        let first = cell.pool.run_once().await;
+        assert!(
+            matches!(first, Ok(true)),
+            "a failed terminal write nacks and returns Ok(true), got {first:?}"
+        );
+        let events = drain_events(&mut cell.events);
+        assert_eq!(terminal_count(&events), 0, "no terminal event: {events:?}");
+        assert_eq!(
+            (cell.queue.acks(), cell.queue.nacks()),
+            (0, 1),
+            "nack, never ack"
+        );
+
+        let report = drive_to_quiescence(&cell).await;
+        assert_eq!(report.run.status, RunStatus::Completed, "{report:?}");
+        assert_eq!(
+            report.run.output,
+            Some(serde_json::Value::String("agent completed".to_string())),
+            "the outcome survived the redelivery: {report:?}"
+        );
+        assert_eq!(
+            report.executions.len(),
+            1,
+            "executed exactly once: {report:?}"
+        );
+        assert!(
+            report.acks >= 1,
+            "the stale redelivery was acked: {report:?}"
+        );
+        assert!(report.violations.is_empty(), "{report:?}");
+        drop(cell.bus);
+    }
+
+    /// D-18 (a), (b), (c): a fault at EVERY counted write N on the agent completion route, in
+    /// BOTH modes, holds every invariant. K is measured by a fault-free dry run, not assumed.
+    #[tokio::test]
+    async fn agent_completion_fault_matrix_holds_the_d18_invariants() {
+        let dry = cell(None, FaultMode::BeforeApply).await;
+        let baseline = drive_to_quiescence(&dry).await;
+        let k = baseline.writes;
+        assert!(
+            k >= 2,
+            "the route writes at least claim and terminal: {baseline:?}"
+        );
+        assert_eq!(baseline.run.status, RunStatus::Completed, "{baseline:?}");
+        assert_eq!(baseline.executions.len(), 1, "{baseline:?}");
+        assert_eq!(
+            baseline.steps, 2,
+            "one dispatch, then the empty queue: {baseline:?}"
+        );
+
+        for n in 1..=k {
+            for mode in [FaultMode::BeforeApply, FaultMode::AfterApply] {
+                let cell = cell(Some(n), mode).await;
+                let report = drive_to_quiescence(&cell).await;
+                assert_agent_invariants(&report, n, k, mode);
+            }
+        }
     }
 }

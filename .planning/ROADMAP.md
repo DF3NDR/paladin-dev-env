@@ -387,7 +387,7 @@ progress — are detailed below.*
 Plans:
 **Wave 1**
 
-- [ ] 60-01-PLAN.md — Tracer: atomic rmcp 3.12 lock move with the RUSTSEC-2026-0457/-0462 rows deleted, the guard harness retargeted, and an endless-body MCP server cut off at 16 MiB (wave 1)
+- [x] 60-01-PLAN.md — Tracer: atomic rmcp 3.12 lock move with the RUSTSEC-2026-0457/-0462 rows deleted, the guard harness retargeted, and an endless-body MCP server cut off at 16 MiB (wave 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 

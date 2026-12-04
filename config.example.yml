@@ -287,6 +287,8 @@ agent_runtime:
 # Each price is a DECIMAL STRING in nano-units (1e-9) per 1,000,000 tokens -- copy a provider's
 # published price-sheet figure verbatim, e.g. "2.50" for $2.50 per 1M tokens. No scientific
 # notation, no thousands separator, no sign, at most 9 digits after the decimal point.
+# An unquoted number with more than 15 significant digits is refused at load because it cannot
+# be held exactly; quote money values (as the examples do) to keep every digit.
 #
 # `prompt` and `completion` are REQUIRED for every model row; a row missing either fails to
 # load rather than silently billing at a fallback price. `cache_read`, `cache_write` and
@@ -317,6 +319,8 @@ treasurer:
   # - `period` is `<integer><m|h|d>` between 1m and 366d; `amount` and `lifetime` are decimal
   #   strings in WHOLE units of `treasurer.currency` (never a token count). `period` and `amount`
   #   are required on every entry; `lifetime` and `warn_at` are optional.
+  #   An unquoted number with more than 15 significant digits is refused at load because it
+  #   cannot be held exactly; quote money values (as the examples do) to keep every digit.
   # - Windows are tumbling and aligned to the UTC epoch, computed from the store clock, so spend
   #   resets on the boundary and a scope can spend up to twice an allowance across one boundary.
   # - `warn_at` is an integer percent 0..=100 (0 disables warnings); the global value applies to

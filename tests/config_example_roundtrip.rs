@@ -773,6 +773,23 @@ fn unquoted_nineteen_digit_price_is_refused_at_load() {
 }
 
 #[test]
+fn unquoted_nineteen_digit_allowance_amount_is_refused_at_load() {
+    let yaml = "llm_type: \"openai\"\nllm_url: \"https://api.openai.com/v1\"\nllm_api_key: \"\"\n\
+                max_file_size: 10485760\nsources: []\nserver:\n  host: \"0.0.0.0\"\n  port: 8080\n\
+                treasurer:\n  allowance:\n    tenants:\n      acme:\n        period: \"1d\"\n        \
+                amount: 1234567890.123456789\n";
+    let text = load_refusal_text(yaml);
+    assert!(
+        text.contains("amount"),
+        "the refusal must name the key path; got: {text}"
+    );
+    assert!(
+        text.contains("quoted string"),
+        "the refusal must tell the operator to quote the value; got: {text}"
+    );
+}
+
+#[test]
 fn normalise_decimal_trims_only_the_fractional_tail() {
     assert_eq!(normalise_decimal("2.50"), "2.5");
     assert_eq!(normalise_decimal("10.00"), "10");

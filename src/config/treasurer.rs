@@ -418,10 +418,11 @@ pub struct AllowanceEntryConfig {
     /// The window period as `<integer><m|h|d>`, between `1m` and `366d` (e.g. `"1d"`).
     pub period: String,
     /// The window ceiling as a decimal string in whole currency units (e.g. `"2.50"`).
+    #[serde(deserialize_with = "money_string")]
     pub amount: String,
     /// An optional lifetime cap as a decimal string in whole currency units: the most the scope
     /// may ever spend, however many windows pass.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "money_string_opt")]
     pub lifetime: Option<String>,
     /// An optional per-entry warn threshold, an integer percent `0..=100`, overriding the global
     /// `treasurer.allowance.warn_at`.
@@ -747,6 +748,24 @@ fn money_string<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D:
     deserializer.deserialize_any(MoneyVisitor)
 }
 
+/// A newtype whose `Deserialize` applies [`money_string`], so `Option<MoneyString>` reuses it.
+struct MoneyString(String);
+
+impl<'de> Deserialize<'de> for MoneyString {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        money_string(deserializer).map(Self)
+    }
+}
+
+/// [`money_string`] for an optional field: an absent or `~` value is `None` (the `config` crate
+/// routes a nil value to `None` and everything else to `Some`); a present value follows the same
+/// rule.
+fn money_string_opt<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    Ok(Option::<MoneyString>::deserialize(deserializer)?.map(|m| m.0))
+}
+
 /// One model's per-1M-token price row, as operator-entered decimal strings (D-01, D-06).
 ///
 /// `prompt` and `completion` are required by serde -- a row missing either fails to load rather
@@ -762,15 +781,16 @@ pub struct PriceRowConfig {
     #[serde(deserialize_with = "money_string")]
     pub prompt: String,
     /// Price per 1M completion tokens, as a decimal string (e.g. `"10.00"`).
+    #[serde(deserialize_with = "money_string")]
     pub completion: String,
     /// Price per 1M cache-read tokens. Omitted, cache-read tokens bill at `prompt`.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "money_string_opt")]
     pub cache_read: Option<String>,
     /// Price per 1M cache-write tokens. Omitted, cache-write tokens bill at `prompt`.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "money_string_opt")]
     pub cache_write: Option<String>,
     /// Price per 1M reasoning tokens. Omitted, reasoning tokens bill at `completion`.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "money_string_opt")]
     pub reasoning: Option<String>,
 }
 
@@ -1012,6 +1032,163 @@ mod tests {
             .expect("config should build from the inline yaml fixture")
             .try_deserialize()
             .expect("wrapper should deserialize")
+    }
+
+    /// One required money field, deserialized through the shared rule.
+    #[derive(Debug, Deserialize)]
+    struct MoneyProbe {
+        #[serde(deserialize_with = "money_string")]
+        v: String,
+    }
+
+    /// One optional money field, deserialized through the shared optional rule.
+    #[derive(Debug, Deserialize)]
+    struct MoneyOptProbe {
+        #[serde(default, deserialize_with = "money_string_opt")]
+        v: Option<String>,
+    }
+
+    /// Loads `yaml` through the same `config::Value` path production uses.
+    fn probe_from_yaml<T: serde::de::DeserializeOwned>(yaml: &str) -> Result<T, String> {
+        Config::builder()
+            .add_source(File::from_str(yaml, FileFormat::Yaml))
+            .build()
+            .map_err(|e| e.to_string())?
+            .try_deserialize()
+            .map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn money_string_refuses_only_lossy_unquoted_numbers() {
+        // (yaml value, expected Ok text or None for a refusal)
+        let cases: &[(&str, Option<&str>)] = &[
+            // 15 significant digits is the last width an f64 holds exactly.
+            ("123456789.012345", Some("123456789.012345")),
+            ("1234567890.123456", None),
+            ("1234567890.1234567", None),
+            ("1234567890.123456789", None),
+            // An integer within i64 arrives as an integer and loads exactly.
+            ("1234567890123456789", Some("1234567890123456789")),
+            ("12345678901234567890", None),
+            // Credible values keep their decimal value.
+            ("2.50", Some("2.5")),
+            ("10.00", Some("10")),
+            ("0.075", Some("0.075")),
+            ("15", Some("15")),
+            // A quoted string reaches the field byte-for-byte.
+            ("\"1234567890.123456789\"", Some("1234567890.123456789")),
+            ("\"2.50\"", Some("2.50")),
+        ];
+        for (value, expected) in cases {
+            let got = probe_from_yaml::<MoneyProbe>(&format!("v: {value}"));
+            match (expected, got) {
+                (Some(want), Ok(probe)) => assert_eq!(&probe.v, want, "value {value}"),
+                (Some(want), Err(e)) => panic!("value {value} should load as {want}: {e}"),
+                (None, Ok(probe)) => panic!("value {value} should be refused, loaded {}", probe.v),
+                (None, Err(e)) => {
+                    assert!(
+                        e.contains("quoted string"),
+                        "value {value}: refusal must say to quote it; got: {e}"
+                    );
+                    assert!(
+                        e.contains('v'),
+                        "value {value}: refusal must name the key; got: {e}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn money_string_names_the_expected_kind_for_a_boolean() {
+        let err = probe_from_yaml::<MoneyProbe>("v: true").expect_err("a boolean is not money");
+        assert!(
+            err.contains("a decimal string or a number"),
+            "type error must name the expected kinds; got: {err}"
+        );
+    }
+
+    #[test]
+    fn money_string_opt_keeps_none_and_applies_the_rule() {
+        let absent = probe_from_yaml::<MoneyOptProbe>("other: 1").expect("absent is None");
+        assert_eq!(absent.v, None);
+        let null = probe_from_yaml::<MoneyOptProbe>("v: ~").expect("null is None");
+        assert_eq!(null.v, None);
+
+        let quoted = probe_from_yaml::<MoneyOptProbe>("v: \"1234567890.123456789\"")
+            .expect("a quoted string is byte-identical");
+        assert_eq!(quoted.v.as_deref(), Some("1234567890.123456789"));
+        let credible = probe_from_yaml::<MoneyOptProbe>("v: 0.075").expect("credible loads");
+        assert_eq!(credible.v.as_deref(), Some("0.075"));
+        let boundary =
+            probe_from_yaml::<MoneyOptProbe>("v: 123456789.012345").expect("15 digits loads");
+        assert_eq!(boundary.v.as_deref(), Some("123456789.012345"));
+
+        let err = probe_from_yaml::<MoneyOptProbe>("v: 1234567890.123456789")
+            .expect_err("a lossy present value is refused");
+        assert!(err.contains("quoted string"), "got: {err}");
+    }
+
+    #[test]
+    fn every_money_field_refuses_an_unquoted_nineteen_digit_number() {
+        let lossy = "1234567890.123456789";
+        let price = |axis: &str| {
+            let axes = ["prompt", "completion"]
+                .iter()
+                .map(|a| {
+                    if *a == axis {
+                        format!("      {a}: {lossy}\n")
+                    } else {
+                        format!("      {a}: \"1.00\"\n")
+                    }
+                })
+                .collect::<String>();
+            let extra = if axis == "prompt" || axis == "completion" {
+                String::new()
+            } else {
+                format!("      {axis}: {lossy}\n")
+            };
+            format!("treasurer:\n  pricing:\n    probe:\n{axes}{extra}")
+        };
+        for axis in [
+            "prompt",
+            "completion",
+            "cache_read",
+            "cache_write",
+            "reasoning",
+        ] {
+            let result = Config::builder()
+                .add_source(File::from_str(&price(axis), FileFormat::Yaml))
+                .build()
+                .expect("builds")
+                .try_deserialize::<Wrapper>();
+            let err = result.expect_err(axis).to_string();
+            assert!(
+                err.contains(axis) && err.contains("quoted string"),
+                "{axis}: got {err}"
+            );
+        }
+        for field in ["amount", "lifetime"] {
+            let other = if field == "amount" {
+                String::new()
+            } else {
+                "        amount: \"1.00\"\n".to_string()
+            };
+            let yaml = format!(
+                "treasurer:\n  allowance:\n    tenants:\n      acme:\n        period: \"1d\"\n{other}        {field}: {lossy}\n"
+            );
+            let err = Config::builder()
+                .add_source(File::from_str(&yaml, FileFormat::Yaml))
+                .build()
+                .expect("builds")
+                .try_deserialize::<Wrapper>()
+                .expect_err(field)
+                .to_string();
+            assert!(
+                err.contains(field) && err.contains("quoted string"),
+                "{field}: got {err}"
+            );
+        }
     }
 
     #[test]

@@ -52,6 +52,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use serde::de::{self, Deserializer, Visitor};
 use serde::{Deserialize, Serialize};
 
 use crate::application::services::treasurer::{AllowancePolicy, ScopeAllowance};
@@ -652,6 +653,100 @@ impl AllowanceConfig {
     }
 }
 
+/// The most significant decimal digits an `f64` holds exactly (`f64::DIGITS`): every decimal of
+/// at most this many digits survives decimal -> `f64` -> shortest decimal unchanged.
+const MONEY_MAX_SIGNIFICANT_DIGITS: usize = f64::DIGITS as usize;
+
+/// The visitor behind [`money_string`]: it tells a quoted string from a number, which
+/// `deserialize_string` cannot (that path sees the already-stringified float).
+struct MoneyVisitor;
+
+impl MoneyVisitor {
+    /// The count of significant digits in the shortest round-trip decimal form of `v`.
+    ///
+    /// `format!("{v:e}")` renders the shortest decimal that parses back to `v` as
+    /// `<mantissa>e<exponent>`; the mantissa's digits (ignoring `-` and `.`) are the significant
+    /// digits. `split` always yields a first item, so `unwrap_or("")` never changes a result.
+    fn significant_digits(v: f64) -> usize {
+        let rendered = format!("{v:e}");
+        rendered
+            .split('e')
+            .next()
+            .unwrap_or("")
+            .chars()
+            .filter(char::is_ascii_digit)
+            .count()
+    }
+}
+
+impl Visitor<'_> for MoneyVisitor {
+    type Value = String;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a decimal string or a number")
+    }
+
+    fn visit_str<E: de::Error>(self, v: &str) -> Result<String, E> {
+        Ok(v.to_string())
+    }
+
+    fn visit_string<E: de::Error>(self, v: String) -> Result<String, E> {
+        Ok(v)
+    }
+
+    fn visit_i64<E: de::Error>(self, v: i64) -> Result<String, E> {
+        Ok(v.to_string())
+    }
+
+    fn visit_u64<E: de::Error>(self, v: u64) -> Result<String, E> {
+        Ok(v.to_string())
+    }
+
+    fn visit_i128<E: de::Error>(self, v: i128) -> Result<String, E> {
+        Ok(v.to_string())
+    }
+
+    fn visit_u128<E: de::Error>(self, v: u128) -> Result<String, E> {
+        Ok(v.to_string())
+    }
+
+    fn visit_f64<E: de::Error>(self, v: f64) -> Result<String, E> {
+        if Self::significant_digits(v) > MONEY_MAX_SIGNIFICANT_DIGITS {
+            return Err(E::custom(
+                "an unquoted number with more than 15 significant digits loses precision when \
+                 loaded; write this money value as a quoted string, for example \
+                 \"1234567890.123456789\"",
+            ));
+        }
+        Ok(v.to_string())
+    }
+}
+
+/// Deserializes a decimal-string money field, refusing an unquoted number that cannot be held
+/// exactly (D-12, D-13).
+///
+/// A quoted string reaches the field byte-for-byte (D-14). An unquoted number arrives from the
+/// `config` crate already parsed to `f64` (or to an integer); an integer loads exactly, and an
+/// `f64` loads as `f64::to_string` when its shortest round-trip decimal has at most 15
+/// significant digits (`f64::DIGITS`), so `2.50`, `10.00`, `0.075` and `15` keep their decimal
+/// value. A longer shortest form (for example `1234567890.123456789`, which would load as
+/// `1234567890.1234567`) is refused with a message telling the operator to quote it. The `config`
+/// crate prepends the key path, so the message carries none and never echoes the value.
+///
+/// The rule never refuses a value of at most 15 significant digits. A 16-digit value is
+/// sometimes refused although it would have survived: an accepted over-refusal, resolved by
+/// quoting it.
+///
+/// One residual is accepted and documented: a value typed with 18 or more digits that collapses
+/// to 15 or fewer (for example `0.1000000000000000055`, which loads as `0.1`) is accepted,
+/// because only the `f64` is visible here and closing it needs the loader change D-12 rejected.
+///
+/// Only `deserialize_any` can tell a string from a number; `deserialize_string` would see the
+/// already-stringified float and could refuse nothing.
+fn money_string<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    deserializer.deserialize_any(MoneyVisitor)
+}
+
 /// One model's per-1M-token price row, as operator-entered decimal strings (D-01, D-06).
 ///
 /// `prompt` and `completion` are required by serde -- a row missing either fails to load rather
@@ -664,6 +759,7 @@ impl AllowanceConfig {
 #[serde(deny_unknown_fields)]
 pub struct PriceRowConfig {
     /// Price per 1M prompt tokens, as a decimal string (e.g. `"2.50"`).
+    #[serde(deserialize_with = "money_string")]
     pub prompt: String,
     /// Price per 1M completion tokens, as a decimal string (e.g. `"10.00"`).
     pub completion: String,

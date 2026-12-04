@@ -395,7 +395,7 @@ Plans:
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
-- [ ] 60-03-PLAN.md — `MCPClient` carries zeroized secrets; rmcp error text redacted (exact, then pattern) before it is bounded to 512 characters (D-07) (wave 3)
+- [x] 60-03-PLAN.md — `MCPClient` carries zeroized secrets; rmcp error text redacted (exact, then pattern) before it is bounded to 512 characters (D-07) (wave 3)
 
 **Wave 4** *(blocked on Wave 3 completion)*
 

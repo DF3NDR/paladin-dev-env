@@ -327,10 +327,35 @@ fn tool_to_armament(tool: Tool) -> Armament {
     }
 }
 
+/// Largest complete `application/json` response body (16 MiB) the Arsenal MCP
+/// client accepts. Equals rmcp 3.12's default; it is pinned here so a
+/// `cargo update -p rmcp` under the caret requirement cannot move it, and it is
+/// enforced by rmcp's own reqwest client implementation (RUSTSEC-2026-0462,
+/// SEC-08). The cap is an inclusive byte count: exactly this many bytes pass.
+const MCP_MAX_JSON_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
+
+/// Largest diagnostic prefix (64 KiB) kept from a non-success HTTP response
+/// body. Equals rmcp 3.12's default; pinned here so a `cargo update -p rmcp`
+/// under the caret requirement cannot move it, and enforced by rmcp's own
+/// reqwest client implementation (RUSTSEC-2026-0462, SEC-08).
+const MCP_MAX_ERROR_RESPONSE_BYTES: usize = 64 * 1024;
+
+/// Largest single SSE event (16 MiB) the Arsenal MCP client accepts. Equals
+/// rmcp 3.12's default; pinned here so a `cargo update -p rmcp` under the caret
+/// requirement cannot move it, and enforced by rmcp's own reqwest client
+/// implementation (RUSTSEC-2026-0462, SEC-08).
+const MCP_MAX_SSE_EVENT_BYTES: usize = 16 * 1024 * 1024;
+
 /// Pure config builder for the Streamable-HTTP transport — separated from
 /// [`MCPClient::connect_streamable_http`] so unit tests can assert
 /// header-wiring behavior (no manual `"Bearer "` prefix, custom headers
 /// applied) WITHOUT making a real network connection.
+///
+/// The config also pins rmcp's three response-size limits to Paladin's own
+/// constants ([`MCP_MAX_JSON_RESPONSE_BYTES`], [`MCP_MAX_ERROR_RESPONSE_BYTES`]
+/// and [`MCP_MAX_SSE_EVENT_BYTES`]) through rmcp's builder methods, so an
+/// endless or oversized server response is cut off at a bound Paladin chose
+/// (SEC-08, D-03).
 fn build_streamable_http_config(
     uri: &str,
     bearer_token: Option<&str>,
@@ -347,6 +372,9 @@ fn build_streamable_http_config(
         config = config.custom_headers(headers);
     }
     config
+        .max_json_response_size(MCP_MAX_JSON_RESPONSE_BYTES)
+        .max_error_response_size(MCP_MAX_ERROR_RESPONSE_BYTES)
+        .max_sse_event_size(MCP_MAX_SSE_EVENT_BYTES)
 }
 
 /// Map an rmcp client-initialize error (from `.serve()` on the
@@ -514,6 +542,16 @@ mod tests {
         let config =
             build_streamable_http_config("http://localhost:1234/mcp", None, Some(headers.clone()));
         assert_eq!(config.custom_headers, headers);
+    }
+
+    #[test]
+    fn build_streamable_http_config_pins_response_size_limits() {
+        // SEC-08 / D-03: the three limits are Paladin's own literals, so a
+        // caret update of rmcp cannot move them.
+        let config = build_streamable_http_config("http://localhost:1234/mcp", None, None);
+        assert_eq!(config.max_json_response_size, 16_777_216);
+        assert_eq!(config.max_error_response_size, 65_536);
+        assert_eq!(config.max_sse_event_size, 16_777_216);
     }
 
     #[test]

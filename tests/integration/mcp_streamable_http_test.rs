@@ -22,6 +22,7 @@ use axum::extract::{Request, State};
 use axum::http::{StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
+use futures::StreamExt;
 use paladin::core::platform::container::arsenal::ArsenalError;
 use paladin::infrastructure::adapters::arsenal::mcp_protocol::MCPClient;
 use rmcp::model::{
@@ -506,6 +507,214 @@ async fn streamable_http_endless_initialize_body_is_cut_at_bound() {
     );
 
     ct.cancel();
+}
+
+/// SEC-08 (post-handshake path, RUSTSEC-2026-0462): a valid handshake
+/// followed by an endless `application/json` body in answer to `tools/list`
+/// makes `discover_tools` fail with a `TransportError` naming the 16 MiB cap,
+/// and the server wrote fewer than 4x the cap before the cut.
+#[tokio::test]
+async fn streamable_http_endless_tools_list_body_is_cut_at_bound() {
+    let (uri, ct, sent) = spawn_endless_body_fixture_server("tools/list").await;
+
+    let client =
+        MCPClient::connect_streamable_http_with_timeout(&uri, None, None, Duration::from_secs(30))
+            .await
+            .expect("the handshake against the endless tools/list fixture must succeed");
+
+    let result = client.discover_tools().await;
+
+    // Let the server's stream settle so the byte count is final.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    match result {
+        Err(ArsenalError::TransportError(msg)) => assert!(
+            msg.contains(RMCP_RESPONSE_CAP_TEXT),
+            "expected the error to name the response cap `{RMCP_RESPONSE_CAP_TEXT}`, got: {msg}"
+        ),
+        Err(other) => {
+            panic!("expected ArsenalError::TransportError, got a different error: {other}")
+        }
+        Ok(tools) => panic!(
+            "expected the endless tools/list body to be cut off, but discover_tools returned: {tools:?}"
+        ),
+    }
+
+    let bytes_sent = sent.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(
+        bytes_sent < MAX_BYTES_SENT_BEFORE_CUT,
+        "the server wrote {bytes_sent} bytes before the client cut the body off; \
+         expected fewer than {MAX_BYTES_SENT_BEFORE_CUT} (4x the 16 MiB cap)"
+    );
+
+    ct.cancel();
+}
+
+/// How [`spawn_initialize_answer_fixture_server`] answers `initialize`.
+#[derive(Clone, Copy, Debug)]
+enum InitializeAnswer {
+    /// A valid `initialize` result, serialised and padded with ASCII spaces to
+    /// exactly this many bytes, sent as one complete body.
+    PaddedToExactly(usize),
+    /// A `200 application/json` response declaring this `Content-Length` whose
+    /// body never yields a byte (it ends only when the fixture is cancelled).
+    DeclaredLengthNeverSent(u64),
+}
+
+/// State for [`handle_initialize_answer_request`].
+#[derive(Clone)]
+struct InitializeAnswerState {
+    answer: InitializeAnswer,
+    ct: CancellationToken,
+}
+
+/// Handles one raw JSON-RPC POST for [`spawn_initialize_answer_fixture_server`]:
+/// `initialize` is answered per `state.answer`, `notifications/initialized` is
+/// accepted with 202 and anything else is a 404.
+async fn handle_initialize_answer_request(
+    State(state): State<InitializeAnswerState>,
+    body: Bytes,
+) -> Response {
+    let request: serde_json::Value = match serde_json::from_slice(&body) {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::BAD_REQUEST, "invalid JSON-RPC request").into_response(),
+    };
+    let method = request
+        .get("method")
+        .and_then(|m| m.as_str())
+        .unwrap_or_default();
+
+    match (method, state.answer) {
+        ("initialize", InitializeAnswer::PaddedToExactly(total)) => {
+            let id = request
+                .get("id")
+                .cloned()
+                .unwrap_or(serde_json::Value::Null);
+            let mut response_body = serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": {
+                    "protocolVersion": "2025-11-25",
+                    "capabilities": {},
+                    "serverInfo": {"name": "initialize-answer-fixture", "version": "1.0.0"}
+                }
+            })
+            .to_string();
+            assert!(
+                response_body.len() <= total,
+                "the valid initialize result is already longer than {total} bytes"
+            );
+            // Trailing ASCII spaces are insignificant JSON whitespace.
+            response_body.push_str(&" ".repeat(total - response_body.len()));
+            (
+                StatusCode::OK,
+                [(header::CONTENT_TYPE, "application/json")],
+                response_body,
+            )
+                .into_response()
+        }
+        ("initialize", InitializeAnswer::DeclaredLengthNeverSent(declared)) => {
+            let never_sent = futures::stream::pending::<Result<Bytes, std::convert::Infallible>>()
+                .take_until(state.ct.clone().cancelled_owned());
+            (
+                StatusCode::OK,
+                [
+                    (header::CONTENT_TYPE, "application/json".to_string()),
+                    (header::CONTENT_LENGTH, declared.to_string()),
+                ],
+                axum::body::Body::from_stream(never_sent),
+            )
+                .into_response()
+        }
+        ("notifications/initialized", _) => StatusCode::ACCEPTED.into_response(),
+        _ => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// Spawns a server whose `initialize` answer is shaped by `answer`. Returns its
+/// `/mcp` endpoint URI plus a `CancellationToken` that shuts it down.
+async fn spawn_initialize_answer_fixture_server(
+    answer: InitializeAnswer,
+) -> (String, CancellationToken) {
+    let ct = CancellationToken::new();
+    let router = Router::new()
+        .route(
+            "/mcp",
+            axum::routing::post(handle_initialize_answer_request),
+        )
+        .with_state(InitializeAnswerState {
+            answer,
+            ct: ct.clone(),
+        });
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind an ephemeral localhost port");
+    let addr = listener.local_addr().expect("resolve bound local addr");
+
+    tokio::spawn({
+        let ct = ct.clone();
+        async move {
+            let _ = axum::serve(listener, router)
+                .with_graceful_shutdown(async move { ct.cancelled_owned().await })
+                .await;
+        }
+    });
+
+    (format!("http://{addr}/mcp"), ct)
+}
+
+/// SEC-08 boundary: the response cap is inclusive. An `initialize` answer of
+/// exactly 16777216 bytes (valid JSON padded with trailing spaces) is accepted.
+#[tokio::test]
+async fn streamable_http_response_exactly_at_cap_is_accepted() {
+    let (uri, ct) =
+        spawn_initialize_answer_fixture_server(InitializeAnswer::PaddedToExactly(16_777_216)).await;
+
+    let result =
+        MCPClient::connect_streamable_http_with_timeout(&uri, None, None, Duration::from_secs(30))
+            .await;
+
+    ct.cancel();
+    if let Err(e) = &result {
+        panic!("a response of exactly the cap must be accepted, got: {e}");
+    }
+}
+
+/// SEC-08 boundary: a response declaring `Content-Length: 16777217` is rejected
+/// with the cap error from the header alone, within 5 seconds, before any of
+/// its body arrives (the fixture never sends a body byte).
+#[tokio::test]
+async fn streamable_http_oversize_content_length_is_rejected_unread() {
+    let (uri, ct) = spawn_initialize_answer_fixture_server(
+        InitializeAnswer::DeclaredLengthNeverSent(16_777_217),
+    )
+    .await;
+
+    let started = std::time::Instant::now();
+    let result =
+        MCPClient::connect_streamable_http_with_timeout(&uri, None, None, Duration::from_secs(30))
+            .await;
+    let elapsed = started.elapsed();
+    ct.cancel();
+
+    match result {
+        Err(ArsenalError::ProtocolError(msg)) => assert!(
+            msg.contains(RMCP_RESPONSE_CAP_TEXT),
+            "expected the error to name the response cap `{RMCP_RESPONSE_CAP_TEXT}`, got: {msg}"
+        ),
+        Err(other) => {
+            panic!("expected ArsenalError::ProtocolError, got a different error: {other}")
+        }
+        Ok(_) => {
+            panic!("expected the oversize Content-Length to be rejected, but connect succeeded")
+        }
+    }
+    assert!(
+        elapsed < Duration::from_secs(5),
+        "the oversize Content-Length was rejected after {elapsed:?}; expected under 5s \
+         (rejection must not wait for the body)"
+    );
 }
 
 /// SC2 (hermetic): a correct bearer token completes the full

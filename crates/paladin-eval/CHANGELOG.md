@@ -7,6 +7,13 @@ and this project follows lockstep workspace versioning.
 
 ## [Unreleased]
 
+### Added
+
+- `RunStatusValue::Cancelled` (serialised `cancelled`), so a scenario can assert
+  `run_status: cancelled`; `run_status_matches` pairs it with `RunFinishStatus::Cancelled`
+  (FIXES-04, Phase 61). Breaking for downstream exhaustive matches on `RunStatusValue`
+  (MIGRATION 12.2, FIXES-04). The schema at `docs/schemas/eval-scenario.schema.json` is refreshed.
+
 ## [0.11.1] - 2026-11-06
 
 ### Changed

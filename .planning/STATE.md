@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 61
 current_phase_name: Durable-Runtime Correctness
 status: executing
-stopped_at: Phase 61 context gathered
-last_updated: "2026-12-04T17:57:08.511Z"
+stopped_at: Completed 61-01-PLAN.md
+last_updated: "2026-12-04T18:19:19.075Z"
 last_activity: 2026-12-04
 last_activity_desc: Phase 61 execution started
 progress:
   total_phases: 3
   completed_phases: 2
   total_plans: 24
-  completed_plans: 16
+  completed_plans: 17
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 61 (Durable-Runtime Correctness) — EXECUTING
-Plan: 1 of 8
-Status: Executing Phase 61
+Plan: 2 of 8
+Status: Ready to execute
 Last activity: 2026-12-04 — Phase 61 execution started
 
-Progress: [████████████████████] 16/16 plans (100%) — v0.12.0: Phases 59-60 of 13 complete
+Progress: [████████████████████] 16/16 plans ([███████░░░] 71%) — v0.12.0: Phases 59-60 of 13 complete
 
 ## Performance Metrics
 
@@ -466,6 +466,7 @@ Progress: [████████████████████] 16/16 p
 | Phase 60 P02 | 55min | 2 tasks | 2 files |
 | Phase 60 P03 | 75min | 2 tasks | 3 files |
 | Phase 60 P04 | 50min | 2 tasks | 7 files |
+| Phase 61 P01 | 1 session | 2 tasks | 15 files |
 
 ## Accumulated Context
 
@@ -553,6 +554,7 @@ kept here:
 - [Phase 60]: Phase 60-03: carry bearer/header secrets in zeroized RemoteSecrets and sanitise all rmcp error text redact-then-bound (512 chars) at the MCPClient boundary; auth classification runs on raw text first
 - [Phase 60]: Phase 60-03: made paladin-llm redact_jwt_triples linear (was quadratic on long base64url runs, 264s for 256 KiB)
 - [Phase 60]: Phase 60-04: MIGRATION 12.2 holds a manual N row for MCPClient::server_capabilities (doc(hidden)); the allowlist guard test now counts Y rows, not all rows
+- [Phase ?]: 61-01: transition_with_outcome is a required port method (no default body); trait_method_added allowed crate-wide for paladin-ports until the 0.12.0 re-pin
 
 ### Pending Todos
 
@@ -1070,9 +1072,9 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-04T14:37:05.084Z
-Stopped at: Phase 61 context gathered
-Resume file: .planning/phases/61-durable-runtime-correctness/61-CONTEXT.md
+Last session: 2026-12-04T18:19:19.052Z
+Stopped at: Completed 61-01-PLAN.md
+Resume file: None
 
 ## Operator Next Steps
 

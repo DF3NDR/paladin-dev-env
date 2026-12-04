@@ -446,6 +446,19 @@ impl RunRepositoryPort for OrderRecordingRepository {
         self.inner.record_outcome(run_id, outcome).await
     }
 
+    async fn transition_with_outcome(
+        &self,
+        run_id: &RunId,
+        from: RunStatus,
+        to: RunStatus,
+        at: chrono::DateTime<chrono::Utc>,
+        outcome: RunOutcomeRecord,
+    ) -> Result<(), RunRepositoryError> {
+        self.inner
+            .transition_with_outcome(run_id, from, to, at, outcome)
+            .await
+    }
+
     async fn list(&self, query: RunQuery) -> Result<RunPage, RunRepositoryError> {
         self.inner.list(query).await
     }
@@ -1468,6 +1481,19 @@ impl RunRepositoryPort for FailingWriteRepository {
             return Err(Self::injected());
         }
         self.inner.record_outcome(run_id, outcome).await
+    }
+
+    async fn transition_with_outcome(
+        &self,
+        run_id: &RunId,
+        from: RunStatus,
+        to: RunStatus,
+        at: chrono::DateTime<chrono::Utc>,
+        outcome: RunOutcomeRecord,
+    ) -> Result<(), RunRepositoryError> {
+        self.inner
+            .transition_with_outcome(run_id, from, to, at, outcome)
+            .await
     }
 
     async fn list(&self, query: RunQuery) -> Result<RunPage, RunRepositoryError> {

@@ -789,6 +789,328 @@ pub async fn record_outcome_before_status_flip_is_accepted(port: &dyn RunReposit
     assert_eq!(loaded.final_waypoint_id.as_deref(), Some("wp-cancelled"));
 }
 
+// ── Atomic terminal transition (FIXES-07, D-01, D-03, D-05) ─────────────
+
+/// `transition_with_outcome` applies the status, its timestamp and all four outcome fields in
+/// one step: after ONE `get` the row shows `to`, `finished_at == at` exactly when `to` is
+/// terminal (and no `finished_at` otherwise), an unchanged `started_at`, and every outcome
+/// field equal to the record passed in (FIXES-07, 57-REVIEW CR-01).
+pub async fn transition_with_outcome_writes_status_and_outcome_together(
+    port: &dyn RunRepositoryPort,
+) {
+    let cases: Vec<(&str, RunStatus, RunOutcomeRecord)> = vec![
+        (
+            "contract-run-twio-completed",
+            RunStatus::Completed,
+            RunOutcomeRecord {
+                output: Some(serde_json::json!({ "answer": 42 })),
+                ..Default::default()
+            },
+        ),
+        (
+            "contract-run-twio-failed",
+            RunStatus::Failed,
+            RunOutcomeRecord {
+                error: Some("engine blew up".to_string()),
+                ..Default::default()
+            },
+        ),
+        (
+            "contract-run-twio-halted",
+            RunStatus::Halted,
+            RunOutcomeRecord {
+                final_waypoint_id: Some("wp-halted".to_string()),
+                halt_reason: Some(sample_exhausted_reason()),
+                ..Default::default()
+            },
+        ),
+        (
+            "contract-run-twio-cancelled",
+            RunStatus::Cancelled,
+            RunOutcomeRecord {
+                final_waypoint_id: Some("wp-cancelled".to_string()),
+                ..Default::default()
+            },
+        ),
+        (
+            "contract-run-twio-awaiting-input",
+            RunStatus::AwaitingInput,
+            RunOutcomeRecord {
+                final_waypoint_id: Some("wp-parked".to_string()),
+                ..Default::default()
+            },
+        ),
+    ];
+
+    for (thread, to, outcome) in cases {
+        let run = insert_running_run(port, thread).await;
+        let before = port.get(&run.run_id).await.unwrap().unwrap();
+        let at = contract_timestamp();
+
+        port.transition_with_outcome(&run.run_id, RunStatus::Running, to, at, outcome.clone())
+            .await
+            .unwrap();
+
+        let loaded = port.get(&run.run_id).await.unwrap().unwrap();
+        assert_eq!(loaded.status, to, "status for {to:?}");
+        if to.is_terminal() {
+            assert_eq!(loaded.finished_at, Some(at), "finished_at for {to:?}");
+        } else {
+            assert_eq!(loaded.finished_at, None, "finished_at for {to:?}");
+        }
+        assert_eq!(
+            loaded.started_at, before.started_at,
+            "started_at for {to:?}"
+        );
+        assert_eq!(loaded.error, outcome.error, "error for {to:?}");
+        assert_eq!(loaded.output, outcome.output, "output for {to:?}");
+        assert_eq!(
+            loaded.final_waypoint_id, outcome.final_waypoint_id,
+            "final_waypoint_id for {to:?}"
+        );
+        assert_eq!(
+            loaded.halt_reason, outcome.halt_reason,
+            "halt_reason for {to:?}"
+        );
+    }
+}
+
+/// A call whose `from` no longer matches the row is refused with `IllegalTransition` and
+/// changes NOTHING: the status and every outcome field stay exactly as they were. The target
+/// (`Running -> Completed`) is a LEGAL edge, so only the compare-and-set can refuse it; an
+/// outcome-first sequence (write the outcome, then CAS the status) would have overwritten the
+/// parked row's outcome before failing, which is the half-written row this method exists to
+/// make impossible.
+pub async fn transition_with_outcome_on_status_mismatch_changes_nothing(
+    port: &dyn RunRepositoryPort,
+) {
+    let run = insert_running_run(port, "contract-run-twio-mismatch").await;
+    port.record_outcome(
+        &run.run_id,
+        RunOutcomeRecord {
+            final_waypoint_id: Some("wp-before".to_string()),
+            output: Some(serde_json::json!({ "before": true })),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    port.update_status(
+        &run.run_id,
+        RunStatus::Running,
+        RunStatus::AwaitingInput,
+        contract_timestamp(),
+    )
+    .await
+    .unwrap();
+    let before = port.get(&run.run_id).await.unwrap().unwrap();
+
+    let err = port
+        .transition_with_outcome(
+            &run.run_id,
+            RunStatus::Running,
+            RunStatus::Completed,
+            contract_timestamp(),
+            RunOutcomeRecord {
+                error: Some("must not land".to_string()),
+                output: Some(serde_json::json!({ "after": true })),
+                final_waypoint_id: Some("wp-after".to_string()),
+                halt_reason: Some(sample_exhausted_reason()),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, RunRepositoryError::IllegalTransition { .. }),
+        "expected IllegalTransition, got {err:?}"
+    );
+
+    let after = port.get(&run.run_id).await.unwrap().unwrap();
+    assert_eq!(after.status, RunStatus::AwaitingInput);
+    assert_eq!(after.status, before.status);
+    assert_eq!(after.finished_at, before.finished_at);
+    assert_eq!(after.error, before.error);
+    assert_eq!(after.output, before.output);
+    assert_eq!(after.final_waypoint_id, before.final_waypoint_id);
+    assert_eq!(after.final_waypoint_id.as_deref(), Some("wp-before"));
+    assert_eq!(after.halt_reason, before.halt_reason);
+}
+
+/// An edge `RunStatus::try_transition` rejects (`Queued -> Completed`) is refused with
+/// `IllegalTransition` even when `from` equals the row's real status, and the row is unchanged.
+pub async fn transition_with_outcome_rejects_an_illegal_edge(port: &dyn RunRepositoryPort) {
+    let thread = ThreadId::new("contract-run-twio-illegal-edge").unwrap();
+    let run = sample_run(&thread, "assistant-a", contract_timestamp());
+    port.insert(&run).await.unwrap();
+
+    let err = port
+        .transition_with_outcome(
+            &run.run_id,
+            RunStatus::Queued,
+            RunStatus::Completed,
+            contract_timestamp(),
+            RunOutcomeRecord {
+                output: Some(serde_json::json!({ "must": "not land" })),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, RunRepositoryError::IllegalTransition { .. }),
+        "expected IllegalTransition, got {err:?}"
+    );
+
+    let after = port.get(&run.run_id).await.unwrap().unwrap();
+    assert_eq!(after.status, RunStatus::Queued);
+    assert_eq!(after.finished_at, None);
+    assert_eq!(after.output, None);
+    assert_eq!(after.error, None);
+}
+
+/// `transition_with_outcome` on a run that does not exist fails with `NotFound`.
+pub async fn transition_with_outcome_on_an_unknown_run_is_not_found(port: &dyn RunRepositoryPort) {
+    let unknown = RunId::new_v7();
+    let err = port
+        .transition_with_outcome(
+            &unknown,
+            RunStatus::Running,
+            RunStatus::Completed,
+            contract_timestamp(),
+            RunOutcomeRecord::default(),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&err, RunRepositoryError::NotFound { run_id } if *run_id == unknown),
+        "expected NotFound for the unknown run, got {err:?}"
+    );
+}
+
+/// A terminal row keeps its FIRST outcome: a second call from `Running` (stale `from`) and a
+/// call from the terminal status itself are both refused, and the row still shows `Completed`
+/// with the first output and no error.
+pub async fn transition_with_outcome_from_a_terminal_status_keeps_the_first_outcome(
+    port: &dyn RunRepositoryPort,
+) {
+    let run = insert_running_run(port, "contract-run-twio-terminal-keeps-first").await;
+    let first = serde_json::json!({ "winner": "A" });
+    port.transition_with_outcome(
+        &run.run_id,
+        RunStatus::Running,
+        RunStatus::Completed,
+        contract_timestamp(),
+        RunOutcomeRecord {
+            output: Some(first.clone()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+
+    let second = RunOutcomeRecord {
+        error: Some("B".to_string()),
+        ..Default::default()
+    };
+    for from in [RunStatus::Running, RunStatus::Completed] {
+        let err = port
+            .transition_with_outcome(
+                &run.run_id,
+                from,
+                RunStatus::Failed,
+                contract_timestamp(),
+                second.clone(),
+            )
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, RunRepositoryError::IllegalTransition { .. }),
+            "from {from:?}: expected IllegalTransition, got {err:?}"
+        );
+    }
+
+    let after = port.get(&run.run_id).await.unwrap().unwrap();
+    assert_eq!(after.status, RunStatus::Completed);
+    assert_eq!(after.output, Some(first));
+    assert_eq!(after.error, None);
+}
+
+/// Two `transition_with_outcome` calls racing from `Running` on one run have exactly one `Ok`
+/// winner; the loser gets `IllegalTransition`; the row carries only the winner's status and
+/// outcome, never a mix of the two.
+pub async fn concurrent_terminal_transitions_have_exactly_one_winner(port: &dyn RunRepositoryPort) {
+    let run = insert_running_run(port, "contract-run-twio-concurrent").await;
+    let output_a = serde_json::json!({ "winner": "A" });
+
+    let complete = port.transition_with_outcome(
+        &run.run_id,
+        RunStatus::Running,
+        RunStatus::Completed,
+        contract_timestamp(),
+        RunOutcomeRecord {
+            output: Some(output_a.clone()),
+            ..Default::default()
+        },
+    );
+    let fail = port.transition_with_outcome(
+        &run.run_id,
+        RunStatus::Running,
+        RunStatus::Failed,
+        contract_timestamp(),
+        RunOutcomeRecord {
+            error: Some("B".to_string()),
+            ..Default::default()
+        },
+    );
+    let (complete, fail) = tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::join!(complete, fail)
+    })
+    .await
+    .expect("two racing terminal transitions must not hang");
+
+    let loaded = port.get(&run.run_id).await.unwrap().unwrap();
+    match (&complete, &fail) {
+        (Ok(()), Err(RunRepositoryError::IllegalTransition { .. })) => {
+            assert_eq!(loaded.status, RunStatus::Completed);
+            assert_eq!(loaded.output, Some(output_a));
+            assert_eq!(loaded.error, None);
+        }
+        (Err(RunRepositoryError::IllegalTransition { .. }), Ok(())) => {
+            assert_eq!(loaded.status, RunStatus::Failed);
+            assert_eq!(loaded.error.as_deref(), Some("B"));
+            assert_eq!(loaded.output, None);
+        }
+        other => panic!("expected exactly one winner and one IllegalTransition, got {other:?}"),
+    }
+}
+
+/// D-05: a `Completed` or `Failed` row whose outcome was never written (`update_status` alone,
+/// as v0.11.x could leave it) reads back through `get` with `Ok(Some(run))`, the terminal
+/// status, and every outcome field `None`. No reader may fail on such a pre-fix row.
+pub async fn legacy_terminal_row_without_an_outcome_reads_back(port: &dyn RunRepositoryPort) {
+    for (thread, to) in [
+        ("contract-run-legacy-completed", RunStatus::Completed),
+        ("contract-run-legacy-failed", RunStatus::Failed),
+    ] {
+        let run = insert_running_run(port, thread).await;
+        port.update_status(&run.run_id, RunStatus::Running, to, contract_timestamp())
+            .await
+            .unwrap();
+
+        let loaded = port
+            .get(&run.run_id)
+            .await
+            .unwrap()
+            .expect("a legacy terminal row must read back");
+        assert_eq!(loaded.status, to);
+        assert!(loaded.finished_at.is_some());
+        assert_eq!(loaded.error, None);
+        assert_eq!(loaded.output, None);
+        assert_eq!(loaded.final_waypoint_id, None);
+        assert_eq!(loaded.halt_reason, None);
+    }
+}
+
 // ── Schema versioning (X-04) ────────────────────────────────────────────
 
 /// A row whose `schema_version` does not match the currently supported

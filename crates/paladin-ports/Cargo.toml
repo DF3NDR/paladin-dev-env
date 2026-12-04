@@ -25,3 +25,10 @@ futures = "0.3"
 log = { workspace = true }
 md5 = "0.7"
 mime_guess = "2"
+
+# FIXES-07 (Phase 61): `RunRepositoryPort::transition_with_outcome` is a deliberate required
+# trait method (MIGRATION.md section 12.2, row `paladin-ports | RunRepositoryPort`, mirrored in
+# `.cargo/semver-checks-allowlist.toml`). The allow is crate-wide for paladin-ports until the
+# semver baseline re-pins at the 0.12.0 release.
+[package.metadata.cargo-semver-checks.lints]
+trait_method_added = "allow"

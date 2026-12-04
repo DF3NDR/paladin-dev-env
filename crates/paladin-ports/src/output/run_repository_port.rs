@@ -243,6 +243,40 @@ pub enum RunRepositoryError {
 ///         Ok(())
 ///     }
 ///
+///     async fn transition_with_outcome(
+///         &self,
+///         run_id: &RunId,
+///         from: RunStatus,
+///         to: RunStatus,
+///         at: DateTime<Utc>,
+///         outcome: RunOutcomeRecord,
+///     ) -> Result<(), RunRepositoryError> {
+///         // One critical section: both checks pass before any field is assigned.
+///         let mut runs = self.runs.lock().unwrap();
+///         let run = runs
+///             .get_mut(run_id)
+///             .ok_or_else(|| RunRepositoryError::NotFound {
+///                 run_id: run_id.clone(),
+///             })?;
+///         if run.status != from {
+///             return Err(RunRepositoryError::IllegalTransition {
+///                 from: run.status,
+///                 to,
+///             });
+///         }
+///         RunStatus::try_transition(from, to)
+///             .map_err(|_| RunRepositoryError::IllegalTransition { from, to })?;
+///         run.status = to;
+///         if to.is_terminal() {
+///             run.finished_at = Some(at);
+///         }
+///         run.error = outcome.error;
+///         run.output = outcome.output;
+///         run.final_waypoint_id = outcome.final_waypoint_id;
+///         run.halt_reason = outcome.halt_reason;
+///         Ok(())
+///     }
+///
 ///     async fn list(&self, query: RunQuery) -> Result<RunPage, RunRepositoryError> {
 ///         let items = self
 ///             .runs
@@ -318,6 +352,37 @@ pub enum RunRepositoryError {
 ///         "the inserted run round-trips back out of get"
 ///     );
 ///
+///     // A terminal status and its outcome land together, or neither does: the run is
+///     // cancelled with its final Waypoint in one call, and a second call from the same
+///     // `from` is refused instead of overwriting the first outcome.
+///     repo.transition_with_outcome(
+///         &run.run_id,
+///         RunStatus::Queued,
+///         RunStatus::Cancelled,
+///         chrono::Utc::now(),
+///         RunOutcomeRecord {
+///             final_waypoint_id: Some("wp-cancelled".to_string()),
+///             ..Default::default()
+///         },
+///     )
+///     .await?;
+///     let cancelled = repo.get(&run.run_id).await?.ok_or("run is stored")?;
+///     assert_eq!(cancelled.status, RunStatus::Cancelled);
+///     assert_eq!(cancelled.final_waypoint_id.as_deref(), Some("wp-cancelled"));
+///     let refused = repo
+///         .transition_with_outcome(
+///             &run.run_id,
+///             RunStatus::Queued,
+///             RunStatus::Cancelled,
+///             chrono::Utc::now(),
+///             RunOutcomeRecord::default(),
+///         )
+///         .await;
+///     assert!(matches!(
+///         refused,
+///         Err(RunRepositoryError::IllegalTransition { .. })
+///     ));
+///
 ///     // `owner_run_for_thread` is not implemented above: the trait's default body answers it
 ///     // by paging `list`. A thread with one run is owned by that run; a thread with none has
 ///     // no owner.
@@ -362,9 +427,83 @@ pub trait RunRepositoryPort: Send + Sync {
 
     /// Record a run's terminal outcome fields alongside (but not instead of)
     /// its own [`update_status`](Self::update_status) call.
+    ///
+    /// Terminal transitions go through
+    /// [`transition_with_outcome`](Self::transition_with_outcome), which writes the status and
+    /// the outcome together. This method stays for compatibility and has no in-tree terminal
+    /// caller after Phase 61; it is not deprecated, because removing it would be another
+    /// breaking change to this port.
     async fn record_outcome(
         &self,
         run_id: &RunId,
+        outcome: RunOutcomeRecord,
+    ) -> Result<(), RunRepositoryError>;
+
+    /// Apply a status transition and the run's outcome in ONE atomic compare-and-set step
+    /// (FIXES-07, 57-REVIEW CR-01).
+    ///
+    /// On success the row has, in a single step: status `to`; `started_at = at` when `to` is
+    /// [`RunStatus::Running`]; `finished_at = at` when `to` is terminal; and all four
+    /// [`RunOutcomeRecord`] fields REPLACED by the values given (a `None` clears the field).
+    /// Legality is checked with [`RunStatus::try_transition`]. On any error nothing is
+    /// written, so no reader ever sees `to` without its outcome, or the outcome without `to`,
+    /// and a second terminal call can never overwrite the first outcome.
+    ///
+    /// # Implementor contract
+    ///
+    /// Implement this as one SQL statement or transaction, or one critical section, that
+    /// matches the row on both `run_id` and the expected status `from`. It has no provided
+    /// body on purpose: a fallback of [`update_status`](Self::update_status) then
+    /// [`record_outcome`](Self::record_outcome) is two writes, and the second one failing
+    /// leaves a terminal row with no outcome, which is the defect this method removes.
+    ///
+    /// # Legacy rows
+    ///
+    /// Rows written by v0.11.x as `Completed` or `Failed` through `update_status` alone, with
+    /// the outcome write lost, predate this method. Their outcome is unrecoverable. They read
+    /// back through [`get`](Self::get) with `error`, `output`, `final_waypoint_id` and
+    /// `halt_reason` all `None`, and every reader must accept that.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RunRepositoryError::IllegalTransition`] when the row's current status is not
+    /// `from` or when `from` -> `to` is not a legal edge, [`RunRepositoryError::NotFound`]
+    /// when `run_id` does not exist, [`RunRepositoryError::Serialization`] when an outcome
+    /// field cannot be encoded by the adapter, and [`RunRepositoryError::Backend`] for a
+    /// storage failure.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use paladin_core::platform::container::run::{RunId, RunStatus};
+    /// use paladin_ports::output::run_repository_port::{
+    ///     RunOutcomeRecord, RunRepositoryError, RunRepositoryPort,
+    /// };
+    ///
+    /// # async fn finish(
+    /// #     repo: &dyn RunRepositoryPort,
+    /// #     run_id: &RunId,
+    /// # ) -> Result<(), RunRepositoryError> {
+    /// repo.transition_with_outcome(
+    ///     run_id,
+    ///     RunStatus::Running,
+    ///     RunStatus::Completed,
+    ///     chrono::Utc::now(),
+    ///     RunOutcomeRecord {
+    ///         output: Some(serde_json::json!({ "answer": 42 })),
+    ///         ..Default::default()
+    ///     },
+    /// )
+    /// .await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    async fn transition_with_outcome(
+        &self,
+        run_id: &RunId,
+        from: RunStatus,
+        to: RunStatus,
+        at: DateTime<Utc>,
         outcome: RunOutcomeRecord,
     ) -> Result<(), RunRepositoryError>;
 
@@ -560,6 +699,17 @@ mod tests {
             Ok(())
         }
 
+        async fn transition_with_outcome(
+            &self,
+            _run_id: &RunId,
+            _from: RunStatus,
+            _to: RunStatus,
+            _at: DateTime<Utc>,
+            _outcome: RunOutcomeRecord,
+        ) -> Result<(), RunRepositoryError> {
+            Ok(())
+        }
+
         async fn list(&self, _query: RunQuery) -> Result<RunPage, RunRepositoryError> {
             Ok(RunPage {
                 items: vec![],
@@ -698,6 +848,17 @@ mod tests {
         async fn record_outcome(
             &self,
             _run_id: &RunId,
+            _outcome: RunOutcomeRecord,
+        ) -> Result<(), RunRepositoryError> {
+            Ok(())
+        }
+
+        async fn transition_with_outcome(
+            &self,
+            _run_id: &RunId,
+            _from: RunStatus,
+            _to: RunStatus,
+            _at: DateTime<Utc>,
             _outcome: RunOutcomeRecord,
         ) -> Result<(), RunRepositoryError> {
             Ok(())

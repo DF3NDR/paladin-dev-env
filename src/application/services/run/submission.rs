@@ -1793,6 +1793,19 @@ mod tests {
             self.inner.record_outcome(run_id, outcome).await
         }
 
+        async fn transition_with_outcome(
+            &self,
+            run_id: &RunId,
+            from: paladin_core::platform::container::run::RunStatus,
+            to: paladin_core::platform::container::run::RunStatus,
+            at: chrono::DateTime<Utc>,
+            outcome: paladin_ports::output::run_repository_port::RunOutcomeRecord,
+        ) -> Result<(), RunRepositoryError> {
+            self.inner
+                .transition_with_outcome(run_id, from, to, at, outcome)
+                .await
+        }
+
         async fn list(
             &self,
             query: RunQuery,

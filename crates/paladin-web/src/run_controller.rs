@@ -1677,6 +1677,17 @@ mod tests {
             Ok(())
         }
 
+        async fn transition_with_outcome(
+            &self,
+            _run_id: &RunId,
+            _from: RunStatus,
+            _to: RunStatus,
+            _at: DateTime<Utc>,
+            _outcome: RunOutcomeRecord,
+        ) -> Result<(), RunRepositoryError> {
+            Ok(())
+        }
+
         async fn list(&self, query: RunQuery) -> Result<RunPage, RunRepositoryError> {
             if let Some(err) = self.read_failure() {
                 return Err(err);

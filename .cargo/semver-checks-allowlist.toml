@@ -23,6 +23,8 @@
 # --release-type patch against 0.11.0 with no table in force and every one of the
 # twelve packages passed. A later phase that genuinely needs a deliberate break
 # adds an `[[entry]]` here in the SAME commit as its MIGRATION.md §12.2 `Y` row.
+# Phase 61 adds entries for FIXES-07 (the required `RunRepositoryPort::transition_with_outcome`)
+# and, in plan 61-06, FIXES-04.
 #
 # Schema per entry:
 #   crate           = "<published crates.io package name>"
@@ -31,3 +33,10 @@
 #   requirement_id  = "<owning requirement, e.g. FT-01>"
 #   justification   = "<one line: why this is deliberate-breaking, not a mitigation>"
 #
+
+[[entry]]
+crate = "paladin-ports"
+lint = "trait_method_added"
+migration_row = "paladin-ports | `RunRepositoryPort`"
+requirement_id = "FIXES-07"
+justification = "transition_with_outcome is a required method so every RunRepositoryPort implementor writes a run's status and outcome atomically; the allow is crate-wide for paladin-ports (every trait, not only this one) until the 0.12.0 baseline re-pin retires it."

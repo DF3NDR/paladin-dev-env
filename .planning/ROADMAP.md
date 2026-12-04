@@ -433,7 +433,7 @@ Plans:
 **Wave 2** *(blocked on Wave 1 completion)*
 
 - [x] 61-04-PLAN.md — Every worker terminal transition on the atomic write; CR-01 regression and the two-mode fault harness on agent completion (FIXES-07) (wave 2)
-- [ ] 61-05-PLAN.md — Persist, enqueue and settle a submission in a detached task; drop-at-every-poll proof for submit and fork (FIXES-08) (wave 2)
+- [x] 61-05-PLAN.md — Persist, enqueue and settle a submission in a detached task; drop-at-every-poll proof for submit and fork (FIXES-08) (wave 2)
 - [ ] 61-06-PLAN.md — `RunStatusValue::Cancelled` with schema golden, 12.2 row, allowlist entry and crate-wide allow in one commit (FIXES-04) (wave 2)
 
 **Wave 3** *(blocked on Wave 2 completion)*

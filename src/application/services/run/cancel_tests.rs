@@ -280,136 +280,141 @@ fn engine_factory(
 
 #[tokio::test(flavor = "multi_thread")]
 async fn cross_instance_cancel_probe() {
-    tokio::time::timeout(Duration::from_secs(30), async {
-        let (repo_path, repo_url) = temp_sqlite_url("repo");
-        let (wp_path, wp_url) = temp_sqlite_url("waypoint");
+    // No wall-clock bound by design (D-16): the gate below, not a timer, is
+    // the correctness mechanism -- the run cannot finish before `cancel()`
+    // returns. A genuine hang is bounded by the CI job timeout.
+    let (repo_path, repo_url) = temp_sqlite_url("repo");
+    let (wp_path, wp_url) = temp_sqlite_url("waypoint");
 
-        let repository: Arc<dyn RunRepositoryPort> =
-            Arc::new(SqliteRunRepository::new(&repo_url).await.unwrap());
-        let waypoint_store = Arc::new(SqliteWaypointStore::new(&wp_url).await.unwrap());
-        let queue: Arc<dyn RunQueuePort> = Arc::new(InMemoryRunQueue::new());
+    let repository: Arc<dyn RunRepositoryPort> =
+        Arc::new(SqliteRunRepository::new(&repo_url).await.unwrap());
+    let waypoint_store = Arc::new(SqliteWaypointStore::new(&wp_url).await.unwrap());
+    let queue: Arc<dyn RunQueuePort> = Arc::new(InMemoryRunQueue::new());
 
-        let graph = build_slow_chain_graph(6, Duration::from_millis(200));
-        let resolver: Arc<dyn AssistantResolver> =
-            Arc::new(CodeWorkflowResolver::new().register("slow-chain", graph));
+    // `n1` (dispatched in superstep 2) holds the run until the test
+    // releases the gate after `cancel()` returned. Gating `n1` keeps the
+    // old wait condition, "the first Waypoint durably exists (superstep 1
+    // complete)", because superstep 1 checkpoints before superstep 2
+    // dispatches.
+    //
+    // INVARIANT: every node's delay (including the gated one after
+    // release) stays LARGER than `min_probe_interval` below. The probe
+    // caches its answer, `false` included, for `min_probe_interval`, and
+    // the engine consults it at each superstep boundary; the cached
+    // `false` read at the top of superstep 2 must have expired by the
+    // next boundary. Instant later nodes would let the run finish inside
+    // the cache window and complete instead of cancelling (61-RESEARCH R6).
+    let gate = RunGate::new();
+    let graph = build_gated_slow_chain_graph(6, Duration::from_millis(200), 1, gate.clone());
+    let resolver: Arc<dyn AssistantResolver> =
+        Arc::new(CodeWorkflowResolver::new().register("slow-chain", graph));
 
-        // D-15: a short debounce so A's own periodic boundary checks (one
-        // per ~200ms superstep) always see a fresh read well past the
-        // debounce window.
-        let min_probe_interval = Duration::from_millis(50);
+    // D-15: a short debounce so A's own periodic boundary checks (one
+    // per ~200ms superstep) always see a fresh read well past the
+    // debounce window.
+    let min_probe_interval = Duration::from_millis(50);
 
-        let base_engine_a = Arc::new(WarEngine::new(
-            Arc::new(UnusedPaladinPort),
-            waypoint_store.clone(),
-        ));
-        let pool_a = Arc::new(
-            RunWorkerPool::new(
-                base_engine_a,
-                waypoint_store.clone(),
-                repository.clone(),
-                queue.clone(),
-                resolver.clone(),
-                Duration::from_secs(30),
-            )
-            .with_engine_factory(engine_factory(waypoint_store.clone()))
-            .with_cancellation_probing(min_probe_interval),
-        );
-
-        let base_engine_b = Arc::new(WarEngine::new(
-            Arc::new(UnusedPaladinPort),
-            waypoint_store.clone(),
-        ));
-        // B's pool is constructed but NEVER dequeues/dispatches anything --
-        // its own `local_tokens()` stays empty for the whole test, which is
-        // exactly what proves `was_local == false` below: B is a
-        // logically separate instance that never locally touched this run.
-        let pool_b = RunWorkerPool::new(
-            base_engine_b,
+    let base_engine_a = Arc::new(WarEngine::new(
+        Arc::new(UnusedPaladinPort),
+        waypoint_store.clone(),
+    ));
+    let pool_a = Arc::new(
+        RunWorkerPool::new(
+            base_engine_a,
             waypoint_store.clone(),
             repository.clone(),
             queue.clone(),
-            resolver,
+            resolver.clone(),
             Duration::from_secs(30),
         )
         .with_engine_factory(engine_factory(waypoint_store.clone()))
-        .with_cancellation_probing(min_probe_interval);
+        .with_cancellation_probing(min_probe_interval),
+    );
 
-        let service_b = RunSubmissionService::new(
-            repository.clone(),
-            queue.clone(),
-            Arc::new(CodeWorkflowResolver::new()),
-        )
-        .with_local_tokens(pool_b.local_tokens());
+    let base_engine_b = Arc::new(WarEngine::new(
+        Arc::new(UnusedPaladinPort),
+        waypoint_store.clone(),
+    ));
+    // B's pool is constructed but NEVER dequeues/dispatches anything --
+    // its own `local_tokens()` stays empty for the whole test, which is
+    // exactly what proves `was_local == false` below: B is a
+    // logically separate instance that never locally touched this run.
+    let pool_b = RunWorkerPool::new(
+        base_engine_b,
+        waypoint_store.clone(),
+        repository.clone(),
+        queue.clone(),
+        resolver,
+        Duration::from_secs(30),
+    )
+    .with_engine_factory(engine_factory(waypoint_store.clone()))
+    .with_cancellation_probing(min_probe_interval);
 
-        let (run_id, thread_id) = submit(&repository, &queue, "slow-chain").await;
+    let service_b = RunSubmissionService::new(
+        repository.clone(),
+        queue.clone(),
+        Arc::new(CodeWorkflowResolver::new()),
+    )
+    .with_local_tokens(pool_b.local_tokens());
 
-        let pool_a_run = Arc::clone(&pool_a);
-        let run_task = tokio::spawn(async move { pool_a_run.run_once().await });
+    let (run_id, thread_id) = submit(&repository, &queue, "slow-chain").await;
 
-        // Wait for the first Waypoint to durably exist (superstep 1
-        // complete) before requesting cancellation.
-        loop {
-            let history = waypoint_store
-                .history(&thread_id, None, None)
-                .await
-                .unwrap();
-            if !history.is_empty() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+    let pool_a_run = Arc::clone(&pool_a);
+    let run_task = tokio::spawn(async move { pool_a_run.run_once().await });
 
-        let cancel_outcome = service_b.cancel(&run_id, None).await.unwrap();
-        assert!(
-            !cancel_outcome.was_local,
-            "instance B never dispatched this run locally -- was_local must be false"
-        );
-        assert_eq!(cancel_outcome.status, RunStatus::Running);
+    // The gated node is in flight: superstep 1 has durably checkpointed
+    // and the run cannot reach a terminal state until released.
+    gate.wait_entered().await;
 
-        let processed = run_task
-            .await
-            .expect("pool A's run_once task must not panic")
-            .unwrap();
-        assert!(
-            processed,
-            "pool A must process the run to a terminal outcome"
-        );
+    let cancel_outcome = service_b.cancel(&run_id, None).await.unwrap();
+    assert!(
+        !cancel_outcome.was_local,
+        "instance B never dispatched this run locally -- was_local must be false"
+    );
+    assert_eq!(cancel_outcome.status, RunStatus::Running);
+    gate.release();
 
-        let run = repository.get(&run_id).await.unwrap().unwrap();
-        assert_eq!(
-            run.status,
-            RunStatus::Cancelled,
-            "the run must be recorded Cancelled -- the caller explicitly asked for this (D-16)"
-        );
+    let processed = run_task
+        .await
+        .expect("pool A's run_once task must not panic")
+        .unwrap();
+    assert!(
+        processed,
+        "pool A must process the run to a terminal outcome"
+    );
 
-        let latest = waypoint_store.latest(&thread_id).await.unwrap().unwrap();
-        assert_eq!(
-            latest.status,
-            WaypointStatus::Halted,
-            "the LATEST waypoint must be Halted -- the waypoint halted, the run was cancelled"
-        );
+    let run = repository.get(&run_id).await.unwrap().unwrap();
+    assert_eq!(
+        run.status,
+        RunStatus::Cancelled,
+        "the run must be recorded Cancelled -- the caller explicitly asked for this (D-16)"
+    );
 
-        assert_eq!(
-            queue.depth().await.unwrap(),
-            0,
-            "the queue message must be acked, not left in flight"
-        );
+    let latest = waypoint_store.latest(&thread_id).await.unwrap().unwrap();
+    assert_eq!(
+        latest.status,
+        WaypointStatus::Halted,
+        "the LATEST waypoint must be Halted -- the waypoint halted, the run was cancelled"
+    );
 
-        let history = waypoint_store
-            .history(&thread_id, None, None)
-            .await
-            .unwrap();
-        assert!(
-            (history.len() as u64) < 6,
-            "the cancel must stop the run before all 6 supersteps run, got {} waypoints",
-            history.len()
-        );
+    assert_eq!(
+        queue.depth().await.unwrap(),
+        0,
+        "the queue message must be acked, not left in flight"
+    );
 
-        cleanup(&repo_path);
-        cleanup(&wp_path);
-    })
-    .await
-    .expect("cross_instance_cancel_probe must finish within 30s");
+    let history = waypoint_store
+        .history(&thread_id, None, None)
+        .await
+        .unwrap();
+    assert!(
+        (history.len() as u64) < 6,
+        "the cancel must stop the run before all 6 supersteps run, got {} waypoints",
+        history.len()
+    );
+
+    cleanup(&repo_path);
+    cleanup(&wp_path);
 }
 
 #[tokio::test(flavor = "multi_thread")]

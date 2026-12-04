@@ -681,31 +681,41 @@ MIGRATION.md 12.2 row: `| \`paladin-eval\` | \`RunStatusValue\` (\`crates/paladi
 | A5 | The 1-in-96 cancel-test failure rate under pinned-CPU stress generalises as "about 1% under load" | R6 | Low: only sizes the stress variant |
 | A6 | Candidates C1/C2 in R2 are the leading explanations for the treasury flake | R2 | These are candidates, explicitly not a finding |
 
-## Open Questions
+## Open Questions (RESOLVED)
+
+All six questions were resolved at plan time (2026-12-04). Each carries a **RESOLVED** line naming
+the decision or plan choice that settled it and the plan that carries it out; the original
+analysis is kept unchanged above each resolution.
 
 1. **How should FIXES-07's "at most one execution and one settlement" be read for a failed commit write?**
    - What we know: with the atomic method, a commit write that changes nothing leaves a `Running` row that is re-executed under `attempt + 1` and settles again (`worker.rs:1240-1244`, `:3382`). That is the pre-existing at-least-once window, not a regression, and the old first-write failure behaved identically (`agent_completion_whose_status_write_fails_...` already asserts the row stays `Running`). A commit that lands but reports an error (fail-after-apply) is fully fixed: one execution, one settlement, outcome present.
    - What's unclear: whether the owner intends the criterion to demand idempotent execution (which no repository change can deliver) or the narrower "no partial terminal row and no re-execution after a landed commit".
    - Recommendation: write the plan against the narrower, true invariants in Pattern 4, put the exact wording in the plan's must-haves and in the `MIGRATION.md` 12.1 row, and ask the owner to confirm at plan review. Do not add an in-place retry loop to make the test pass.
+   - **RESOLVED by D-18 (61-CONTEXT.md):** the narrower invariant, stated as (a) no partial terminal row, (b) no re-execution or second settlement after a landed commit, (c) a commit that changed nothing leaves the row `Running` and redelivery re-executes under a bumped attempt (the existing at-least-once window). No in-place retry. Proven on the agent completion route in plan 61-04 (must-haves D-18 a/b/c and the no-retry prohibition) and on every other terminal route in plan 61-07, both fault modes; the 12.1 row stating the window is written in plan 61-08 Task 2.
 
 2. **Required or default port method?**
    - What we know: facts in R3; recommendation is required.
    - What's unclear: whether any third party implements `RunRepositoryPort` (A3).
    - Recommendation: required, recorded as a `Y` row; revisit only if a known external implementor appears.
+   - **RESOLVED in plan 61-01 (Claude's-discretion choice, recorded in its objective): required.** `transition_with_outcome` has no default body (prohibition: no two-write fallback); the break is registered in the same commit per D-17 as a MIGRATION 12.2 `Y` row, a mirrored `.cargo/semver-checks-allowlist.toml` entry (`trait_method_added`) and a crate-wide allow in `crates/paladin-ports/Cargo.toml`. A3 stays the revisit trigger; assumption A2 (facade not flagged) is a CI-only item in plan 61-08.
 
 3. **`clear_pending_responses` on a resumed graph run.**
    - What we know: it is a repository write after execution and before the terminal write (`worker.rs:1437-1439`), propagated with `?`; a failure re-executes the resume.
    - What's unclear: whether to leave it (treat it as another commit-class write, which the matrix must include) or fold the clearing into the atomic operation. Folding changes the port signature further and the `AwaitingInput` re-park case needs the clear to happen *before* the new park.
    - Recommendation: leave it, include it in the fault matrix, document it as the same at-least-once class. Do not reorder it after the terminal write.
+   - **RESOLVED (recommendation adopted):** `clear_pending_responses` stays where it is and is not folded into the atomic operation (plan 61-04 planning notes). Plan 61-04's `FaultInjectingRepository` counts it as a fault point, and plan 61-07 Task 2 (`graph_resume_with_answers_fault_matrix_holds_the_d18_invariants`) covers it in both modes, asserting the D-18 (c) shape for fail-before-apply (must-have "D-18 (c)" in 61-07).
 
 4. **The treasury flake cause (R2).**
    - What we know: mechanism candidates, a cause-independent fix, a diagnostic.
    - What's unclear: the actual cause.
    - Recommendation: ship the explicit-`until` fix plus diagnostics; record in the evidence file that the cause is eliminated rather than proven. Only commission a CI-side loop if the owner wants a proven cause.
+   - **RESOLVED by D-19 (61-CONTEXT.md):** the cause-independent fix ships (explicit `until` after the last settle, every `settle` asserted `Settled`, the rendered table printed on assertion failure) in plan 61-03 Task 3; no CI-side reproduction loop. Plan 61-08 Task 3 runs the 20-run bar and records "exposure was eliminated" and "cause was not established" in 61-CORRECTNESS-EVIDENCE.md.
 
 5. **Scope of the cancel-test fix.** `same_instance_cancel_streams_done_cancelled`, `cross_instance_cancel_streams_done_cancelled` and the tracer treasury test share the race class but are not named by FIXES-10/11. Recommendation: fix the treasury tracer with the same helper (it is the same two-line change); note but do not widen the cancel scope.
+   - **RESOLVED (recommendation adopted):** plan 61-03 Task 3 applies the same explicit-window helper to the sibling `treasury_spend_tracer_reads_settlements_from_sqlite_ledger` (D-19 names it). The two cancel siblings (and `cancel_and_capture_done`) are out of scope: plan 61-03 Task 2 leaves them byte-unchanged (diff-gated) and lists them under "Known sibling exposure, not in scope" in its SUMMARY; plan 61-08's evidence file repeats that they keep their race class.
 
 6. **Eval: "an eval scenario can assert `run_status: cancelled`".** The eval runner has no cancel seam (grep of `crates/paladin-eval/src` finds `cancel` only in doc text and the assertion), so no scenario can *produce* a cancelled run. Satisfy the criterion at the assertion level: YAML `run_status: cancelled` deserializes, `evaluate` passes on a `RunFinished { status: Cancelled }` record and fails on `Completed`, and the golden schema carries the new value. Adding a cancel seam to the runner is a new capability and out of scope.
+   - **RESOLVED (recommendation adopted):** plan 61-06 Task 1 proves the criterion at the assertion level (YAML deserialises to `RunStatusValue::Cancelled`, evaluates passed on a `Cancelled` `RunFinished` record and failed on `Completed`, schema golden refreshed to list `cancelled`), per D-15; no cancel seam is added to the eval runner.
 
 ## Environment Availability
 

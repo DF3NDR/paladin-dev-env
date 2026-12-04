@@ -188,19 +188,22 @@ pub struct RunSubmissionService {
     treasurer: Option<Arc<dyn AllowanceAdmissionPort>>,
 }
 
-/// Settles an admission whose submission future was dropped before it settled it itself
-/// (41-REVIEW WR-01, plan 57-14).
+/// The last-resort guard over a won admission (41-REVIEW WR-01 and 57-REVIEW IN-03).
 ///
-/// Armed when `admit` returns and disarmed by [`AdmissionSettlement::settle`]. If it is
-/// dropped while armed (a client disconnect while `persist_and_enqueue` awaits), `Drop` spawns
-/// a task that reads the run row: a row that exists means the submission was persisted, so the
-/// admission is confirmed; no row means it is given back (`abandon`). An unreadable row is
-/// given back rather than kept: a possible second notice is preferred to a lost one, the
-/// preference the review's own fix states. The guard settles only through
-/// [`AllowanceAdmissionPort`], never a Treasurer internal.
+/// Armed when `admit` returns and disarmed by [`AdmissionSettlement::settle`]. The detached
+/// task of [`persist_enqueue_and_settle`] owns the settlement: it writes the run row, enqueues
+/// the run and settles in one task the caller's disconnect cannot cancel, so the admission and
+/// the run row always agree and this guard never has to guess from the row. It is dropped armed
+/// only when that task never ran or panicked; `Drop` then gives the admission back with
+/// `abandon` on the current runtime and logs at error level, naming the run id only. It reads
+/// no run row: a read racing the insert is what let a dropped submission give back the notice
+/// of a run that then committed. A possible second notice is preferred to a lost one. With no
+/// runtime there is nothing to drive the async `abandon`, and blocking inside `Drop` under a
+/// foreign executor can deadlock, so `Drop` logs at error level that the admission could not be
+/// given back and does not panic. The guard settles only through [`AllowanceAdmissionPort`],
+/// never a Treasurer internal.
 struct AdmissionSettlement {
     treasurer: Arc<dyn AllowanceAdmissionPort>,
-    repository: Arc<dyn RunRepositoryPort>,
     run_id: RunId,
     admission: Option<Admission>,
 }
@@ -209,13 +212,11 @@ impl AdmissionSettlement {
     /// Arm a guard over a freshly won `admission`.
     fn new(
         treasurer: Arc<dyn AllowanceAdmissionPort>,
-        repository: Arc<dyn RunRepositoryPort>,
         run_id: RunId,
         admission: Admission,
     ) -> Self {
         Self {
             treasurer,
-            repository,
             run_id,
             admission: Some(admission),
         }
@@ -240,29 +241,78 @@ impl Drop for AdmissionSettlement {
             return;
         };
         let Ok(handle) = tokio::runtime::Handle::try_current() else {
-            log::error!(
-                "the allowance admission for run {} could not be settled: no runtime",
-                self.run_id
-            );
+            log::error!("{}", no_runtime_message(&self.run_id));
             return;
         };
+        log::error!("{}", giving_back_message(&self.run_id));
         let treasurer = Arc::clone(&self.treasurer);
-        let repository = Arc::clone(&self.repository);
-        let run_id = self.run_id.clone();
         handle.spawn(async move {
-            match repository.get(&run_id).await {
-                Ok(Some(_)) => treasurer.confirm(&admission).await,
-                Ok(None) => treasurer.abandon(&admission).await,
-                Err(error) => {
-                    log::warn!(
-                        "run {run_id} could not be read to settle its dropped allowance \
-                         admission, giving the notice back: {error}"
-                    );
-                    treasurer.abandon(&admission).await;
-                }
-            }
+            treasurer.abandon(&admission).await;
         });
     }
+}
+
+/// The error-level line for a guard dropped armed inside a runtime. It names the run id only:
+/// never the admission, a notice id, a tenant or an API key (the allowance identity is private).
+fn giving_back_message(run_id: &RunId) -> String {
+    format!(
+        "the allowance admission for run {run_id} was dropped before it was settled; giving it back"
+    )
+}
+
+/// The error-level line for a guard dropped armed with no runtime to give the admission back on.
+fn no_runtime_message(run_id: &RunId) -> String {
+    format!("the allowance admission for run {run_id} could not be given back: no runtime")
+}
+
+/// Insert `run` (freezing `latest` when `use_latest`), enqueue it, then settle its admission
+/// (`confirm` when both writes succeeded, `abandon` otherwise), all in one future.
+///
+/// `admit_and_persist` runs this on a spawned task, so a caller that drops its submission
+/// future detaches the task instead of cancelling it (D-06): the row write, the enqueue and the
+/// settlement all complete, the row and its queue entry always agree, and the admission is
+/// settled exactly once. The task owns the `Run` and hands the resolved one back, because
+/// `insert_with_latest` rewrites `assistant.version`.
+async fn persist_enqueue_and_settle(
+    repository: Arc<dyn RunRepositoryPort>,
+    queue: Arc<dyn RunQueuePort>,
+    mut run: Run,
+    use_latest: bool,
+    settlement: Option<AdmissionSettlement>,
+) -> (Run, Result<(), RunSubmissionError>) {
+    let result = persist_and_enqueue(&*repository, &*queue, &mut run, use_latest).await;
+    if let Some(settlement) = settlement {
+        settlement.settle(result.is_ok()).await;
+    }
+    (run, result)
+}
+
+/// The two writes a submission makes after admission: insert the run, then enqueue it.
+async fn persist_and_enqueue(
+    repository: &dyn RunRepositoryPort,
+    queue: &dyn RunQueuePort,
+    run: &mut Run,
+    use_latest: bool,
+) -> Result<(), RunSubmissionError> {
+    if use_latest {
+        let resolved_version = repository
+            .insert_with_latest(run)
+            .await
+            .map_err(map_repository_error)?;
+        run.assistant.version = resolved_version;
+    } else {
+        repository.insert(run).await.map_err(map_repository_error)?;
+    }
+    queue
+        .enqueue(QueuedRun {
+            run_id: run.run_id.clone(),
+            thread_id: run.thread_id.clone(),
+            attempt: run.attempt,
+            enqueued_at: Utc::now(),
+        })
+        .await
+        .map_err(map_queue_error)?;
+    Ok(())
 }
 
 impl RunSubmissionService {
@@ -404,48 +454,19 @@ impl RunSubmissionService {
         }
     }
 
-    /// Insert `run` (freezing `latest` when `use_latest`) and enqueue it -- the two writes
-    /// `submit` makes after admission, kept together so `submit` can confirm or abandon the
-    /// admission on the one result.
-    async fn persist_and_enqueue(
-        &self,
-        run: &mut Run,
-        use_latest: bool,
-    ) -> Result<(), RunSubmissionError> {
-        if use_latest {
-            let resolved_version = self
-                .repository
-                .insert_with_latest(run)
-                .await
-                .map_err(map_repository_error)?;
-            run.assistant.version = resolved_version;
-        } else {
-            self.repository
-                .insert(run)
-                .await
-                .map_err(map_repository_error)?;
-        }
-        self.queue
-            .enqueue(QueuedRun {
-                run_id: run.run_id.clone(),
-                thread_id: run.thread_id.clone(),
-                attempt: run.attempt,
-                enqueued_at: Utc::now(),
-            })
-            .await
-            .map_err(map_queue_error)?;
-        Ok(())
-    }
-
     /// The one admission lifecycle `submit` and `fork` share (Phase 41, D-06, D-07, D-10):
     /// ask the Treasurer BEFORE any row is written, persist, then `confirm` on success or
     /// `abandon` on a persistence failure, so a run that was admitted but never enqueued does
     /// not hold an allowance notice.
     ///
-    /// A dropped submission future (a client disconnect while the row is written or queued)
-    /// still settles its admission through [`AdmissionSettlement`] (41-REVIEW WR-01): `confirm`
-    /// when the run row exists, `abandon` otherwise. A drop inside `admit` itself, before it
-    /// returns the `Admission`, is the one window no guard can cover.
+    /// The row write, the enqueue and the settlement run in one task spawned on the current
+    /// runtime ([`persist_enqueue_and_settle`], D-06). A caller that drops its submission future
+    /// (a client disconnect) detaches that task instead of cancelling it, so the run is still
+    /// persisted, enqueued and settled, the row and its queue entry agree, and the admission is
+    /// confirmed exactly when the run exists: the old read-then-abandon race is gone
+    /// (57-REVIEW IN-03). With no runtime the same work runs inline. A drop inside `admit`
+    /// itself, before it returns the `Admission`, is the one window no guard covers, and a
+    /// process crash between claim and settlement stays the documented residual.
     ///
     /// A request with no principal (`run.submitted_by` is `None`, an internal caller) or a
     /// service without a Treasurer is never gated and never touches `confirm` / `abandon`.
@@ -466,9 +487,9 @@ impl RunSubmissionService {
         use_latest: bool,
         model: Option<&str>,
     ) -> Result<(), RunSubmissionError> {
-        // The guard is armed the moment the admission exists and disarmed by `settle`, so a
-        // submission future dropped at any await in `persist_and_enqueue` (a client
-        // disconnect) still settles its admission (41-REVIEW WR-01).
+        // The guard is armed the moment the admission exists. The persistence task disarms it
+        // by settling; dropped armed (the task never ran or panicked) it gives the admission
+        // back as a last resort.
         let settlement = match (&self.treasurer, &run.submitted_by) {
             (Some(treasurer), Some(subject)) => {
                 let admission = match model {
@@ -482,7 +503,6 @@ impl RunSubmissionService {
                 .map_err(map_admission_error)?;
                 Some(AdmissionSettlement::new(
                     Arc::clone(treasurer),
-                    Arc::clone(&self.repository),
                     run.run_id.clone(),
                     admission,
                 ))
@@ -490,12 +510,30 @@ impl RunSubmissionService {
             _ => None,
         };
 
-        let persisted = self.persist_and_enqueue(run, use_latest).await;
-
-        if let Some(settlement) = settlement {
-            settlement.settle(persisted.is_ok()).await;
-        }
-        persisted
+        let work = persist_enqueue_and_settle(
+            Arc::clone(&self.repository),
+            Arc::clone(&self.queue),
+            run.clone(),
+            use_latest,
+            settlement,
+        );
+        // Spawn so the caller's disconnect cannot cancel the write, the enqueue or the
+        // settlement. There is no await between `admit` returning and this spawn. With no
+        // runtime (a foreign executor) run the same future inline.
+        let (resolved, result) = match tokio::runtime::Handle::try_current() {
+            Ok(handle) => handle
+                .spawn(work)
+                .await
+                .map_err(|_| RunSubmissionError::Backend {
+                    message: format!(
+                        "the run submission task ended abnormally for run {}",
+                        run.run_id
+                    ),
+                })?,
+            Err(_) => work.await,
+        };
+        *run = resolved;
+        result
     }
 }
 
@@ -1572,6 +1610,12 @@ mod tests {
     /// `admit` / `confirm` / `abandon` call.
     struct RecordingTreasurer {
         script: Script,
+        /// When set, `admit` first does a real `yield_now` (a genuine `Pending`) and only then
+        /// counts the call, so a future dropped while parked there never counts it.
+        yielding: bool,
+        /// One permit gained at the end of each `confirm` and `abandon` (level-triggered, so a
+        /// test awaiting it never misses a settlement that already happened).
+        settled: Arc<tokio::sync::Semaphore>,
         admits: Mutex<u32>,
         confirms: Mutex<u32>,
         abandons: Mutex<u32>,
@@ -1581,8 +1625,19 @@ mod tests {
 
     impl RecordingTreasurer {
         fn new(script: Script) -> Arc<Self> {
+            Self::build(script, false)
+        }
+
+        /// Like [`RecordingTreasurer::new`], with `admit` yielding first (the drop-loop shim).
+        fn yielding(script: Script) -> Arc<Self> {
+            Self::build(script, true)
+        }
+
+        fn build(script: Script, yielding: bool) -> Arc<Self> {
             Arc::new(Self {
                 script,
+                yielding,
+                settled: Arc::new(tokio::sync::Semaphore::new(0)),
                 admits: Mutex::new(0),
                 confirms: Mutex::new(0),
                 abandons: Mutex::new(0),
@@ -1603,6 +1658,15 @@ mod tests {
             self.last_run_id.lock().unwrap().clone()
         }
 
+        /// Wait for one settlement (a `confirm` or an `abandon`) that has finished.
+        async fn wait_settled(&self) {
+            self.settled
+                .acquire()
+                .await
+                .expect("the settled semaphore is never closed")
+                .forget();
+        }
+
         fn counts(&self) -> (u32, u32, u32) {
             (
                 *self.admits.lock().unwrap(),
@@ -1619,6 +1683,9 @@ mod tests {
             subject: &paladin_core::platform::container::principal::RunAttribution,
             run_id: Option<&RunId>,
         ) -> Result<Admission, AdmissionError> {
+            if self.yielding {
+                tokio::task::yield_now().await;
+            }
             *self.admits.lock().unwrap() += 1;
             *self.last_subject.lock().unwrap() = Some(subject.clone());
             *self.last_run_id.lock().unwrap() = run_id.cloned();
@@ -1643,10 +1710,12 @@ mod tests {
 
         async fn confirm(&self, _admission: &Admission) {
             *self.confirms.lock().unwrap() += 1;
+            self.settled.add_permits(1);
         }
 
         async fn abandon(&self, _admission: &Admission) {
             *self.abandons.lock().unwrap() += 1;
+            self.settled.add_permits(1);
         }
     }
 
@@ -1755,20 +1824,25 @@ mod tests {
 
     // --- 41-REVIEW WR-01 (plan 57-14): a dropped submission settles its admission ---------
 
-    /// A repository whose `insert` signals `entered` and then never completes, so a test can
-    /// drop a submission after admission and before its run row is written. Every other call
-    /// is delegated to an in-memory repository.
+    /// A repository whose `insert` signals `entered` and then parks until `release` gains a
+    /// permit, so a test can drop a submission after admission and while its run row is being
+    /// written. Every call is delegated to an in-memory repository.
     struct ParkingRepository {
         inner: InMemoryRunRepository,
         entered: Arc<tokio::sync::Notify>,
+        release: Arc<tokio::sync::Semaphore>,
     }
 
     #[async_trait]
     impl RunRepositoryPort for ParkingRepository {
-        async fn insert(&self, _run: &Run) -> Result<(), RunRepositoryError> {
+        async fn insert(&self, run: &Run) -> Result<(), RunRepositoryError> {
             self.entered.notify_one();
-            std::future::pending::<()>().await;
-            Ok(())
+            self.release
+                .acquire()
+                .await
+                .expect("the release semaphore is never closed")
+                .forget();
+            self.inner.insert(run).await
         }
 
         async fn get(&self, run_id: &RunId) -> Result<Option<Run>, RunRepositoryError> {
@@ -1852,25 +1926,31 @@ mod tests {
         }
     }
 
-    /// A queue whose `enqueue` signals `entered` and then never completes, so a test can drop a
-    /// submission after its run row is written and before it is queued.
+    /// A queue whose `enqueue` signals `entered` and then parks until `release` gains a permit,
+    /// so a test can drop a submission after its run row is written and while it is queued.
     struct ParkingQueue {
+        inner: InMemoryRunQueue,
         entered: Arc<tokio::sync::Notify>,
+        release: Arc<tokio::sync::Semaphore>,
     }
 
     #[async_trait]
     impl RunQueuePort for ParkingQueue {
-        async fn enqueue(&self, _run: QueuedRun) -> Result<(), QueueError> {
+        async fn enqueue(&self, run: QueuedRun) -> Result<(), QueueError> {
             self.entered.notify_one();
-            std::future::pending::<()>().await;
-            Ok(())
+            self.release
+                .acquire()
+                .await
+                .expect("the release semaphore is never closed")
+                .forget();
+            self.inner.enqueue(run).await
         }
 
         async fn dequeue(
             &self,
-            _lease: std::time::Duration,
+            lease: std::time::Duration,
         ) -> Result<Option<paladin_ports::output::run_queue_port::LeasedRun>, QueueError> {
-            Ok(None)
+            self.inner.dequeue(lease).await
         }
 
         async fn extend_lease(
@@ -1897,95 +1977,610 @@ mod tests {
         }
 
         async fn depth(&self) -> Result<u64, QueueError> {
-            Ok(0)
+            self.inner.depth().await
         }
     }
 
-    /// Poll `treasurer.counts()` (bounded: 50 x 10 ms) until it reads `expected`; returns the
-    /// last reading.
-    async fn counts_settle_to(
-        treasurer: &RecordingTreasurer,
-        expected: (u32, u32, u32),
-    ) -> (u32, u32, u32) {
-        let mut counts = treasurer.counts();
-        for _ in 0..50 {
-            if counts == expected {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-            counts = treasurer.counts();
-        }
-        counts
+    /// Park-and-release test rig: a submit by an `acme` user, a service over doubles that park
+    /// in `insert` (or `enqueue`) until released.
+    fn parked_rig_service(
+        repository: Arc<dyn RunRepositoryPort>,
+        queue: Arc<dyn RunQueuePort>,
+        treasurer: &Arc<RecordingTreasurer>,
+    ) -> Arc<RunSubmissionService> {
+        let resolver = CodeWorkflowResolver::new().register("wf1", empty_graph());
+        Arc::new(
+            RunSubmissionService::new(repository, queue, Arc::new(resolver))
+                .with_treasurer(treasurer.clone()),
+        )
+    }
+
+    fn user_submit() -> SubmitRun {
+        submit_as(None, Some(principal_ref("acme", "svc-a", UserRole::User)))
     }
 
     #[tokio::test]
-    async fn a_submission_dropped_before_its_row_is_written_gives_the_notice_back() {
+    async fn a_submission_dropped_while_its_row_is_written_still_persists_and_confirms() {
         let entered = Arc::new(tokio::sync::Notify::new());
-        let repository: Arc<dyn RunRepositoryPort> = Arc::new(ParkingRepository {
+        let release = Arc::new(tokio::sync::Semaphore::new(0));
+        let inner_repository = Arc::new(ParkingRepository {
             inner: InMemoryRunRepository::new(),
             entered: entered.clone(),
+            release: release.clone(),
         });
+        let repository: Arc<dyn RunRepositoryPort> = inner_repository.clone();
         let queue: Arc<dyn RunQueuePort> = Arc::new(InMemoryRunQueue::new());
-        let resolver = CodeWorkflowResolver::new().register("wf1", empty_graph());
         let treasurer = RecordingTreasurer::new(Script::Admit);
-        let service = Arc::new(
-            RunSubmissionService::new(repository, queue, Arc::new(resolver))
-                .with_treasurer(treasurer.clone()),
-        );
+        let service = parked_rig_service(repository.clone(), queue.clone(), &treasurer);
 
         let caller = {
             let service = Arc::clone(&service);
-            tokio::spawn(async move {
-                service
-                    .submit(submit_as(
-                        None,
-                        Some(principal_ref("acme", "svc-a", UserRole::User)),
-                    ))
-                    .await
-            })
+            tokio::spawn(async move { service.submit(user_submit()).await })
         };
         entered.notified().await;
         caller.abort();
+        let _ = caller.await;
+        release.add_permits(1);
+        treasurer.wait_settled().await;
 
         assert_eq!(
-            counts_settle_to(&treasurer, (1, 0, 1)).await,
-            (1, 0, 1),
-            "no run row exists, so the dropped submission gives its admission back"
+            treasurer.counts(),
+            (1, 1, 0),
+            "the detached task wrote the row, so its admission is confirmed, never given back"
+        );
+        assert_eq!(
+            repository
+                .list(RunQuery::default())
+                .await
+                .unwrap()
+                .items
+                .len(),
+            1,
+            "the run is persisted although its caller disconnected"
+        );
+        assert_eq!(queue.depth().await.unwrap(), 1, "and it is enqueued");
+    }
+
+    #[tokio::test]
+    async fn a_submission_dropped_while_it_is_enqueued_still_enqueues_and_confirms() {
+        let entered = Arc::new(tokio::sync::Notify::new());
+        let release = Arc::new(tokio::sync::Semaphore::new(0));
+        let repository: Arc<dyn RunRepositoryPort> = Arc::new(InMemoryRunRepository::new());
+        let queue: Arc<dyn RunQueuePort> = Arc::new(ParkingQueue {
+            inner: InMemoryRunQueue::new(),
+            entered: entered.clone(),
+            release: release.clone(),
+        });
+        let treasurer = RecordingTreasurer::new(Script::Admit);
+        let service = parked_rig_service(repository.clone(), queue.clone(), &treasurer);
+
+        let caller = {
+            let service = Arc::clone(&service);
+            tokio::spawn(async move { service.submit(user_submit()).await })
+        };
+        entered.notified().await;
+        caller.abort();
+        let _ = caller.await;
+        release.add_permits(1);
+        treasurer.wait_settled().await;
+
+        assert_eq!(
+            treasurer.counts(),
+            (1, 1, 0),
+            "the row exists, so the admission is confirmed"
+        );
+        assert_eq!(
+            repository
+                .list(RunQuery::default())
+                .await
+                .unwrap()
+                .items
+                .len(),
+            1
+        );
+        assert_eq!(
+            queue.depth().await.unwrap(),
+            1,
+            "the detached task finished the enqueue: no Queued row is stranded without its entry"
         );
     }
 
     #[tokio::test]
-    async fn a_submission_dropped_after_its_row_is_written_confirms_the_notice() {
-        let entered = Arc::new(tokio::sync::Notify::new());
-        let repository: Arc<dyn RunRepositoryPort> = Arc::new(InMemoryRunRepository::new());
-        let queue: Arc<dyn RunQueuePort> = Arc::new(ParkingQueue {
-            entered: entered.clone(),
-        });
-        let resolver = CodeWorkflowResolver::new().register("wf1", empty_graph());
+    async fn an_armed_settlement_dropped_in_a_runtime_gives_the_admission_back() {
         let treasurer = RecordingTreasurer::new(Script::Admit);
-        let service = Arc::new(
-            RunSubmissionService::new(repository, queue, Arc::new(resolver))
-                .with_treasurer(treasurer.clone()),
-        );
+        let guard = AdmissionSettlement::new(treasurer.clone(), RunId::new_v7(), Admission::none());
 
-        let caller = {
-            let service = Arc::clone(&service);
-            tokio::spawn(async move {
-                service
-                    .submit(submit_as(
-                        None,
-                        Some(principal_ref("acme", "svc-a", UserRole::User)),
-                    ))
-                    .await
-            })
-        };
-        entered.notified().await;
-        caller.abort();
+        drop(guard);
+        treasurer.wait_settled().await;
 
         assert_eq!(
-            counts_settle_to(&treasurer, (1, 1, 0)).await,
-            (1, 1, 0),
-            "the run row exists, so the dropped submission confirms its admission"
+            treasurer.counts(),
+            (0, 0, 1),
+            "a guard dropped armed gives the admission back exactly once and never confirms"
+        );
+    }
+
+    #[test]
+    fn an_armed_settlement_dropped_without_a_runtime_does_not_panic() {
+        let treasurer = RecordingTreasurer::new(Script::Admit);
+        let guard = AdmissionSettlement::new(treasurer.clone(), RunId::new_v7(), Admission::none());
+
+        drop(guard);
+
+        assert_eq!(
+            treasurer.counts(),
+            (0, 0, 0),
+            "with no runtime nothing can be driven: neither confirm nor abandon happened"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_settled_guard_dropping_does_nothing() {
+        let treasurer = RecordingTreasurer::new(Script::Admit);
+        let guard = AdmissionSettlement::new(treasurer.clone(), RunId::new_v7(), Admission::none());
+
+        guard.settle(true).await;
+        tokio::task::yield_now().await;
+
+        assert_eq!(
+            treasurer.counts(),
+            (0, 1, 0),
+            "settle confirms once and disarms the guard, so its Drop gives nothing back"
+        );
+    }
+
+    #[test]
+    fn the_guard_error_lines_name_only_the_run_id() {
+        let run_id = RunId::new_v7();
+        for message in [giving_back_message(&run_id), no_runtime_message(&run_id)] {
+            assert!(message.contains(&run_id.to_string()), "{message}");
+            for forbidden in ["Admission", "notice", "tenant", "api_key", "ApiKey"] {
+                assert!(
+                    !message.contains(forbidden),
+                    "the line must not carry allowance identity ({forbidden}): {message}"
+                );
+            }
+        }
+    }
+
+    // --- 57-REVIEW IN-03 (plan 61-05, D-09): drop the submission at every await ----------
+
+    /// Wraps a repository so the calls a submission or fork awaits before its spawn make a real
+    /// `Pending` (`yield_now`) first and count themselves only when they complete, and so
+    /// `insert` yields too. A future dropped while parked at a yield never counts the call.
+    struct YieldingRepository {
+        inner: Arc<dyn RunRepositoryPort>,
+        owner_reads: Arc<std::sync::atomic::AtomicU32>,
+    }
+
+    #[async_trait]
+    impl RunRepositoryPort for YieldingRepository {
+        async fn insert(&self, run: &Run) -> Result<(), RunRepositoryError> {
+            tokio::task::yield_now().await;
+            self.inner.insert(run).await
+        }
+
+        async fn get(&self, run_id: &RunId) -> Result<Option<Run>, RunRepositoryError> {
+            tokio::task::yield_now().await;
+            self.inner.get(run_id).await
+        }
+
+        async fn update_status(
+            &self,
+            run_id: &RunId,
+            from: paladin_core::platform::container::run::RunStatus,
+            to: paladin_core::platform::container::run::RunStatus,
+            at: chrono::DateTime<Utc>,
+        ) -> Result<(), RunRepositoryError> {
+            self.inner.update_status(run_id, from, to, at).await
+        }
+
+        async fn record_outcome(
+            &self,
+            run_id: &RunId,
+            outcome: paladin_ports::output::run_repository_port::RunOutcomeRecord,
+        ) -> Result<(), RunRepositoryError> {
+            self.inner.record_outcome(run_id, outcome).await
+        }
+
+        async fn transition_with_outcome(
+            &self,
+            run_id: &RunId,
+            from: paladin_core::platform::container::run::RunStatus,
+            to: paladin_core::platform::container::run::RunStatus,
+            at: chrono::DateTime<Utc>,
+            outcome: paladin_ports::output::run_repository_port::RunOutcomeRecord,
+        ) -> Result<(), RunRepositoryError> {
+            self.inner
+                .transition_with_outcome(run_id, from, to, at, outcome)
+                .await
+        }
+
+        async fn list(
+            &self,
+            query: RunQuery,
+        ) -> Result<paladin_ports::output::run_repository_port::RunPage, RunRepositoryError>
+        {
+            tokio::task::yield_now().await;
+            self.inner.list(query).await
+        }
+
+        async fn active_run_for_thread(
+            &self,
+            thread_id: &ThreadId,
+        ) -> Result<Option<Run>, RunRepositoryError> {
+            tokio::task::yield_now().await;
+            self.inner.active_run_for_thread(thread_id).await
+        }
+
+        async fn owner_run_for_thread(
+            &self,
+            thread_id: &ThreadId,
+        ) -> Result<Option<Run>, RunRepositoryError> {
+            tokio::task::yield_now().await;
+            let owner = self.inner.owner_run_for_thread(thread_id).await;
+            self.owner_reads
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            owner
+        }
+
+        async fn request_cancel(
+            &self,
+            run_id: &RunId,
+        ) -> Result<paladin_core::platform::container::run::RunStatus, RunRepositoryError> {
+            self.inner.request_cancel(run_id).await
+        }
+
+        async fn is_cancel_requested(
+            &self,
+            thread_id: &ThreadId,
+        ) -> Result<bool, RunRepositoryError> {
+            self.inner.is_cancel_requested(thread_id).await
+        }
+
+        async fn bump_attempt(&self, run_id: &RunId) -> Result<u32, RunRepositoryError> {
+            self.inner.bump_attempt(run_id).await
+        }
+
+        async fn record_resume(
+            &self,
+            run_id: &RunId,
+            responses: Vec<paladin_core::platform::container::parley::ParleyResponse>,
+        ) -> Result<u32, RunRepositoryError> {
+            self.inner.record_resume(run_id, responses).await
+        }
+
+        async fn clear_pending_responses(&self, run_id: &RunId) -> Result<(), RunRepositoryError> {
+            self.inner.clear_pending_responses(run_id).await
+        }
+    }
+
+    /// Wraps a queue so `enqueue` yields first and gains an `enqueued` permit once the entry is
+    /// in (level-triggered: a test awaiting it never misses an enqueue that already happened).
+    struct YieldingQueue {
+        inner: Arc<dyn RunQueuePort>,
+        enqueued: Arc<tokio::sync::Semaphore>,
+    }
+
+    #[async_trait]
+    impl RunQueuePort for YieldingQueue {
+        async fn enqueue(&self, run: QueuedRun) -> Result<(), QueueError> {
+            tokio::task::yield_now().await;
+            self.inner.enqueue(run).await?;
+            self.enqueued.add_permits(1);
+            Ok(())
+        }
+
+        async fn dequeue(
+            &self,
+            lease: std::time::Duration,
+        ) -> Result<Option<paladin_ports::output::run_queue_port::LeasedRun>, QueueError> {
+            self.inner.dequeue(lease).await
+        }
+
+        async fn extend_lease(
+            &self,
+            token: &paladin_ports::output::run_queue_port::LeaseToken,
+            lease: std::time::Duration,
+        ) -> Result<(), QueueError> {
+            self.inner.extend_lease(token, lease).await
+        }
+
+        async fn ack(
+            &self,
+            token: &paladin_ports::output::run_queue_port::LeaseToken,
+        ) -> Result<(), QueueError> {
+            self.inner.ack(token).await
+        }
+
+        async fn nack(
+            &self,
+            token: &paladin_ports::output::run_queue_port::LeaseToken,
+            requeue_delay: std::time::Duration,
+        ) -> Result<(), QueueError> {
+            self.inner.nack(token, requeue_delay).await
+        }
+
+        async fn depth(&self) -> Result<u64, QueueError> {
+            self.inner.depth().await
+        }
+    }
+
+    /// The fork's waypoint check, made to yield before it answers.
+    struct YieldingWaypoints {
+        inner: Arc<dyn WaypointPort>,
+    }
+
+    #[async_trait]
+    impl WaypointPort for YieldingWaypoints {
+        async fn save(
+            &self,
+            wp: &paladin_core::platform::container::waypoint::Waypoint,
+        ) -> Result<(), paladin_ports::output::waypoint_port::WaypointError> {
+            self.inner.save(wp).await
+        }
+
+        async fn latest(
+            &self,
+            thread: &ThreadId,
+        ) -> Result<
+            Option<paladin_core::platform::container::waypoint::Waypoint>,
+            paladin_ports::output::waypoint_port::WaypointError,
+        > {
+            self.inner.latest(thread).await
+        }
+
+        async fn get(
+            &self,
+            thread: &ThreadId,
+            id: &paladin_core::platform::container::waypoint::WaypointId,
+        ) -> Result<
+            Option<paladin_core::platform::container::waypoint::Waypoint>,
+            paladin_ports::output::waypoint_port::WaypointError,
+        > {
+            tokio::task::yield_now().await;
+            self.inner.get(thread, id).await
+        }
+
+        async fn history(
+            &self,
+            thread: &ThreadId,
+            limit: Option<u32>,
+            before: Option<paladin_core::platform::container::waypoint::WaypointId>,
+        ) -> Result<
+            Vec<paladin_ports::output::waypoint_port::WaypointSummary>,
+            paladin_ports::output::waypoint_port::WaypointError,
+        > {
+            self.inner.history(thread, limit, before).await
+        }
+
+        async fn list_threads(
+            &self,
+            limit: Option<u32>,
+            before: Option<chrono::DateTime<Utc>>,
+        ) -> Result<
+            Vec<paladin_ports::output::waypoint_port::ThreadSummary>,
+            paladin_ports::output::waypoint_port::WaypointError,
+        > {
+            self.inner.list_threads(limit, before).await
+        }
+
+        async fn delete_thread(
+            &self,
+            thread: &ThreadId,
+        ) -> Result<u64, paladin_ports::output::waypoint_port::WaypointError> {
+            self.inner.delete_thread(thread).await
+        }
+
+        async fn delete_waypoint(
+            &self,
+            thread: &ThreadId,
+            id: &paladin_core::platform::container::waypoint::WaypointId,
+        ) -> Result<bool, paladin_ports::output::waypoint_port::WaypointError> {
+            self.inner.delete_waypoint(thread, id).await
+        }
+    }
+
+    /// A service wired over yield shims around `repository` / `queue` (the inner, observable
+    /// stores), plus the handles a drop test reads.
+    struct DropRig {
+        service: RunSubmissionService,
+        repository: Arc<dyn RunRepositoryPort>,
+        queue: Arc<dyn RunQueuePort>,
+        treasurer: Option<Arc<RecordingTreasurer>>,
+        enqueued: Arc<tokio::sync::Semaphore>,
+        owner_reads: Arc<std::sync::atomic::AtomicU32>,
+        runs_before: usize,
+        depth_before: u64,
+    }
+
+    impl DropRig {
+        async fn new(
+            repository: Arc<dyn RunRepositoryPort>,
+            queue: Arc<dyn RunQueuePort>,
+            resolver: Arc<dyn AssistantResolver>,
+            waypoints: Option<Arc<dyn WaypointPort>>,
+            treasurer: Option<Arc<RecordingTreasurer>>,
+        ) -> Self {
+            let enqueued = Arc::new(tokio::sync::Semaphore::new(0));
+            let owner_reads = Arc::new(std::sync::atomic::AtomicU32::new(0));
+            let mut service = RunSubmissionService::new(
+                Arc::new(YieldingRepository {
+                    inner: repository.clone(),
+                    owner_reads: owner_reads.clone(),
+                }),
+                Arc::new(YieldingQueue {
+                    inner: queue.clone(),
+                    enqueued: enqueued.clone(),
+                }),
+                resolver,
+            );
+            if let Some(waypoints) = waypoints {
+                service = service.with_waypoints(Arc::new(YieldingWaypoints { inner: waypoints }));
+            }
+            if let Some(treasurer) = &treasurer {
+                service = service.with_treasurer(treasurer.clone());
+            }
+            let runs_before = repository
+                .list(RunQuery::default())
+                .await
+                .unwrap()
+                .items
+                .len();
+            let depth_before = queue.depth().await.unwrap();
+            Self {
+                service,
+                repository,
+                queue,
+                treasurer,
+                enqueued,
+                owner_reads,
+                runs_before,
+                depth_before,
+            }
+        }
+
+        /// A fresh rig over empty in-memory stores with the `wf1` code workflow.
+        async fn for_submit(treasurer: Option<Arc<RecordingTreasurer>>) -> Self {
+            Self::new(
+                Arc::new(InMemoryRunRepository::new()),
+                Arc::new(InMemoryRunQueue::new()),
+                Arc::new(CodeWorkflowResolver::new().register("wf1", empty_graph())),
+                None,
+                treasurer,
+            )
+            .await
+        }
+
+        /// Whether the detached persistence task exists: there is no await between the point
+        /// that decides it and the spawn, so a counter read from the dropped future's doubles
+        /// says so exactly (the Treasurer's completed `admit`, else the completed owner read).
+        fn task_exists(&self) -> bool {
+            match &self.treasurer {
+                Some(treasurer) => treasurer.counts().0 == 1,
+                None => self.owner_reads.load(std::sync::atomic::Ordering::SeqCst) == 1,
+            }
+        }
+
+        async fn run_count(&self) -> usize {
+            self.repository
+                .list(RunQuery::default())
+                .await
+                .unwrap()
+                .items
+                .len()
+        }
+
+        /// Wait for the detached task (when it exists) and assert the drop at poll `n` left the
+        /// row, the queue entry and the admission in agreement.
+        async fn assert_consistent_after_drop(&self, n: usize) {
+            if self.task_exists() {
+                match &self.treasurer {
+                    Some(treasurer) => {
+                        treasurer.wait_settled().await;
+                        assert_eq!(
+                            treasurer.counts(),
+                            (1, 1, 0),
+                            "drop after poll {n}: admission confirmed once, never given back"
+                        );
+                    }
+                    None => {
+                        self.enqueued
+                            .acquire()
+                            .await
+                            .expect("the enqueued semaphore is never closed")
+                            .forget();
+                    }
+                }
+                assert_eq!(
+                    self.run_count().await,
+                    self.runs_before + 1,
+                    "drop after poll {n}: the run row exists"
+                );
+                assert_eq!(
+                    self.queue.depth().await.unwrap(),
+                    self.depth_before + 1,
+                    "drop after poll {n}: a row exists iff its queue entry exists"
+                );
+            } else {
+                if let Some(treasurer) = &self.treasurer {
+                    assert_eq!(
+                        treasurer.counts(),
+                        (0, 0, 0),
+                        "drop after poll {n}: no admission was won, nothing to settle"
+                    );
+                }
+                assert_eq!(
+                    self.run_count().await,
+                    self.runs_before,
+                    "drop after poll {n}: no row"
+                );
+                assert_eq!(
+                    self.queue.depth().await.unwrap(),
+                    self.depth_before,
+                    "drop after poll {n}: no queue entry"
+                );
+            }
+        }
+    }
+
+    /// Poll `future` `polls` times (letting the runtime run the detached task once between
+    /// polls), then drop it. Returns whether it completed within the budget.
+    async fn poll_then_drop<F: std::future::Future>(future: F, polls: usize) -> bool {
+        let mut task = tokio_test::task::spawn(future);
+        for _ in 0..polls {
+            if task.poll().is_ready() {
+                return true;
+            }
+            tokio::task::yield_now().await;
+        }
+        false
+    }
+
+    /// Drive `attempt` over n = 0, 1, 2, ... fresh rigs, dropping its future after n polls,
+    /// until the future completes; returns (poll points exercised, drops after admission/spawn).
+    async fn drop_at_every_poll<B, Fut, A>(mut build: B, mut attempt: A) -> (usize, usize)
+    where
+        B: FnMut() -> Fut,
+        Fut: std::future::Future<Output = DropRig>,
+        A: for<'a> FnMut(
+            &'a DropRig,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + 'a>>,
+    {
+        const BOUND: usize = 200;
+        let mut drops_with_task = 0;
+        for n in 0..BOUND {
+            let rig = build().await;
+            let completed = poll_then_drop(attempt(&rig), n).await;
+            if rig.task_exists() && !completed {
+                drops_with_task += 1;
+            }
+            rig.assert_consistent_after_drop(n).await;
+            if completed {
+                return (n + 1, drops_with_task);
+            }
+        }
+        panic!("the submission future never completed within {BOUND} polls");
+    }
+
+    #[tokio::test]
+    async fn dropping_a_submit_at_every_poll_never_gives_back_a_committed_runs_admission() {
+        let (points, with_task) = drop_at_every_poll(
+            || DropRig::for_submit(Some(RecordingTreasurer::yielding(Script::Admit))),
+            |rig| {
+                Box::pin(async move {
+                    let request = submit_as(
+                        Some("drop-thread"),
+                        Some(principal_ref("acme", "svc-a", UserRole::User)),
+                    );
+                    let _ = rig.service.submit(request).await;
+                })
+            },
+        )
+        .await;
+        assert!(
+            with_task >= 1,
+            "the loop must drop at least once after admission (not vacuous): {points} points"
         );
     }
 

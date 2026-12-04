@@ -39,20 +39,31 @@ created: 2026-12-04
 
 ## Per-Task Verification Map
 
-*Task IDs are filled in by the planner; the rows below are the requirement-level map from research.*
+*Filled in by the planner (2026-12-04). Task IDs are `<plan>-T<n>`. Note: `paladin-storage` has no
+default features, so every storage command passes `--features sqlite,postgres`; the treasury CLI
+tests exist only in the `cli`-feature lib binary, not the `web-server` one.*
 
 | Task ID | Plan | Wave | Requirement | Threat Ref | Secure Behavior | Test Type | Automated Command | File Exists | Status |
 |---------|------|------|-------------|------------|-----------------|-----------|-------------------|-------------|--------|
-| TBD | TBD | TBD | FIXES-07 | — | Atomic terminal write: no partial terminal row on any adapter | contract | `cargo test --offline -p paladin-storage --lib run::` | ❌ W0 | ⬜ pending |
-| TBD | TBD | TBD | FIXES-07 | — | Fault matrix over every terminal route and write | unit | `cargo test --offline -p paladin-ai --lib --features web-server -- application::services::run::worker_tests` | ❌ W0 | ⬜ pending |
-| TBD | TBD | TBD | FIXES-07 | — | Legacy terminal row with no outcome reads without a crash | unit | `cargo test --offline -p paladin-storage --lib run::` | ❌ W0 | ⬜ pending |
-| TBD | TBD | TBD | FIXES-08 | — | Drop at every poll never abandons an admission whose row exists | unit | `cargo test --offline -p paladin-ai --lib --features web-server -- application::services::run::submission::tests` | ❌ W0 | ⬜ pending |
-| TBD | TBD | TBD | FIXES-09 | — | ADR-0058 (g) note present; Rust files change by comments only | review gate | `git diff` comment-only check plus `cargo doc -p paladin-storage --features redis-cache --no-deps` | n/a | ⬜ pending |
-| TBD | TBD | TBD | FIXES-10 | — | Cancel tests gated, no wall-clock bound | flake proof | 20-run full-binary loop plus stress variant | ✅ (edit) | ⬜ pending |
-| TBD | TBD | TBD | FIXES-11 | — | Treasury spend test deterministic | flake proof | 20-run full-binary loop | ✅ (edit) | ⬜ pending |
-| TBD | TBD | TBD | FIXES-12 | — | Lossy unquoted money value refused at load; quoted path byte-identical | integration + unit | `cargo test --offline -p paladin-ai --test config_example_roundtrip` | ✅ (extend) | ⬜ pending |
-| TBD | TBD | TBD | FIXES-04 | — | `run_status: cancelled` deserializes and evaluates; golden refreshed | unit + golden | `cargo test --offline -p paladin-eval` | ✅ (edit) | ⬜ pending |
-| TBD | TBD | TBD | FIXES-04, FIXES-07 | — | 12.2 rows and allowlist entries reconcile | gate | `./scripts/check-migration-allowlist.sh` | ✅ (edit) | ⬜ pending |
+| 61-01-T1 | 01 | 1 | FIXES-07 | T-61-01, T-61-02, T-61-04 | Atomic terminal write on all three adapters (seven clauses, red first); every value bound with `push_bind`; 12.2 row, allowlist entry and crate-wide allow in the same commit | contract + gate | `cargo test --offline -p paladin-storage --features sqlite,postgres --lib run:: && ./scripts/check-migration-allowlist.sh` | ❌ W0 (clauses written first in this task) | ⬜ pending |
+| 61-01-T2 | 01 | 1 | FIXES-07 | T-61-05 | Legacy terminal row with no outcome reads and serialises without a crash; Postgres clauses on a live server (or handed to CI) | unit + contract | `cargo test --offline -p paladin-web --lib run_response_for_a_legacy_terminal_row_without_an_outcome_serialises` | ❌ W0 | ⬜ pending |
+| 61-02-T1 | 02 | 1 | FIXES-12 | T-61-06 | 19-digit unquoted price refused at load with a quote-it message | integration | `cargo test --offline -p paladin-ai --test config_example_roundtrip` | ✅ (extend) | ⬜ pending |
+| 61-02-T2 | 02 | 1 | FIXES-12 | T-61-06, T-61-07 | All seven money fields; 15/16-digit boundary; quoted path byte-identical; credible values unchanged | unit + integration | `cargo test --offline -p paladin-ai --lib config::treasurer && cargo test --offline -p paladin-ai --test config_example_roundtrip` | ✅ (extend) | ⬜ pending |
+| 61-03-T1 | 03 | 1 | FIXES-10 | T-61-10 | `local_cancel_signals_token` gated, no polling sleep, no wall-clock bound | unit | `cargo test --offline -p paladin-ai --lib --features web-server -- application::services::run::cancel_tests` | ✅ (edit) | ⬜ pending |
+| 61-03-T2 | 03 | 1 | FIXES-10 | T-61-10 | `cross_instance_cancel_probe` gated at superstep 2, debounce invariant kept, no wall-clock bound | unit | `cargo test --offline -p paladin-ai --lib --features web-server -- application::services::run::cancel_tests` | ✅ (edit) | ⬜ pending |
+| 61-03-T3 | 03 | 1 | FIXES-11 | T-61-10, T-61-11 | Explicit window after the last settlement; `Settled` asserted; table printed on failure; lagging-clock test | unit | `cargo test --offline -p paladin-ai --lib --no-default-features --features cli -- application::cli::commands::treasury` | ✅ (edit) | ⬜ pending |
+| 61-04-T1 | 04 | 2 | FIXES-07 | T-61-13, T-61-15 | CR-01 regression and the agent completion N-by-mode matrix (D-18 a/b/c) | unit | `cargo test --offline -p paladin-ai --lib --features web-server -- application::services::run::` | ❌ W0 (fault harness) | ⬜ pending |
+| 61-04-T2 | 04 | 2 | FIXES-07 | T-61-13, T-61-14 | Every terminal site atomic; G14/PLAT-09 by atomicity; redaction before the write | unit | `cargo test --offline -p paladin-ai --lib --features web-server -- application::services::run::` | ✅ (rewrite) | ⬜ pending |
+| 61-05-T1 | 05 | 2 | FIXES-08 | T-61-17, T-61-19, T-61-20 | Drop at every poll of submit never gives back a committed run's admission; guard gives back and logs | unit | `cargo test --offline -p paladin-ai --lib --features web-server -- application::services::run::submission` | ❌ W0 (yield shims, settle semaphore) | ⬜ pending |
+| 61-05-T2 | 05 | 2 | FIXES-08 | T-61-18, T-61-21 | fork and no-Treasurer drop loops; row exists iff enqueued; residual docs | unit | `cargo test --offline -p paladin-ai --lib --features web-server -- application::services::run::submission` | ❌ W0 | ⬜ pending |
+| 61-06-T1 | 06 | 2 | FIXES-04 | T-61-22, T-61-23 | `run_status: cancelled` deserialises and evaluates; golden refreshed; 12.2 row, allowlist and allow in one commit | unit + golden + gate | `cargo test --offline -p paladin-eval && ./scripts/check-migration-allowlist.sh` | ✅ (edit) | ⬜ pending |
+| 61-06-T2 | 06 | 2 | FIXES-04 | — | Guide and CHANGELOG describe `cancelled` | doc grep | `grep -c 'cancelled' docs/src/user-guides/eval-harness.md` | ✅ (edit) | ⬜ pending |
+| 61-07-T1 | 07 | 3 | FIXES-07 | T-61-24, T-61-25 | Graph completion matrix; no SettlementKey settled twice | unit | `cargo test --offline -p paladin-ai --lib --features web-server -- fault_matrix` | ❌ W0 | ⬜ pending |
+| 61-07-T2 | 07 | 3 | FIXES-07 | T-61-24 | Every graph route incl. the resume clear write | unit | `cargo test --offline -p paladin-ai --lib --features web-server -- fault_matrix` | ❌ W0 | ⬜ pending |
+| 61-07-T3 | 07 | 3 | FIXES-07 | T-61-24 | Every agent route incl. a failed ack | unit | `cargo test --offline -p paladin-ai --lib --features web-server -- application::services::run::` | ❌ W0 | ⬜ pending |
+| 61-08-T1 | 08 | 4 | FIXES-09 | T-61-26, T-61-27 | ADR-0058 (g) note with the bound and the non-deterministic case; Rust files change by comments only | review gate | comment-only diff (per file style) plus `cargo doc --offline -p paladin-storage --features redis-cache --no-deps` | n/a | ⬜ pending |
+| 61-08-T2 | 08 | 4 | FIXES-07, FIXES-08, FIXES-12 | T-61-26 | MIGRATION 12.1/12.5/12.8 and CHANGELOG entries; register gate still green | gate | `./scripts/check-migration-allowlist.sh` | ✅ (edit) | ⬜ pending |
+| 61-08-T3 | 08 | 4 | FIXES-10, FIXES-11 | T-61-28, T-61-29 | 20 + 20 full-binary runs on the final tree; 800-run cancel stress; phase gate incl. `make security` | flake proof + gate | Loop A (`--features web-server`), Loop B (`--no-default-features --features cli`), stress, `make security` | n/a | ⬜ pending |
 
 *Status: ⬜ pending · ✅ green · ❌ red · ⚠️ flaky*
 

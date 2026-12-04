@@ -421,7 +421,29 @@ Plans:
   4. An unquoted Treasurer price with 19 significant digits loads without losing digits, or is refused at load.
   5. `paladin-eval`'s `RunStatusValue` has a `Cancelled` value, an eval scenario can assert `run_status: cancelled`, and the deliberate break has its MIGRATION 12.2 row and allowlist entry.
 
-**Plans**: TBD
+**Plans**: 8 plans
+
+Plans:
+**Wave 1**
+
+- [ ] 61-01-PLAN.md — Tracer: required `RunRepositoryPort::transition_with_outcome`, contract clauses first, atomic in-memory/SQLite/Postgres adapters, every implementor forwarding, the 12.2 break registered in the same commit (FIXES-07) (wave 1)
+- [ ] 61-02-PLAN.md — Lossless-or-refuse money deserializer on all seven Treasurer money fields; a 19-digit unquoted price refused at load (FIXES-12) (wave 1)
+- [ ] 61-03-PLAN.md — Cancel tests gated instead of racing; treasury spend tests over an explicit window after the last settlement (FIXES-10, FIXES-11) (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [ ] 61-04-PLAN.md — Every worker terminal transition on the atomic write; CR-01 regression and the two-mode fault harness on agent completion (FIXES-07) (wave 2)
+- [ ] 61-05-PLAN.md — Persist, enqueue and settle a submission in a detached task; drop-at-every-poll proof for submit and fork (FIXES-08) (wave 2)
+- [ ] 61-06-PLAN.md — `RunStatusValue::Cancelled` with schema golden, 12.2 row, allowlist entry and crate-wide allow in one commit (FIXES-04) (wave 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [ ] 61-07-PLAN.md — Fault matrix over every remaining graph and agent terminal route, both fault modes (FIXES-07) (wave 3)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+
+- [ ] 61-08-PLAN.md — ADR-0058 fence-cap note (FIXES-09), MIGRATION 12.1/12.5/12.8 and CHANGELOG, then the 20-run bar, the cancel stress variant and the phase gate on the final tree (wave 4)
+
 **Scope notes**:
 
 - **Discuss-phase flag (FIXES-07 mechanism): not decided here.** The research disagreed: reorder the two writes so the outcome is recorded before the terminal status, or add an atomic status-plus-outcome operation on `RunRepositoryPort`. The success criterion is mechanism-neutral on purpose: whichever is chosen must pass fault injection at every write, including the case where the later write fails and the run is redelivered, and must show at most one execution and one settlement. A port addition would also carry a contract-suite clause and a §12.2 row; a pure reorder would not. Either way the fix lands before Phase 63.
@@ -656,7 +678,7 @@ Plans:
 | 52-58 | v0.11.1 | 84/84 | ✅ Shipped | 2026-11-06 |
 | 59. Owner Decisions & Gate Repair | v0.12.0 | 12/12 | Complete    | 2026-12-03 |
 | 60. rmcp 3 Migration | v0.12.0 | 4/4 | Complete    | 2026-12-04 |
-| 61. Durable-Runtime Correctness | v0.12.0 | 0/TBD | Not started | - |
+| 61. Durable-Runtime Correctness | v0.12.0 | 0/8 | Not started | - |
 | 62. Base-Layer Retirement | v0.12.0 | 0/TBD | Not started | - |
 | 63. sqlx 0.9 & MSRV 1.94 | v0.12.0 | 0/TBD | Not started | - |
 | 64. utoipa Trio & Advisory Register Close-Out | v0.12.0 | 0/TBD | Not started | - |

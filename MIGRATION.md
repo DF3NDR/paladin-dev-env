@@ -10,7 +10,11 @@ v0.12.0 is the Hardening, Provider Completion and Local Embeddings release (mile
 
 ## 12.1 Behavioral changes (user-visible without code changes)
 
-No behavioral change is recorded yet since `v0.11.1`.
+| ID | Change | Who is affected | Required user action |
+|---|---|---|---|
+| M-B-53 | **The Arsenal MCP client bounds Streamable HTTP responses (SEC-08, Phase 60).** A JSON response body, or a single SSE event, over 16 MiB (16,777,216 bytes) now fails the call with an error containing `exceeded the maximum size of 16777216 bytes`, where `v0.11.1` buffered whatever the server sent. A non-JSON error body is read only up to a 64 KiB prefix. The cap is inclusive (a body of exactly 16,777,216 bytes is accepted), and a declared `Content-Length` over the cap is rejected before the body is read. The caps bound the size of one response or event: they are not a time limit and do not bound the number of small events a server may send. | Operators whose MCP server returns a single tool result or event larger than 16 MiB. | Page or summarise large results on the MCP server so each response stays under 16 MiB. |
+| M-B-54 | **The MCP `initialize` request advertises protocol `2026-07-28` and the client identity `rmcp 3.12.x` (SEC-07, Phase 60).** The Arsenal MCP client moved from rmcp 2.1.0 to rmcp 3.12, so the protocol version and client name it sends on the wire changed. A server that answers with `2025-11-25` still works. | Operators of MCP servers that pin, allowlist or log the protocol version or the client identity. | None required. Update a server-side allowlist that matches the old identity. |
+| M-B-55 | **MCP error text inside `ArsenalError` is redacted, then bounded to 512 characters (SEC-09, Phase 60, D-07).** The text of `ArsenalError::AuthFailed`, `ProtocolError` and `TransportError` that comes from an MCP server or from rmcp is redacted first (the configured bearer token and every custom-header value by exact match, then secret-shaped patterns) and only then cut to 512 characters, where `v0.11.1` embedded up to the whole server body (measured at tens of thousands of characters). A short, non-secret custom-header value can therefore appear as `[REDACTED]` in a diagnostic. The match is byte-exact and case-sensitive, so a server that echoes a credential encoded or in another case is left to the pattern pass and the bound. The MCP HTTP client also never follows a redirect, same-origin or cross-origin; `v0.11.1` already behaved this way and the behaviour is now owned and tested by Paladin (12.3). | Code or log parsers that read the server's body out of an MCP `ArsenalError`. | Do not rely on the server body in `ArsenalError`; read the server's own logs for the full response. |
 
 ## 12.2 Rust API changes (compile-affecting; the X-10 register)
 
@@ -20,10 +24,15 @@ This section is the v0.12.0 register. The `semver` CI gate (`scripts/check-migra
 
 | Crate | Type / Trait | Change | Mitigation | Deliberate-breaking? | Req |
 |---|---|---|---|---|---|
+| `paladin-ai` | `MCPClient::server_capabilities` (`infrastructure::adapters::arsenal::mcp_protocol`, `#[doc(hidden)]`) | The return type goes from `Option<Arc<rmcp::model::InitializeResult>>` to `Option<Arc<rmcp::model::ServerPeerInfo>>`, because rmcp 3 types the client's view of the peer as `ServerPeerInfo`, whose `server_info` is `Option<Implementation>` (it was a required `Implementation`). | Read `caps.server_info.as_ref()` and handle `None`; `ServerPeerInfo` implements `From<InitializeResult>`. | N: `MCPClient` is `#[doc(hidden)]`, so the change is invisible to cargo-semver-checks and to the API-surface snapshot; it is a manual row with no allowlist entry. | `SEC-07` |
 
 ## 12.3 Toolchain & dependencies
 
-No toolchain or dependency change is recorded yet since `v0.11.1`.
+- **`rmcp` moves from the exact pin `=2.1.0` to the caret requirement `"3.12"`** in both the dependency and the dev-dependency table (SEC-07, ADR-0066, D-01). `Cargo.lock` holds rmcp 3.12.1. A consumer that resolves `rmcp` through Paladin may therefore take any 3.x at or above 3.12.0, and a later 3.x fix arrives with `cargo update -p rmcp`. The feature set is unchanged and rmcp's `auth` feature stays off (D-02), so no `oauth2` package enters the lock. RUSTSEC-2026-0457 and RUSTSEC-2026-0462 are closed by the move and their exception rows are deleted from `SECURITY-EXCEPTIONS.md`, `deny.toml` and `.cargo/audit.toml`.
+- **Transitive packages** (15 locked by the move): `rmcp` 2.1.0 to 3.12.1, `process-wrap` 9.1.0 to 11.0.0, `nix` 0.31.3 to 0.32.0 and `cfg_aliases` 0.2.1 to 0.2.2, plus 11 added packages: `sha2` 0.11.3, `digest` 0.11.3, `block-buffer` 0.12.1, `crypto-common` 0.2.2, `const-oid` 0.10.3, `hybrid-array` 0.4.15, `jiff` 1.1.0, `jiff-core` 1.1.0, `jiff-static` 1.1.0, `syn` 3.0.10 and `unicode-general-category` 1.1.0. `sha2`, `digest`, `jiff` and `syn` now appear in two majors beside the versions already locked (`cargo-deny` reports them as duplicate warnings, not failures).
+- **`schemars` loses its `chrono04` feature.** rmcp 2.1.0 enabled `schemars/chrono04` for every build that included rmcp, so `schemars::JsonSchema` was implemented for `chrono` types; rmcp 3.12 with `default-features = false` does not. Paladin's own build is unaffected. A consumer whose `execute_structured::<T>` type embeds `chrono` values adds `schemars = { version = "1.2", features = ["chrono04"] }` to its own manifest.
+- **MSRV is unchanged at 1.88** (rmcp 3.12 declares rust-version 1.88; every changed package declares 1.88 or lower). The 1.88 compile is proven by the CI `msrv` job.
+- **Redirect handling is unchanged from `v0.11.1`** (SEC-09, D-06): the Arsenal hands rmcp its own HTTP client with redirects disabled, so no 3xx is followed, same-origin or cross-origin, and the bearer token and custom headers reach only the configured endpoint. This is stated because rmcp 3.12's own default client follows same-origin 307 and 308 and would replay the credentials; Paladin does not use that client. This is a redirect statement only: no DNS-rebinding protection is added or claimed.
 
 ## 12.4 Persistence & schema migrations
 
@@ -43,7 +52,8 @@ No item is marked `#[deprecated]` yet since `v0.11.1`.
 
 ## 12.8 Upgrade checklist
 
-No upgrade step is recorded yet for v0.11.1 -> v0.12.0.
+1. If you call `MCPClient::server_capabilities()`, read `server_info` through `.as_ref()` and handle `None` (12.2).
+2. If an `execute_structured::<T>` type embeds `chrono` values, enable `schemars`'s `chrono04` feature in your own manifest (12.3).
 
 # 11. Upgrading from v0.11.0 to v0.11.1
 

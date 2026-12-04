@@ -17,6 +17,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `LlmConfig::validate` accepts a `default_provider` that this build's provider registry knows but that has no `llm.<name>` field (today: `zai`, when the `zai` feature is compiled in). Before, it rejected such a name as unknown. A name no build registers is still rejected, with the same message.
 
+- The Arsenal MCP client's `rmcp` requirement is now `"3.12"` (caret, ADR-0066), replacing the exact `=2.1.0` pin; the lock holds rmcp 3.12.1 and `auth` stays off (SEC-07, MIGRATION 12.3). `schemars` no longer receives its `chrono04` feature through rmcp; a consumer whose `execute_structured::<T>` type embeds `chrono` values enables it in its own manifest.
+- `MCPClient::server_capabilities()` (`#[doc(hidden)]`) returns `Option<Arc<rmcp::model::ServerPeerInfo>>`, whose `server_info` is an `Option`, where it returned `Option<Arc<rmcp::model::InitializeResult>>` (MIGRATION 12.2).
+- The MCP `initialize` request advertises protocol `2026-07-28` and the client identity `rmcp 3.12.x`; a server answering `2025-11-25` still works (MIGRATION 12.1).
+
+### Security
+
+- The Arsenal MCP client moves to rmcp 3.12, closing RUSTSEC-2026-0457 and RUSTSEC-2026-0462; both rows are deleted from `SECURITY-EXCEPTIONS.md`, `deny.toml` and `.cargo/audit.toml`. An MCP response body is now bounded: a JSON body or one SSE event over 16 MiB fails the call, and a non-JSON error body is read only up to a 64 KiB prefix (SEC-08). The caps bound one response or event, not how long a server takes to send it.
+- The MCP HTTP client never follows a redirect, same-origin or cross-origin, so the bearer token and custom headers reach only the configured endpoint. The client is built by Paladin with redirects disabled and handed to rmcp, whose own default client would follow a same-origin 307 or 308 (SEC-09).
+- MCP error text is redacted before it is bounded: the configured bearer token and custom-header values by exact match, then secret-shaped patterns, then a 512-character cut, so a secret straddling the bound is not left as a readable prefix (SEC-09). A linear-time fix to JWT-shaped redaction in `paladin-llm` (it was quadratic on one long base64url run) ships with it, which also removes the same exposure in tool-error formatting.
+
 ## [0.11.1] - 2026-11-06
 
 ### Added

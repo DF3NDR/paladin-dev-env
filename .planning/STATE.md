@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 61
 current_phase_name: Durable-Runtime Correctness
 status: executing
-stopped_at: Completed 61-06-PLAN.md
-last_updated: "2026-12-04T21:54:32.493Z"
+stopped_at: Completed 61-07-PLAN.md
+last_updated: "2026-12-04T22:20:20.590Z"
 last_activity: 2026-12-04
 last_activity_desc: Phase 61 execution started
 progress:
   total_phases: 3
   completed_phases: 2
   total_plans: 24
-  completed_plans: 22
+  completed_plans: 23
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 61 (Durable-Runtime Correctness) — EXECUTING
-Plan: 7 of 8
+Plan: 8 of 8
 Status: Ready to execute
 Last activity: 2026-12-04 — Phase 61 execution started
 
-Progress: [████████████████████] 16/16 plans ([█████████░] 92%) — v0.12.0: Phases 59-60 of 13 complete
+Progress: [████████████████████] 16/16 plans ([██████████] 96%) — v0.12.0: Phases 59-60 of 13 complete
 
 ## Performance Metrics
 
@@ -472,6 +472,7 @@ Progress: [████████████████████] 16/16 p
 | Phase 61 P04 | 2 sessions | 2 tasks | 2 files |
 | Phase 61 P05 | 2 sessions | 2 tasks | 2 files |
 | Phase 61 P06 | two sessions | 2 tasks | 8 files |
+| Phase 61 P07 | two sessions | 3 tasks | 1 files |
 
 ## Accumulated Context
 
@@ -566,6 +567,8 @@ kept here:
 - [Phase ?]: 61-04: every worker terminal write goes through transition_with_outcome; no in-place retry (D-18); FailAt reduced to Terminal
 - [Phase ?]: 61-05: persist, enqueue and settle a submission in one detached task (spawn on current runtime, inline with none); AdmissionSettlement guard is a last-resort give-back with no row read
 - [Phase ?]: 61-06: RunStatusValue stays exhaustive; Cancelled added as a registered deliberate break (FIXES-04), asserted at assertion level only
+- [Phase ?]: 61-07: graph routes with a durable Waypoint add 0 executions after a fail-before-apply terminal write; agent routes add exactly 1 under the bumped attempt (approved D-18 (c) reading)
+- [Phase ?]: 61-07: two graph-path defects found by the fault matrix are pinned, not fixed: a failed park write fails the parked run, and a failed clear_pending_responses write fails a completed run (open in WINDOWS.md)
 
 ### Pending Todos
 
@@ -1083,8 +1086,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-04T21:54:32.469Z
-Stopped at: Completed 61-06-PLAN.md
+Last session: 2026-12-04T22:20:20.567Z
+Stopped at: Completed 61-07-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

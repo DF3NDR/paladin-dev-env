@@ -438,7 +438,7 @@ Plans:
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
-- [ ] 61-07-PLAN.md — Fault matrix over every remaining graph and agent terminal route, both fault modes (FIXES-07) (wave 3)
+- [x] 61-07-PLAN.md — Fault matrix over every remaining graph and agent terminal route, both fault modes (FIXES-07) (wave 3)
 
 **Wave 4** *(blocked on Wave 3 completion)*
 

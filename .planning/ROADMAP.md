@@ -391,7 +391,7 @@ Plans:
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
-- [ ] 60-02-PLAN.md — Response limits pinned and proven at every SEC-08 edge; two-origin redirect tests and the Paladin-built no-redirect client (D-06) (wave 2)
+- [x] 60-02-PLAN.md — Response limits pinned and proven at every SEC-08 edge; two-origin redirect tests and the Paladin-built no-redirect client (D-06) (wave 2)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 

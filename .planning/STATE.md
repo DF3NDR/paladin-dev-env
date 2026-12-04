@@ -4,15 +4,15 @@ milestone: v0.12.0
 milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-71) — in progress
 current_phase: 61
 current_phase_name: Durable-Runtime Correctness
-status: planning
+status: executing
 stopped_at: Phase 61 context gathered
-last_updated: "2026-12-04T14:37:05.665Z"
+last_updated: "2026-12-04T17:21:44.097Z"
 last_activity: 2026-12-04
 last_activity_desc: Phase 60 complete, transitioned to Phase 61
 progress:
   total_phases: 3
   completed_phases: 2
-  total_plans: 16
+  total_plans: 24
   completed_plans: 16
 ---
 
@@ -55,7 +55,7 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 Phase: 61 — Durable-Runtime Correctness
 Plan: Not started
-Status: Ready to plan
+Status: Ready to execute
 Last activity: 2026-12-04 — Phase 60 complete, transitioned to Phase 61
 
 Progress: [████████████████████] 16/16 plans (100%) — v0.12.0: Phases 59-60 of 13 complete

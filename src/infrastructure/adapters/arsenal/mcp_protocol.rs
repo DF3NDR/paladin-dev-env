@@ -111,6 +111,12 @@ impl MCPClient {
     /// `.bearer_auth()`. Passing an already-prefixed token double-prefixes
     /// and breaks auth (RESEARCH.md Anti-Patterns).
     ///
+    /// Redirects are never followed, same-origin or cross-origin (D-06): a 3xx
+    /// answer fails the handshake with an `ArsenalError::ProtocolError` whose
+    /// text names the status (for example `HTTP 307 Temporary Redirect`), and
+    /// the bearer token and custom headers are sent only to `uri`. Configure
+    /// the final URL of the MCP endpoint, not one that redirects.
+    ///
     /// This is a thin delegation to
     /// [`Self::connect_streamable_http_with_timeout`] with the default bound;
     /// see that method if a caller needs an explicit, shorter handshake
@@ -166,6 +172,11 @@ impl MCPClient {
     /// [`Self::connect_streamable_http`] is the default-bound form for every
     /// production caller and delegates to this method unchanged.
     ///
+    /// The HTTP client is built by Paladin and never follows a redirect: a 3xx
+    /// answer fails the handshake with an `ArsenalError::ProtocolError` whose
+    /// text names the status, and no credential is replayed to a redirect
+    /// target (D-06).
+    ///
     /// # Errors
     ///
     /// - `ArsenalError::Timeout` if connect+handshake exceeds
@@ -199,14 +210,20 @@ impl MCPClient {
         handshake_timeout: Duration,
     ) -> Result<Self, ArsenalError> {
         let config = build_streamable_http_config(uri, bearer_token, custom_headers);
+        // D-06: Paladin builds the HTTP client (no redirect is ever followed)
+        // instead of letting rmcp build its own default one.
+        let client = build_mcp_http_client()?;
 
         let served = timeout(handshake_timeout, async {
             // `reqwest_mcp` is an aliased dependency on rmcp's OWN pinned
             // reqwest major version (0.13.x) — see Cargo.toml comment; this
             // crate's plain `reqwest` name is a different (0.12.x) instance
             // and does NOT implement rmcp's `StreamableHttpClient` trait.
-            let transport =
-                StreamableHttpClientTransport::<reqwest_mcp::Client>::from_config(config);
+            // rmcp's default client follows same-origin 307/308 redirects and
+            // replays the bearer token and every custom header to the target;
+            // handing rmcp a Paladin-built client instead keeps the
+            // credential-bearing client on the house no-redirect rule (D-06).
+            let transport = StreamableHttpClientTransport::with_client(client, config);
             ClientConfig::default().serve(transport).await
         })
         .await;
@@ -325,6 +342,32 @@ fn tool_to_armament(tool: Tool) -> Armament {
         parameters,
         required_params,
     }
+}
+
+/// Builds the HTTP client handed to rmcp's Streamable-HTTP transport.
+///
+/// It makes the same builder calls rmcp 3.12's own default client makes (idle
+/// connection pooling off, which avoids Delayed-ACK stalls), with the redirect
+/// policy replaced by `Policy::none()`: no 3xx is followed, same-origin or
+/// cross-origin, so the `Authorization` header, custom headers and session id
+/// are never replayed to a redirect target (D-06, the house rule in
+/// `.github/instructions/security.instructions.md`). A 3xx answer therefore
+/// reaches rmcp as an ordinary error response and fails the handshake.
+///
+/// It is a stock reqwest client, so rmcp's own reqwest client implementation
+/// still enforces the three response limits ([`MCP_MAX_JSON_RESPONSE_BYTES`],
+/// [`MCP_MAX_ERROR_RESPONSE_BYTES`], [`MCP_MAX_SSE_EVENT_BYTES`]) and Paladin
+/// reads no response body itself (D-03).
+///
+/// # Errors
+///
+/// Returns `ArsenalError::TransportError` if the client cannot be built.
+fn build_mcp_http_client() -> Result<reqwest_mcp::Client, ArsenalError> {
+    reqwest_mcp::Client::builder()
+        .pool_max_idle_per_host(0)
+        .redirect(reqwest_mcp::redirect::Policy::none())
+        .build()
+        .map_err(|e| ArsenalError::TransportError(format!("failed to build MCP HTTP client: {e}")))
 }
 
 /// Largest complete `application/json` response body (16 MiB) the Arsenal MCP

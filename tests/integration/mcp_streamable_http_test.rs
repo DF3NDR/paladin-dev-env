@@ -717,6 +717,257 @@ async fn streamable_http_oversize_content_length_is_rejected_unread() {
     );
 }
 
+/// Bearer token the redirect tests send. Origin A must receive it (proving the
+/// negative assertions are not vacuous) and no other origin or path may.
+const REDIRECT_TEST_BEARER_TOKEN: &str = "redirect-probe-bearer-4471";
+/// Name of the custom credential header the redirect tests send.
+const REDIRECT_TEST_HEADER_NAME: &str = "x-api-key";
+/// Value of the custom credential header the redirect tests send.
+const REDIRECT_TEST_HEADER_VALUE: &str = "redirect-probe-header-9902";
+
+/// One request a scripted origin received.
+#[derive(Clone, Debug)]
+struct RecordedRequest {
+    method: String,
+    path: String,
+    headers: axum::http::HeaderMap,
+}
+
+/// The requests one scripted origin received; each origin owns its own log, so
+/// the tests are safe under a parallel `cargo test`.
+type RequestLog = std::sync::Arc<tokio::sync::Mutex<Vec<RecordedRequest>>>;
+
+/// State for [`handle_redirecting_request`].
+#[derive(Clone)]
+struct RedirectingOriginState {
+    log: RequestLog,
+    status: StatusCode,
+    location: String,
+}
+
+async fn record_request(log: &RequestLog, request: Request) {
+    // Snapshot synchronously: `Request`'s body is not `Sync`, so it must not be
+    // borrowed across the `.await` below.
+    let recorded = RecordedRequest {
+        method: request.method().to_string(),
+        path: request.uri().path().to_string(),
+        headers: request.headers().clone(),
+    };
+    drop(request);
+    log.lock().await.push(recorded);
+}
+
+/// Records every request (any method, any path) and answers 404.
+async fn handle_capture_request(State(log): State<RequestLog>, request: Request) -> Response {
+    record_request(&log, request).await;
+    StatusCode::NOT_FOUND.into_response()
+}
+
+/// Records the request and answers `state.status` with `Location:
+/// state.location` and an empty body.
+async fn handle_redirecting_request(
+    State(state): State<RedirectingOriginState>,
+    request: Request,
+) -> Response {
+    record_request(&state.log, request).await;
+    (state.status, [(header::LOCATION, state.location)]).into_response()
+}
+
+/// Serves `router` on its own `127.0.0.1:0` port until the returned token is
+/// cancelled; returns the bound address.
+async fn serve_scripted_origin(router: Router) -> (std::net::SocketAddr, CancellationToken) {
+    let ct = CancellationToken::new();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind an ephemeral localhost port");
+    let addr = listener.local_addr().expect("resolve bound local addr");
+
+    tokio::spawn({
+        let ct = ct.clone();
+        async move {
+            let _ = axum::serve(listener, router)
+                .with_graceful_shutdown(async move { ct.cancelled_owned().await })
+                .await;
+        }
+    });
+
+    (addr, ct)
+}
+
+/// Spawns an origin that records every request and answers 404. Returns its
+/// base URL (`http://<addr>`), its shutdown token and its request log.
+async fn spawn_capture_origin() -> (String, CancellationToken, RequestLog) {
+    let log: RequestLog = Default::default();
+    let router = Router::new()
+        .fallback(handle_capture_request)
+        .with_state(log.clone());
+    let (addr, ct) = serve_scripted_origin(router).await;
+    (format!("http://{addr}"), ct, log)
+}
+
+/// Spawns an origin that answers `POST /mcp` with `status` and a `Location`
+/// header of `location`, records every request, and answers 404 elsewhere.
+/// Returns its `/mcp` URL, its shutdown token and its request log.
+async fn spawn_redirecting_origin(
+    status: StatusCode,
+    location: String,
+) -> (String, CancellationToken, RequestLog) {
+    let log: RequestLog = Default::default();
+    let state = RedirectingOriginState {
+        log: log.clone(),
+        status,
+        location,
+    };
+    let router = Router::new()
+        .route("/mcp", axum::routing::post(handle_redirecting_request))
+        .fallback(handle_capture_request_for_redirector)
+        .with_state(state);
+    let (addr, ct) = serve_scripted_origin(router).await;
+    (format!("http://{addr}/mcp"), ct, log)
+}
+
+/// Fallback of the redirecting origin: records and answers 404.
+async fn handle_capture_request_for_redirector(
+    State(state): State<RedirectingOriginState>,
+    request: Request,
+) -> Response {
+    record_request(&state.log, request).await;
+    StatusCode::NOT_FOUND.into_response()
+}
+
+/// The credentials every redirect test sends.
+fn redirect_test_headers() -> HashMap<axum::http::HeaderName, axum::http::HeaderValue> {
+    let mut headers = HashMap::new();
+    headers.insert(
+        axum::http::HeaderName::from_static(REDIRECT_TEST_HEADER_NAME),
+        axum::http::HeaderValue::from_static(REDIRECT_TEST_HEADER_VALUE),
+    );
+    headers
+}
+
+/// Asserts origin A (the redirecting origin) really received `POST /mcp`
+/// carrying both credentials -- without this the "never reached" assertions
+/// would be vacuous.
+async fn assert_origin_a_received_credentials(log: &RequestLog, status: StatusCode) {
+    let requests = log.lock().await;
+    let carried = requests.iter().any(|r| {
+        r.method == "POST"
+            && r.path == "/mcp"
+            && r.headers
+                .get(header::AUTHORIZATION)
+                .and_then(|v| v.to_str().ok())
+                == Some(format!("Bearer {REDIRECT_TEST_BEARER_TOKEN}").as_str())
+            && r.headers
+                .get(REDIRECT_TEST_HEADER_NAME)
+                .and_then(|v| v.to_str().ok())
+                == Some(REDIRECT_TEST_HEADER_VALUE)
+    });
+    assert!(
+        carried,
+        "[{status}] origin A never received a POST /mcp carrying both credentials, \
+         so the negative assertions would be vacuous; saw: {requests:?}"
+    );
+}
+
+/// Asserts a failed connect is an `Err` that is not a timeout, carries neither
+/// credential value, and names the status code. Returns the error text.
+fn assert_connect_failed_without_leaking(
+    result: Result<MCPClient, ArsenalError>,
+    status: StatusCode,
+) -> String {
+    let error = match result {
+        Err(ArsenalError::Timeout(secs)) => {
+            panic!("[{status}] expected a prompt error, got a {secs}s timeout")
+        }
+        Err(error) => error,
+        Ok(_) => panic!("[{status}] expected the redirect to fail the handshake, but it succeeded"),
+    };
+    let text = error.to_string();
+    assert!(
+        !text.contains(REDIRECT_TEST_BEARER_TOKEN),
+        "[{status}] the error text leaks the bearer token: {text}"
+    );
+    assert!(
+        !text.contains(REDIRECT_TEST_HEADER_VALUE),
+        "[{status}] the error text leaks the custom header value: {text}"
+    );
+    assert!(
+        text.contains(status.as_str()),
+        "[{status}] expected the status code in the error text, got: {text}"
+    );
+    text
+}
+
+/// SEC-09 / D-06: for every redirect status, origin A receives the credentials
+/// and origin B (another origin) receives nothing; the handshake fails without
+/// echoing either credential value.
+#[tokio::test]
+async fn streamable_http_cross_origin_redirect_never_reaches_second_origin() {
+    for status in [
+        StatusCode::MOVED_PERMANENTLY,
+        StatusCode::FOUND,
+        StatusCode::SEE_OTHER,
+        StatusCode::TEMPORARY_REDIRECT,
+        StatusCode::PERMANENT_REDIRECT,
+    ] {
+        let (b_base, b_ct, b_log) = spawn_capture_origin().await;
+        let (a_uri, a_ct, a_log) =
+            spawn_redirecting_origin(status, format!("{b_base}/capture")).await;
+
+        let result = MCPClient::connect_streamable_http_with_timeout(
+            &a_uri,
+            Some(REDIRECT_TEST_BEARER_TOKEN),
+            Some(redirect_test_headers()),
+            Duration::from_secs(10),
+        )
+        .await;
+
+        assert_origin_a_received_credentials(&a_log, status).await;
+        assert!(
+            b_log.lock().await.is_empty(),
+            "[{status}] origin B received a request: {:?}",
+            b_log.lock().await
+        );
+        let text = assert_connect_failed_without_leaking(result, status);
+        println!("observed 3xx error text [{status}]: {text}");
+
+        a_ct.cancel();
+        b_ct.cancel();
+    }
+}
+
+/// D-06: even a same-origin 307 or 308 (which rmcp 3.12's default client
+/// follows) is not followed: `/v2/mcp` receives nothing and the credentials
+/// go nowhere but the configured `/mcp`.
+#[tokio::test]
+async fn streamable_http_same_origin_redirect_is_not_followed() {
+    for status in [
+        StatusCode::TEMPORARY_REDIRECT,
+        StatusCode::PERMANENT_REDIRECT,
+    ] {
+        let (a_uri, a_ct, a_log) = spawn_redirecting_origin(status, "/v2/mcp".to_string()).await;
+
+        let result = MCPClient::connect_streamable_http_with_timeout(
+            &a_uri,
+            Some(REDIRECT_TEST_BEARER_TOKEN),
+            Some(redirect_test_headers()),
+            Duration::from_secs(10),
+        )
+        .await;
+
+        assert_origin_a_received_credentials(&a_log, status).await;
+        assert!(
+            a_log.lock().await.iter().all(|r| r.path != "/v2/mcp"),
+            "[{status}] the same-origin redirect was followed to /v2/mcp: {:?}",
+            a_log.lock().await
+        );
+        let text = assert_connect_failed_without_leaking(result, status);
+        println!("observed 3xx error text [{status}]: {text}");
+
+        a_ct.cancel();
+    }
+}
+
 /// SC2 (hermetic): a correct bearer token completes the full
 /// `initialize -> notifications/initialized -> tools/list -> tools/call`
 /// round-trip against the real in-process spec-strict server.

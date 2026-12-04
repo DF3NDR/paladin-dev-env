@@ -548,10 +548,10 @@ kept here:
 - [Phase 59]: 59-12: the old-named semver job was deleted and the committed ruleset record moved to the version-free `Semver Checks` in one commit (57e0679), after the 59-11 post-swap read-back; GATE-07 bridge closed (46 contexts)
 - [Phase 59]: 59-12: ADR-0044 amended (2026-12-03): a baseline re-pin, SHIP-14's included, is a one-line `SEMVER_BASELINE_VERSION` edit with no ruleset change (D-17)
 - [Phase 60]: 60-01: rmcp on caret 3.12 (lock 3.12.1, auth off); RUSTSEC-2026-0457/-0462 rows deleted in the lock-move commit; guard harness anchored on lopdf/quick-xml rows
-- [Phase ?]: Phase 60-02: rmcp is handed a Paladin-built reqwest client with Policy::none() (D-06) and the three response limits are pinned to Paladin constants (D-03); no custom StreamableHttpClient
-- [Phase ?]: Phase 60-03: carry bearer/header secrets in zeroized RemoteSecrets and sanitise all rmcp error text redact-then-bound (512 chars) at the MCPClient boundary; auth classification runs on raw text first
-- [Phase ?]: Phase 60-03: made paladin-llm redact_jwt_triples linear (was quadratic on long base64url runs, 264s for 256 KiB)
-- [Phase ?]: Phase 60-04: MIGRATION 12.2 holds a manual N row for MCPClient::server_capabilities (doc(hidden)); the allowlist guard test now counts Y rows, not all rows
+- [Phase 60]: Phase 60-02: rmcp is handed a Paladin-built reqwest client with Policy::none() (D-06) and the three response limits are pinned to Paladin constants (D-03); no custom StreamableHttpClient
+- [Phase 60]: Phase 60-03: carry bearer/header secrets in zeroized RemoteSecrets and sanitise all rmcp error text redact-then-bound (512 chars) at the MCPClient boundary; auth classification runs on raw text first
+- [Phase 60]: Phase 60-03: made paladin-llm redact_jwt_triples linear (was quadratic on long base64url runs, 264s for 256 KiB)
+- [Phase 60]: Phase 60-04: MIGRATION 12.2 holds a manual N row for MCPClient::server_capabilities (doc(hidden)); the allowlist guard test now counts Y rows, not all rows
 
 ### Pending Todos
 

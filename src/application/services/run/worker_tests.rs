@@ -384,14 +384,29 @@ async fn worker_pool_lease_expiry_exactly_once() {
     .expect("worker_pool_lease_expiry_exactly_once must finish within 30s");
 }
 
-// --- halting transitions write the outcome before the status (G14) ------
+// --- halting transitions write status and reason atomically (G14) -------
 
-/// A [`RunRepositoryPort`] double that delegates to an [`InMemoryRunRepository`] and logs the
-/// order of the two writes a terminal transition makes: `record_outcome` and `update_status`
-/// (with its target status). Every other method is a straight delegation.
+/// One mutating repository call, as [`OrderRecordingRepository`] logs it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum WriteEvent {
+    /// A bare `update_status` (the claim arms) with its target status.
+    StatusFlip { to: RunStatus },
+    /// A bare `record_outcome` -- no terminal transition may make one any more.
+    Outcome,
+    /// One atomic `transition_with_outcome`, with what its outcome record carried.
+    Terminal {
+        to: RunStatus,
+        reason_present: bool,
+        waypoint_present: bool,
+    },
+}
+
+/// A [`RunRepositoryPort`] double that delegates to an [`InMemoryRunRepository`] and logs every
+/// mutating terminal-path write as a [`WriteEvent`]: `update_status`, `record_outcome` and
+/// `transition_with_outcome`. Every other method is a straight delegation.
 struct OrderRecordingRepository {
     inner: InMemoryRunRepository,
-    log: std::sync::Mutex<Vec<String>>,
+    log: std::sync::Mutex<Vec<WriteEvent>>,
 }
 
 impl OrderRecordingRepository {
@@ -402,7 +417,7 @@ impl OrderRecordingRepository {
         }
     }
 
-    fn log(&self) -> Vec<String> {
+    fn log(&self) -> Vec<WriteEvent> {
         self.log.lock().unwrap().clone()
     }
 }
@@ -424,16 +439,7 @@ impl RunRepositoryPort for OrderRecordingRepository {
         to: RunStatus,
         at: chrono::DateTime<chrono::Utc>,
     ) -> Result<(), RunRepositoryError> {
-        // Record the row's halt reason as seen at the instant the status flips, so the test can
-        // prove a reader of the new status already finds the reason.
-        let reason_present = self
-            .inner
-            .get(run_id)
-            .await?
-            .is_some_and(|run| run.halt_reason.is_some());
-        self.log.lock().unwrap().push(format!(
-            "update_status:{to}:reason_present={reason_present}"
-        ));
+        self.log.lock().unwrap().push(WriteEvent::StatusFlip { to });
         self.inner.update_status(run_id, from, to, at).await
     }
 
@@ -442,7 +448,7 @@ impl RunRepositoryPort for OrderRecordingRepository {
         run_id: &RunId,
         outcome: RunOutcomeRecord,
     ) -> Result<(), RunRepositoryError> {
-        self.log.lock().unwrap().push("record_outcome".to_string());
+        self.log.lock().unwrap().push(WriteEvent::Outcome);
         self.inner.record_outcome(run_id, outcome).await
     }
 
@@ -454,6 +460,11 @@ impl RunRepositoryPort for OrderRecordingRepository {
         at: chrono::DateTime<chrono::Utc>,
         outcome: RunOutcomeRecord,
     ) -> Result<(), RunRepositoryError> {
+        self.log.lock().unwrap().push(WriteEvent::Terminal {
+            to,
+            reason_present: outcome.halt_reason.is_some(),
+            waypoint_present: outcome.final_waypoint_id.is_some(),
+        });
         self.inner
             .transition_with_outcome(run_id, from, to, at, outcome)
             .await
@@ -505,14 +516,15 @@ impl SpendGuard for AlwaysHalts {
     }
 }
 
-/// G14 / PLAT-09 / T-42-13: a spend-halted run's worker write puts `record_outcome` (carrying
-/// the reason) BEFORE the `Running -> Halted` flip, so the status flip already finds the reason
-/// on the row; and a `Completed` transition keeps today's order (status first, outcome second).
+/// G14 / PLAT-09 / T-42-13 by atomicity (FIXES-07, D-02): a spend-halted run's worker makes ONE
+/// terminal write carrying the status and the reason together, so a single `get` shows `Halted`
+/// with its reason and fork-point Waypoint, and the repository saw no bare `record_outcome` and
+/// no bare terminal `update_status`; a `Completed` transition is the same single write.
 #[tokio::test]
-async fn halting_transition_records_the_outcome_before_the_status_flip() {
+async fn halting_transition_writes_status_and_reason_in_one_operation() {
     let reason = HaltReason::LedgerUnavailable;
 
-    // Halted: record_outcome first.
+    // Halted: one atomic terminal write.
     let repository = Arc::new(OrderRecordingRepository::new());
     let repo_port: Arc<dyn RunRepositoryPort> = repository.clone();
     let queue: Arc<dyn RunQueuePort> = Arc::new(InMemoryRunQueue::new());
@@ -548,14 +560,20 @@ async fn halting_transition_records_the_outcome_before_the_status_flip() {
     assert_eq!(
         repository.log(),
         vec![
-            "update_status:running:reason_present=false".to_string(),
-            "record_outcome".to_string(),
-            "update_status:halted:reason_present=true".to_string(),
+            WriteEvent::StatusFlip {
+                to: RunStatus::Running
+            },
+            WriteEvent::Terminal {
+                to: RunStatus::Halted,
+                reason_present: true,
+                waypoint_present: true,
+            },
         ],
-        "the reason must be on the row before the status flips to halted"
+        "one terminal write carries the reason and the Waypoint with the halted status; no \
+         record_outcome and no bare terminal update_status"
     );
 
-    // Completed: today's order is unchanged.
+    // Completed: the same single write, without a reason.
     let repository = Arc::new(OrderRecordingRepository::new());
     let repo_port: Arc<dyn RunRepositoryPort> = repository.clone();
     let queue: Arc<dyn RunQueuePort> = Arc::new(InMemoryRunQueue::new());
@@ -581,11 +599,16 @@ async fn halting_transition_records_the_outcome_before_the_status_flip() {
     assert_eq!(
         log,
         vec![
-            "update_status:running:reason_present=false".to_string(),
-            "update_status:completed:reason_present=false".to_string(),
-            "record_outcome".to_string(),
+            WriteEvent::StatusFlip {
+                to: RunStatus::Running
+            },
+            WriteEvent::Terminal {
+                to: RunStatus::Completed,
+                reason_present: false,
+                waypoint_present: run.final_waypoint_id.is_some(),
+            },
         ],
-        "completed keeps status-then-outcome order"
+        "completed is one atomic terminal write too"
     );
 }
 
@@ -1419,11 +1442,6 @@ fn agent_pool_over(
 
 /// The one repository write a [`FailingWriteRepository`] refuses.
 enum FailAt {
-    /// `update_status` whose target status is this one; every other transition (the dispatch-time
-    /// `Queued -> Running` flip included) is delegated.
-    StatusTo(RunStatus),
-    /// Every `record_outcome` call.
-    Outcome,
     /// `transition_with_outcome` whose target status is this one (the atomic terminal write,
     /// FIXES-07, D-02); the dispatch-time claim flip is a plain `update_status` and is delegated.
     Terminal(RunStatus),
@@ -1469,9 +1487,6 @@ impl RunRepositoryPort for FailingWriteRepository {
         to: RunStatus,
         at: chrono::DateTime<chrono::Utc>,
     ) -> Result<(), RunRepositoryError> {
-        if matches!(&self.fail_at, FailAt::StatusTo(target) if *target == to) {
-            return Err(Self::injected());
-        }
         self.inner.update_status(run_id, from, to, at).await
     }
 
@@ -1480,9 +1495,6 @@ impl RunRepositoryPort for FailingWriteRepository {
         run_id: &RunId,
         outcome: RunOutcomeRecord,
     ) -> Result<(), RunRepositoryError> {
-        if matches!(self.fail_at, FailAt::Outcome) {
-            return Err(Self::injected());
-        }
         self.inner.record_outcome(run_id, outcome).await
     }
 
@@ -1494,7 +1506,8 @@ impl RunRepositoryPort for FailingWriteRepository {
         at: chrono::DateTime<chrono::Utc>,
         outcome: RunOutcomeRecord,
     ) -> Result<(), RunRepositoryError> {
-        if matches!(&self.fail_at, FailAt::Terminal(target) if *target == to) {
+        let FailAt::Terminal(target) = &self.fail_at;
+        if *target == to {
             return Err(Self::injected());
         }
         self.inner
@@ -1701,7 +1714,7 @@ async fn agent_completion_whose_ack_fails_emits_no_terminal_event() {
 /// publishes no `Failed` terminal event (no `error`), and the message is nacked.
 #[tokio::test]
 async fn agent_failure_whose_persist_fails_emits_no_terminal_event_and_nacks() {
-    let repository = Arc::new(FailingWriteRepository::new(FailAt::StatusTo(
+    let repository = Arc::new(FailingWriteRepository::new(FailAt::Terminal(
         RunStatus::Failed,
     )));
     let repo_port: Arc<dyn RunRepositoryPort> = repository.clone();
@@ -3483,13 +3496,14 @@ pub(super) mod agent_budget {
         ));
     }
 
-    /// 45-REVIEW WR-04 (D-14, PD-13-2): a dispatch-time halt whose outcome write fails publishes
+    /// 45-REVIEW WR-04 (D-14, PD-13-2): a dispatch-time halt whose terminal write fails publishes
     /// NO terminal event (the row never reached `halted`), makes no LLM call, and surfaces the
     /// repository error exactly as before.
     #[tokio::test]
-    async fn agent_kind_halt_whose_outcome_write_fails_emits_no_terminal_event() {
-        let repository: Arc<dyn RunRepositoryPort> =
-            Arc::new(FailingWriteRepository::new(FailAt::Outcome));
+    async fn agent_kind_halt_whose_terminal_write_fails_emits_no_terminal_event() {
+        let repository: Arc<dyn RunRepositoryPort> = Arc::new(FailingWriteRepository::new(
+            FailAt::Terminal(RunStatus::Halted),
+        ));
         let h = harness_over("gpt-4", "gpt-4", Some(CEILING_NANOS), repository);
         let (_run_id, mut rx) = submit_agent_run(&h, true).await;
         spend(&h, CEILING_NANOS).await;

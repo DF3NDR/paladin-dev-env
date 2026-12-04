@@ -1495,7 +1495,7 @@ impl<W: WaypointPort + 'static> RunWorkerPool<W> {
         // `map_trace_event`, inside the `with_run_trace_scope` call this dispatch just returned
         // from. Which status string the SSE `done` carries is owned by 42-05 (the halt reason)
         // and 42-06 (`cancelled`); this worker only guarantees below that a halting run's reason
-        // is on the row BEFORE its status flips. `unbind` itself is deferred past the
+        // and its status land together, in one write. `unbind` itself is deferred past the
         // repository/queue write below -- see the comment there for why.
 
         match map_outcome(&outcome, cancel_requested, shutting_down) {
@@ -1503,29 +1503,24 @@ impl<W: WaypointPort + 'static> RunWorkerPool<W> {
                 to,
                 outcome: record,
             } => {
-                // G14 / PLAT-09: for a halting transition the outcome (carrying the typed
-                // reason and the fork-point Waypoint id) is written BEFORE the status flips, so
-                // no reader -- the degraded SSE poller included -- can observe `halted` or
-                // `cancelled` without them. `record_outcome` has no status guard on any adapter
-                // (the contract clause `record_outcome_before_status_flip_is_accepted`), so the
-                // reversed order is legal. Every other transition keeps its original order.
-                // Accepted window (Phase 42 review IN-8): if `update_status` then fails, the
-                // message is redelivered, but until the next attempt rewrites the outcome a
-                // still-`Running` row reports its `halt_reason` and `final_waypoint_id`. The
-                // window is narrow and self-healing, and the alternative order would let a
-                // reader see `halted` or `cancelled` without them, which is the worse outcome.
+                // G14 / PLAT-09, FIXES-07, D-02: the status and the outcome (a halt's typed
+                // reason and fork-point Waypoint id included) are written by ONE atomic
+                // `transition_with_outcome`, so no reader -- the degraded SSE poller included --
+                // can observe `halted` or `cancelled` without them, and no still-`Running` row
+                // can report a reason. This closes the window the Phase 42 review recorded as
+                // IN-8, which the former outcome-then-status order left open when the status
+                // write failed. A failure that changed nothing leaves the row `Running` and the
+                // message is redelivered; there is no in-place retry (D-18).
                 let halt_reason = record.halt_reason.clone();
-                if matches!(to, RunStatus::Halted | RunStatus::Cancelled) {
-                    self.repository.record_outcome(&run.run_id, record).await?;
-                    self.repository
-                        .update_status(&run.run_id, RunStatus::Running, to, chrono::Utc::now())
-                        .await?;
-                } else {
-                    self.repository
-                        .update_status(&run.run_id, RunStatus::Running, to, chrono::Utc::now())
-                        .await?;
-                    self.repository.record_outcome(&run.run_id, record).await?;
-                }
+                self.repository
+                    .transition_with_outcome(
+                        &run.run_id,
+                        RunStatus::Running,
+                        to,
+                        chrono::Utc::now(),
+                        record,
+                    )
+                    .await?;
                 self.queue.ack(&leased.token).await?;
 
                 // D-40, PLAT-FR-14: enqueue a webhook delivery for this
@@ -1971,14 +1966,15 @@ impl<W: WaypointPort + 'static> RunWorkerPool<W> {
 
     /// Record an agent-kind run's halt: the outcome (the typed `reason`, the kept partial
     /// `output` or `None` for a halt before any call, `error: null`, no Waypoint) is written
-    /// BEFORE the status flips `Running -> Halted`, so no reader -- the degraded SSE poller
-    /// included -- can observe `halted` without the reason (G14, the same order
-    /// `run_once`'s halting transition uses). Then ack, and strictly after both, the subscribed
+    /// together with the status flip `Running -> Halted` by one atomic
+    /// `transition_with_outcome`, so no reader -- the degraded SSE poller included -- can
+    /// observe `halted` without the reason (G14, the same write `run_once`'s halting transition
+    /// uses; FIXES-07, D-02). Then ack, and strictly after the write, the subscribed
     /// `halted` webhook delivery carrying the reason (D-19; an enqueue error is logged and never
     /// changes the run's status, P2). An agent-kind run writes no Waypoint (D-08), so there is
     /// no `final_waypoint_id`; it is resumed by resubmission.
     ///
-    /// `on_committed` publishes the run's one terminal event; it runs only after both writes and
+    /// `on_committed` publishes the run's one terminal event; it runs only after the write and
     /// the `ack` succeeded, before the webhook enqueue (45-REVIEW WR-04). A failed write or ack
     /// returns the error without calling it.
     async fn persist_agent_halt(
@@ -1990,22 +1986,17 @@ impl<W: WaypointPort + 'static> RunWorkerPool<W> {
         on_committed: impl FnOnce() + Send,
     ) -> Result<bool, WorkerError> {
         self.repository
-            .record_outcome(
+            .transition_with_outcome(
                 &run.run_id,
+                RunStatus::Running,
+                RunStatus::Halted,
+                chrono::Utc::now(),
                 RunOutcomeRecord {
                     error: None,
                     output: output.map(serde_json::Value::String),
                     final_waypoint_id: None,
                     halt_reason: Some(reason.clone()),
                 },
-            )
-            .await?;
-        self.repository
-            .update_status(
-                &run.run_id,
-                RunStatus::Running,
-                RunStatus::Halted,
-                chrono::Utc::now(),
             )
             .await?;
         self.queue.ack(&leased.token).await?;
@@ -2080,9 +2071,9 @@ impl<W: WaypointPort + 'static> RunWorkerPool<W> {
     /// wire event.
     ///
     /// `on_committed` is the caller's terminal-event hook (45-REVIEW WR-04): it runs after the
-    /// status and outcome writes and the `ack` succeeded, before the webhook enqueue, and never
-    /// on the repository-error nack branch, so no terminal event describes a run whose row stays
-    /// `running` and is redelivered.
+    /// atomic status-and-outcome write and the `ack` succeeded, before the webhook enqueue, and
+    /// never on the repository-error nack branch, so no terminal event describes a run whose row
+    /// stays `running` and is redelivered.
     async fn persist_failure(
         &self,
         leased: &LeasedRun,
@@ -2094,24 +2085,22 @@ impl<W: WaypointPort + 'static> RunWorkerPool<W> {
         // below both carry only the redacted, bounded text.
         let error_text = bounded_run_error(&error_text);
         let now = chrono::Utc::now();
-        let record_result: Result<(), RunRepositoryError> = async {
-            self.repository
-                .update_status(&run.run_id, RunStatus::Running, RunStatus::Failed, now)
-                .await?;
-            self.repository
-                .record_outcome(
-                    &run.run_id,
-                    RunOutcomeRecord {
-                        error: Some(error_text.clone()),
-                        output: None,
-                        final_waypoint_id: None,
-                        halt_reason: None,
-                    },
-                )
-                .await?;
-            Ok(())
-        }
-        .await;
+        // FIXES-07, D-02: status and error land in one atomic write; no in-place retry (D-18).
+        let record_result: Result<(), RunRepositoryError> = self
+            .repository
+            .transition_with_outcome(
+                &run.run_id,
+                RunStatus::Running,
+                RunStatus::Failed,
+                now,
+                RunOutcomeRecord {
+                    error: Some(error_text.clone()),
+                    output: None,
+                    final_waypoint_id: None,
+                    halt_reason: None,
+                },
+            )
+            .await;
 
         match record_result {
             Ok(()) => {

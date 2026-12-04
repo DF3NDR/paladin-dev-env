@@ -2,13 +2,13 @@
 gsd_state_version: 1.0
 milestone: v0.12.0
 milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-71) — in progress
-current_phase: 60
-current_phase_name: rmcp 3 Migration
-status: verifying
-stopped_at: Completed 60-04-PLAN.md
-last_updated: "2026-12-04T02:26:09.437Z"
-last_activity: 2026-12-03
-last_activity_desc: Phase 60 execution started
+current_phase: 61
+current_phase_name: Durable-Runtime Correctness
+status: planning
+stopped_at: Phase 60 complete, ready to plan Phase 61
+last_updated: "2026-12-04T02:48:07.444Z"
+last_activity: 2026-12-04
+last_activity_desc: Phase 60 complete, transitioned to Phase 61
 progress:
   total_phases: 2
   completed_phases: 2
@@ -20,12 +20,12 @@ progress:
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-11-07 after the v0.11.1 milestone close)
+See: .planning/PROJECT.md (updated 2026-12-04 after Phase 60)
 
 **Core value:** A Rust developer can compose and run multi-agent workflows against any supported
 LLM provider through stable port abstractions — without their own domain code depending on a
 provider, transport, or storage implementation.
-**Current focus:** Phase 60 — rmcp 3 Migration
+**Current focus:** Phase 61 — Durable-Runtime Correctness
 created from the 47 pending todos, PR #68 and `.planning/research/SUMMARY.md`: 13 phases (59-71),
 92/92 requirements mapped. Next: Phase 59 (Owner Decisions & Gate Repair). Owner decisions at
 scoping: MSRV 1.94, base-layer Option C, PR #68 Linux-only with the researched gaps closed.
@@ -53,18 +53,18 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 ## Current Position
 
-Phase: 60 (rmcp 3 Migration) — EXECUTING
-Plan: 4 of 4
-Status: Phase complete — ready for verification
-Last activity: 2026-12-03 — Phase 60 execution started
+Phase: 61 — Durable-Runtime Correctness
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-12-04 — Phase 60 complete, transitioned to Phase 61
 
-Progress: [██████████] 100% (0 of 13 phases)
+Progress: [████████████████████] 16/16 plans (100%) — v0.12.0: Phases 59-60 of 13 complete
 
 ## Performance Metrics
 
 **Velocity:**
 
-- Total plans completed: 685
+- Total plans completed: 689
 - Average duration: —
 - Total execution time: —
 
@@ -133,6 +133,7 @@ Progress: [██████████] 100% (0 of 13 phases)
 | 57 | 16 | - | - |
 | 58 | 16 | - | - |
 | 59 | 12 | - | - |
+| 60 | 4 | - | - |
 
 *Updated after each plan completion*
 
@@ -567,6 +568,12 @@ Treasurer price losing digits, the DeepSeek reasoning-budget hint). By owner: 33
 `todos/completed/`.
 
 ### Blockers/Concerns
+
+- ⚠️ [Phase 60] `MCPStreamableHttpAdapter` derives `Debug` over `custom_headers`, so `{:?}` would
+  print header values (T-60-13, transferred; no current call site). Follow-up: a redacting `Debug`
+  as `BearerToken` has.
+- ⚠️ [Phase 60] COVERAGE.md declares no external API integration while the api-coverage gate
+  detected 3 MCP/API signals (advisory, non-blocking) — confirm the declaration.
 
 **v0.11.1 close (2026-11-07):** nothing blocks the next milestone. What still stands, all owned:
 
@@ -1062,8 +1069,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-04T02:26:09.412Z
-Stopped at: Completed 60-04-PLAN.md
+Last session: 2026-12-04T02:50:00Z
+Stopped at: Phase 60 complete, ready to plan Phase 61
 Resume file: None
 
 ## Operator Next Steps

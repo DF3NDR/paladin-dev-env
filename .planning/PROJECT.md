@@ -1551,14 +1551,19 @@ while the code ships):
   a runnable `examples/http_service_host.rs`, and the deployment-topology docs updated to the
   shipped API — every pre-M12 disclaimer ("ships no agent-execution", "yours to compose") returns
   zero grep matches (Epic 7)
+- ✓ `rmcp` 3 migration — the Arsenal MCP client resolves `rmcp` 3.12.1 on caret `"3.12"` with OAuth
+  (`auth`) off, RUSTSEC-2026-0457 and -0462 exception rows deleted (SEC-07); Streamable HTTP
+  responses bounded by pinned 16 MiB JSON / 64 KiB error / 16 MiB SSE-event constants (SEC-08);
+  redirects never followed and remote error text redacted-then-bounded to 512 characters with
+  credentials held in zeroized `RemoteSecrets` (SEC-09) — Phase 60
 
 ### Active
 
 **Milestone v0.12.0 "Hardening, Provider Completion and Local Embeddings" (started 2026-12-02).**
 Requirement IDs are minted in `.planning/REQUIREMENTS.md`; the scope is *Current Milestone* above.
 
-- [ ] Security upgrade: `rmcp`, `sqlx`, `utoipa` / `utoipa-swagger-ui`, the `chrono` disposition,
-      OSV alerts 23-25; interim exceptions removed.
+- [ ] Security upgrade: ~~`rmcp`~~ (done, Phase 60), `sqlx`, `utoipa` / `utoipa-swagger-ui`, the
+      `chrono` disposition, OSV alerts 23-25; interim exceptions removed.
 - [ ] Correctness defects from the Phase 57 review and the test races (CR-01, IN-03, IN-05,
       `cancel_tests`, F-58-03, FIXES-04).
 - [ ] The remaining Phase 58 re-home register items (hygiene, gate scripts, semver re-pin,
@@ -1833,7 +1838,7 @@ measurement establishing it, not restated here.)
 2026-07-30) plus `.planning/intel/code-verification.md` are authoritative on current state, and
 both are *ahead of* the ingested documents in several places:
 
-- MCP is implemented on the official `rmcp` 2.1.0 SDK with STDIO and **Streamable-HTTP**
+- MCP is implemented on the official `rmcp` SDK (2.1.0 until Phase 60, 3.12.x since) with STDIO and **Streamable-HTTP**
   transports — the Milestone-1 PRD specified a hand-rolled client with an **SSE** transport.
 - Herald is already wired into `PaladinExecutionService` (`with_herald`, used in the execution
   path) and `chain_of_command_service.rs` exists — both were listed as incomplete in the
@@ -2615,6 +2620,11 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
+*Last updated: 2026-12-04 after **Phase 60: rmcp 3 Migration** completed and verified — 4 plans;
+SEC-07, SEC-08, SEC-09 validated; UAT 1/1 (CI MSRV 1.88 job green), SECURITY.md 17/17 threats
+closed (3 accepted, 1 transferred: `MCPStreamableHttpAdapter` derived `Debug` follow-up). Next:
+Phase 61 Durable-Runtime Correctness.*
+
 *Last updated: 2026-11-07 after the **v0.11.1 "Dogfood Cleanup" milestone close** (Phases 52-58,
 84 plans, 172 tasks, 52/53 requirements — FIXES-04 re-homed to the next minor; audit **`passed`**,
 0 gaps, `tech_debt: []`; one tag `v0.11.1` on `251303bcd`, 12/12 crates at `0.11.1`, coverage

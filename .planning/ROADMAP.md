@@ -280,7 +280,7 @@ Phase artifacts: `milestones/v0.11.0-phases/`
 *Goal: clear everything v0.11.1 deferred and ship `v0.12.0`. Close the RustSec register through three dependency majors (`rmcp`, `sqlx` with an MSRV raise to 1.94, `utoipa`) behind gates that can finally fail, fix the durable-runtime outcome-loss and refund defects, retire the unfinished base layer, finish z.ai as a full provider and add the OpenAI Responses wire for the pro tier, land the offline local embedder from PR #68 on the settled lockfile, and publish all twelve crates after an rc rehearsal. No new crates and no provider SDKs. The deliberate semver breaks are `LlmConfig.zai`, `RunStatusValue::Cancelled` and the base-layer removals; each is registered in `MIGRATION.md` §12.2 and the mirrored allowlist before it lands.*
 
 - [x] **Phase 59: Owner Decisions & Gate Repair** - Record the MSRV, `chrono` / `chrono-tz` and `rmcp` pin decisions as ADRs, stand up `MIGRATION.md` §12.2, repair every gate script that passes silently (migration allowlist, findings log, crate-wide-allow mirror, release-body writes, advisory register, MSRV literal, semver baseline re-pin, key-shape and credential probes), and re-date or retire the twelve exception rows that lapse on 2026-12-31 (completed 2026-12-03)
-- [ ] **Phase 60: rmcp 3 Migration** - Move the Arsenal MCP client to `rmcp` 3.12.x, cut off an endless response body, stop a credential header following a redirect, and delete the two `rmcp` exception rows (the one live advisory exposure)
+- [x] **Phase 60: rmcp 3 Migration** - Move the Arsenal MCP client to `rmcp` 3.12.x, cut off an endless response body, stop a credential header following a redirect, and delete the two `rmcp` exception rows (the one live advisory exposure) (completed 2026-12-04)
 - [ ] **Phase 61: Durable-Runtime Correctness** - Keep a run's outcome across a redelivery with at most one execution and one settlement, stop a dropped admission refunding a run that commits, settle the fence-marker TTL cap, de-flake the cancel and treasury tests, and add `RunStatusValue::Cancelled`
 - [ ] **Phase 62: Base-Layer Retirement** - Retire `Field` and `element` and the fenced content repositories (Option C), keep `CollectionType` / `Item` and the two versioning services, rename the entity-sense identifiers, and guard the retired names against return
 - [ ] **Phase 63: sqlx 0.9 & MSRV 1.94** - Raise the MSRV to 1.94 everywhere it is written and move `sqlx` to 0.9 with `libsqlite3-sys` floored, proving a SQLite database created on 0.8.6 still opens and migrates
@@ -655,7 +655,7 @@ Plans:
 | 38-51 | v0.11.0 | 174/174 | ✅ Shipped | 2026-10-27 |
 | 52-58 | v0.11.1 | 84/84 | ✅ Shipped | 2026-11-06 |
 | 59. Owner Decisions & Gate Repair | v0.12.0 | 12/12 | Complete    | 2026-12-03 |
-| 60. rmcp 3 Migration | v0.12.0 | 0/4 | Planned | - |
+| 60. rmcp 3 Migration | v0.12.0 | 4/4 | Complete    | 2026-12-04 |
 | 61. Durable-Runtime Correctness | v0.12.0 | 0/TBD | Not started | - |
 | 62. Base-Layer Retirement | v0.12.0 | 0/TBD | Not started | - |
 | 63. sqlx 0.9 & MSRV 1.94 | v0.12.0 | 0/TBD | Not started | - |

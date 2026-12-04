@@ -2452,6 +2452,22 @@ mod tests {
             .await
         }
 
+        /// A rig over the stores, waypoints and resolver of a [`ForkFixture`] (a thread with one
+        /// completed, unattributed run and a saved Waypoint).
+        async fn for_fork(
+            fixture: ForkFixture,
+            treasurer: Option<Arc<RecordingTreasurer>>,
+        ) -> Self {
+            Self::new(
+                fixture.repository,
+                fixture.queue,
+                fixture.resolver,
+                Some(fixture.waypoints),
+                treasurer,
+            )
+            .await
+        }
+
         /// Whether the detached persistence task exists: there is no await between the point
         /// that decides it and the spawn, so a counter read from the dropped future's doubles
         /// says so exactly (the Treasurer's completed `admit`, else the completed owner read).
@@ -2581,6 +2597,30 @@ mod tests {
         assert!(
             with_task >= 1,
             "the loop must drop at least once after admission (not vacuous): {points} points"
+        );
+    }
+
+    #[tokio::test]
+    async fn dropping_a_submit_without_a_treasurer_never_strands_a_queued_row() {
+        // No Treasurer: the persistence task exists exactly when the thread-visibility read
+        // (the last await before the spawn) completed. Whenever it exists the row must reach
+        // the queue; whenever it does not, nothing was written.
+        let (points, with_task) = drop_at_every_poll(
+            || DropRig::for_submit(None),
+            |rig| {
+                Box::pin(async move {
+                    let request = submit_as(
+                        Some("drop-thread"),
+                        Some(principal_ref("acme", "svc-a", UserRole::User)),
+                    );
+                    let _ = rig.service.submit(request).await;
+                })
+            },
+        )
+        .await;
+        assert!(
+            with_task >= 1,
+            "the loop must drop at least once after the spawn (not vacuous): {points} points"
         );
     }
 
@@ -2817,6 +2857,47 @@ mod tests {
     /// (`RunReadScope::All`) may fork it (the Phase 40 tenant guard).
     fn acme_admin() -> PrincipalRef {
         principal_ref("acme", "ops", UserRole::Admin)
+    }
+
+    #[tokio::test]
+    async fn dropping_a_fork_at_every_poll_never_gives_back_a_committed_runs_admission() {
+        // `build` records the fixture's fork point so the attempt can address it.
+        let fork_point = Arc::new(Mutex::new(None::<(ThreadId, WaypointId)>));
+        let (points, with_task) = drop_at_every_poll(
+            || {
+                let fork_point = fork_point.clone();
+                async move {
+                    let fixture = ForkFixture::new().await;
+                    *fork_point.lock().unwrap() =
+                        Some((fixture.thread.clone(), fixture.from_waypoint));
+                    DropRig::for_fork(fixture, Some(RecordingTreasurer::yielding(Script::Admit)))
+                        .await
+                }
+            },
+            |rig| {
+                let fork_point = fork_point.clone();
+                Box::pin(async move {
+                    let (thread_id, from_waypoint_id) = fork_point
+                        .lock()
+                        .unwrap()
+                        .clone()
+                        .expect("build records the fork point before the attempt runs");
+                    let request = ForkRun {
+                        thread_id,
+                        from_waypoint_id,
+                        edit: None,
+                        webhook: None,
+                        requested_by: Some(acme_admin()),
+                    };
+                    let _ = rig.service.fork(request).await;
+                })
+            },
+        )
+        .await;
+        assert!(
+            with_task >= 1,
+            "the loop must drop at least once after admission (not vacuous): {points} points"
+        );
     }
 
     #[tokio::test]

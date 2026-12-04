@@ -3866,6 +3866,14 @@ mod fault_matrix {
             self.nacks.load(Ordering::SeqCst)
         }
 
+        /// Zero the ack and nack counters and forget the last lease: a cell's setup dispatches
+        /// are not part of the measured route.
+        fn reset_counters(&self) {
+            self.acks.store(0, Ordering::SeqCst);
+            self.nacks.store(0, Ordering::SeqCst);
+            *self.last_lease.lock().expect("mutex poisoned") = None;
+        }
+
         /// Nack the most recently leased message (the graph path and a failed claim write return
         /// `Err` from `run_once` without acking or nacking their lease).
         async fn nack_last_lease(&self) {
@@ -4166,6 +4174,21 @@ mod fault_matrix {
         attempts: Vec<u32>,
         /// The run row's attempt counter after the dry run.
         attempt: u32,
+        /// The name of every counted write of the dry run, in order.
+        write_log: Vec<&'static str>,
+    }
+
+    /// A cell whose observed shape is a PRODUCTION DEFECT, not a D-18 invariant: the matrix
+    /// asserts the shape it measured (so the cell is neither skipped nor loosened) and the
+    /// day the defect is fixed this assertion fails, which is the cue to delete the entry and
+    /// let the cell fall under `assert_route_invariants`.
+    #[derive(Clone, Copy)]
+    struct KnownDefect {
+        /// The counted write the fault lands on, as `write_log` names it.
+        write: &'static str,
+        mode: FaultMode,
+        /// What the wrongly recorded `Failed` row's error text contains.
+        error_contains: &'static str,
     }
 
     /// Everything one drive to quiescence observed.
@@ -4199,6 +4222,8 @@ mod fault_matrix {
         queue: Arc<ZeroDelayRequeueQueue>,
         executions: ExecLog,
         ledger: Option<Arc<RecordingTreasuryLedger>>,
+        /// The graph routes' Waypoint store, for evidence about the durable thread state.
+        waypoints: Option<Arc<InMemoryWaypointStore>>,
         route: Route,
         run_id: RunId,
         events: Option<
@@ -4231,6 +4256,7 @@ mod fault_matrix {
             queue,
             executions,
             ledger: None,
+            waypoints: None,
             route: AGENT_COMPLETION,
             run_id,
             events: Some(events),
@@ -4289,11 +4315,407 @@ mod fault_matrix {
             queue,
             executions,
             ledger: Some(ledger),
+            waypoints: None,
             route: GRAPH_COMPLETION,
             run_id,
             events: None,
         }
     }
+
+    // --- the other graph routes (plan 61-07 Task 2) ------------------------------------------
+
+    /// What a graph builder needs once the run exists: the repository to read the persisted
+    /// attempt from, the run's id, and the shared execution log.
+    struct NodeEnv {
+        repository: Arc<InMemoryRunRepository>,
+        run_id: RunId,
+        executions: ExecLog,
+    }
+
+    /// A [`StateNode`] that records `(run_id, persisted attempt)` for each execution and writes
+    /// nothing to the Battlefield: the execution instrument of every graph route that has no
+    /// priced Paladin node.
+    struct RecordingNode {
+        env_repository: Arc<InMemoryRunRepository>,
+        run_id: RunId,
+        executions: ExecLog,
+    }
+
+    impl RecordingNode {
+        fn new(env: &NodeEnv) -> Arc<Self> {
+            Arc::new(Self {
+                env_repository: env.repository.clone(),
+                run_id: env.run_id.clone(),
+                executions: env.executions.clone(),
+            })
+        }
+    }
+
+    #[async_trait]
+    impl StateNode for RecordingNode {
+        async fn run(
+            &self,
+            _state: &Battlefield,
+            _ctx: &NodeContext,
+        ) -> Result<Directive, StateNodeError> {
+            let attempt = persisted_attempt(&self.env_repository, &self.run_id).await;
+            self.executions
+                .lock()
+                .expect("mutex poisoned")
+                .push((self.run_id.clone(), attempt));
+            Ok(StateDelta::new().into())
+        }
+    }
+
+    /// `n0 -> n1`, both recording: the graph under the cancel and spend-halt routes.
+    fn two_node_chain(env: &NodeEnv) -> Arc<WarGraph> {
+        let mut graph = WarGraph::new(BattlefieldSchema::new(vec![]), EngineLimits::default());
+        let (first, second) = (NodeId::new("n0"), NodeId::new("n1"));
+        graph.add_node(first.clone(), NodeSpec::Function(RecordingNode::new(env)));
+        graph.add_node(second.clone(), NodeSpec::Function(RecordingNode::new(env)));
+        graph.add_edge(EdgeSpec {
+            from: first.clone(),
+            to: second,
+            condition: None,
+        });
+        graph.add_entry(first);
+        Arc::new(graph)
+    }
+
+    /// `n0 -> gate`: the run executes `n0` once, then parks on an approval Parley.
+    fn parking_graph(env: &NodeEnv) -> Arc<WarGraph> {
+        gate_chain(env, false)
+    }
+
+    /// `n0 -> gate -> n1`: parks on the gate; once answered, `n1` runs and the run completes.
+    fn parking_then_completing_graph(env: &NodeEnv) -> Arc<WarGraph> {
+        gate_chain(env, true)
+    }
+
+    fn gate_chain(env: &NodeEnv, with_tail: bool) -> Arc<WarGraph> {
+        use paladin_battalion::engine::InputMapping;
+        use paladin_battalion::engine::graph::GateRequestTemplate;
+        use paladin_core::platform::container::battlefield::{DispatchRule, FieldName, FieldSpec};
+        use paladin_core::platform::container::parley::ParleyKind;
+
+        let field = FieldName::new("approved").unwrap();
+        let schema = BattlefieldSchema::new(vec![FieldSpec::new(
+            field.clone(),
+            DispatchRule::LastWrite,
+            Some(serde_json::json!(false)),
+            false,
+        )]);
+        let mut graph = WarGraph::new(schema, EngineLimits::default());
+        let (head, gate) = (NodeId::new("n0"), NodeId::new("gate"));
+        graph.add_node(head.clone(), NodeSpec::Function(RecordingNode::new(env)));
+        graph.add_node(
+            gate.clone(),
+            NodeSpec::gate(
+                GateRequestTemplate::new(ParleyKind::Approval, InputMapping::new("Proceed?")),
+                Some(field),
+            ),
+        );
+        graph.add_edge(EdgeSpec {
+            from: head.clone(),
+            to: gate.clone(),
+            condition: None,
+        });
+        if with_tail {
+            let tail = NodeId::new("n1");
+            graph.add_node(tail.clone(), NodeSpec::Function(RecordingNode::new(env)));
+            graph.add_edge(EdgeSpec {
+                from: gate,
+                to: tail,
+                condition: None,
+            });
+        }
+        graph.add_entry(head);
+        Arc::new(graph)
+    }
+
+    /// A graph with a node no edge or entry reaches: `WarEngine::start` rejects it
+    /// (`UnreachableNode`) before any Waypoint is written, so the run fails through
+    /// `record_engine_failure` and no node ever executes.
+    fn graph_the_engine_rejects(env: &NodeEnv) -> Arc<WarGraph> {
+        let mut graph = WarGraph::new(BattlefieldSchema::new(vec![]), EngineLimits::default());
+        let (entry, orphan) = (NodeId::new("n0"), NodeId::new("orphan"));
+        graph.add_node(entry.clone(), NodeSpec::Function(RecordingNode::new(env)));
+        graph.add_node(orphan, NodeSpec::Function(RecordingNode::new(env)));
+        graph.add_entry(entry);
+        Arc::new(graph)
+    }
+
+    /// How a graph cell prepares the run before the fault is armed.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Setup {
+        /// Nothing: the run is submitted `Queued`.
+        Plain,
+        /// Every factory-built engine carries a spend guard that halts at its first check.
+        SpendHalt,
+        /// The caller's durable cancel flag is set before dispatch, and the pool probes it.
+        CancelBeforeDispatch,
+        /// The run's stored `fork_from` waypoint id does not parse.
+        CorruptFork,
+        /// The run is dispatched once fault-free to park on the gate; answers are then recorded
+        /// and the run re-enqueued, and only then is the fault armed.
+        ParkThenAnswer,
+    }
+
+    /// One graph route: its [`Route`], the assistant id, the graph builder and the [`Setup`].
+    #[derive(Clone, Copy)]
+    struct GraphSpec {
+        route: Route,
+        graph: fn(&NodeEnv) -> Arc<WarGraph>,
+        setup: Setup,
+    }
+
+    /// Insert a `Queued` run whose stored fork point is not a parseable waypoint id, and enqueue
+    /// it.
+    async fn submit_corrupt_fork(
+        repository: &Arc<dyn RunRepositoryPort>,
+        queue: &Arc<dyn RunQueuePort>,
+        assistant_id: &str,
+    ) -> (RunId, ThreadId) {
+        use paladin_core::platform::container::run::ForkSpec;
+
+        let run_id = RunId::new_v7();
+        let thread_id = ThreadId::new(format!("thread-{run_id}")).unwrap();
+        let run = Run::new(
+            run_id.clone(),
+            thread_id.clone(),
+            AssistantRef {
+                assistant_id: assistant_id.to_string(),
+                version: 1,
+            },
+            serde_json::json!({}),
+        )
+        .with_fork_from(ForkSpec {
+            from_waypoint_id: "not-a-waypoint-id".to_string(),
+            edit: None,
+        });
+        repository.insert(&run).await.unwrap();
+        queue
+            .enqueue(QueuedRun {
+                run_id: run_id.clone(),
+                thread_id: thread_id.clone(),
+                attempt: 1,
+                enqueued_at: chrono::Utc::now(),
+            })
+            .await
+            .unwrap();
+        (run_id, thread_id)
+    }
+
+    /// Build a fresh graph-route pool for `spec` over a per-run engine factory, run its setup
+    /// fault-free, then arm the fault. Setup never counts: the repository is armed last, and
+    /// the execution log and queue counters are cleared first.
+    async fn graph_cell(spec: GraphSpec, fail_nth: Option<usize>, mode: FaultMode) -> Cell {
+        use tokio_util::sync::CancellationToken;
+
+        const ASSISTANT: &str = "matrix-graph";
+        let repository = Arc::new(FaultInjectingRepository::new(fail_nth, mode));
+        let queue = Arc::new(ZeroDelayRequeueQueue::new());
+        let repo_port: Arc<dyn RunRepositoryPort> = repository.clone();
+        let queue_port: Arc<dyn RunQueuePort> = queue.clone();
+        let (run_id, thread_id) = if spec.setup == Setup::CorruptFork {
+            submit_corrupt_fork(&repo_port, &queue_port, ASSISTANT).await
+        } else {
+            submit(&repo_port, &queue_port, ASSISTANT).await
+        };
+
+        let executions: ExecLog = Arc::default();
+        let env = NodeEnv {
+            repository: repository.inner(),
+            run_id: run_id.clone(),
+            executions: executions.clone(),
+        };
+        let store = Arc::new(InMemoryWaypointStore::new());
+        let resolver: Arc<dyn AssistantResolver> =
+            Arc::new(CodeWorkflowResolver::new().register(ASSISTANT, (spec.graph)(&env)));
+        let base_engine = Arc::new(WarEngine::new(Arc::new(UnusedPaladinPort), store.clone()));
+        let factory_store = store.clone();
+        let spend_halt = spec.setup == Setup::SpendHalt;
+        let engine_factory: Arc<
+            dyn Fn(CancellationToken) -> WarEngine<InMemoryWaypointStore> + Send + Sync,
+        > = Arc::new(move |token| {
+            let engine = WarEngine::new(Arc::new(UnusedPaladinPort), factory_store.clone())
+                .with_cancellation_token(token);
+            if spend_halt {
+                engine.with_spend_guard(Arc::new(AlwaysHalts(HaltReason::LedgerUnavailable)))
+            } else {
+                engine
+            }
+        });
+        let mut pool = RunWorkerPool::new(
+            base_engine,
+            store.clone(),
+            repo_port.clone(),
+            queue_port.clone(),
+            resolver,
+            Duration::from_secs(30),
+        )
+        .with_engine_factory(engine_factory)
+        .with_trace_config(crate::config::trace::TraceConfig {
+            log_sink: false,
+            ..crate::config::trace::TraceConfig::default()
+        });
+
+        match spec.setup {
+            Setup::CancelBeforeDispatch => {
+                pool = pool.with_cancellation_probing(Duration::ZERO);
+                repository
+                    .inner()
+                    .request_cancel(&run_id)
+                    .await
+                    .expect("the queued run accepts a cancel request");
+            }
+            Setup::ParkThenAnswer => {
+                assert!(
+                    pool.run_once().await.expect("the fault-free park dispatch"),
+                    "the setup dispatch processed the run"
+                );
+                let parked = repository.inner().get(&run_id).await.unwrap().unwrap();
+                assert_eq!(
+                    parked.status,
+                    RunStatus::AwaitingInput,
+                    "setup parks the run"
+                );
+                let latest = store.latest(&thread_id).await.unwrap().unwrap();
+                let WaypointStatus::AwaitingInput { parleys, .. } = latest.status else {
+                    panic!("the parked thread's latest Waypoint awaits input");
+                };
+                let parley = parleys.first().expect("the gate raised one parley");
+                let response = ParleyResponse {
+                    parley_id: parley.parley_id,
+                    kind: parley.kind.clone(),
+                    prompt: parley.prompt.clone(),
+                    value: serde_json::json!(true),
+                    responded_by: Some("matrix".to_string()),
+                    responded_at: chrono::Utc::now(),
+                    defaulted: false,
+                };
+                let attempt = repository
+                    .inner()
+                    .record_resume(&run_id, vec![response])
+                    .await
+                    .unwrap();
+                queue
+                    .enqueue(QueuedRun {
+                        run_id: run_id.clone(),
+                        thread_id: thread_id.clone(),
+                        attempt,
+                        enqueued_at: chrono::Utc::now(),
+                    })
+                    .await
+                    .unwrap();
+                executions.lock().expect("mutex poisoned").clear();
+                queue.reset_counters();
+            }
+            Setup::Plain | Setup::SpendHalt | Setup::CorruptFork => {}
+        }
+
+        repository.arm();
+        Cell {
+            pool,
+            bus: None,
+            repository,
+            queue,
+            executions,
+            ledger: None,
+            waypoints: Some(store),
+            route: spec.route,
+            run_id,
+            events: None,
+        }
+    }
+
+    /// Graph AwaitingInput park: the run executes `n0`, then parks; the row carries the park
+    /// Waypoint id.
+    const GRAPH_AWAITING_INPUT: GraphSpec = GraphSpec {
+        route: Route {
+            name: "graph awaiting input",
+            expected_status: RunStatus::AwaitingInput,
+            outcome_present: |run| run.final_waypoint_id.is_some(),
+            executions_without_fault: 1,
+            before_apply_extra_executions: 0,
+        },
+        graph: parking_graph,
+        setup: Setup::Plain,
+    };
+
+    /// Graph resume-with-answers: a parked run with recorded answers resumes to completion; `n1`
+    /// runs once after the gate.
+    const GRAPH_RESUME_WITH_ANSWERS: GraphSpec = GraphSpec {
+        route: Route {
+            name: "graph resume with answers",
+            expected_status: RunStatus::Completed,
+            outcome_present: |run| run.final_waypoint_id.is_some(),
+            executions_without_fault: 1,
+            before_apply_extra_executions: 0,
+        },
+        graph: parking_then_completing_graph,
+        setup: Setup::ParkThenAnswer,
+    };
+
+    /// Graph cancelled: the durable cancel flag is set before dispatch, the engine halts at its
+    /// first boundary and the halting arm records `Cancelled` with the halt Waypoint.
+    const GRAPH_CANCELLED: GraphSpec = GraphSpec {
+        route: Route {
+            name: "graph cancelled",
+            expected_status: RunStatus::Cancelled,
+            outcome_present: |run| run.final_waypoint_id.is_some(),
+            executions_without_fault: 0,
+            before_apply_extra_executions: 0,
+        },
+        graph: two_node_chain,
+        setup: Setup::CancelBeforeDispatch,
+    };
+
+    /// Graph spend halt: the engine's spend guard halts at its first check; the halting arm
+    /// records `Halted` with the typed reason.
+    const GRAPH_SPEND_HALT: GraphSpec = GraphSpec {
+        route: Route {
+            name: "graph spend halt",
+            expected_status: RunStatus::Halted,
+            outcome_present: |run| run.halt_reason.is_some() && run.final_waypoint_id.is_some(),
+            executions_without_fault: 0,
+            before_apply_extra_executions: 0,
+        },
+        graph: two_node_chain,
+        setup: Setup::SpendHalt,
+    };
+
+    /// Graph engine failure: `start` returns an error before any Waypoint is written, so
+    /// `record_engine_failure` -> `persist_failure` records `Failed` with the error text.
+    const GRAPH_ENGINE_FAILURE: GraphSpec = GraphSpec {
+        route: Route {
+            name: "graph engine failure",
+            expected_status: RunStatus::Failed,
+            outcome_present: |run| run.error.is_some(),
+            executions_without_fault: 0,
+            before_apply_extra_executions: 0,
+        },
+        graph: graph_the_engine_rejects,
+        setup: Setup::Plain,
+    };
+
+    /// Corrupt fork: the stored fork point does not parse, so the engine never executes and
+    /// `record_engine_failure` records `Failed` with a "corrupt fork_from" error.
+    const CORRUPT_FORK: GraphSpec = GraphSpec {
+        route: Route {
+            name: "corrupt fork",
+            expected_status: RunStatus::Failed,
+            outcome_present: |run| {
+                run.error
+                    .as_deref()
+                    .is_some_and(|error| error.contains("corrupt fork_from"))
+            },
+            executions_without_fault: 0,
+            before_apply_extra_executions: 0,
+        },
+        graph: two_node_chain,
+        setup: Setup::CorruptFork,
+    };
 
     /// The D-18 (a) violation in `run`, if any: the row shows the route's terminal status
     /// without that status's outcome fields, or shows any other terminal status at all.
@@ -4402,6 +4824,14 @@ mod fault_matrix {
             );
         }
         let attempts: Vec<u32> = report.executions.iter().map(|(_, a)| *a).collect();
+        if route.executions_without_fault == 0 {
+            assert!(
+                report.executions.is_empty()
+                    && report.settlements.as_ref().is_none_or(Vec::is_empty),
+                "a route that never executes shows zero executions and zero settlements in \
+                 every row: {ctx}"
+            );
+        }
 
         if let Some(keys) = &report.settlements {
             let mut settled = std::collections::HashSet::new();
@@ -4476,9 +4906,9 @@ mod fault_matrix {
         }
     }
 
-    /// Sweep a fault over every counted write of a route, in both modes. K and the terminal
-    /// write's index are MEASURED by a fault-free dry run of the same scenario, never assumed.
-    async fn run_matrix<F, Fut>(route: Route, build: F) -> Measured
+    /// A fault-free dry run of the route: measures K, the terminal write's index and the
+    /// attempts the route executes under, and checks the baseline itself is clean.
+    async fn measure<F, Fut>(route: &Route, build: &F) -> Measured
     where
         F: Fn(Option<usize>, FaultMode) -> Fut,
         Fut: std::future::Future<Output = Cell>,
@@ -4510,17 +4940,123 @@ mod fault_matrix {
             terminal_index,
             attempts: baseline.executions.iter().map(|(_, a)| *a).collect(),
             attempt: baseline.run.attempt,
+            write_log: baseline.write_log.clone(),
         };
         assert!(measured.k >= measured.terminal_index, "{ctx}");
+        measured
+    }
 
+    /// Sweep a fault over every counted write of a route, in both modes. K and the terminal
+    /// write's index are MEASURED by a fault-free dry run of the same scenario, never assumed.
+    async fn run_matrix<F, Fut>(route: Route, build: F) -> Measured
+    where
+        F: Fn(Option<usize>, FaultMode) -> Fut,
+        Fut: std::future::Future<Output = Cell>,
+    {
+        run_matrix_with_defects(route, &[], build).await
+    }
+
+    /// [`run_matrix`] for a route with documented production defects: every cell is still run,
+    /// and a cell named in `defects` is held to the shape [`assert_known_defect`] pins instead
+    /// of the D-18 invariants it violates.
+    async fn run_matrix_with_defects<F, Fut>(
+        route: Route,
+        defects: &[KnownDefect],
+        build: F,
+    ) -> Measured
+    where
+        F: Fn(Option<usize>, FaultMode) -> Fut,
+        Fut: std::future::Future<Output = Cell>,
+    {
+        let measured = measure(&route, &build).await;
         for n in 1..=measured.k {
             for mode in [FaultMode::BeforeApply, FaultMode::AfterApply] {
                 let cell = build(Some(n), mode).await;
                 let report = drive_to_quiescence(&cell).await;
-                assert_route_invariants(&report, &route, &measured, n, mode);
+                let write = measured.write_log[n - 1];
+                match defects
+                    .iter()
+                    .find(|defect| defect.write == write && defect.mode == mode)
+                {
+                    Some(defect) => assert_known_defect(&report, &route, &measured, n, defect),
+                    None => assert_route_invariants(&report, &route, &measured, n, mode),
+                }
             }
         }
         measured
+    }
+
+    /// Pin the shape a [`KnownDefect`] cell was MEASURED to have. What still holds, and is
+    /// asserted: the route never re-executes (so no second spend and no second settlement), no
+    /// `(run_id, attempt)` pair runs twice, no reader sees a half-written terminal row, and the
+    /// message is acked once the wrong terminal row lands. What does not: the run ends `Failed`
+    /// with the engine's refusal as its error instead of the route's own status.
+    fn assert_known_defect(
+        report: &DriveReport,
+        route: &Route,
+        m: &Measured,
+        n: usize,
+        defect: &KnownDefect,
+    ) {
+        let ctx = format!(
+            "KNOWN DEFECT route={} n={n} of k={} ({} {:?}), report={report:?}",
+            route.name, m.k, defect.write, defect.mode
+        );
+        assert_eq!(report.run.status, RunStatus::Failed, "{ctx}");
+        assert!(
+            report
+                .run
+                .error
+                .as_deref()
+                .is_some_and(|error| error.contains(defect.error_contains)),
+            "the Failed row carries the engine's refusal as its error: {ctx}"
+        );
+        assert!(
+            !report.violations.is_empty()
+                && report
+                    .violations
+                    .iter()
+                    .all(|v| v.contains("unexpected terminal status failed")),
+            "the only D-18 (a) finding is the unexpected Failed status: {ctx}"
+        );
+        assert_eq!(
+            report.executions.len(),
+            route.executions_without_fault,
+            "no re-execution, so no second spend: {ctx}"
+        );
+        let mut seen = std::collections::HashSet::new();
+        assert!(
+            report
+                .executions
+                .iter()
+                .all(|pair| seen.insert(pair.clone())),
+            "no (run_id, attempt) executes twice: {ctx}"
+        );
+        assert!(report.acks >= 1 && report.nacks >= 1, "{ctx}");
+    }
+
+    /// Run the one cell of `route` that `defect` names and return it with its report, after
+    /// holding it to [`assert_known_defect`]; the caller adds the durable-state evidence.
+    async fn known_defect_cell<F, Fut>(
+        route: Route,
+        defect: KnownDefect,
+        build: F,
+    ) -> (Cell, DriveReport)
+    where
+        F: Fn(Option<usize>, FaultMode) -> Fut,
+        Fut: std::future::Future<Output = Cell>,
+    {
+        let measured = measure(&route, &build).await;
+        let n = measured
+            .write_log
+            .iter()
+            .position(|write| *write == defect.write)
+            .map(|index| index + 1)
+            .expect("the route makes the write the defect names");
+        let cell = build(Some(n), defect.mode).await;
+        let report = drive_to_quiescence(&cell).await;
+        assert_known_defect(&report, &route, &measured, n, &defect);
+        (cell, report)
     }
 
     /// CR-01 (57-REVIEW, D-18 (b)): an agent completion whose terminal write COMMITS but reports
@@ -4589,5 +5125,206 @@ mod fault_matrix {
             measured.k >= 2,
             "the route writes at least claim and terminal: {measured:?}"
         );
+    }
+
+    // --- the other graph routes: matrix tests -------------------------------------------------
+
+    /// Defect 1 (graph AwaitingInput park, BOTH modes): the park write is the terminal write of
+    /// the route, and whichever way it fails the redelivered dispatch decides `Resume` (the
+    /// thread has a Waypoint and no answers), the engine refuses a plain `resume` of an
+    /// `AwaitingInput` Waypoint, and `record_engine_failure` turns the parked run `Failed`.
+    const AWAITING_PARK_BEFORE_APPLY: KnownDefect = KnownDefect {
+        write: "transition_with_outcome",
+        mode: FaultMode::BeforeApply,
+        error_contains: "awaiting input and cannot be resumed with plain `resume`",
+    };
+    const AWAITING_PARK_AFTER_APPLY: KnownDefect = KnownDefect {
+        write: "transition_with_outcome",
+        mode: FaultMode::AfterApply,
+        error_contains: "awaiting input and cannot be resumed with plain `resume`",
+    };
+
+    /// Defect 2 (graph resume-with-answers, `clear_pending_responses` fails BEFORE it applies):
+    /// the resume already completed and saved a `Completed` Waypoint, the clear error returns
+    /// from `run_once`, and the redelivery finds the answers still pending so it dispatches
+    /// `ResumeWith`; the engine refuses `resume_with` on a `Completed` thread and the run is
+    /// recorded `Failed`.
+    const RESUME_CLEAR_BEFORE_APPLY: KnownDefect = KnownDefect {
+        write: "clear_pending_responses",
+        mode: FaultMode::BeforeApply,
+        error_contains: "is not awaiting input (status: Completed)",
+    };
+
+    /// D-04, D-18: graph AwaitingInput park. Every write other than the park write holds the
+    /// D-18 invariants; the two park-write cells hold the measured shape of KNOWN DEFECT 1
+    /// (see `known_defect_graph_awaiting_input_park_write_fault_fails_the_parked_run`).
+    #[tokio::test]
+    async fn graph_awaiting_input_fault_matrix_holds_the_d18_invariants() {
+        let measured = run_matrix_with_defects(
+            GRAPH_AWAITING_INPUT.route,
+            &[AWAITING_PARK_BEFORE_APPLY, AWAITING_PARK_AFTER_APPLY],
+            |n, mode| graph_cell(GRAPH_AWAITING_INPUT, n, mode),
+        )
+        .await;
+        assert_eq!(
+            measured.write_log,
+            ["update_status", "transition_with_outcome"],
+            "{measured:?}"
+        );
+    }
+
+    /// KNOWN DEFECT 1 (production, found by the plan 61-07 matrix; no money impact, the parked
+    /// run is lost): a failed or errored AwaitingInput park write makes the redelivery fail the
+    /// run, in BOTH modes. The thread's latest Waypoint is still `AwaitingInput` with its
+    /// Parley unanswered, so a caller's later answer finds a terminal run. This test pins the
+    /// OBSERVED shape; when worker.rs is fixed it fails, and the entry becomes a D-18 cell.
+    #[tokio::test]
+    async fn known_defect_graph_awaiting_input_park_write_fault_fails_the_parked_run() {
+        for defect in [AWAITING_PARK_BEFORE_APPLY, AWAITING_PARK_AFTER_APPLY] {
+            let (cell, report) =
+                known_defect_cell(GRAPH_AWAITING_INPUT.route, defect, |n, mode| {
+                    graph_cell(GRAPH_AWAITING_INPUT, n, mode)
+                })
+                .await;
+            let latest = cell
+                .waypoints
+                .as_ref()
+                .expect("a graph cell exposes its Waypoint store")
+                .latest(&ThreadId::new(format!("thread-{}", cell.run_id)).unwrap())
+                .await
+                .unwrap()
+                .expect("the park Waypoint was saved");
+            assert!(
+                matches!(latest.status, WaypointStatus::AwaitingInput { .. }),
+                "the thread is still parked with its Parley unanswered while the row is Failed: \
+                 {:?} / {report:?}",
+                latest.status
+            );
+            assert_eq!(report.run.final_waypoint_id, None, "{report:?}");
+        }
+    }
+
+    /// D-04, D-18: graph resume-with-answers. Every write holds the D-18 invariants except the
+    /// clear write failing before it applies (KNOWN DEFECT 2). The clear write failing AFTER it
+    /// applied is recorded as observed: the run completes, the node `n1` executes exactly once
+    /// (under attempt 2), and the redelivery runs under attempt 3 and acks as a `Completed`
+    /// resume with no further execution.
+    #[tokio::test]
+    async fn graph_resume_with_answers_fault_matrix_holds_the_d18_invariants() {
+        let measured = run_matrix_with_defects(
+            GRAPH_RESUME_WITH_ANSWERS.route,
+            &[RESUME_CLEAR_BEFORE_APPLY],
+            |n, mode| graph_cell(GRAPH_RESUME_WITH_ANSWERS, n, mode),
+        )
+        .await;
+        assert_eq!(
+            measured.write_log,
+            [
+                "update_status",
+                "clear_pending_responses",
+                "transition_with_outcome"
+            ],
+            "{measured:?}"
+        );
+        assert_eq!(measured.attempts, [2], "{measured:?}");
+
+        // The AfterApply clear cell, as observed.
+        let n = 2;
+        let cell = graph_cell(GRAPH_RESUME_WITH_ANSWERS, Some(n), FaultMode::AfterApply).await;
+        let report = drive_to_quiescence(&cell).await;
+        assert_eq!(
+            report.write_log[n - 1],
+            "clear_pending_responses",
+            "{report:?}"
+        );
+        assert_eq!(report.run.status, RunStatus::Completed, "{report:?}");
+        assert!(report.run.pending_responses.is_empty(), "{report:?}");
+        assert_eq!(
+            report
+                .executions
+                .iter()
+                .map(|(_, a)| *a)
+                .collect::<Vec<_>>(),
+            [2],
+            "the tail node ran exactly once, under the answers' attempt: {report:?}"
+        );
+        assert_eq!(
+            report.run.attempt, 3,
+            "the redelivery bumped once: {report:?}"
+        );
+    }
+
+    /// KNOWN DEFECT 2 (production, found by the plan 61-07 matrix; no money impact, the node
+    /// ran once): a `clear_pending_responses` write that changed nothing, after the resume
+    /// already completed, ends with a successfully completed run recorded `Failed`. The thread's
+    /// latest Waypoint is `Completed`. This test pins the OBSERVED shape; when worker.rs is
+    /// fixed it fails, and the entry becomes a D-18 cell.
+    #[tokio::test]
+    async fn known_defect_graph_resume_clear_write_fault_before_apply_fails_a_completed_run() {
+        let (cell, report) = known_defect_cell(
+            GRAPH_RESUME_WITH_ANSWERS.route,
+            RESUME_CLEAR_BEFORE_APPLY,
+            |n, mode| graph_cell(GRAPH_RESUME_WITH_ANSWERS, n, mode),
+        )
+        .await;
+        let latest = cell
+            .waypoints
+            .as_ref()
+            .expect("a graph cell exposes its Waypoint store")
+            .latest(&ThreadId::new(format!("thread-{}", cell.run_id)).unwrap())
+            .await
+            .unwrap()
+            .expect("the resumed thread has a Waypoint");
+        assert!(
+            matches!(latest.status, WaypointStatus::Completed),
+            "the thread completed while the row says Failed: {:?} / {report:?}",
+            latest.status
+        );
+        assert_eq!(report.executions.len(), 1, "the node ran once: {report:?}");
+    }
+
+    /// D-04, D-18: graph cancelled. The halting arm's one atomic write; zero executions in every
+    /// row (the engine halts at its first boundary); both modes at both writes.
+    #[tokio::test]
+    async fn graph_cancelled_fault_matrix_holds_the_d18_invariants() {
+        let measured = run_matrix(GRAPH_CANCELLED.route, |n, mode| {
+            graph_cell(GRAPH_CANCELLED, n, mode)
+        })
+        .await;
+        assert_eq!(measured.k, 2, "{measured:?}");
+    }
+
+    /// D-04, D-18: graph spend halt. The halting arm writes `Halted` and its typed reason in one
+    /// atomic write; zero executions and a reason on every row that shows `Halted`.
+    #[tokio::test]
+    async fn graph_spend_halt_fault_matrix_holds_the_d18_invariants() {
+        let measured = run_matrix(GRAPH_SPEND_HALT.route, |n, mode| {
+            graph_cell(GRAPH_SPEND_HALT, n, mode)
+        })
+        .await;
+        assert_eq!(measured.k, 2, "{measured:?}");
+    }
+
+    /// D-04, D-18: graph engine failure through `record_engine_failure` and `persist_failure`:
+    /// the engine rejects the graph before any Waypoint exists, so the redelivery fails the same
+    /// way and ends `Failed` with the error text; no node ever executes.
+    #[tokio::test]
+    async fn graph_engine_failure_fault_matrix_holds_the_d18_invariants() {
+        let measured = run_matrix(GRAPH_ENGINE_FAILURE.route, |n, mode| {
+            graph_cell(GRAPH_ENGINE_FAILURE, n, mode)
+        })
+        .await;
+        assert_eq!(measured.k, 2, "{measured:?}");
+    }
+
+    /// D-04, D-18: corrupt fork. The stored fork point does not parse, the engine is never
+    /// asked to run, and the run ends `Failed` with a "corrupt fork_from" error in every row.
+    #[tokio::test]
+    async fn corrupt_fork_fault_matrix_holds_the_d18_invariants() {
+        let measured = run_matrix(CORRUPT_FORK.route, |n, mode| {
+            graph_cell(CORRUPT_FORK, n, mode)
+        })
+        .await;
+        assert_eq!(measured.k, 2, "{measured:?}");
     }
 }

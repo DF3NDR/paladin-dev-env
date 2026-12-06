@@ -421,7 +421,7 @@ Plans:
   4. An unquoted Treasurer price with 19 significant digits loads without losing digits, or is refused at load.
   5. `paladin-eval`'s `RunStatusValue` has a `Cancelled` value, an eval scenario can assert `run_status: cancelled`, and the deliberate break has its MIGRATION 12.2 row and allowlist entry.
 
-**Plans**: 8 plans
+**Plans**: 9 plans
 
 Plans:
 **Wave 1**
@@ -442,7 +442,11 @@ Plans:
 
 **Wave 4** *(blocked on Wave 3 completion)*
 
-- [ ] 61-08-PLAN.md — ADR-0058 fence-cap note (FIXES-09), MIGRATION 12.1/12.5/12.8 and the root, paladin-ports and paladin-storage CHANGELOGs, then the 20-run bar, the cancel stress variant and the phase gate on the final tree (wave 4)
+- [ ] 61-09-PLAN.md — Gap closure: fix the two defects the 61-07 fault matrix found (a failed park write failing a parked run; a failed pending-answers clear failing a completed run), both cells back under the general D-18 invariants, WINDOWS 109 and 110 closed (FIXES-07) (wave 4)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+
+- [ ] 61-08-PLAN.md — ADR-0058 fence-cap note (FIXES-09), MIGRATION 12.1/12.5/12.8 and the root, paladin-ports and paladin-storage CHANGELOGs, then the 20-run bar, the cancel stress variant and the phase gate on the final tree (wave 5)
 
 **Scope notes**:
 
@@ -678,7 +682,7 @@ Plans:
 | 52-58 | v0.11.1 | 84/84 | ✅ Shipped | 2026-11-06 |
 | 59. Owner Decisions & Gate Repair | v0.12.0 | 12/12 | Complete    | 2026-12-03 |
 | 60. rmcp 3 Migration | v0.12.0 | 4/4 | Complete    | 2026-12-04 |
-| 61. Durable-Runtime Correctness | v0.12.0 | 0/8 | Not started | - |
+| 61. Durable-Runtime Correctness | v0.12.0 | 0/9 | Not started | - |
 | 62. Base-Layer Retirement | v0.12.0 | 0/TBD | Not started | - |
 | 63. sqlx 0.9 & MSRV 1.94 | v0.12.0 | 0/TBD | Not started | - |
 | 64. utoipa Trio & Advisory Register Close-Out | v0.12.0 | 0/TBD | Not started | - |

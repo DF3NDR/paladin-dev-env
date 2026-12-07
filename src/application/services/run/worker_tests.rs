@@ -709,6 +709,65 @@ async fn resume_dispatch_uses_pending_responses() {
     assert_eq!(run.attempt, 2);
 }
 
+// --- first_dispatch_on_a_thread_already_parked_is_still_refused ----------
+
+/// D-21 (plan 61-09): the redelivery fix applies to redeliveries only. A brand-new `Queued`
+/// run dispatched on a thread that is already parked at `AwaitingInput` is refused by the
+/// engine and recorded `Failed` with the engine's refusal as its error, exactly as before the
+/// fix: the thread's park Waypoint is untouched and no node executes.
+#[tokio::test]
+async fn first_dispatch_on_a_thread_already_parked_is_still_refused() {
+    let repository: Arc<dyn RunRepositoryPort> = Arc::new(InMemoryRunRepository::new());
+    let queue: Arc<dyn RunQueuePort> = Arc::new(InMemoryRunQueue::new());
+    let store = Arc::new(InMemoryWaypointStore::new());
+    let graph = build_gate_graph();
+    let resolver: Arc<dyn AssistantResolver> =
+        Arc::new(CodeWorkflowResolver::new().register("gate", graph.clone()));
+    let engine = Arc::new(WarEngine::new(Arc::new(UnusedPaladinPort), store.clone()));
+    let worker = RunWorkerPool::new(
+        engine.clone(),
+        store.clone(),
+        repository.clone(),
+        queue.clone(),
+        resolver,
+        Duration::from_secs(30),
+    );
+
+    let (run_id, thread_id) = submit(&repository, &queue, "gate").await;
+    // Park the thread without the worker, so the run's first dispatch meets a parked thread.
+    let parked_outcome = engine
+        .start(&graph, thread_id.clone(), StateDelta::new())
+        .await
+        .expect("the gate graph starts");
+    assert!(
+        matches!(
+            parked_outcome,
+            paladin_battalion::engine::RunOutcome::AwaitingInput { .. }
+        ),
+        "{parked_outcome:?}"
+    );
+    let park = store.latest(&thread_id).await.unwrap().unwrap();
+    assert!(matches!(park.status, WaypointStatus::AwaitingInput { .. }));
+
+    assert!(worker.run_once().await.unwrap());
+
+    let run = repository.get(&run_id).await.unwrap().unwrap();
+    assert_eq!(run.status, RunStatus::Failed, "{run:?}");
+    assert!(
+        run.error.as_deref().is_some_and(|error| {
+            error.contains("awaiting input and cannot be resumed with plain `resume`")
+        }),
+        "the engine's refusal is the run's error: {run:?}"
+    );
+    assert_eq!(run.final_waypoint_id, None, "{run:?}");
+    let latest = store.latest(&thread_id).await.unwrap().unwrap();
+    assert_eq!(latest, park, "the park Waypoint is unchanged");
+    assert!(
+        !worker.run_once().await.unwrap(),
+        "the refused message was acked"
+    );
+}
+
 // --- heartbeat_extends_at_lease_over_four --------------------------------
 
 /// A [`RunQueuePort`] wrapping [`InMemoryRunQueue`] that records every
@@ -4260,6 +4319,9 @@ mod fault_matrix {
         waypoints: Option<Arc<InMemoryWaypointStore>>,
         /// The agent budget routes' scripted LLM, whose call count is the money measure.
         llm: Option<Arc<paladin_llm::mock::MockLlmAdapter>>,
+        /// The webhook delivery repository of a webhook-wired graph cell (D-20), for counting
+        /// the `awaiting_input` deliveries a park produced.
+        deliveries: Option<Arc<InMemoryWebhookDeliveryRepository>>,
         route: Route,
         run_id: RunId,
         events: Option<
@@ -4306,6 +4368,7 @@ mod fault_matrix {
             ledger: None,
             waypoints: None,
             llm: None,
+            deliveries: None,
             route,
             run_id,
             events: Some(events),
@@ -4366,6 +4429,7 @@ mod fault_matrix {
             ledger: Some(ledger),
             waypoints: None,
             llm: None,
+            deliveries: None,
             route: GRAPH_COMPLETION,
             run_id,
             events: None,
@@ -4556,10 +4620,68 @@ mod fault_matrix {
         (run_id, thread_id)
     }
 
+    /// Answer the one parley a parked run's thread awaits with an approval, record the answer
+    /// on the run row, and enqueue the run again: the caller's side of a resume (D-19). Returns
+    /// the attempt `record_resume` assigned. Shared by `Setup::ParkThenAnswer` and the park
+    /// regression test, so both answer a park the way a caller does.
+    async fn answer_parked_run(
+        repository: &InMemoryRunRepository,
+        store: &InMemoryWaypointStore,
+        queue: &ZeroDelayRequeueQueue,
+        run_id: &RunId,
+        thread_id: &ThreadId,
+    ) -> u32 {
+        let parked = repository.get(run_id).await.unwrap().unwrap();
+        assert_eq!(
+            parked.status,
+            RunStatus::AwaitingInput,
+            "only a parked run can be answered"
+        );
+        let latest = store.latest(thread_id).await.unwrap().unwrap();
+        let WaypointStatus::AwaitingInput { parleys, .. } = latest.status else {
+            panic!("the parked thread's latest Waypoint awaits input");
+        };
+        let parley = parleys.first().expect("the gate raised one parley");
+        let response = ParleyResponse {
+            parley_id: parley.parley_id,
+            kind: parley.kind.clone(),
+            prompt: parley.prompt.clone(),
+            value: serde_json::json!(true),
+            responded_by: Some("matrix".to_string()),
+            responded_at: chrono::Utc::now(),
+            defaulted: false,
+        };
+        let attempt = repository
+            .record_resume(run_id, vec![response])
+            .await
+            .expect("a parked run accepts an answer");
+        queue
+            .enqueue(QueuedRun {
+                run_id: run_id.clone(),
+                thread_id: thread_id.clone(),
+                attempt,
+                enqueued_at: chrono::Utc::now(),
+            })
+            .await
+            .unwrap();
+        attempt
+    }
+
     /// Build a fresh graph-route pool for `spec` over a per-run engine factory, run its setup
     /// fault-free, then arm the fault. Setup never counts: the repository is armed last, and
     /// the execution log and queue counters are cleared first.
     async fn graph_cell(spec: GraphSpec, fail_nth: Option<usize>, mode: FaultMode) -> Cell {
+        graph_cell_with(spec, fail_nth, mode, false).await
+    }
+
+    /// [`graph_cell`] with the run optionally subscribed to `awaiting_input` webhook deliveries
+    /// (D-20): `webhook` attaches an in-memory delivery repository, exposed on [`Cell`].
+    async fn graph_cell_with(
+        spec: GraphSpec,
+        fail_nth: Option<usize>,
+        mode: FaultMode,
+        webhook: bool,
+    ) -> Cell {
         use tokio_util::sync::CancellationToken;
 
         const ASSISTANT: &str = "matrix-graph";
@@ -4569,6 +4691,13 @@ mod fault_matrix {
         let queue_port: Arc<dyn RunQueuePort> = queue.clone();
         let (run_id, thread_id) = if spec.setup == Setup::CorruptFork {
             submit_corrupt_fork(&repo_port, &queue_port, ASSISTANT).await
+        } else if webhook {
+            let subscription = WebhookSpec {
+                url: "https://example.com/hook".to_string(),
+                secret: None,
+                events: vec![RunEventKind::AwaitingInput],
+            };
+            super::submit_with_webhook(&repo_port, &queue_port, ASSISTANT, subscription).await
         } else {
             submit(&repo_port, &queue_port, ASSISTANT).await
         };
@@ -4609,6 +4738,11 @@ mod fault_matrix {
             log_sink: false,
             ..crate::config::trace::TraceConfig::default()
         });
+        let deliveries = webhook.then(|| Arc::new(InMemoryWebhookDeliveryRepository::new()));
+        if let Some(deliveries) = &deliveries {
+            let delivery_port: Arc<dyn WebhookDeliveryRepositoryPort> = deliveries.clone();
+            pool = pool.with_webhook_deliveries(delivery_port);
+        }
 
         match spec.setup {
             Setup::CancelBeforeDispatch => {
@@ -4624,40 +4758,7 @@ mod fault_matrix {
                     pool.run_once().await.expect("the fault-free park dispatch"),
                     "the setup dispatch processed the run"
                 );
-                let parked = repository.inner().get(&run_id).await.unwrap().unwrap();
-                assert_eq!(
-                    parked.status,
-                    RunStatus::AwaitingInput,
-                    "setup parks the run"
-                );
-                let latest = store.latest(&thread_id).await.unwrap().unwrap();
-                let WaypointStatus::AwaitingInput { parleys, .. } = latest.status else {
-                    panic!("the parked thread's latest Waypoint awaits input");
-                };
-                let parley = parleys.first().expect("the gate raised one parley");
-                let response = ParleyResponse {
-                    parley_id: parley.parley_id,
-                    kind: parley.kind.clone(),
-                    prompt: parley.prompt.clone(),
-                    value: serde_json::json!(true),
-                    responded_by: Some("matrix".to_string()),
-                    responded_at: chrono::Utc::now(),
-                    defaulted: false,
-                };
-                let attempt = repository
-                    .inner()
-                    .record_resume(&run_id, vec![response])
-                    .await
-                    .unwrap();
-                queue
-                    .enqueue(QueuedRun {
-                        run_id: run_id.clone(),
-                        thread_id: thread_id.clone(),
-                        attempt,
-                        enqueued_at: chrono::Utc::now(),
-                    })
-                    .await
-                    .unwrap();
+                answer_parked_run(&repository.inner(), &store, &queue, &run_id, &thread_id).await;
                 executions.lock().expect("mutex poisoned").clear();
                 queue.reset_counters();
             }
@@ -4674,6 +4775,7 @@ mod fault_matrix {
             ledger: None,
             waypoints: Some(store),
             llm: None,
+            deliveries,
             route: spec.route,
             run_id,
             events: None,
@@ -4985,6 +5087,7 @@ mod fault_matrix {
             ledger: None,
             waypoints: None,
             llm: Some(llm),
+            deliveries: None,
             route,
             run_id,
             events: None,
@@ -5068,7 +5171,10 @@ mod fault_matrix {
     ///
     /// * (a) no reader-visible row shows a terminal status without its outcome;
     /// * (b) a terminal write that applied but reported an error is followed by no re-execution
-    ///   and no second settlement, and the redelivery is acked by the stale-message arm;
+    ///   and no second settlement, and the redelivery is acked: by the stale-message arm for a
+    ///   terminal route, or, on the AwaitingInput route, after the redelivery is claimed and the
+    ///   durable park is restated (plan 61-09; the park is not terminal, so the stale-message arm
+    ///   never sees it). The `acks` assertion below holds for both;
     /// * (c) a terminal write that changed nothing leaves the row `Running`, and redelivery
     ///   bumps the attempt and adds exactly the route's documented extra executions;
     /// * no `(run_id, attempt)` executes twice, no settlement key is settled twice, and every
@@ -5411,19 +5517,12 @@ mod fault_matrix {
 
     // --- the other graph routes: matrix tests -------------------------------------------------
 
-    /// Defect 1 (graph AwaitingInput park, BOTH modes): the park write is the terminal write of
-    /// the route, and whichever way it fails the redelivered dispatch decides `Resume` (the
-    /// thread has a Waypoint and no answers), the engine refuses a plain `resume` of an
-    /// `AwaitingInput` Waypoint, and `record_engine_failure` turns the parked run `Failed`.
-    const AWAITING_PARK_BEFORE_APPLY: KnownDefect = KnownDefect {
-        write: "transition_with_outcome",
-        mode: FaultMode::BeforeApply,
-        error_contains: "awaiting input and cannot be resumed with plain `resume`",
-    };
-    const AWAITING_PARK_AFTER_APPLY: KnownDefect = KnownDefect {
-        write: "transition_with_outcome",
-        mode: FaultMode::AfterApply,
-        error_contains: "awaiting input and cannot be resumed with plain `resume`",
+    /// The park regression test's spec: the AwaitingInput route over a graph with a node after
+    /// the gate (`n0 -> gate -> n1`), so a node that wrongly ran again after the answer, or
+    /// before it, would show in the execution log.
+    const GRAPH_AWAITING_INPUT_WITH_TAIL: GraphSpec = GraphSpec {
+        graph: parking_then_completing_graph,
+        ..GRAPH_AWAITING_INPUT
     };
 
     /// Defect 2 (graph resume-with-answers, `clear_pending_responses` fails BEFORE it applies):
@@ -5437,16 +5536,14 @@ mod fault_matrix {
         error_contains: "is not awaiting input (status: Completed)",
     };
 
-    /// D-04, D-18: graph AwaitingInput park. Every write other than the park write holds the
-    /// D-18 invariants; the two park-write cells hold the measured shape of KNOWN DEFECT 1
-    /// (see `known_defect_graph_awaiting_input_park_write_fault_fails_the_parked_run`).
+    /// D-04, D-18: graph AwaitingInput park. Every cell holds the D-18 invariants, the park
+    /// write's two included: a redelivery restates the durable park Waypoint instead of making
+    /// the engine call it would refuse (plan 61-09, D-18 (b) and (c)).
     #[tokio::test]
     async fn graph_awaiting_input_fault_matrix_holds_the_d18_invariants() {
-        let measured = run_matrix_with_defects(
-            GRAPH_AWAITING_INPUT.route,
-            &[AWAITING_PARK_BEFORE_APPLY, AWAITING_PARK_AFTER_APPLY],
-            |n, mode| graph_cell(GRAPH_AWAITING_INPUT, n, mode),
-        )
+        let measured = run_matrix(GRAPH_AWAITING_INPUT.route, |n, mode| {
+            graph_cell(GRAPH_AWAITING_INPUT, n, mode)
+        })
         .await;
         assert_eq!(
             measured.write_log,
@@ -5455,35 +5552,198 @@ mod fault_matrix {
         );
     }
 
-    /// KNOWN DEFECT 1 (production, found by the plan 61-07 matrix; no money impact, the parked
-    /// run is lost): a failed or errored AwaitingInput park write makes the redelivery fail the
-    /// run, in BOTH modes. The thread's latest Waypoint is still `AwaitingInput` with its
-    /// Parley unanswered, so a caller's later answer finds a terminal run. This test pins the
-    /// OBSERVED shape; when worker.rs is fixed it fails, and the entry becomes a D-18 cell.
+    /// WINDOWS 109 (plan 61-07 finding 1): a park write that fails, in either mode, keeps the
+    /// run parked and answerable. Phase A: after redelivery the row is `AwaitingInput` on the
+    /// thread's own park Waypoint (still awaiting its one unanswered parley), no node ran twice
+    /// and exactly one `awaiting_input` webhook delivery was enqueued (D-20). Phase B: an answer
+    /// is accepted by `record_resume`, and the re-enqueued run completes, the node after the
+    /// gate having executed exactly once under the attempt `record_resume` returned.
     #[tokio::test]
-    async fn known_defect_graph_awaiting_input_park_write_fault_fails_the_parked_run() {
-        for defect in [AWAITING_PARK_BEFORE_APPLY, AWAITING_PARK_AFTER_APPLY] {
-            let (cell, report) =
-                known_defect_cell(GRAPH_AWAITING_INPUT.route, defect, |n, mode| {
-                    graph_cell(GRAPH_AWAITING_INPUT, n, mode)
-                })
-                .await;
-            let latest = cell
-                .waypoints
-                .as_ref()
-                .expect("a graph cell exposes its Waypoint store")
-                .latest(&ThreadId::new(format!("thread-{}", cell.run_id)).unwrap())
+    async fn graph_awaiting_input_park_write_fault_keeps_the_run_parked_and_answerable() {
+        let spec = GRAPH_AWAITING_INPUT_WITH_TAIL;
+        let build = |n, mode| graph_cell_with(spec, n, mode, true);
+        let measured = measure(&spec.route, &build).await;
+        let park = measured.terminal_index;
+        assert_eq!(
+            measured.write_log[park - 1],
+            "transition_with_outcome",
+            "{measured:?}"
+        );
+
+        for mode in [FaultMode::BeforeApply, FaultMode::AfterApply] {
+            let cell = build(Some(park), mode).await;
+            let thread_id = ThreadId::new(format!("thread-{}", cell.run_id)).unwrap();
+            let store = cell.waypoints.clone().expect("a graph cell has a store");
+            let inner = cell.repository.inner();
+            let deliveries = cell.deliveries.clone().expect("the cell is webhook-wired");
+
+            // Phase A: the parked run survives its failed park write.
+            let report = drive_to_quiescence(&cell).await;
+            let ctx = format!("mode={mode:?}, measured={measured:?}, report={report:?}");
+            assert!(report.violations.is_empty(), "no read showed Failed: {ctx}");
+            assert_eq!(report.run.status, RunStatus::AwaitingInput, "{ctx}");
+            let latest = store.latest(&thread_id).await.unwrap().unwrap();
+            assert_eq!(
+                report.run.final_waypoint_id.as_deref(),
+                Some(latest.waypoint_id.to_string().as_str()),
+                "the row names the thread's own park Waypoint: {ctx}"
+            );
+            let WaypointStatus::AwaitingInput { parleys, responses } = &latest.status else {
+                panic!("the park Waypoint still awaits input: {ctx}");
+            };
+            assert_eq!(parleys.len(), 1, "{ctx}");
+            assert!(responses.is_empty(), "the parley is unanswered: {ctx}");
+            assert_eq!(report.executions.len(), 1, "n0 ran exactly once: {ctx}");
+            assert!(report.acks >= 1 && report.nacks >= 1, "{ctx}");
+            let expected_attempt = match mode {
+                FaultMode::BeforeApply => measured.attempt + 1,
+                FaultMode::AfterApply => measured.attempt,
+            };
+            assert_eq!(report.run.attempt, expected_attempt, "{ctx}");
+
+            let parley_id = parleys[0].parley_id.to_string();
+            let page = deliveries
+                .list_for_run(&cell.run_id, 10, None)
+                .await
+                .unwrap();
+            assert_eq!(
+                page.items.len(),
+                1,
+                "exactly one awaiting_input delivery: {ctx}"
+            );
+            assert!(
+                matches!(page.items[0].event, RunEventKind::AwaitingInput),
+                "{ctx}"
+            );
+            assert!(
+                page.items[0].payload.contains(&parley_id),
+                "the delivery carries the unanswered parley: {ctx}"
+            );
+
+            // Phase B: the parked run can still be answered, and completes.
+            let attempt =
+                answer_parked_run(&inner, &store, &cell.queue, &cell.run_id, &thread_id).await;
+            let mut calls = 0;
+            loop {
+                calls += 1;
+                assert!(calls <= 4, "the resumed run did not settle: {ctx}");
+                match cell.pool.run_once().await {
+                    Ok(false) => break,
+                    Ok(true) => {}
+                    Err(error) => panic!("the fault is spent, yet run_once failed: {error}: {ctx}"),
+                }
+            }
+            let run = inner.get(&cell.run_id).await.unwrap().unwrap();
+            assert_eq!(run.status, RunStatus::Completed, "{ctx} / {run:?}");
+            assert!(run.final_waypoint_id.is_some(), "{ctx} / {run:?}");
+            assert!(run.pending_responses.is_empty(), "{ctx} / {run:?}");
+            let executions = cell.executions.lock().expect("mutex poisoned").clone();
+            assert_eq!(executions.len(), 2, "n0 once, then n1 once: {ctx}");
+            assert_eq!(executions[0], report.executions[0], "{ctx}");
+            assert_eq!(
+                executions[1],
+                (cell.run_id.clone(), attempt),
+                "the tail node ran once, under the answers' attempt: {ctx}"
+            );
+            let page = deliveries
+                .list_for_run(&cell.run_id, 10, None)
+                .await
+                .unwrap();
+            assert_eq!(page.items.len(), 1, "still one delivery: {ctx}");
+        }
+    }
+
+    /// D-20, D-22: a message delivered a second time for an already parked run restates the
+    /// park and enqueues a second `awaiting_input` delivery (deliveries are not de-duplicated,
+    /// so it is a real second POST). Nothing else moves: same park Waypoint, same attempt, no
+    /// node, and the only writes of the second dispatch are the claim flip to `Running` and the
+    /// park write back to `AwaitingInput`.
+    #[tokio::test]
+    async fn graph_awaiting_input_message_delivered_twice_restates_the_park_and_notifies_again() {
+        let cell = graph_cell_with(
+            GRAPH_AWAITING_INPUT_WITH_TAIL,
+            None,
+            FaultMode::BeforeApply,
+            true,
+        )
+        .await;
+        let thread_id = ThreadId::new(format!("thread-{}", cell.run_id)).unwrap();
+        let store = cell.waypoints.clone().expect("a graph cell has a store");
+        let inner = cell.repository.inner();
+        let deliveries = cell.deliveries.clone().expect("the cell is webhook-wired");
+
+        assert!(cell.pool.run_once().await.unwrap());
+        let parked = inner.get(&cell.run_id).await.unwrap().unwrap();
+        assert_eq!(parked.status, RunStatus::AwaitingInput, "{parked:?}");
+        let park_waypoint = store.latest(&thread_id).await.unwrap().unwrap();
+        assert_eq!(
+            deliveries
+                .list_for_run(&cell.run_id, 10, None)
                 .await
                 .unwrap()
-                .expect("the park Waypoint was saved");
-            assert!(
-                matches!(latest.status, WaypointStatus::AwaitingInput { .. }),
-                "the thread is still parked with its Parley unanswered while the row is Failed: \
-                 {:?} / {report:?}",
-                latest.status
-            );
-            assert_eq!(report.run.final_waypoint_id, None, "{report:?}");
+                .items
+                .len(),
+            1,
+            "the first park notified once"
+        );
+        assert_eq!(
+            cell.repository.write_log(),
+            ["update_status", "transition_with_outcome"]
+        );
+
+        // The duplicate delivery of the run's message, with no answer recorded.
+        cell.queue
+            .enqueue(QueuedRun {
+                run_id: cell.run_id.clone(),
+                thread_id: thread_id.clone(),
+                attempt: parked.attempt,
+                enqueued_at: chrono::Utc::now(),
+            })
+            .await
+            .unwrap();
+        assert!(cell.pool.run_once().await.unwrap());
+
+        let again = inner.get(&cell.run_id).await.unwrap().unwrap();
+        assert_eq!(again.status, RunStatus::AwaitingInput, "{again:?}");
+        assert_eq!(again.final_waypoint_id, parked.final_waypoint_id);
+        assert_eq!(again.attempt, parked.attempt, "no attempt bump: {again:?}");
+        let latest = store.latest(&thread_id).await.unwrap().unwrap();
+        assert_eq!(latest, park_waypoint, "no new Waypoint was written");
+        assert!(matches!(
+            latest.status,
+            WaypointStatus::AwaitingInput { .. }
+        ));
+        assert_eq!(
+            cell.executions.lock().expect("mutex poisoned").len(),
+            1,
+            "no node ran on the restated park"
+        );
+
+        let page = deliveries
+            .list_for_run(&cell.run_id, 10, None)
+            .await
+            .unwrap();
+        assert_eq!(page.items.len(), 2, "D-20: the park is notified again");
+        let WaypointStatus::AwaitingInput { parleys, .. } = &latest.status else {
+            unreachable!("asserted above");
+        };
+        let parley_id = parleys[0].parley_id.to_string();
+        for delivery in &page.items {
+            assert!(matches!(delivery.event, RunEventKind::AwaitingInput));
+            assert!(delivery.payload.contains(&parley_id), "{delivery:?}");
         }
+
+        // D-22: the second dispatch wrote exactly the claim flip and the park write.
+        assert_eq!(
+            cell.repository.write_log(),
+            [
+                "update_status",
+                "transition_with_outcome",
+                "update_status",
+                "transition_with_outcome"
+            ]
+        );
+        assert!(!cell.pool.run_once().await.unwrap(), "the queue is empty");
     }
 
     /// D-04, D-18: graph resume-with-answers. Every write holds the D-18 invariants except the

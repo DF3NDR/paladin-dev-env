@@ -1,15 +1,17 @@
-//! Phase 48 entity-rename guard (ENTITY-01, ENTITY-02, ENTITY-03, ENTITY-05, ADR-0060): the base
-//! wrapper stays `Entity<T>`, the old wrapper and version-family names stay gone, and the graph
-//! vocabulary stays frozen.
+//! Entity-rename guard: Phase 48 (ENTITY-01, ENTITY-02, ENTITY-03, ENTITY-05, ADR-0060) and Phase 62
+//! (ENTITY-08, ADR-0067). The base wrapper stays `Entity<T>`, the old wrapper and version-family
+//! names stay gone, the graph vocabulary stays frozen, and the base items Phase 62 retired stay
+//! retired.
 //!
 //! Phase 48 renamed the base-layer wrapper to `Entity<T>` (payload field `data`), renamed the
-//! version family to `EntityVersion*`, unified the citadel module's placeholder `PaladinData` /
-//! `PaladinStatus` / `Paladin` with the real Paladin types, and kept the five unused base items
-//! (`Field`, `Collection`, `Element` and their two version services) pending review. "Node" now
-//! means only a WarGraph/Campaign vertex (ADR-0060). This test is the check that a later change
+//! version family to `EntityVersion*`, and unified the citadel module's placeholder `PaladinData` /
+//! `PaladinStatus` / `Paladin` with the real Paladin types. "Node" now means only a
+//! WarGraph/Campaign vertex (ADR-0060). Phase 62 then retired the unused `Field` and `Element` base
+//! items, renamed the entity-sense `node_id` / `nid` residuals and the per-entity field-version
+//! method, and removed the content surface (ADR-0067). This test is the check that a later change
 //! cannot quietly bring an old name back or move a graph definition.
 //!
-//! Five rules run over the repository tree (std only, no new dependency):
+//! Eight rules run over the repository tree (std only, no new dependency):
 //!
 //! 1. **Old paths.** The old wrapper module path and the old version-module path, each ending at
 //!    an identifier boundary, and their slash forms (`entity/<old wrapper>.rs`,
@@ -42,10 +44,22 @@
 //!    property and the `LimitsDoc.max_node_visits` property of `wargraph-doc.schema.json` are
 //!    looked up in the parsed document, not searched for as text. A moved or renamed definition
 //!    fails.
+//! 6. **Retired names.** The two module paths of the retired `Field` and `Element` base items
+//!    (each ending at an identifier boundary) and the old per-entity field-version method name (a
+//!    whole identifier), in every scanned file type outside the history set (ADR-0067, D-09).
+//! 7. **Base-layer identifiers.** In code only (comments, string literals and character literals
+//!    blanked first) of every `.rs` file under `crates/paladin-core/src/base/`, neither `node_id`
+//!    nor `nid` as an identifier. The serde read-alias string `"node_id"` of the v0.10 records,
+//!    comments, look-alikes such as `node_ids` or `unid`, and graph-sense `node_id` outside that
+//!    directory are not matched. A `base/` directory that is missing or holds no `.rs` file is a
+//!    named failure, never a silent pass.
+//! 8. **Retired files.** `crates/paladin-core/src/base/entity/field.rs` and
+//!    `crates/paladin-core/src/base/component/element.rs` stay absent (a symlink counts as
+//!    present).
 //!
-//! ADR-0067 closed the bounded exception ADR-0060 (g) kept for the old base items: their module
-//! paths and the old per-entity field-version method are banned by rule 6. The paths of the kept
-//! items (`collection` and the two versioning services) are still not banned.
+//! ADR-0067 closed the bounded exception that ADR-0060 (g) kept for the old base items: it is a
+//! ban now, not a carve-out. The paths of the items Phase 62 kept (`collection` and the two
+//! versioning services) are still not banned. The content-crate removals are not guarded.
 //!
 //! Scanned files end in `.rs`, `.md`, `.toml`, `.yaml` or `.yml`. The only things skipped are the
 //! declared history set: `target`, `node_modules` and the dot-directories `.git`, `.planning` and
@@ -59,12 +73,14 @@
 //! The forbidden strings are assembled at run time with `concat`, so this file never contains one
 //! whole. A guard that cannot fail proves nothing, so the positive controls run the same scanner
 //! over temporary trees: one with a planted violation per rule variant (each must be reported,
-//! naming its rule), one with each file-scoped target removed in turn (each removal must be
-//! reported, never skipped), one full of look-alikes, retained-item paths and history files
-//! (nothing may be reported) and one with none of the directories `.dockerignore` excludes
-//! (`docs/`, `notes/`, `k8s/`, `.github/`), the shape of the Docker test image's build context (the
-//! graph schema is not demanded there, and the skip prints a notice; nothing may be reported). A
-//! tree that lacks only `docs/` is not that image, and its missing schema is reported.
+//! naming its rule, including the two retired files, the retired names and the base-layer
+//! identifiers), one with each file-scoped target removed in turn (each removal must be reported,
+//! never skipped), one with a base layer that has no Rust source (a named rule 7 failure), one
+//! full of look-alikes, kept base-item paths and history files (nothing may be reported) and one
+//! with none of the directories `.dockerignore` excludes (`docs/`, `notes/`, `k8s/`, `.github/`),
+//! the shape of the Docker test image's build context (the graph schema is not demanded there, and
+//! the skip prints a notice; nothing may be reported). A tree that lacks only `docs/` is not that
+//! image, and its missing schema is reported.
 //!
 //! ```bash
 //! cargo test --test entity_rename_guard
@@ -100,6 +116,12 @@ const RETIRED_FILES: [&str; 2] = [
     "crates/paladin-core/src/base/entity/field.rs",
     "crates/paladin-core/src/base/component/element.rs",
 ];
+
+/// The base layer directory: rule 7 reads every `.rs` file under it.
+const BASE_DIR: &str = "crates/paladin-core/src/base";
+
+/// The entity-sense identifiers rule 7 bans in base-layer code (ADR-0067, D-09).
+const BASE_IDENTIFIERS: [&str; 2] = ["node_id", "nid"];
 
 /// Where `Paladin`, `PaladinData` and `PaladinStatus` are declared (rule 4).
 const PALADIN_FILE: &str = "crates/paladin-core/src/platform/container/paladin.rs";
@@ -708,6 +730,61 @@ fn scan_retired_files(root: &Path, violations: &mut Vec<String>) {
     }
 }
 
+/// Rule 7: no `node_id` or `nid` identifier in the code of any `.rs` file under `BASE_DIR`. Each
+/// file is passed through `blank_non_code` first, so the serde read-alias string, comments and
+/// string literals are exempt. A directory that is missing or holds no `.rs` file is itself a
+/// violation: a rule that finds nothing to read proves nothing.
+fn scan_base_identifiers(root: &Path, violations: &mut Vec<String>) {
+    let mut files = Vec::new();
+    let mut pending = vec![root.join(BASE_DIR)];
+    while let Some(directory) = pending.pop() {
+        let Ok(entries) = fs::read_dir(&directory) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            // `DirEntry::file_type` does not follow symlinks, as in `scan`.
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            let path = entry.path();
+            if file_type.is_dir() {
+                pending.push(path);
+            } else if file_type.is_file() && path.extension().is_some_and(|ext| ext == "rs") {
+                files.push(path);
+            }
+        }
+    }
+    if files.is_empty() {
+        violations.push(format!(
+            "{BASE_DIR}: rule 7: directory is missing or holds no .rs file, so the rule proves nothing"
+        ));
+        return;
+    }
+    for path in files {
+        let Ok(content) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(relative) = path.strip_prefix(root) else {
+            continue;
+        };
+        let relative = relative
+            .components()
+            .map(|part| part.as_os_str().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join("/");
+        for (index, line) in blank_non_code(&content).lines().enumerate() {
+            for ident in BASE_IDENTIFIERS {
+                if occurs(line, ident, true, true) {
+                    violations.push(format!(
+                        "{relative}:{}: rule 7: entity-sense identifier `{ident}` in base-layer code",
+                        index + 1
+                    ));
+                }
+            }
+        }
+    }
+}
+
 /// `true` for a directory the walk must not enter: build output, vendored packages and the named
 /// dot-directories (version control, `.planning`, `.project`).
 fn skip_directory(name: &str) -> bool {
@@ -815,6 +892,7 @@ fn scan(root: &Path) -> Vec<String> {
     scan_declared(root, &mut violations);
     scan_schema(root, &mut violations);
     scan_retired_files(root, &mut violations);
+    scan_base_identifiers(root, &mut violations);
 
     violations.sort();
     violations
@@ -1683,7 +1761,8 @@ fn entity_surfaces_are_renamed_in_the_tree() -> io::Result<()> {
     assert!(
         violations.is_empty(),
         "Phase 48 renamed the base entity wrapper and froze the graph vocabulary \
-         (ENTITY-01..05, ADR-0060); fix these at their source:\n{}",
+         (ENTITY-01..05, ADR-0060); Phase 62 retired the base Field and Element items and the \
+         entity-sense residuals (ENTITY-08, ADR-0067); fix these at their source:\n{}",
         violations.join("\n")
     );
     Ok(())

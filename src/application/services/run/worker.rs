@@ -19,7 +19,12 @@
 //! decision makes no engine call, because the engine refuses a plain resume
 //! of a suspended thread. `run_once` instead restates the park the engine
 //! returned when it wrote that Waypoint (`parked_outcome`) and lets the
-//! normal outcome path record it. Plan 61-09, D-18, D-20, D-21, D-22.
+//! normal outcome path record it. Likewise, a `ResumeWith` decision on a
+//! redelivery whose pending answers the latest Waypoint shows were already
+//! consumed (`answers_still_outstanding`) does not hand them to the engine
+//! again, which would refuse them: it takes the plain-resume path, which
+//! returns a completed thread's stored outcome or restates a later park.
+//! Plan 61-09, D-18, D-20, D-21, D-22.
 //!
 //! ## Heartbeat (D-10)
 //!
@@ -366,7 +371,10 @@ pub enum WorkerDispatch {
     /// it (`run_once`, plan 61-09).
     Resume,
     /// A Waypoint exists and the run carries parked responses: continue
-    /// from it, delivering the responses (D-23).
+    /// from it, delivering the responses (D-23). On a redelivery whose
+    /// latest Waypoint shows the responses were already consumed, `run_once`
+    /// takes the plain-resume path instead of delivering them again
+    /// (`answers_still_outstanding`, plan 61-09).
     ResumeWith(Vec<ParleyResponse>),
     /// `run.fork_from` is `Some` and the thread's latest Waypoint does not
     /// yet reflect this fork point (`fork_of != Some(from)`) -- the fork
@@ -567,6 +575,29 @@ fn parked_outcome(latest: &Waypoint) -> Option<RunOutcome> {
     Some(RunOutcome::AwaitingInput {
         parleys: unanswered,
         waypoint: latest.waypoint_id,
+    })
+}
+
+/// Whether any of the run's `pending` answers is still wanted by `latest`: `latest` awaits
+/// input and at least one answer names one of its parleys that has no accepted response yet.
+///
+/// The engine consumes answers durably when the first Waypoint after the resume persists, so a
+/// latest Waypoint on which no pending answer is still wanted proves the answers were consumed
+/// (the thread completed or moved on) or belong to an earlier park. Delivering them again is a
+/// call the engine must refuse (thread not awaiting input, unknown parley, or already answered),
+/// so `run_once` does not make it. Only the parley ids are compared; no answer value is read.
+fn answers_still_outstanding(latest: &Waypoint, pending: &[ParleyResponse]) -> bool {
+    let WaypointStatus::AwaitingInput { parleys, responses } = &latest.status else {
+        return false;
+    };
+    parleys.iter().any(|parley| {
+        let answered = responses
+            .iter()
+            .any(|response| response.parley_id == parley.parley_id);
+        !answered
+            && pending
+                .iter()
+                .any(|answer| answer.parley_id == parley.parley_id)
     })
 }
 
@@ -1452,6 +1483,45 @@ impl<W: WaypointPort + 'static> RunWorkerPool<W> {
         }
 
         let heartbeat = LeaseHeartbeat::spawn(self.queue.clone(), leased.token.clone(), self.lease);
+        // The one plain-resume path both the `Resume` arm and a consumed-answers `ResumeWith`
+        // take, expressed once so the two cannot drift. Plan 61-07 finding 1, D-18: a
+        // redelivered dispatch (not the run's first) can find the thread already parked on its
+        // AwaitingInput Waypoint, because the dispatch that wrote that Waypoint lost its park
+        // write (refused, or applied and reported as an error). `decide` sees only "a Waypoint
+        // exists, no answers", so the engine would be called with a plain `resume` it is
+        // certain to refuse (`ThreadAwaitingInput`) and `record_engine_failure` would write the
+        // parked run `Failed`. Restate the park the durable Waypoint already records instead: no
+        // engine call, no node, no settlement, no new Waypoint. The outcome then takes the
+        // ordinary path below -- `map_outcome`, the one atomic `transition_with_outcome`
+        // Running -> AwaitingInput (D-01, D-02), the ack, and the `awaiting_input` webhook --
+        // which is the write the lost dispatch never made. This is not a retry: it is this
+        // dispatch's one ordinary attempt. Any other thread state goes to `resume`, which
+        // returns a Completed thread's stored outcome without running a node and continues a
+        // mid-run Waypoint.
+        //
+        // Owner decisions: only a redelivery is restated, so a brand-new `Queued` run
+        // dispatched on an already parked thread is still refused and recorded `Failed` as
+        // before (D-21). A queue message delivered again for a parked run restates the park and
+        // enqueues one more `awaiting_input` delivery (D-20). The claim match is untouched, so
+        // the row reads `running` between the claim flip and the restated park, and an answer
+        // submitted in that instant gets `record_resume`'s typed refusal and must be retried
+        // (D-22).
+        let resume_from_waypoint = async {
+            let restated = match (&latest, first_dispatch) {
+                (Some(latest), false) => parked_outcome(latest),
+                _ => None,
+            };
+            match restated {
+                Some(outcome) => Ok(outcome),
+                None => {
+                    with_run_trace_scope(
+                        &run_trace_emitter,
+                        run_engine.resume(&graph, run.thread_id.clone()),
+                    )
+                    .await
+                }
+            }
+        };
         let outcome_result = match dispatch {
             WorkerDispatch::Start => {
                 with_run_trace_scope(
@@ -1460,48 +1530,32 @@ impl<W: WaypointPort + 'static> RunWorkerPool<W> {
                 )
                 .await
             }
-            WorkerDispatch::Resume => {
-                // Plan 61-07 finding 1, D-18: a redelivered dispatch (not the run's first) can
-                // find the thread already parked on its AwaitingInput Waypoint, because the
-                // dispatch that wrote that Waypoint lost its park write (refused, or applied and
-                // reported as an error). `decide` sees only "a Waypoint exists, no answers", so
-                // the engine would be called with a plain `resume` it is certain to refuse
-                // (`ThreadAwaitingInput`) and `record_engine_failure` would write the parked run
-                // `Failed`. Restate the park the durable Waypoint already records instead: no
-                // engine call, no node, no settlement, no new Waypoint. The outcome then takes
-                // the ordinary path below -- `map_outcome`, the one atomic
-                // `transition_with_outcome` Running -> AwaitingInput (D-01, D-02), the ack, and
-                // the `awaiting_input` webhook -- which is the write the lost dispatch never
-                // made. This is not a retry: it is this dispatch's one ordinary attempt.
-                //
-                // Owner decisions: only a redelivery is restated, so a brand-new `Queued` run
-                // dispatched on an already parked thread is still refused and recorded `Failed`
-                // as before (D-21). A queue message delivered again for a parked run restates the
-                // park and enqueues one more `awaiting_input` delivery (D-20). The claim match is
-                // untouched, so the row reads `running` between the claim flip and the restated
-                // park, and an answer submitted in that instant gets `record_resume`'s typed
-                // refusal and must be retried (D-22).
-                let restated = match (&latest, first_dispatch) {
-                    (Some(latest), false) => parked_outcome(latest),
-                    _ => None,
-                };
-                match restated {
-                    Some(outcome) => Ok(outcome),
-                    None => {
-                        with_run_trace_scope(
-                            &run_trace_emitter,
-                            run_engine.resume(&graph, run.thread_id.clone()),
-                        )
-                        .await
-                    }
-                }
-            }
+            WorkerDispatch::Resume => resume_from_waypoint.await,
             WorkerDispatch::ResumeWith(responses) => {
-                let result = with_run_trace_scope(
-                    &run_trace_emitter,
-                    run_engine.resume_with(&graph, run.thread_id.clone(), responses),
-                )
-                .await;
+                // Plan 61-07 finding 2, D-18: the redelivery of a resume whose `clear` write
+                // lost finds the answers still pending on the row although the engine already
+                // consumed them (the thread completed, or moved on to a later park). Handing
+                // them to `resume_with` again is a call the engine must refuse, and the run
+                // would be recorded `Failed` although its outcome is durable. So on a
+                // redelivery whose latest Waypoint no longer wants any of them
+                // (`answers_still_outstanding`), take the plain-resume path above instead;
+                // the clear below is then this dispatch's one ordinary attempt at the write,
+                // propagated with `?`, not a loop or an in-place retry. A run's first dispatch
+                // (D-21) always delivers its answers as before; that is a guard, not a
+                // reachable path, because `record_resume` is legal only from AwaitingInput.
+                let outstanding = match (&latest, first_dispatch) {
+                    (Some(latest), false) => answers_still_outstanding(latest, &responses),
+                    _ => true,
+                };
+                let result = if outstanding {
+                    with_run_trace_scope(
+                        &run_trace_emitter,
+                        run_engine.resume_with(&graph, run.thread_id.clone(), responses),
+                    )
+                    .await
+                } else {
+                    resume_from_waypoint.await
+                };
                 if result.is_ok() {
                     self.repository.clear_pending_responses(&run.run_id).await?;
                 }
@@ -2426,6 +2480,53 @@ mod tests {
         assert!(parked_outcome(&waypoint).is_none());
         waypoint.status = WaypointStatus::Completed;
         assert!(parked_outcome(&waypoint).is_none());
+    }
+
+    // --- answers_still_outstanding (plan 61-09, D-18) ----------------
+
+    #[test]
+    fn answers_are_outstanding_when_one_names_an_unanswered_parley() {
+        let request = sample_request("gate");
+        let waypoint = awaiting_input_waypoint(vec![request.clone()], vec![]);
+        assert!(answers_still_outstanding(&waypoint, &[answer_to(&request)]));
+    }
+
+    #[test]
+    fn answers_are_not_outstanding_once_the_waypoint_is_past_awaiting_input() {
+        let request = sample_request("gate");
+        let answers = [answer_to(&request)];
+        let mut waypoint = sample_waypoint();
+        for status in [
+            WaypointStatus::Running,
+            WaypointStatus::Completed,
+            WaypointStatus::Halted,
+            WaypointStatus::Failed {
+                error: "boom".to_string(),
+                failed_node: NodeId::new("n0"),
+                node_error: None,
+            },
+        ] {
+            waypoint.status = status;
+            assert!(!answers_still_outstanding(&waypoint, &answers));
+        }
+    }
+
+    #[test]
+    fn answers_are_not_outstanding_for_a_later_park_they_do_not_name() {
+        let first = sample_request("gate");
+        let second = sample_request("gate2");
+        let waypoint = awaiting_input_waypoint(vec![second], vec![]);
+        assert!(!answers_still_outstanding(&waypoint, &[answer_to(&first)]));
+    }
+
+    #[test]
+    fn answers_are_not_outstanding_when_every_named_parley_is_already_answered() {
+        let request = sample_request("gate");
+        let waypoint = awaiting_input_waypoint(vec![request.clone()], vec![answer_to(&request)]);
+        assert!(!answers_still_outstanding(
+            &waypoint,
+            &[answer_to(&request)]
+        ));
     }
 
     // --- WorkerDispatch::decide (D-45, fork) -----------------------------

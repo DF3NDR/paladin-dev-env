@@ -20,7 +20,10 @@ use uuid::Uuid;
 pub struct FieldVersion<T> {
     pub version_id: Uuid,
     pub field_id: Uuid,
-    pub node_id: Uuid,
+    /// Identifier of the entity that owns the versioned field. v0.11 records spelled this key
+    /// `node_id`.
+    #[serde(alias = "node_id")]
+    pub entity_id: Uuid,
     pub version_number: u32,
     pub field_value: T,
     pub metadata: FieldVersionMetadata,
@@ -248,7 +251,7 @@ where
         let version = FieldVersion {
             version_id: Uuid::new_v4(),
             field_id,
-            node_id: entity_id,
+            entity_id,
             version_number: current_version_number,
             field_value: value.clone(),
             metadata,
@@ -346,7 +349,7 @@ where
 
         Ok(FieldVersionComparison {
             field_id,
-            node_id: v1.node_id,
+            node_id: v1.entity_id,
             version1: v1,
             version2: v2,
             value_changed,
@@ -372,7 +375,7 @@ where
 
         self.create_field_version(
             field_id,
-            version_to_restore.node_id,
+            version_to_restore.entity_id,
             &version_to_restore.field_value,
             ChangeType::Restored,
             restored_by,
@@ -540,7 +543,7 @@ where
         // report. Refuse instead of inventing a `node_id` (FIXES-02, D-03).
         let node_id = field_versions
             .first()
-            .map(|v| v.node_id)
+            .map(|v| v.entity_id)
             .ok_or(VersioningError::EntityNotFound(field_id))?;
 
         Ok(FieldVersionHistory {
@@ -563,7 +566,7 @@ where
 
         let node_field_versions: Vec<FieldVersion<T>> = versions
             .values()
-            .filter(|version| version.node_id == node_id)
+            .filter(|version| version.entity_id == node_id)
             .cloned()
             .collect();
 
@@ -637,7 +640,7 @@ mod tests {
 
         assert_eq!(version.version_number, 1);
         assert_eq!(version.field_id, field_id);
-        assert_eq!(version.node_id, entity_id);
+        assert_eq!(version.entity_id, entity_id);
         assert!(version.metadata.is_current);
         Ok(())
     }
@@ -701,7 +704,7 @@ mod tests {
 
         assert_eq!(restored.version_number, 3);
         assert_eq!(restored.field_value, "original");
-        assert_eq!(restored.node_id, entity_id);
+        assert_eq!(restored.entity_id, entity_id);
         assert_eq!(restored.metadata.change_type, ChangeType::Restored);
         assert_eq!(
             restored.change_summary.as_deref(),

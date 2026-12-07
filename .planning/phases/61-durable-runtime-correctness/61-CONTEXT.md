@@ -145,6 +145,24 @@ terminal write already implies, lock renewal for the Redis fence, and every othe
   not that the cause was proven. No CI-side reproduction loop is planned. This supersedes the
   earlier "find the race before a fix is planned" note below.
 
+### Decided during execution (2026-12-06, gap-closure plan 61-09)
+
+Owner decisions on the fix for the two defects the plan 61-07 fault matrix found (a parked run and
+a completed run each recorded `Failed` after one write fault), taken after plan-checker iteration 1.
+
+- **D-20:** A second `awaiting_input` webhook delivery for one park is **accepted**: a park is
+  notified at least once. Deliveries are not de-duplicated, so a message delivered twice for a
+  parked run is a real second POST. A test pins it and `MIGRATION.md` 12.1 documents it.
+- **D-21:** The fix applies to **redeliveries only**. The restatement of a park in the worker's
+  `Resume` arm is gated on the dispatch not being the run's first (`first_dispatch` in
+  `worker.rs` `run_once`: the row read `Queued` at dequeue). A brand-new `Queued` run dispatched
+  on a thread already parked at `AwaitingInput` is still refused by the engine and recorded
+  `Failed`, as today, and a test pins that.
+- **D-22:** A parked run can read `running` briefly during a redelivery, because the existing
+  `AwaitingInput` claim arm flips the row before the park is restated; an answer submitted in that
+  instant gets `record_resume`'s typed refusal and must be retried. **Accepted and documented.**
+  The claim arm is not changed.
+
 ### Claude's Discretion
 
 - **Required versus default port method for D-01** (the owner said "you decide"). Guidance for the

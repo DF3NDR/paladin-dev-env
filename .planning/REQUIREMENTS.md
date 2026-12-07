@@ -58,9 +58,9 @@ These land before any of them.
 - [x] **FIXES-04**: `paladin-eval` `RunStatusValue` has a `Cancelled` value, with its deliberate-break row in MIGRATION 12.2 (re-homed from v0.11.1)
 - [x] **FIXES-07**: A run whose outcome write fails after its terminal status write keeps its outcome after redelivery, with fault injection at every write proving at most one execution and one Treasurer settlement (57 CR-01)
 - [x] **FIXES-08**: Dropping an in-flight admission cannot refund a run that then commits (57 IN-03)
-- [ ] **FIXES-09**: The fence-marker TTL cap is either changed so a stale writer cannot overwrite a long-lived node-cache entry or recorded as accepted in an ADR-0058 note (57 IN-05)
-- [ ] **FIXES-10**: `local_cancel_signals_token` and `cross_instance_cancel_probe` pass 20 consecutive full-binary runs
-- [ ] **FIXES-11**: `treasury_spend_prints_one_row_per_currency` passes 20 consecutive full-binary runs (F-58-03)
+- [x] **FIXES-09**: The fence-marker TTL cap is either changed so a stale writer cannot overwrite a long-lived node-cache entry or recorded as accepted in an ADR-0058 note (57 IN-05)
+- [x] **FIXES-10**: `local_cancel_signals_token` and `cross_instance_cancel_probe` pass 20 consecutive full-binary runs
+- [x] **FIXES-11**: `treasury_spend_prints_one_row_per_currency` passes 20 consecutive full-binary runs (F-58-03)
 - [x] **FIXES-12**: An unquoted Treasurer price with 19 significant digits loads without losing digits, or is refused at load
 
 ### Credential and Config Hygiene (HYG)
@@ -229,9 +229,9 @@ Which phases cover which requirements. Updated during roadmap creation.
 | FIXES-04 | Phase 61 | Complete |
 | FIXES-07 | Phase 61 | Complete |
 | FIXES-08 | Phase 61 | Complete |
-| FIXES-09 | Phase 61 | Pending |
-| FIXES-10 | Phase 61 | Pending |
-| FIXES-11 | Phase 61 | Pending |
+| FIXES-09 | Phase 61 | Complete |
+| FIXES-10 | Phase 61 | Complete |
+| FIXES-11 | Phase 61 | Complete |
 | FIXES-12 | Phase 61 | Complete |
 | HYG-01 | Phase 69 | Pending |
 | HYG-02 | Phase 69 | Pending |

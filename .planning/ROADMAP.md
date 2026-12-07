@@ -446,7 +446,7 @@ Plans:
 
 **Wave 5** *(blocked on Wave 4 completion)*
 
-- [ ] 61-08-PLAN.md — ADR-0058 fence-cap note (FIXES-09), MIGRATION 12.1/12.5/12.8 and the root, paladin-ports and paladin-storage CHANGELOGs, then the 20-run bar, the cancel stress variant and the phase gate on the final tree (wave 5)
+- [x] 61-08-PLAN.md — ADR-0058 fence-cap note (FIXES-09), MIGRATION 12.1/12.5/12.8 and the root, paladin-ports and paladin-storage CHANGELOGs, then the 20-run bar, the cancel stress variant and the phase gate on the final tree (wave 5)
 
 **Scope notes**:
 

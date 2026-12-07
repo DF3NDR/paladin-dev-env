@@ -43,22 +43,22 @@ not count them as regressions.
 
 ## Per-Task Verification Map
 
-Task IDs are assigned by the planner; rows are seeded per requirement behaviour and are bound to
-task IDs when plans exist.
+Task IDs are bound to the Phase 62 plans (`62-NN-TM` = plan NN, task M). Threat refs point at the
+`<threat_model>` registers in those plans.
 
 | Task ID | Plan | Wave | Requirement | Threat Ref | Secure Behavior | Test Type | Automated Command | File Exists | Status |
 |---------|------|------|-------------|------------|-----------------|-----------|-------------------|-------------|--------|
-| TBD | TBD | TBD | ENTITY-06 | — | N/A | scripted check | `test -f .planning/decisions/0067-*.md && grep -q 'FieldSpec' .planning/decisions/0067-*.md`; ordering `git merge-base --is-ancestor <adr-sha> <first-removal-sha>`; no Rust: `git show --name-only --format= <adr-sha> -- '*.rs'` prints nothing | ❌ W0 | ⬜ pending |
-| TBD | TBD | TBD | ENTITY-07 | — | N/A | integration (guard) + file check | `cargo test --test entity_rename_guard`; `test ! -e crates/paladin-core/src/base/entity/field.rs && test ! -e crates/paladin-core/src/base/component/element.rs` | ✅ (guard extended) | ⬜ pending |
-| TBD | TBD | TBD | ENTITY-07 | — | N/A | build | `cargo check --workspace --all-features --all-targets` | ✅ | ⬜ pending |
-| TBD | TBD | TBD | ENTITY-07 | — | Phase 55 fences hold after the plain-parameter rework | unit | `cargo test -p paladin-ai-core --lib base::service::field_version_service` | ❌ W0 (restore test new) | ⬜ pending |
-| TBD | TBD | TBD | ENTITY-07 | — | No code path left that returns success for an unperformed ingestion | build + integration | `cargo check -p paladin-ports -p paladin-storage -p paladin-content --all-features --all-targets`; `cargo test -p paladin-content --lib`; `cargo test --features content-processing --test content_ingestion_pipeline`; `cargo test -p paladin-ports --doc` | ✅ | ⬜ pending |
-| TBD | TBD | TBD | ENTITY-07 | — | N/A | gate | `./scripts/check-migration-allowlist.sh` | ✅ | ⬜ pending |
-| TBD | TBD | TBD | ENTITY-07 | — | N/A | gate | `./scripts/check-semver.sh --package paladin-ai-core` (and `paladin-ports`, `paladin-storage`, `paladin-content`) | ✅ (tool not installed locally) | ⬜ pending |
-| TBD | TBD | TBD | ENTITY-07 | — | N/A | gate | `make api-surface` | ✅ | ⬜ pending |
-| TBD | TBD | TBD | ENTITY-08 | — | A document with both `node_id` and `entity_id` is rejected, not merged | integration + unit | `cargo test -p paladin-ai-core --test entity_serde_compat`; `cargo test -p paladin-ai-core --lib base::service::field_version_service` | ❌ W0 | ⬜ pending |
-| TBD | TBD | TBD | ENTITY-08 | — | Guard names a failure when its input is missing | integration | `cargo test --test entity_rename_guard` (planted-defect controls red first, then green) | ✅ (guard extended) | ⬜ pending |
-| TBD | TBD | TBD | ENTITY-08 | — | N/A | build + diff | `cargo check --workspace --all-features --all-targets`; `git diff --stat -- crates/paladin-battalion crates/paladin-core/src/platform` shows no change | ✅ | ⬜ pending |
+| 62-01-T1, 62-01-T2, 62-08-T2 | 62-01, 62-08 | 1, 6 | ENTITY-06 | T-62-01 | N/A | scripted check | `test -f .planning/decisions/0067-*.md && grep -q 'FieldSpec' .planning/decisions/0067-*.md`; ordering `git merge-base --is-ancestor <adr-sha> <first-removal-sha>`; no Rust: `git show --name-only --format= <adr-sha> -- '*.rs'` prints nothing | ❌ W0 | ⬜ pending |
+| 62-02-T1, 62-02-T2, 62-07-T1 | 62-02, 62-07 | 2, 5 | ENTITY-07 | T-62-05 | N/A | integration (guard) + file check | `cargo test --test entity_rename_guard`; `test ! -e crates/paladin-core/src/base/entity/field.rs && test ! -e crates/paladin-core/src/base/component/element.rs` | ✅ (guard extended) | ⬜ pending |
+| 62-02-T1, 62-04-T2, 62-08-T1 | 62-02, 62-04, 62-08 | 2, 6 | ENTITY-07 | — | N/A | build | `cargo check --workspace --all-features --all-targets` | ✅ | ⬜ pending |
+| 62-02-T1 | 62-02 | 2 | ENTITY-07 | T-62-04 | Phase 55 fences hold after the plain-parameter rework | unit | `cargo test -p paladin-ai-core --lib base::service::field_version_service` | ❌ W0 (restore test new) | ⬜ pending |
+| 62-04-T1, 62-04-T2 | 62-04 | 2 | ENTITY-07 | T-62-10 | No code path left that returns success for an unperformed ingestion | build + integration | `cargo check -p paladin-ports -p paladin-storage -p paladin-content --all-features --all-targets`; `cargo test -p paladin-content --lib`; `cargo test --features content-processing --test content_ingestion_pipeline`; `cargo test -p paladin-ports --doc` | ✅ | ⬜ pending |
+| 62-06-T1, 62-06-T3 | 62-06 | 4 | ENTITY-07 | T-62-15 | N/A | gate | `./scripts/check-migration-allowlist.sh` | ✅ | ⬜ pending |
+| 62-06-T3, 62-08-T1 | 62-06, 62-08 | 4, 6 | ENTITY-07 | T-62-SC | N/A | gate | `./scripts/check-semver.sh --package paladin-ai-core` (and `paladin-ports`, `paladin-storage`, `paladin-content`) | ✅ (tool not installed locally) | ⬜ pending |
+| 62-06-T1, 62-08-T1 | 62-06, 62-08 | 4, 6 | ENTITY-07 | — | N/A | gate | `make api-surface` | ✅ | ⬜ pending |
+| 62-03-T1, 62-03-T2 | 62-03 | 3 | ENTITY-08 | T-62-07 | A document with both `node_id` and `entity_id` is rejected, not merged | integration + unit | `cargo test -p paladin-ai-core --test entity_serde_compat`; `cargo test -p paladin-ai-core --lib base::service::field_version_service` | ❌ W0 | ⬜ pending |
+| 62-07-T1, 62-07-T2, 62-07-T3 | 62-07 | 5 | ENTITY-08 | T-62-18 | Guard names a failure when its input is missing | integration | `cargo test --test entity_rename_guard` (planted-defect controls red first, then green) | ✅ (guard extended) | ⬜ pending |
+| 62-03-T2, 62-07-T3, 62-08-T2 | 62-03, 62-07, 62-08 | 3, 5, 6 | ENTITY-08 | T-62-21 | N/A | build + diff | `cargo check --workspace --all-features --all-targets`; `git diff --stat -- crates/paladin-battalion crates/paladin-core/src/platform` shows no change | ✅ | ⬜ pending |
 
 *Status: ⬜ pending · ✅ green · ❌ red · ⚠️ flaky*
 

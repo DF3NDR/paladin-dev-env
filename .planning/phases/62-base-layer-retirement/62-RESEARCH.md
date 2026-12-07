@@ -409,14 +409,14 @@ cargo semver-checks check-release --package paladin-content --default-features \
 | A5 | `make api-surface` stays unchanged (root-crate surface only) | Verified Inventory | If it moves, `make api-surface-update` plus a CHANGELOG entry (CLAUDE.md rule). |
 | A6 | cargo-semver-checks 0.50.0 (CI pin) is installable here on the available disk | Environment Availability | Fall back to CI's `Semver Checks` job output as the measurement source. |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
-1. **The empty `content_lists` / `content_list_items` tables.**
+1. **The empty `content_lists` / `content_list_items` tables.** RESOLVED: left untouched in Phase 62 (the DDL in both `migrate()` functions, `is_up_to_date()`'s check, `get_stats`' `total_content_lists: 0`, `RepositoryStats.total_content_lists` and `RepositoryError::ContentListError`), recorded in ADR-0067 Consequences (plan 62-01) and MIGRATION.md 12.4 (plan 62-06); Phase 63 or a later phase decides. Plan 62-04 asserts the DDL and stats lines are unchanged; plan 62-08 re-checks it from history.
    - What we know: both `migrate()` functions still create them and `is_up_to_date()` requires them; `get_stats` reports `total_content_lists: 0`; `RepositoryStats.total_content_lists` and `RepositoryError::ContentListError` are public.
    - What's unclear: whether the owner wants the DDL and the stats field retired too. D-10 deletes the trait, impls, helpers and tests only; dropping tables is a persistence change (12.4) and a data decision.
    - Recommendation: leave all of it untouched in Phase 62, say so in the ADR consequences and the 12.4 section ("no schema change; two empty tables remain"), and let Phase 63 (which migrates what remains) or a later phase decide. Confirm with the owner only if the planner wants it removed.
-2. **Does the semver tool flag `FileContentFetcher` / the storage types?** Predicted no (A2); settled by the measurement in plan 62-05. If disk or network blocks a local run, take the numbers from CI's `Semver Checks` job on the register commit.
-3. **Does anything compile `ContentIngestionPort` implementors outside the workspace?** Not knowable; the register row's mitigation tells implementors to delete the method.
+2. **Does the semver tool flag `FileContentFetcher` / the storage types?** RESOLVED: measured in plan 62-06 on the final tree, per D-00c; the measured result, not prediction A2, decides each row's `Y` / `N`. Predicted no (A2); settled by the measurement in plan 62-06. If disk or network blocks a local run, take the numbers from CI's `Semver Checks` job on the register commit.
+3. **Does anything compile `ContentIngestionPort` implementors outside the workspace?** RESOLVED: by the register row's mitigation text. The `paladin-ports | ContentIngestionPort` MIGRATION.md 12.2 row (plan 62-06) tells implementors to delete their method. Not knowable; the register row's mitigation tells implementors to delete the method.
 
 ## Environment Availability
 

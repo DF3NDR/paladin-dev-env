@@ -466,7 +466,35 @@ Plans:
   2. `Field` and `element` are removed, `CollectionType` / `Item` and the two versioning services remain, the fenced `ContentListRepository` impls and `ingest_content` are deleted in the same break, `cargo check --workspace --all-features --all-targets` is green, and every removal has a `MIGRATION.md` 12.2 row and a mirrored allowlist entry that the allowlist gate reconciles.
   3. The entity-sense identifiers on what remains (`node_id` fields, `get_node_field_versions`) are renamed, and a repository-scan guard rule fails when a retired name returns, shown red on a planted reintroduction.
 
-**Plans**: TBD
+**Plans**: 8 plans
+
+Plans:
+**Wave 1**
+
+- [ ] 62-01-PLAN.md — Tracer: ADR-0067 (Option C, `FieldName` / `FieldSpec` as successor concept, Phase-62-only X-03 supersession), PROMOTION row, ADR-0060 (g) pointer; Rust-free commit before any removal (ENTITY-06) (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [ ] 62-02-PLAN.md — Retire `Field` and `element` from `paladin-ai-core`, `FieldVersionService` on plain parameters with a restore test, kept items relabelled "kept under Option C" (ENTITY-07) (wave 2)
+- [ ] 62-04-PLAN.md — Delete `ingest_content` (port + `FileContentFetcher`) and the `ContentListRepository` trait with both storage impls and refusals; schema and `from_pool` untouched (ENTITY-07) (wave 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [ ] 62-03-PLAN.md — Pre-rename `FieldVersion` fixture first, then `node_id` → `entity_id` with a `node_id` read-alias and `get_entity_field_versions`; compat tests (ENTITY-08) (wave 3)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+
+- [ ] 62-05-PLAN.md — Docs pages and five CHANGELOGs for the Phase 62 breaks (ENTITY-07, ENTITY-08) (wave 4)
+- [ ] 62-06-PLAN.md — Semver lints measured on the final tree, then MIGRATION 12.2 rows, allowlist entries and crate-wide allows in one commit; legitimacy checkpoint before the tool install (ENTITY-07, ENTITY-08) (wave 4, checkpoint)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+
+- [ ] 62-07-PLAN.md — Guard rules 6-8 in `tests/entity_rename_guard.rs` (retired names, base-scoped `node_id` / `nid`, retired files absent), each red before green; carve-out flipped (ENTITY-08) (wave 5)
+
+**Wave 6** *(blocked on Wave 5 completion)*
+
+- [ ] 62-08-PLAN.md — Closeout: phase gates on the final tree, D-05 / register-last / fixture-first provenance, ADR-0067 Code Conformance (ENTITY-06, ENTITY-07, ENTITY-08) (wave 6)
+
 **Scope notes**:
 
 - Option C of `55-BASE-LAYER-REVIEW.md` was chosen by the owner at scoping; finishing the content system (Option A) is a feature milestone and out of scope. The removals span four crates.

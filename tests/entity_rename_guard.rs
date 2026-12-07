@@ -667,6 +667,18 @@ fn report_declaration_counts(found: &[Vec<(String, usize)>], violations: &mut Ve
     }
 }
 
+/// Rule 8: each file in `RETIRED_FILES` must stay absent. `symlink_metadata` does not follow a
+/// link, so a symlink standing in for a retired file counts as present too.
+fn scan_retired_files(root: &Path, violations: &mut Vec<String>) {
+    for relative in RETIRED_FILES {
+        if fs::symlink_metadata(root.join(relative)).is_ok() {
+            violations.push(format!(
+                "{relative}: rule 8: retired file is present (ADR-0067); it must stay deleted"
+            ));
+        }
+    }
+}
+
 /// `true` for a directory the walk must not enter: build output, vendored packages and the named
 /// dot-directories (version control, `.planning`, `.project`).
 fn skip_directory(name: &str) -> bool {
@@ -768,6 +780,7 @@ fn scan(root: &Path) -> Vec<String> {
     report_declaration_counts(&found, &mut violations);
     scan_declared(root, &mut violations);
     scan_schema(root, &mut violations);
+    scan_retired_files(root, &mut violations);
 
     violations.sort();
     violations

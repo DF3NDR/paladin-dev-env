@@ -270,6 +270,20 @@ fn old_paths() -> [String; 2] {
     ]
 }
 
+/// The two module paths Phase 62 retired (rule 6), each checked up to an identifier boundary. They
+/// are assembled at run time so this file never holds one whole.
+fn retired_paths() -> [String; 2] {
+    [
+        ["base::entity::", "fi", "eld"].concat(),
+        ["base::component::", "ele", "ment"].concat(),
+    ]
+}
+
+/// The old per-entity field-version method name (rule 6), matched as a whole identifier.
+fn retired_method() -> String {
+    ["get_", &old_lower(), "_field_versions"].concat()
+}
+
 /// The slash forms of the two old module files (rule 1), each checked from an identifier boundary.
 fn old_slash_paths() -> [String; 2] {
     [
@@ -966,6 +980,8 @@ fn every_old_name() -> String {
     let mut names = Vec::new();
     names.extend(old_paths());
     names.extend(old_slash_paths());
+    names.extend(retired_paths());
+    names.push(retired_method());
     names.extend(old_generic_forms().map(|form| format!("let _ = {form}(1);")));
     names.push(["let _ = ", &old_family_prefix(), "Service;"].concat());
     names.push(old_version_cap());
@@ -984,6 +1000,7 @@ fn look_alikes() -> String {
     [
         "use paladin_core::base::entity::Entity;",
         "use paladin_core::base::entity::message::Message;",
+        "// base::entity::fields, base::component::elements and get_entity_field_versions are not retired names.",
         "use paladin_core::base::entity::collection::Collection;",
         "use paladin_core::base::service::collection_versioning_service::CollectionVersionService;",
         "use paladin_core::platform::container::node_error::NodeError;",
@@ -1158,6 +1175,23 @@ fn plant_one_violation_per_rule() -> Vec<(String, String, u8)> {
             5,
         ),
     ];
+    // Rule 6: each retired path and the old method name, across file types.
+    let [field_path, element_path] = retired_paths();
+    let method = retired_method();
+    planted.extend([
+        (
+            "docs/q.md".into(),
+            format!("see `{field_path}::Field`\n"),
+            6,
+        ),
+        ("config/r.toml".into(), format!("# was {element_path}\n"), 6),
+        (
+            "src/s.rs".into(),
+            format!("let _ = service.{method}(id);\n"),
+            6,
+        ),
+        ("ops/t.yml".into(), format!("# {method}\n"), 6),
+    ]);
     // Rule 8: each retired base file reintroduced.
     for retired in RETIRED_FILES {
         planted.push((retired.into(), "pub struct Kept;\n".into(), 8));

@@ -22,8 +22,11 @@
 //!   operator enqueue gives the notice back, so the next admission in the window wins it again;
 //!   `confirm` and `abandon` run in a detached task, so a dropped caller does not cancel them;
 //!   and a dropped run submission still settles, because the row write, the enqueue and the
-//!   settlement run in one detached task the caller's drop does not cancel, so the admission
-//!   and the run row always agree. A guard gives the admission back (and logs at error level)
+//!   settlement run in one detached task the caller's drop does not cancel, so a dropped caller
+//!   no longer strands an admission. That task confirms when both writes succeed and gives the
+//!   admission back when either fails; an enqueue error after a committed insert therefore
+//!   gives the notice back while a `Queued` row with no queue message remains (a window that
+//!   predates the task). A guard gives the admission back (and logs at error level)
 //!   only if that task never ran. Only a process crash between claim and settlement, or a drop
 //!   inside `admit` itself before it returns the `Admission`, can still lose a window's notice.
 //!   Mid-run guard notices (`notify_operator`,

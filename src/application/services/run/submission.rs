@@ -192,8 +192,13 @@ pub struct RunSubmissionService {
 ///
 /// Armed when `admit` returns and disarmed by [`AdmissionSettlement::settle`]. The detached
 /// task of [`persist_enqueue_and_settle`] owns the settlement: it writes the run row, enqueues
-/// the run and settles in one task the caller's disconnect cannot cancel, so the admission and
-/// the run row always agree and this guard never has to guess from the row. It is dropped armed
+/// the run and settles in one task the caller's disconnect cannot cancel, so a dropped caller can
+/// no longer stop the sequence part-way and this guard never has to guess from the row. That
+/// task settles from the outcome of its two writes: `confirm` when both succeeded, `abandon`
+/// when either failed. It does not compensate a failure between them: if the insert commits and
+/// the enqueue then fails, the caller gets the error, the admission is given back, and a
+/// `Queued` row stays behind with no queue message (a window that predates this guard). The
+/// guard is dropped armed
 /// only when that task never ran or panicked; `Drop` then gives the admission back with
 /// `abandon` on the current runtime and logs at error level, naming the run id only. It reads
 /// no run row: a read racing the insert is what let a dropped submission give back the notice
@@ -270,9 +275,12 @@ fn no_runtime_message(run_id: &RunId) -> String {
 ///
 /// `admit_and_persist` runs this on a spawned task, so a caller that drops its submission
 /// future detaches the task instead of cancelling it (D-06): the row write, the enqueue and the
-/// settlement all complete, the row and its queue entry always agree, and the admission is
-/// settled exactly once. The task owns the `Run` and hands the resolved one back, because
-/// `insert_with_latest` rewrites `assistant.version`.
+/// settlement all run to the end, and the admission is settled exactly once. A dropped caller
+/// therefore no longer leaves a row with no enqueue attempt, but this does not make the two
+/// writes atomic: if the insert commits and the enqueue then fails, the error is returned, the
+/// admission is given back, and a `Queued` row remains with no queue message (a window that
+/// predates this task, and one this function does not compensate). The task owns the `Run` and
+/// hands the resolved one back, because `insert_with_latest` rewrites `assistant.version`.
 async fn persist_enqueue_and_settle(
     repository: Arc<dyn RunRepositoryPort>,
     queue: Arc<dyn RunQueuePort>,

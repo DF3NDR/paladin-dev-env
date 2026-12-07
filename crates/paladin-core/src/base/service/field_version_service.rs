@@ -98,9 +98,8 @@ pub trait FieldVersionRepository<T> {
 
 /// Field Version Service
 ///
-/// Unfinished scaffolding of the content / general-data orchestration system,
-/// retained pending the ADR-0060 (g) review. The review is recorded in
-/// `55-BASE-LAYER-REVIEW.md` (keep and fence). The fence is that a field with
+/// Kept under Option C (Phase 62, ADR-0067), in-memory only with no persistence;
+/// finishing the content system would be a feature milestone. The fence is that a field with
 /// no stored version is refused with [`VersioningError::EntityNotFound`] for
 /// its history rather than given an invented parent id. The in-memory
 /// repository is the only implementation.

@@ -104,9 +104,8 @@ pub trait CollectionVersionRepository<T> {
 
 /// Collection Version Service
 ///
-/// Unfinished scaffolding of the content / general-data orchestration system,
-/// retained pending the ADR-0060 (g) review. The review is recorded in
-/// `55-BASE-LAYER-REVIEW.md` (keep and fence). Change detection is count-only:
+/// Kept under Option C (Phase 62, ADR-0067), in-memory only with no persistence;
+/// finishing the content system would be a feature milestone. Change detection is count-only:
 /// it never names the item that was added or removed, and reports the nil
 /// [`Uuid`] sentinel instead of an invented id (see
 /// [`CollectionVersionComparison::detected_changes`]).

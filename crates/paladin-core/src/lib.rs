@@ -8,7 +8,7 @@
 //!
 //! ## Module Structure
 //!
-//! - [`base`] — Foundation primitives: `Entity<T>`, `Collection`, `Field`, `Message`, `Action`, `Event`
+//! - [`base`] — Foundation primitives: `Entity<T>`, `CollectionType` / `Item`, `Message`, `Action`, `Event`
 //! - [`platform`] — Domain entities: `Paladin`, Battalion types, `Garrison`, `Arsenal`, `Citadel`, `Herald`, `Sanctum`
 
 #![warn(missing_docs)]

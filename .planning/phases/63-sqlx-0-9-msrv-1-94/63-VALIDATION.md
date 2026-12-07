@@ -41,18 +41,30 @@ created: 2026-12-07
 
 Task IDs are assigned by the planner; the requirement-level map below is the contract each task row must trace to.
 
+> The plans carry guarded forms of the expect-zero checks below (the command must exit 0 and show an
+> `sqlx v0.9.` root line before a zero feature count is trusted; Cargo.lock must exist before a zero `rsa`
+> count is trusted). Where this table and a PLAN.md differ, the PLAN.md command is the one to run.
+
 | Task ID | Plan | Wave | Requirement | Threat Ref | Secure Behavior | Test Type | Automated Command | File Exists | Status |
 |---------|------|------|-------------|------------|-----------------|-----------|-------------------|-------------|--------|
-| TBD | TBD | TBD | SEC-10 | — | Every MSRV literal is 1.94; a reverted literal fails | script | `./scripts/check-version-strings.sh && bash tests/scripts/check-version-strings_test.sh` | ✅ | ⬜ pending |
-| TBD | TBD | TBD | SEC-10 | — | Workspace compiles at the floor | command | `RUSTUP_TOOLCHAIN=1.94.0 cargo check --workspace --all-features --all-targets` | ✅ | ⬜ pending |
-| TBD | TBD | TBD | SEC-11 | — | `sqlx` 0.9.x with the exact feature set, no `mysql-rsa` | command | `cargo tree -e features -i sqlx` | ✅ | ⬜ pending |
-| TBD | TBD | TBD | SEC-11 | — | `libsqlite3-sys` >= 0.39.0 and `rsa` gone from the lock | command | `cargo tree -i libsqlite3-sys`; `cargo tree -i rsa` (no match) | ✅ | ⬜ pending |
-| TBD | TBD | TBD | SEC-11 | — | Ban is red if the lock regresses | command | `cargo deny check bans` (green); scratch negative run (red, exit 2) | ❌ W0 (ban added in phase) | ⬜ pending |
-| TBD | TBD | TBD | SEC-11 | — | Register rows deleted; guard and scanners green | script | `./scripts/check-advisory-register.sh && bash tests/scripts/check-advisory-register_test.sh && make security` | ✅ (test needs re-pointing) | ⬜ pending |
-| TBD | TBD | TBD | SEC-11 | — | In-memory shared-cache pool still waits on locks | unit | `cargo test -p paladin-storage --features sqlite --lib assistant::sqlite::tests::concurrent_append_admits_exactly_one_per_version` | ✅ | ⬜ pending |
-| TBD | TBD | TBD | SEC-11 (D-02) | — | File-backed WAL concurrent writers all commit | unit | `cargo test -p paladin-storage --features sqlite --lib concurrent_writers_wal_file` | ❌ W0 | ⬜ pending |
-| TBD | TBD | TBD | SEC-12 | — | Seven storage constructors open a 0.8.6 file; history equal; seeded rows readable | integration | `cargo test -p paladin-storage --features sqlite --test sqlx_08_upgrade` | ❌ W0 | ⬜ pending |
-| TBD | TBD | TBD | SEC-12 | — | `SqliteGarrison::connect` and `SqliteVault::new` open a 0.8.6 file | integration | `cargo test -p paladin-memory --features sqlite --test sqlx_08_upgrade` | ❌ W0 | ⬜ pending |
+| 63-01-T1 | 63-01 | 1 | SEC-12 | T-63-01, T-63-02, T-63-03 | Genuine 0.8.6 Garrison/Vault fixture (3 history rows, no sidecar, sha256 = README); both memory constructors open it with history unchanged (baseline on 0.8.6) | integration | `cargo test -p paladin-memory --features sqlite --test sqlx_08_upgrade` | ❌ W0 (created by this task) | ⬜ pending |
+| 63-01-T2 | 63-01 | 1 | SEC-11 (D-02, D-14) | T-63-04 | WAL autocommit and BEGIN IMMEDIATE writers all commit; shared-cache `sqlite::memory:` writers wait (green on 0.8.6) | integration | `for i in 1 2 3; do cargo test -p paladin-storage --features sqlite --test sqlite_writer_contract \|\| exit 1; done` | ❌ W0 (created by this task) | ⬜ pending |
+| 63-02-T1 | 63-02 | 1 | SEC-12 | T-63-06, T-63-08 | Genuine 0.8.6 migrator fixture (versions 1-8, 10-14); waypoint constructor, 009-gap and fresh-file cases pass | integration | `cargo test -p paladin-storage --features sqlite --test sqlx_08_upgrade` | ❌ W0 (created by this task) | ⬜ pending |
+| 63-02-T2 | 63-02 | 1 | SEC-12 | T-63-07 | All seven migrator constructors open the 0.8.6 file, read their seed, history equal | integration | `cargo test -p paladin-storage --features sqlite --test sqlx_08_upgrade` | ❌ W0 | ⬜ pending |
+| 63-02-T3 | 63-02 | 1 | SEC-12 (D-18, D-17) | T-63-05 | Three inline-DDL stores open a 0.8.6 file; fixtures excluded from the package | integration | `cargo test -p paladin-storage --features sqlite --test sqlx_08_upgrade && cargo package --list -p paladin-storage --allow-dirty` | ❌ W0 | ⬜ pending |
+| 63-03-T1 | 63-03 | 2 | SEC-10 | T-63-10 | Every MSRV literal is 1.94 (GATE-09 OK); msrv job at 1.94; Dockerfiles at rust:1.97.1 | script | `./scripts/check-version-strings.sh && bash tests/scripts/check-version-strings_test.sh` | ✅ | ⬜ pending |
+| 63-03-T1 | 63-03 | 2 | SEC-10 | — | Workspace compiles at the floor | command | `RUSTUP_TOOLCHAIN=1.94.0 CARGO_TARGET_DIR="$SCRATCH/target-msrv-194" cargo check --workspace --all-features --all-targets` | ✅ | ⬜ pending |
+| 63-03-T1 | 63-03 | 2 | SEC-11 (D-00b, D-14) | T-63-12, T-63-14 | `sqlx` 0.9.x with runtime-tokio, tls-rustls-ring-webpki, sqlite-bundled, sqlite-unlock-notify; no mysql-rsa, aws-lc-rs, load-extension, deserialize or umbrella sqlite | command | `cargo tree -e features -i sqlx --all-features` (guarded form in the plan) | ✅ | ⬜ pending |
+| 63-03-T1 | 63-03 | 2 | SEC-11 (D-04, D-15) | T-63-09 | `libsqlite3-sys` >= 0.39.0 locked and floored; ban present and `bans ok`; `rsa` gone from the lock | command | `cargo deny check bans`; `grep -A1 '^name = "libsqlite3-sys"$' Cargo.lock`; `grep -c '^name = "rsa"$' Cargo.lock` = 0 | ✅ | ⬜ pending |
+| 63-03-T1 | 63-03 | 2 | SEC-11 (D-00c) | T-63-10 | Register rows deleted (19/19/10); re-pointed harness 27 passed; scanners green | script | `./scripts/check-advisory-register.sh && bash tests/scripts/check-advisory-register_test.sh && make security` | ✅ (re-pointed in this task) | ⬜ pending |
+| 63-03-T1 | 63-03 | 2 | SEC-11 (D-14) | T-63-14 | In-memory shared-cache pool still waits on locks under 0.9 | integration | `cargo test -p paladin-storage --features sqlite --test sqlite_writer_contract` (3 runs) and `cargo test -p paladin-storage --features sqlite --lib assistant::sqlite::tests::concurrent_append_admits_exactly_one_per_version` | ✅ (after 63-01) | ⬜ pending |
+| 63-03-T1 | 63-03 | 2 | SEC-12 | T-63-07 | 0.8.6 fixtures open under 0.9 through all ten storage constructors and both memory constructors with history equal (12 + 3 passed) | integration | `cargo test -p paladin-storage --features sqlite --test sqlx_08_upgrade && cargo test -p paladin-memory --features sqlite --test sqlx_08_upgrade` | ✅ (after 63-01/63-02) | ⬜ pending |
+| 63-04-T1 | 63-04 | 3 | SEC-10, SEC-11, SEC-12 (D-00d, D-12) | T-63-16 | MIGRATION 12.1 M-B-60, 12.2 from_pool rows, 12.3, 12.4, 12.8; CHANGELOGs | script | `make check-migration-allowlist && make check-gates` | ✅ | ⬜ pending |
+| 63-04-T2 | 63-04 | 3 | SEC-11 (D-12, D-19) | T-63-15 | Storage README TLS section; docs coherent; tool example binds parameters | script | `make check-gates` | ✅ | ⬜ pending |
+| 63-04-T3 | 63-04 | 3 | SEC-11 (D-11) | T-63-17 | Devcontainers pin sqlx-cli 0.9.1 with rustls; scratch install reads the 0.8.6 fixture (13 installed) | command | `grep -c 'cargo install --locked --version 0.9.1 sqlx-cli' .devcontainer/Dockerfile .devcontainer/Dockerfile.dev` | ✅ | ⬜ pending |
+| 63-05-T1 | 63-05 | 3 | SEC-10, SEC-11 (D-05, D-16) | T-63-19 | Floor/ban red on a regressed lock; GATE-09 red on a reverted literal and below the floor, green at the floor | scratch negative run | recorded in `63-NEGATIVE-RUNS.md` (plan verify greps the evidence) | ❌ (created by this task) | ⬜ pending |
+| 63-05-T2 | 63-05 | 3 | SEC-12, SEC-11 (D-02, D-14) | T-63-19 | Edited 003 migration turns the upgrade tests red; no unlock-notify turns the shared-cache case red; 1 ms busy timeout turns a WAL case red | scratch negative run | recorded in `63-NEGATIVE-RUNS.md` | ❌ (created by Task 1) | ⬜ pending |
+| 63-06-T1/T3 | 63-06 | 4 | SEC-10 (D-10), SEC-11 (D-08, D-12) | T-63-22, T-63-24 | Three Dockerfiles build; Postgres suites green with no SKIP; mysql:8.0 matrix matches M-B-60 | docker / human-verify | recorded in `63-CI-EVIDENCE.md`; checkpoint 63-06-T2 for items the environment cannot run | ❌ (created by Task 1) | ⬜ pending |
 
 *Status: ⬜ pending · ✅ green · ❌ red · ⚠️ flaky*
 

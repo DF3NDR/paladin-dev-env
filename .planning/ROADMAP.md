@@ -512,7 +512,26 @@ Plans:
   2. `sqlx` locks at 0.9.x with `runtime-tokio` and `tls-rustls-ring-webpki` and without `mysql-rsa`, `cargo tree -i libsqlite3-sys` shows 0.39.0 or newer with a manifest floor whose removal turns a check red, and the RUSTSEC-2026-0459 row (and the `rsa` row if it leaves the lockfile) is deleted from the three mirrored files with `make security` passing.
   3. A SQLite database created by Paladin on `sqlx` 0.8.6 opens and migrates cleanly under 0.9 for every migrator, proven by a test that starts from a 0.8-era database.
 
-**Plans**: TBD
+**Plans**: 6 plans
+
+Plans:
+**Wave 1** *(on the sqlx 0.8.6 tree, before the lock moves)*
+
+- [ ] 63-01-PLAN.md — Tracer: genuine sqlx 0.8.6 Garrison/Vault fixture with provenance and constructor-level upgrade tests; D-02 concurrent-writer contract (WAL and shared-cache memory); `.gitattributes`, sidecar ignores, memory package exclude (SEC-11, SEC-12) (wave 1)
+- [ ] 63-02-PLAN.md — Genuine sqlx 0.8.6 storage fixtures (shared migrator, inline-DDL stores) opened through all ten SQLite constructors, 009-gap and fresh-file cases, storage package exclude (SEC-12) (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [ ] 63-03-PLAN.md — Tracer: one atomic commit (D-13) moving MSRV literals to 1.94, sqlx to 0.9 (`sqlite-bundled` + `sqlite-unlock-notify`), `libsqlite3-sys` floor and ban, five Rust edits, both register rows retired, harness re-pointed; 0.8.6 fixtures proven under 0.9 (SEC-10, SEC-11, SEC-12) (wave 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [ ] 63-04-PLAN.md — MIGRATION.md section 12 (M-B-60 MySQL TLS, `from_pool` rows, MSRV/sqlx/floor bullets, 0.8 database compatibility), CHANGELOGs, storage README and docs coherence, ADR-0064 D-19 note, devcontainer `sqlx-cli` 0.9.1 pins (SEC-10, SEC-11, SEC-12) (wave 3)
+- [ ] 63-05-PLAN.md — Recorded scratch-tree negative runs: floor/ban (D-05, D-16), GATE-09 reverted literal and floor boundary, edited migration, unlock-notify removal, busy timeout (SEC-10, SEC-11, SEC-12) (wave 3)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+
+- [ ] 63-06-PLAN.md — Docker builds of all three Dockerfiles, live Postgres contract suites and the mysql:8.0 TLS matrix, with a blocking human-verify checkpoint for what this environment cannot run (SEC-10, SEC-11) (wave 4)
 **Scope notes**:
 
 - The `sqlx` bump is an MSRV bump: `sqlx` 0.9.1 declares `rust-version = 1.94.0` and cannot compile at 1.88, which is why SEC-10 and SEC-11 are one step. Three Dockerfiles use `rust:1.93` and `cargo install --locked sqlx-cli` fails there; about 25 docs name 1.88.

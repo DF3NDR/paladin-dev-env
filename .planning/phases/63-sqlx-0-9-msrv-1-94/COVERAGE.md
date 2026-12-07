@@ -1,0 +1,1 @@
+No external API integration: Phase 63 moves the existing sqlx dependency from 0.8.6 to 0.9 and raises the MSRV to 1.94; the "API" signal is the MIGRATION.md "12.2 Rust API changes" register heading and the `make api-surface` gate, not a new service or SDK integration.

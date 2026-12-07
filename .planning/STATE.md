@@ -2,13 +2,13 @@
 gsd_state_version: 1.0
 milestone: v0.12.0
 milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-71) — in progress
-current_phase: 61
-current_phase_name: Durable-Runtime Correctness
-status: verifying
-stopped_at: Completed 61-08-PLAN.md
-last_updated: "2026-12-07T03:41:16.268Z"
-last_activity: 2026-12-04
-last_activity_desc: Phase 61 execution started
+current_phase: 62
+current_phase_name: Base-Layer Retirement
+status: planning
+stopped_at: Phase 61 complete, ready to plan Phase 62
+last_updated: "2026-12-07T14:30:48.747Z"
+last_activity: 2026-12-07
+last_activity_desc: Phase 61 complete, transitioned to Phase 62
 progress:
   total_phases: 3
   completed_phases: 3
@@ -20,12 +20,12 @@ progress:
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-04 after Phase 60)
+See: .planning/PROJECT.md (updated 2026-12-07 after Phase 61)
 
 **Core value:** A Rust developer can compose and run multi-agent workflows against any supported
 LLM provider through stable port abstractions — without their own domain code depending on a
 provider, transport, or storage implementation.
-**Current focus:** Phase 61 — Durable-Runtime Correctness
+**Current focus:** Phase 62 — Base-Layer Retirement
 created from the 47 pending todos, PR #68 and `.planning/research/SUMMARY.md`: 13 phases (59-71),
 92/92 requirements mapped. Next: Phase 59 (Owner Decisions & Gate Repair). Owner decisions at
 scoping: MSRV 1.94, base-layer Option C, PR #68 Linux-only with the researched gaps closed.
@@ -53,18 +53,18 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 ## Current Position
 
-Phase: 61 (Durable-Runtime Correctness) — EXECUTING
-Plan: 9 of 9
-Status: Phase complete — ready for verification
-Last activity: 2026-12-04 — Phase 61 execution started
+Phase: 62 — Base-Layer Retirement
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-12-07 — Phase 61 complete, transitioned to Phase 62
 
-Progress: [████████████████████] 16/16 plans ([██████████] 100%) — v0.12.0: Phases 59-60 of 13 complete
+Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
 **Velocity:**
 
-- Total plans completed: 689
+- Total plans completed: 698
 - Average duration: —
 - Total execution time: —
 
@@ -134,6 +134,7 @@ Progress: [████████████████████] 16/16 p
 | 58 | 16 | - | - |
 | 59 | 12 | - | - |
 | 60 | 4 | - | - |
+| 61 | 9 | - | - |
 
 *Updated after each plan completion*
 
@@ -575,6 +576,9 @@ kept here:
 - [Phase 61]: 61-08: ADR-0058 (g) records the fence-marker cap as accepted; the marker expires before its entry only when the entry TTL is above 30 minutes (owner-approved refinement of D-11's 15-minute wording)
 - [Phase 61]: 61-08: Loop B for FIXES-11 ran on cli plus the default provider features; the plan's literal cli,llm-deepseek set fails seven unrelated agent_runtime tests deterministically
 
+- [Phase 61]: UAT test 1: owner accepted the D-18 reading of ROADMAP criterion 1 / FIXES-07; recorded as an override in 61-VERIFICATION.md (agent-kind runs can execute and settle twice when a terminal write is refused before it applies)
+- [Phase 61]: serde_json moved to 1.0.157 (lockfile only) for RUSTSEC-2026-0649/-0650, published 2026-12-06; owner chose the bump over an accepted risk to close T-61-28
+
 ### Pending Todos
 
 45 pending todos in `todos/pending/` were acknowledged as deferred at the v0.11.1 close on
@@ -596,6 +600,13 @@ Treasurer price losing digits, the DeepSeek reasoning-budget hint). By owner: 33
 
 - ⚠️ [Phase 60] COVERAGE.md declares no external API integration while the api-coverage gate
   detected 3 MCP/API signals (advisory, non-blocking) — confirm the declaration.
+
+- ⚠️ [Phase 61] COVERAGE.md declares no external API integration; the api-coverage gate matched
+  plan 61-09's "wire a webhook" test wording. Written during `/gsd-verify-work 61` to clear the
+  blocking gate — confirm the declaration.
+
+- ⚠️ [Phase 61] FIXES-11: the `treasury_spend_prints_one_row_per_currency` flake's cause was never
+  established; evidence is 20 local runs plus one green CI run of Build & Test (cli).
 
 **v0.11.1 close (2026-11-07):** nothing blocks the next milestone. What still stands, all owned:
 
@@ -1091,8 +1102,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-07T03:41:16.246Z
-Stopped at: Completed 61-08-PLAN.md
+Last session: 2026-12-07T23:30:00.000Z
+Stopped at: Phase 61 complete, ready to plan Phase 62
 Resume file: None
 
 ## Operator Next Steps

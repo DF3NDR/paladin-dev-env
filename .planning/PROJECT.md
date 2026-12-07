@@ -1556,6 +1556,16 @@ while the code ships):
   responses bounded by pinned 16 MiB JSON / 64 KiB error / 16 MiB SSE-event constants (SEC-08);
   redirects never followed and remote error text redacted-then-bounded to 512 characters with
   credentials held in zeroized `RemoteSecrets` (SEC-09) — Phase 60
+- ✓ Durable-runtime correctness — a terminal status and its outcome are written in one atomic
+  `RunRepositoryPort::transition_with_outcome` step in all three adapters, and a landed terminal
+  commit is never re-executed or re-settled (FIXES-07, under the D-18 reading: a terminal write
+  refused before it applies re-executes once under the next attempt, so an agent-kind run can
+  spend twice in that case); a dropped admission cannot give back a committed run's allowance
+  (FIXES-08); the fence-marker TTL cap is accepted in ADR-0058 (FIXES-09); the two cancel tests
+  and `treasury_spend_prints_one_row_per_currency` are fixed by construction (FIXES-10,
+  FIXES-11, flake cause not established); an unquoted Treasurer money value with more than 15
+  significant digits is refused at load (FIXES-12); `RunStatusValue::Cancelled` exists with its
+  MIGRATION 12.2 row (FIXES-04) — Phase 61
 
 ### Active
 
@@ -1564,8 +1574,8 @@ Requirement IDs are minted in `.planning/REQUIREMENTS.md`; the scope is *Current
 
 - [ ] Security upgrade: ~~`rmcp`~~ (done, Phase 60), `sqlx`, `utoipa` / `utoipa-swagger-ui`, the
       `chrono` disposition, OSV alerts 23-25; interim exceptions removed.
-- [ ] Correctness defects from the Phase 57 review and the test races (CR-01, IN-03, IN-05,
-      `cancel_tests`, F-58-03, FIXES-04).
+- [x] Correctness defects from the Phase 57 review and the test races (CR-01, IN-03, IN-05,
+      `cancel_tests`, F-58-03, FIXES-04) — done, Phase 61.
 - [ ] The remaining Phase 58 re-home register items (hygiene, gate scripts, semver re-pin,
       base-layer retirement, model-id sweep, docs).
 - [ ] Provider completion: PROV-05 OpenAI Responses API, z.ai full config integration, the
@@ -2620,6 +2630,13 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
+*Last updated: 2026-12-07 after **Phase 61: Durable-Runtime Correctness** completed and verified —
+9 plans; FIXES-04, FIXES-07 to FIXES-12 validated; UAT 3/3 (owner accepted the D-18 reading of
+criterion 1 as a recorded override; Build & Test (cli), Semver Checks, Postgres contract suite and
+Coverage green on CI); SECURITY.md 40/40 register rows closed (9 accepted). `serde_json` moved to
+1.0.157 in the lockfile for RUSTSEC-2026-0649 and -0650, published during verification. Next:
+Phase 62 Base-Layer Retirement.*
+
 *Last updated: 2026-12-04 after **Phase 60: rmcp 3 Migration** completed and verified — 4 plans;
 SEC-07, SEC-08, SEC-09 validated; UAT 1/1 (CI MSRV 1.88 job green), SECURITY.md 17/17 threats
 closed (3 accepted, 1 transferred: `MCPStreamableHttpAdapter` derived `Debug` follow-up). Next:

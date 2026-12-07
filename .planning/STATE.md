@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 62
 current_phase_name: base-layer-retirement
 status: executing
-stopped_at: Phase 62 context gathered
-last_updated: "2026-12-07T16:35:13.441Z"
+stopped_at: Completed 62-01-PLAN.md
+last_updated: "2026-12-07T16:42:26.316Z"
 last_activity: 2026-12-07
 last_activity_desc: Phase 62 execution started
 progress:
   total_phases: 4
   completed_phases: 3
   total_plans: 33
-  completed_plans: 25
+  completed_plans: 26
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 62 (base-layer-retirement) — EXECUTING
-Plan: 1 of 8
-Status: Executing Phase 62
+Plan: 2 of 8
+Status: Ready to execute
 Last activity: 2026-12-07 — Phase 62 execution started
 
-Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([████████░░] 79%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -578,6 +578,7 @@ kept here:
 
 - [Phase 61]: UAT test 1: owner accepted the D-18 reading of ROADMAP criterion 1 / FIXES-07; recorded as an override in 61-VERIFICATION.md (agent-kind runs can execute and settle twice when a terminal write is refused before it applies)
 - [Phase 61]: serde_json moved to 1.0.157 (lockfile only) for RUSTSEC-2026-0649/-0650, published 2026-12-06; owner chose the bump over an accepted risk to close T-61-28
+- [Phase 62]: ADR-0067: Option C base-layer retirement; FieldName/FieldSpec successor concept (not drop-in); X-03 superseded for Phase 62 only
 
 ### Pending Todos
 
@@ -1102,9 +1103,9 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-07T15:12:09.807Z
-Stopped at: Phase 62 context gathered
-Resume file: .planning/phases/62-base-layer-retirement/62-CONTEXT.md
+Last session: 2026-12-07T16:42:26.191Z
+Stopped at: Completed 62-01-PLAN.md
+Resume file: None
 
 ## Operator Next Steps
 

@@ -471,7 +471,7 @@ Plans:
 Plans:
 **Wave 1**
 
-- [ ] 62-01-PLAN.md — Tracer: ADR-0067 (Option C, `FieldName` / `FieldSpec` as successor concept, Phase-62-only X-03 supersession), PROMOTION row, ADR-0060 (g) pointer; Rust-free commit before any removal (ENTITY-06) (wave 1)
+- [x] 62-01-PLAN.md — Tracer: ADR-0067 (Option C, `FieldName` / `FieldSpec` as successor concept, Phase-62-only X-03 supersession), PROMOTION row, ADR-0060 (g) pointer; Rust-free commit before any removal (ENTITY-06) (wave 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 

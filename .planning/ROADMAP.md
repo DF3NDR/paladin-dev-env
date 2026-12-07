@@ -476,7 +476,7 @@ Plans:
 **Wave 2** *(blocked on Wave 1 completion)*
 
 - [x] 62-02-PLAN.md — Retire `Field` and `element` from `paladin-ai-core`, `FieldVersionService` on plain parameters with a restore test, kept items relabelled "kept under Option C" (ENTITY-07) (wave 2)
-- [ ] 62-04-PLAN.md — Delete `ingest_content` (port + `FileContentFetcher`) and the `ContentListRepository` trait with both storage impls and refusals; schema and `from_pool` untouched (ENTITY-07) (wave 2)
+- [x] 62-04-PLAN.md — Delete `ingest_content` (port + `FileContentFetcher`) and the `ContentListRepository` trait with both storage impls and refusals; schema and `from_pool` untouched (ENTITY-07) (wave 2)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 

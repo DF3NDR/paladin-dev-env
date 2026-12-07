@@ -43,10 +43,9 @@
 //!    looked up in the parsed document, not searched for as text. A moved or renamed definition
 //!    fails.
 //!
-//! The five retained base items are NOT banned (D-07 (d)): the paths of `base::entity::field`,
-//! `base::entity::collection`, `base::component::element` and the two retained services, and the
-//! entity-sense residuals inside them that ADR-0060 lists as the bounded exception (`Field.nid`,
-//! the field-version `node_id` fields and `get_node_field_versions`), are never matched.
+//! ADR-0067 closed the bounded exception ADR-0060 (g) kept for the old base items: their module
+//! paths and the old per-entity field-version method are banned by rule 6. The paths of the kept
+//! items (`collection` and the two versioning services) are still not banned.
 //!
 //! Scanned files end in `.rs`, `.md`, `.toml`, `.yaml` or `.yml`. The only things skipped are the
 //! declared history set: `target`, `node_modules` and the dot-directories `.git`, `.planning` and
@@ -359,6 +358,22 @@ fn generic_hits(line: &str) -> Vec<(u8, String)> {
     let cap = old_version_cap();
     if occurs(line, &cap, true, true) {
         hits.push((2, cap));
+    }
+    hits
+}
+
+/// Rule 6 for one line: the two retired module paths (each up to an identifier boundary) and the
+/// old per-entity field-version method name (a whole identifier), in every scanned file type.
+fn retired_name_hits(line: &str) -> Vec<(u8, String)> {
+    let mut hits = Vec::new();
+    for path in retired_paths() {
+        if occurs(line, &path, false, true) {
+            hits.push((6, path));
+        }
+    }
+    let method = retired_method();
+    if occurs(line, &method, true, true) {
+        hits.push((6, method));
     }
     hits
 }
@@ -765,6 +780,11 @@ fn scan(root: &Path) -> Vec<String> {
                 for (rule, matched) in generic_hits(line) {
                     violations.push(format!(
                         "{relative}:{number}: rule {rule}: removed Phase 48 name `{matched}`"
+                    ));
+                }
+                for (rule, matched) in retired_name_hits(line) {
+                    violations.push(format!(
+                        "{relative}:{number}: rule {rule}: retired Phase 62 name `{matched}`"
                     ));
                 }
                 if is_rust {

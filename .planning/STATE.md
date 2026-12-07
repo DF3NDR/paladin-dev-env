@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 61
 current_phase_name: Durable-Runtime Correctness
 status: executing
-stopped_at: Completed 61-07-PLAN.md
-last_updated: "2026-12-06T23:58:37.274Z"
+stopped_at: Completed 61-09-PLAN.md
+last_updated: "2026-12-07T00:33:59.763Z"
 last_activity: 2026-12-04
 last_activity_desc: Phase 61 execution started
 progress:
   total_phases: 3
   completed_phases: 2
   total_plans: 25
-  completed_plans: 23
+  completed_plans: 24
 ---
 
 # Project State
@@ -54,7 +54,7 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 61 (Durable-Runtime Correctness) — EXECUTING
-Plan: 8 of 9
+Plan: 9 of 9
 Status: Ready to execute
 Last activity: 2026-12-04 — Phase 61 execution started
 
@@ -473,6 +473,7 @@ Progress: [████████████████████] 16/16 p
 | Phase 61 P05 | 2 sessions | 2 tasks | 2 files |
 | Phase 61 P06 | two sessions | 2 tasks | 8 files |
 | Phase 61 P07 | two sessions | 3 tasks | 1 files |
+| Phase 61 P09 | two sessions | 3 tasks | 3 files |
 
 ## Accumulated Context
 
@@ -569,6 +570,7 @@ kept here:
 - [Phase ?]: 61-06: RunStatusValue stays exhaustive; Cancelled added as a registered deliberate break (FIXES-04), asserted at assertion level only
 - [Phase ?]: 61-07: graph routes with a durable Waypoint add 0 executions after a fail-before-apply terminal write; agent routes add exactly 1 under the bumped attempt (approved D-18 (c) reading)
 - [Phase ?]: 61-07: two graph-path defects found by the fault matrix are pinned, not fixed: a failed park write fails the parked run, and a failed clear_pending_responses write fails a completed run (open in WINDOWS.md)
+- [Phase ?]: 61-09: a redelivered run restates its durable Waypoint (parked_outcome / answers_still_outstanding) instead of making an engine call the engine must refuse; D-20 (second awaiting_input delivery accepted), D-21 (redeliveries only), D-22 (claim arm unchanged, brief running accepted)
 
 ### Pending Todos
 
@@ -1086,8 +1088,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-04T22:20:20.567Z
-Stopped at: Completed 61-07-PLAN.md
+Last session: 2026-12-07T00:33:59.739Z
+Stopped at: Completed 61-09-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

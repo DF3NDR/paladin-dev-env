@@ -442,7 +442,7 @@ Plans:
 
 **Wave 4** *(blocked on Wave 3 completion)*
 
-- [ ] 61-09-PLAN.md — Gap closure: fix the two defects the 61-07 fault matrix found (a failed park write failing a parked run; a failed pending-answers clear failing a completed run), both cells back under the general D-18 invariants, WINDOWS 109 and 110 closed (FIXES-07) (wave 4)
+- [x] 61-09-PLAN.md — Gap closure: fix the two defects the 61-07 fault matrix found (a failed park write failing a parked run; a failed pending-answers clear failing a completed run), both cells back under the general D-18 invariants, WINDOWS 109 and 110 closed (FIXES-07) (wave 4)
 
 **Wave 5** *(blocked on Wave 4 completion)*
 

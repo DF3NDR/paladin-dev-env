@@ -53,7 +53,7 @@ pub enum ValidationStatus {
 #[derive(Debug, Clone)]
 pub struct FieldVersionHistory<T> {
     pub field_id: Uuid,
-    pub node_id: Uuid,
+    pub entity_id: Uuid,
     pub current_version: u32,
     pub versions: Vec<FieldVersion<T>>,
     pub total_versions: u32,
@@ -83,9 +83,12 @@ pub trait FieldVersionRepository<T> {
         &self,
         field_id: Uuid,
     ) -> Result<FieldVersionHistory<T>, VersioningError>;
-    fn get_node_field_versions(
+    /// Get every field version whose parent entity is `entity_id`.
+    ///
+    /// The order of the returned versions is unspecified.
+    fn get_entity_field_versions(
         &self,
-        node_id: Uuid,
+        entity_id: Uuid,
     ) -> Result<Vec<FieldVersion<T>>, VersioningError>;
     fn delete_field_version(
         &self,
@@ -313,12 +316,14 @@ where
         self.repository.get_field_version_history(field_id)
     }
 
-    /// Get all field versions for a specific node
-    pub fn get_node_field_versions(
+    /// Get every field version whose parent entity is `entity_id`.
+    ///
+    /// The order of the returned versions is unspecified.
+    pub fn get_entity_field_versions(
         &self,
-        node_id: Uuid,
+        entity_id: Uuid,
     ) -> Result<Vec<FieldVersion<T>>, VersioningError> {
-        self.repository.get_node_field_versions(node_id)
+        self.repository.get_entity_field_versions(entity_id)
     }
 
     /// Compare two field versions
@@ -349,7 +354,7 @@ where
 
         Ok(FieldVersionComparison {
             field_id,
-            node_id: v1.entity_id,
+            entity_id: v1.entity_id,
             version1: v1,
             version2: v2,
             value_changed,
@@ -428,7 +433,7 @@ where
 #[derive(Debug, Clone)]
 pub struct FieldVersionComparison<T> {
     pub field_id: Uuid,
-    pub node_id: Uuid,
+    pub entity_id: Uuid,
     pub version1: FieldVersion<T>,
     pub version2: FieldVersion<T>,
     pub value_changed: bool,
@@ -540,37 +545,37 @@ where
         let current_version = current_versions.get(&field_id).copied().unwrap_or(0);
         let total_versions = field_versions.len() as u32;
         // A field with no stored version has no history and no parent id to
-        // report. Refuse instead of inventing a `node_id` (FIXES-02, D-03).
-        let node_id = field_versions
+        // report. Refuse instead of inventing a parent `entity_id` (FIXES-02, D-03).
+        let entity_id = field_versions
             .first()
             .map(|v| v.entity_id)
             .ok_or(VersioningError::EntityNotFound(field_id))?;
 
         Ok(FieldVersionHistory {
             field_id,
-            node_id,
+            entity_id,
             current_version,
             versions: field_versions,
             total_versions,
         })
     }
 
-    fn get_node_field_versions(
+    fn get_entity_field_versions(
         &self,
-        node_id: Uuid,
+        entity_id: Uuid,
     ) -> Result<Vec<FieldVersion<T>>, VersioningError> {
         let versions = self
             .versions
             .read()
             .map_err(|e| VersioningError::StorageError(e.to_string()))?;
 
-        let node_field_versions: Vec<FieldVersion<T>> = versions
+        let entity_field_versions: Vec<FieldVersion<T>> = versions
             .values()
-            .filter(|version| version.entity_id == node_id)
+            .filter(|version| version.entity_id == entity_id)
             .cloned()
             .collect();
 
-        Ok(node_field_versions)
+        Ok(entity_field_versions)
     }
 
     fn delete_field_version(
@@ -671,7 +676,7 @@ mod tests {
         let history = service.get_field_version_history(field_id)?;
         assert_eq!(history.total_versions, 2);
         assert_eq!(history.current_version, 2);
-        assert_eq!(history.node_id, entity_id);
+        assert_eq!(history.entity_id, entity_id);
         let numbers: Vec<u32> = history.versions.iter().map(|v| v.version_number).collect();
         assert_eq!(numbers, vec![1, 2]);
         Ok(())
@@ -748,13 +753,138 @@ mod tests {
         match service.get_field_version_history(field_id) {
             Err(VersioningError::EntityNotFound(id)) => assert_eq!(id, field_id),
             Err(other) => panic!("expected EntityNotFound, got {other:?}"),
-            Ok(history) => panic!("expected a refusal, got a history for {}", history.node_id),
+            Ok(history) => panic!(
+                "expected a refusal, got a history for {}",
+                history.entity_id
+            ),
         }
         match repository.get_field_version_history(field_id) {
             Err(VersioningError::EntityNotFound(id)) => assert_eq!(id, field_id),
             Err(other) => panic!("expected EntityNotFound, got {other:?}"),
-            Ok(history) => panic!("expected a refusal, got a history for {}", history.node_id),
+            Ok(history) => panic!(
+                "expected a refusal, got a history for {}",
+                history.entity_id
+            ),
         }
+    }
+
+    #[test]
+    fn field_version_rejects_both_key_spellings() -> Result<(), Box<dyn std::error::Error>> {
+        let service = string_service();
+        let entity_id = Uuid::new_v4();
+        let version = service.create_field_version(
+            Uuid::new_v4(),
+            entity_id,
+            &"value".to_string(),
+            ChangeType::Created,
+            None,
+            None,
+        )?;
+
+        let mut document = serde_json::to_value(&version)?;
+        let object = document
+            .as_object_mut()
+            .ok_or("a FieldVersion serializes as a JSON object")?;
+        assert!(object.contains_key("entity_id"));
+        assert!(!object.contains_key("node_id"));
+
+        object.insert("node_id".to_string(), serde_json::json!(entity_id));
+        let error = serde_json::from_str::<FieldVersion<String>>(&document.to_string())
+            .err()
+            .ok_or("a document carrying both keys must be rejected")?;
+        assert!(
+            error.to_string().contains("duplicate field"),
+            "unexpected error: {error}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn get_entity_field_versions_returns_only_that_entitys_versions()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let service = string_service();
+        let first_entity = Uuid::new_v4();
+        let second_entity = Uuid::new_v4();
+        let first_field = Uuid::new_v4();
+        let second_field = Uuid::new_v4();
+        let other_field = Uuid::new_v4();
+
+        service.create_field_version(
+            first_field,
+            first_entity,
+            &"a".to_string(),
+            ChangeType::Created,
+            None,
+            None,
+        )?;
+        service.create_field_version(
+            second_field,
+            first_entity,
+            &"b".to_string(),
+            ChangeType::Created,
+            None,
+            None,
+        )?;
+        service.create_field_version(
+            other_field,
+            second_entity,
+            &"c".to_string(),
+            ChangeType::Created,
+            None,
+            None,
+        )?;
+
+        let mut found = service.get_entity_field_versions(first_entity)?;
+        found.sort_by_key(|v| (v.field_id, v.version_number));
+        let mut expected = vec![(first_field, 1), (second_field, 1)];
+        expected.sort();
+        let actual: Vec<(Uuid, u32)> = found
+            .iter()
+            .map(|v| (v.field_id, v.version_number))
+            .collect();
+        assert_eq!(actual, expected);
+        assert!(found.iter().all(|v| v.entity_id == first_entity));
+
+        assert!(
+            service
+                .get_entity_field_versions(Uuid::new_v4())?
+                .is_empty()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn history_and_comparison_report_the_parent_entity_id() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let service = string_service();
+        let field_id = Uuid::new_v4();
+        let entity_id = Uuid::new_v4();
+        service.create_field_version(
+            field_id,
+            entity_id,
+            &"one".to_string(),
+            ChangeType::Created,
+            None,
+            None,
+        )?;
+        service.create_field_version(
+            field_id,
+            entity_id,
+            &"two".to_string(),
+            ChangeType::Updated,
+            None,
+            None,
+        )?;
+
+        assert_eq!(
+            service.get_field_version_history(field_id)?.entity_id,
+            entity_id
+        );
+        assert_eq!(
+            service.compare_field_versions(field_id, 1, 2)?.entity_id,
+            entity_id
+        );
+        Ok(())
     }
 
     #[test]

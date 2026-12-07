@@ -7,6 +7,14 @@ and this project follows lockstep workspace versioning.
 
 ## [Unreleased]
 
+### Added
+
+- `InMemoryRunRepository`, `SqliteRunRepository` and `PostgresRunRepository` implement
+  `RunRepositoryPort::transition_with_outcome` as one compare-and-set step: a single `UPDATE`
+  statement whose `WHERE` carries the run id and the expected status in the SQL adapters, one
+  write-lock section in memory. The shared contract suite gains seven clauses that all three
+  adapters run (FIXES-07, MIGRATION 12.2).
+
 ## [0.11.1] - 2026-11-06
 
 ### Added

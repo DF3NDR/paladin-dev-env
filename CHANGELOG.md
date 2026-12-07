@@ -9,17 +9,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `RunRepositoryPort::transition_with_outcome` (`paladin-ports`), a required method that applies a run's status transition and its outcome (output, error, final Waypoint id, halt reason) in one atomic compare-and-set step; the in-memory, SQLite and PostgreSQL run repositories implement it. Breaking for implementors of `RunRepositoryPort` (MIGRATION 12.2; FIXES-07).
+
+- `paladin-eval` `RunStatusValue::Cancelled` (serialised `cancelled`), so a scenario can assert `run_status: cancelled`. A downstream exhaustive `match` adds an arm (MIGRATION 12.2; FIXES-04).
+
 - `local-embeddings` (off by default; facade feature `paladin-ai/local-embeddings`, forwarded to `paladin-llm/local-embeddings`): `LocalEmbeddingAdapter`, an offline `EmbeddingPort` over `BAAI/bge-small-en-v1.5` (384 dimensions) on ONNX Runtime. It downloads nothing: it loads five model files and the ONNX Runtime shared library from paths it is given, checks the size and sha256 of every file against a pinned `LocalModelSpec` before use (the bytes it hashed are the bytes it loads), and refuses a missing, short, altered or symlinked file. It refuses to construct unless `ORT_DISABLE_TELEMETRY=1` is already in the environment, because the official ONNX Runtime build reports to its vendor otherwise and the crate forbids `unsafe` (so it cannot set the variable). `fastembed` is pinned `=7.1.0` so `paladin-llm` still builds at the workspace MSRV 1.88. The model identity carries the revision (`local:BAAI/bge-small-en-v1.5@<revision>`). A default build compiles none of the new crates.
 
 - z.ai (Zhipu AI, GLM) provider adapter `paladin_llm::zai` (`ZaiAdapter`, `ZaiConfig`, `ZAI_DEFAULT_BASE_URL`, `ZAI_DEFAULT_MODEL`, `ZAI_FALLBACK_MODELS`; feature `zai`; facade feature `llm-zai`, included in `llm-all` and not in the default set), a preset on the shared OpenAI-compatible engine, re-exported from the `paladin` facade as `ZaiAdapter` and `ZaiConfig`. It is configured through `ZAI_API_KEY`, `ZAI_BASE_URL`, `ZAI_MODEL` and `ZAI_TIMEOUT_SECONDS` only: there is no `llm.zai` config block yet, so an `llm.zai` section in `config.yml` loads without error and is not read, and z.ai is not in the provider swap matrix. An `llm.zai` block is planned for a later release. Facts come from docs.z.ai, accessed 2026-11-17; no live call, seed probe or effort probe has run, so every model is unprofiled and an explicit reasoning effort is refused. The `live_vendor_smoke` example gains a Z.ai row (`ZAI_API_KEY`) for an operator to produce that evidence.
 
 ### Changed
 
+- An unquoted Treasurer money value (the five price axes and the allowance `amount` and `lifetime`) with more than 15 significant digits is refused at load with an error that names the key and says to quote it, where v0.11.1 silently loaded a rounded figure. Quoted values and short unquoted values load as before (MIGRATION 12.1 M-B-58, 12.5; FIXES-12).
+
 - `LlmConfig::validate` accepts a `default_provider` that this build's provider registry knows but that has no `llm.<name>` field (today: `zai`, when the `zai` feature is compiled in). Before, it rejected such a name as unknown. A name no build registers is still rejected, with the same message.
 
 - The Arsenal MCP client's `rmcp` requirement is now `"3.12"` (caret, ADR-0066), replacing the exact `=2.1.0` pin; the lock holds rmcp 3.12.1 and `auth` stays off (SEC-07, MIGRATION 12.3). `schemars` no longer receives its `chrono04` feature through rmcp; a consumer whose `execute_structured::<T>` type embeds `chrono` values enables it in its own manifest.
 - `MCPClient::server_capabilities()` (`#[doc(hidden)]`) returns `Option<Arc<rmcp::model::ServerPeerInfo>>`, whose `server_info` is an `Option`, where it returned `Option<Arc<rmcp::model::InitializeResult>>` (MIGRATION 12.2).
 - The MCP `initialize` request advertises protocol `2026-07-28` and the client identity `rmcp 3.12.x`; a server answering `2025-11-25` still works (MIGRATION 12.1).
+
+### Fixed
+
+- A run's terminal status and its outcome are written together, so a run whose terminal write failed part-way is no longer reported `completed` without its output (57-REVIEW CR-01). A terminal write that changes nothing leaves the run `running` and redelivery runs it again under the next attempt (the at-least-once window, so a second LLM call and a second Treasurer settlement are possible). A halted or cancelled run's reason now lands with its status. Runs written by v0.11.x with no stored outcome read back with those fields empty (MIGRATION 12.1 M-B-56; FIXES-07).
+
+- A graph run parked on a Parley whose park write fails now stays parked and can still be answered after redelivery, and a resumed run whose pending answers had already been consumed is completed from its durable Waypoint instead of being recorded `failed`. The fix applies to redeliveries only: a first dispatch on an already-parked thread is still refused. One park can now produce a second `awaiting_input` webhook delivery when its queue message is delivered again, so a receiver must tolerate a repeat, and an answer submitted while a redelivered parked run reads `running` is refused and must be retried (MIGRATION 12.1 M-B-56; FIXES-07, D-20, D-21, D-22).
+
+- A submit or fork whose caller disconnects after admission still writes its run row, enqueues it and settles its admission in a task the disconnect does not cancel, so the run executes and its admission is never given back (57-REVIEW IN-03; MIGRATION 12.1 M-B-57; FIXES-08).
 
 ### Security
 

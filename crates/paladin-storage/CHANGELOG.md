@@ -15,6 +15,13 @@ and this project follows lockstep workspace versioning.
   write-lock section in memory. The shared contract suite gains seven clauses that all three
   adapters run (FIXES-07, MIGRATION 12.2).
 
+### Removed
+
+- The `ContentListRepository` impls on `SqliteStore` (feature `sqlite`) and `MySqlContentRepository`
+  (feature `mysql`), with their typed refusals (ADR-0067, D-10). No schema change: the
+  `content_lists` and `content_list_items` tables are still created and stay empty, and `from_pool`
+  is unchanged. Breaking; see MIGRATION 12.2 (ENTITY-08)
+
 ## [0.11.1] - 2026-11-06
 
 ### Added

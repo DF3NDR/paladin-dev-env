@@ -7,6 +7,12 @@ and this project follows lockstep workspace versioning.
 
 ## [Unreleased]
 
+### Removed
+
+- `FileContentFetcher::ingest_content` and its unfinished-ingestion refusal (ADR-0067, D-11), because
+  `ContentIngestionPort::ingest_content` is gone. `fetch_content` is unchanged. Breaking; see
+  MIGRATION 12.2 (ENTITY-08)
+
 ## [0.11.1] - 2026-11-06
 
 ### Fixed

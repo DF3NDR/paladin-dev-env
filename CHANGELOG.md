@@ -27,6 +27,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `MCPClient::server_capabilities()` (`#[doc(hidden)]`) returns `Option<Arc<rmcp::model::ServerPeerInfo>>`, whose `server_info` is an `Option`, where it returned `Option<Arc<rmcp::model::InitializeResult>>` (MIGRATION 12.2).
 - The MCP `initialize` request advertises protocol `2026-07-28` and the client identity `rmcp 3.12.x`; a server answering `2025-11-25` still works (MIGRATION 12.1).
 
+- `FieldVersionService::create_field_version` (`paladin-core`) takes `(field_id, entity_id, &value, change_type, created_by, change_summary)` and `restore_field_version` no longer builds a field value; `node_id` is `entity_id` on `FieldVersion`, `FieldVersionHistory` and `FieldVersionComparison`, and `get_node_field_versions` is `get_entity_field_versions` on `FieldVersionRepository` and `FieldVersionService`. `FieldVersion` JSON written with `node_id` still loads, a document with both keys is rejected, new writes emit only `entity_id`, and a v0.11.x reader cannot read the new key. `CollectionType` / `Item` and the two versioning services are documented as kept under Option C (ADR-0067), in-memory only. Breaking; see MIGRATION 12.2 (ENTITY-07; ADR-0067).
+
+### Removed
+
+- `Field<T>` and the comment-only `base::component::element` module (`paladin-core`). There is no replacement type: model the value in your own `Entity<T>` payload. `Battlefield`'s `FieldName` / `FieldSpec` are a successor concept on graph state, not a drop-in replacement. Breaking; see MIGRATION 12.2 (ENTITY-07; ADR-0067).
+
+- The `ContentListRepository` trait and the required method `ContentIngestionPort::ingest_content` (`paladin-ports`); the port keeps its name and `fetch_content`, and the `ContentList` type stays. An implementor deletes its `ingest_content` method. Breaking; see MIGRATION 12.2 (ENTITY-08; ADR-0067).
+
+- The `ContentListRepository` impls on `SqliteStore` and `MySqlContentRepository` with their typed refusals (`paladin-storage`); no schema change, the `content_lists` and `content_list_items` tables are still created and stay empty. Breaking; see MIGRATION 12.2 (ENTITY-08; ADR-0067).
+
+- `FileContentFetcher::ingest_content` and its unfinished-ingestion refusal (`paladin-content`); `fetch_content` is unchanged. Breaking; see MIGRATION 12.2 (ENTITY-08; ADR-0067).
+
 ### Fixed
 
 - A run's terminal status and its outcome are written together, so a run whose terminal write failed part-way is no longer reported `completed` without its output (57-REVIEW CR-01). A terminal write that changes nothing leaves the run `running` and redelivery runs it again under the next attempt (the at-least-once window, so a second LLM call and a second Treasurer settlement are possible). A halted or cancelled run's reason now lands with its status. Runs written by v0.11.x with no stored outcome read back with those fields empty (MIGRATION 12.1 M-B-56; FIXES-07).

@@ -18,6 +18,14 @@ and this project follows lockstep workspace versioning.
   written by v0.11.x with no outcome read back as they are, with every outcome field empty.
   Breaking for implementors of `RunRepositoryPort`; see MIGRATION 12.2 (FIXES-07).
 
+### Removed
+
+- The `ContentListRepository` trait (ADR-0067, D-10). The `ContentList` type in `paladin-ai-core`
+  stays; only the port is gone. Breaking; see MIGRATION 12.2 (ENTITY-08)
+- The required method `ContentIngestionPort::ingest_content` (ADR-0067, D-11). The port keeps its
+  name and `fetch_content`, so it is fetch-only; an implementor deletes its `ingest_content` method.
+  Breaking; see MIGRATION 12.2 (ENTITY-08)
+
 ## [0.11.1] - 2026-11-06
 
 ### Added

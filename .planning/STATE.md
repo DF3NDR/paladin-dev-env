@@ -4,15 +4,15 @@ milestone: v0.12.0
 milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-71) — in progress
 current_phase: 62
 current_phase_name: Base-Layer Retirement
-status: planning
+status: executing
 stopped_at: Phase 62 context gathered
-last_updated: "2026-12-07T15:12:09.830Z"
+last_updated: "2026-12-07T16:32:55.914Z"
 last_activity: 2026-12-07
 last_activity_desc: Phase 61 complete, transitioned to Phase 62
 progress:
   total_phases: 4
   completed_phases: 3
-  total_plans: 25
+  total_plans: 33
   completed_plans: 25
 ---
 
@@ -55,7 +55,7 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 Phase: 62 — Base-Layer Retirement
 Plan: Not started
-Status: Ready to plan
+Status: Ready to execute
 Last activity: 2026-12-07 — Phase 61 complete, transitioned to Phase 62
 
 Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete

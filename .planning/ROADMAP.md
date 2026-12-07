@@ -493,7 +493,7 @@ Plans:
 
 **Wave 6** *(blocked on Wave 5 completion)*
 
-- [ ] 62-08-PLAN.md — Closeout: phase gates on the final tree, D-05 / register-last / fixture-first provenance, ADR-0067 Code Conformance (ENTITY-06, ENTITY-07, ENTITY-08) (wave 6)
+- [ ] 62-08-PLAN.md — Closeout: phase gates on the final tree, D-05 / register-last / fixture-first provenance, ADR-0067 Code Conformance, 62-VALIDATION Wave 0 / Nyquist flags (ENTITY-06, ENTITY-07, ENTITY-08) (wave 6)
 
 **Scope notes**:
 

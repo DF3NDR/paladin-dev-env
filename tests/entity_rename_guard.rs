@@ -914,7 +914,8 @@ fn entity_source(declared: &str, extra: &str) -> String {
 }
 
 /// Clean content for the renamed version module: the serde read-aliases for the old keys are
-/// allowed, and so is the old vocabulary inside the test module.
+/// allowed, and so is the old not-found variant and `node_data` inside the test module. `node_id`
+/// is rule 7's everywhere in base code, so the test module holds it only as a string.
 fn version_source(extra: &str) -> String {
     let not_found = old_not_found();
     format!(
@@ -930,8 +931,8 @@ fn version_source(extra: &str) -> String {
          mod tests {{\n\
          \x20   fn fixture() {{\n\
          \x20       let _ = {not_found};\n\
-         \x20       let _ = v.node_id;\n\
-         \x20       let _ = Old {{ node_id: 1, node_data: 2 }};\n\
+         \x20       let _ = v.get(\"node_id\");\n\
+         \x20       let _ = Old {{ node_data: 2 }};\n\
          \x20   }}\n\
          }}\n"
     )
@@ -1212,6 +1213,19 @@ fn plant_one_violation_per_rule() -> Vec<(String, String, u8)> {
         ),
         ("ops/t.yml".into(), format!("# {method}\n"), 6),
     ]);
+    // Rule 7: an entity-sense identifier in base-layer code, in two base directories.
+    planted.extend([
+        (
+            "crates/paladin-core/src/base/entity/planted.rs".into(),
+            "pub struct Kept { pub nid: Uuid }\n".into(),
+            7,
+        ),
+        (
+            "crates/paladin-core/src/base/service/planted.rs".into(),
+            "let id = version.node_id;\n".into(),
+            7,
+        ),
+    ]);
     // Rule 8: each retired base file reintroduced.
     for retired in RETIRED_FILES {
         planted.push((retired.into(), "pub struct Kept;\n".into(), 8));
@@ -1253,14 +1267,59 @@ fn assert_scoped_variants_are_caught() -> io::Result<()> {
                 let tree = clean_tree("scoped_variant")?;
                 tree.write(relative, &clean_content(relative, plant))?;
                 let violations = scan(&tree.root);
-                assert_eq!(violations.len(), 1, "plant `{plant}`: {violations:#?}");
+                // `node_id` in base code is also rule 7's, so a version-module plant holding it
+                // is reported twice: once by rule 3 and once by rule 7.
+                let also_rule_7 = *relative == VERSION_SERVICE_FILE && plant.contains("node_id");
+                assert_eq!(
+                    violations.len(),
+                    1 + usize::from(also_rule_7),
+                    "plant `{plant}`: {violations:#?}"
+                );
                 assert!(
-                    violations[0].starts_with(&format!("{relative}:"))
-                        && violations[0].contains(": rule 3:"),
+                    violations
+                        .iter()
+                        .all(|line| line.starts_with(&format!("{relative}:"))),
+                    "plant `{plant}` in {relative}: {violations:#?}"
+                );
+                assert!(
+                    violations.iter().any(|line| line.contains(": rule 3:")),
+                    "plant `{plant}` in {relative}: {violations:#?}"
+                );
+                assert_eq!(
+                    violations
+                        .iter()
+                        .filter(|line| line.contains(": rule 7:"))
+                        .count(),
+                    usize::from(also_rule_7),
                     "plant `{plant}` in {relative}: {violations:#?}"
                 );
             }
         }
+    }
+    Ok(())
+}
+
+/// Every spelling of an entity-sense base identifier that rule 7 must catch: a field declaration,
+/// a read, a struct literal, and a function parameter, for both `node_id` and `nid`. Each is
+/// written alone into a fresh clean tree and must produce exactly one rule 7 violation.
+fn assert_base_identifier_variants_are_caught() -> io::Result<()> {
+    let path = "crates/paladin-core/src/base/entity/variant.rs";
+    for plant in [
+        "pub node_id: Uuid,",
+        "let id = version.node_id;",
+        "FieldVersion { node_id: id }",
+        "pub nid: Uuid,",
+        "let n = field.nid;",
+        "fn f(nid: Uuid) {}",
+    ] {
+        let tree = clean_tree("base_identifier_variant")?;
+        tree.write(path, &format!("{plant}\n"))?;
+        let violations = scan(&tree.root);
+        assert_eq!(violations.len(), 1, "plant `{plant}`: {violations:#?}");
+        assert!(
+            violations[0].starts_with(path) && violations[0].contains(": rule 7:"),
+            "plant `{plant}`: {violations:#?}"
+        );
     }
     Ok(())
 }
@@ -1392,6 +1451,7 @@ fn scanner_reports_planted_entity_rename_violations() -> io::Result<()> {
     }
 
     assert_scoped_variants_are_caught()?;
+    assert_base_identifier_variants_are_caught()?;
     assert_declaration_counts_are_exact()
 }
 
@@ -1493,6 +1553,36 @@ fn scanner_reports_graph_declarations_that_only_appear_elsewhere() -> io::Result
     let violations = scan(&tree.root);
     assert_eq!(violations.len(), 1, "{violations:#?}");
     assert!(violations[0].contains("not valid JSON"), "{violations:#?}");
+    Ok(())
+}
+
+/// Positive control: a base layer with no Rust source is a named rule 7 failure, never a silent
+/// pass. The first tree has no `base/` directory at all; the second has one holding only prose.
+/// Removing `base/` also removes the wrapper and the version module, which their own rules report.
+#[test]
+fn scanner_reports_a_base_layer_without_rust_source() -> io::Result<()> {
+    let base = "crates/paladin-core/src/base";
+    let expected = expected_reports_for_removal(WRAPPER_FILE)
+        + expected_reports_for_removal(VERSION_SERVICE_FILE)
+        + 1;
+    for with_prose in [false, true] {
+        let tree = clean_tree("base_without_rust")?;
+        fs::remove_dir_all(tree.root.join(base))?;
+        if with_prose {
+            tree.write(&format!("{base}/README.md"), "no Rust source here\n")?;
+        }
+        let violations = scan(&tree.root);
+        assert_eq!(
+            violations.len(),
+            expected,
+            "prose only: {with_prose}: {violations:#?}"
+        );
+        let rule_7: Vec<&String> = violations
+            .iter()
+            .filter(|line| line.starts_with(&format!("{base}: rule 7:")))
+            .collect();
+        assert_eq!(rule_7.len(), 1, "prose only: {with_prose}: {violations:#?}");
+    }
     Ok(())
 }
 

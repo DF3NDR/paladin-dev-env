@@ -2631,6 +2631,17 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
+*Last updated: 2026-12-07 after **Phase 62: Base-Layer Retirement** completed and verified — 8 plans;
+ENTITY-06, ENTITY-07 and ENTITY-08 validated (VERIFICATION 13/13 `passed`). ADR-0067 records Option C
+and supersedes X-03 for this phase's listed removals only: `Field<T>` and `element` retired from
+`paladin-ai-core`, `CollectionType` / `Item` and both versioning services kept with the review
+closed, `node_id` renamed to `entity_id` on the `FieldVersion*` types (serde read-alias), and
+`ContentListRepository` plus `ContentIngestionPort::ingest_content` deleted with their impls. MIGRATION
+12.2 register (9 Y / 3 N rows) and allowlist measured with `cargo-semver-checks` 0.50.0; rename guard
+extended with rules 6-8. Code review advisory: 0 critical / 3 warnings (crate-wide semver allows until
+the 0.12.0 re-pin; guard bypass shapes; rule 7 silent skips). Coverage floor and CI Semver Checks are
+CI-only. Next: Phase 63 sqlx 0.9 & MSRV 1.94.*
+
 *Last updated: 2026-12-07 after **Phase 61: Durable-Runtime Correctness** completed and verified —
 9 plans; FIXES-04, FIXES-07 to FIXES-12 validated; UAT 3/3 (owner accepted the D-18 reading of
 criterion 1 as a recorded override; Build & Test (cli), Semver Checks, Postgres contract suite and

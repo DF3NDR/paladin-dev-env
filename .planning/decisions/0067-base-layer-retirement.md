@@ -316,24 +316,24 @@ is the local run.
   MIGRATION.md .cargo | grep -vE '^[0-9a-f]+ [a-z]+\(62-[0-9]{2}\): '` prints nothing: every commit in the
   range that touches code or the register carries a `(62-NN)` scope, so the empty-diff and ancestry checks
   below cannot show a false hit from another phase.
-- **(1) D-05, ADR first.** `ADR_SHA` is `1223088c98361a18cd3e208bb2dfcc700009e8b0`; `FIRST_CODE` (the first
+- **Check 1: D-05, ADR first.** `ADR_SHA` is `1223088c98361a18cd3e208bb2dfcc700009e8b0`; `FIRST_CODE` (the first
   commit since the phase base touching `crates/*/src`) is `2ed6e0c765bba61096ec4fe0fc07f9cb13fb08d0`. They
   differ, and `git merge-base --is-ancestor "$ADR_SHA" "$FIRST_CODE"` exits 0. `git show --name-only --format=
   "$ADR_SHA" -- '*.rs'` prints nothing, so the ADR commit touches no Rust file.
-- **(2) D-00c, register last.** `REGISTER_SHA` is `49abe515c4a0bfae16dc323bd82af3b7aac96bfe`;
+- **Check 2: D-00c, register last.** `REGISTER_SHA` is `49abe515c4a0bfae16dc323bd82af3b7aac96bfe`;
   `git log --format=%H "$REGISTER_SHA"..HEAD -- 'crates/*/src/*'` prints nothing.
-- **(3) D-07, fixture before rename.** `FIXTURE_SHA` is `0cdfb3a630a74288f162b746881fe5a41101ee67`; it is an
+- **Check 3: D-07, fixture before rename.** `FIXTURE_SHA` is `0cdfb3a630a74288f162b746881fe5a41101ee67`; it is an
   ancestor of the rename commit `526db9084a351996663fd668e7be5bbe19e4fff7` (the first commit introducing
   `pub entity_id` in `field_version_service.rs`), and `git show --name-only --format= "$FIXTURE_SHA"` lists only
   `crates/paladin-core/tests/fixtures/pre_rename/field_version.json`.
-- **(4) D-00b, no deprecation.** `git diff "$PHASE_BASE"..HEAD -- '*.rs' | grep -c '^+.*#\[deprecated'` is 0,
+- **Check 4: D-00b, no deprecation.** `git diff "$PHASE_BASE"..HEAD -- '*.rs' | grep -c '^+.*#\[deprecated'` is 0,
   and `MIGRATION.md` 12.7 still reads "No item is marked `#[deprecated]` yet since `v0.11.1`."
-- **(5) D-00e, frozen graph.** `git diff --stat "$PHASE_BASE"..HEAD -- crates/paladin-battalion
+- **Check 5: D-00e, frozen graph.** `git diff --stat "$PHASE_BASE"..HEAD -- crates/paladin-battalion
   crates/paladin-core/src/platform` prints nothing.
-- **(6) D-12, media helpers.** `git diff "$PHASE_BASE"..HEAD --
+- **Check 6: D-12, media helpers.** `git diff "$PHASE_BASE"..HEAD --
   crates/paladin-content/src/adapters/input/file_content_fetcher.rs | grep -cE '^[-+].*fn
   get_(video_duration|audio_duration|image_dimensions)'` is 0.
-- **(7) No schema change.** `git diff "$PHASE_BASE"..HEAD -- crates/paladin-storage/src | grep -cE
+- **Check 7: No schema change.** `git diff "$PHASE_BASE"..HEAD -- crates/paladin-storage/src | grep -cE
   '^[-+].*(CREATE TABLE|total_content_lists)'` is 0.
 
 All seven checks and the range precondition passed, and the verdict stands: `conforms`.

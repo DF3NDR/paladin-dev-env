@@ -52,7 +52,6 @@ core/
 ├── base/                    # Framework primitives
 │   ├── wrapper.rs          # Entity<T> wrapper (base::entity::Entity)
 │   ├── collection.rs       # Collection management
-│   ├── field.rs            # Field definitions
 │   └── message.rs          # Message types
 ├── platform/
 │   └── container/

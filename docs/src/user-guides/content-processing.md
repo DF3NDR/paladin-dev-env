@@ -66,9 +66,9 @@ use case.
 
 ### Files — `FileContentFetcher`
 
-For local ingestion and testing, `FileContentFetcher` reads a file from disk and infers its
-content type from the extension. Unlike the HTTP fetcher, it implements `ContentIngestionPort`
-(`paladin_ports::input`): its `fetch_content` takes a `ContentItem` describing the source path
+For local file reads and testing, `FileContentFetcher` reads a file from disk and infers its
+content type from the extension. Unlike the HTTP fetcher, it implements the fetch-only
+`ContentIngestionPort` (`paladin_ports::input`): its `fetch_content` takes a `ContentItem` describing the source path
 and returns a populated `ContentItem`. (It is an internal `#[doc(hidden)]` adapter; the primary
 documented ingestion paths are HTTP, PDF, and the News API above.)
 

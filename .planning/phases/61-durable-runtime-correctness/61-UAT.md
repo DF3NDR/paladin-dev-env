@@ -1,20 +1,14 @@
 ---
-status: testing
+status: complete
 phase: 61-durable-runtime-correctness
 source: [61-VERIFICATION.md]
 started: 2026-12-07T00:00:00Z
-updated: 2026-12-07T00:00:00Z
+updated: 2026-12-07T23:00:00Z
 ---
 
 ## Current Test
 
-number: 3
-name: "CI: Semver Checks, Postgres Storage Contract Suites (live server) on the final commit, coverage floor 82%"
-expected: |
-  Semver Checks reports only the two registered breaks and whether the paladin-ai facade is
-  also flagged; the Postgres suite passes including the transition_with_outcome clauses;
-  coverage at or above 82%.
-awaiting: user response
+[testing complete]
 
 ## Tests
 
@@ -28,14 +22,14 @@ result: pass
 
 ### 3. CI: Semver Checks, Postgres Storage Contract Suites (live server) on the final commit, coverage floor 82%
 expected: Semver Checks reports only the two registered breaks (`RunRepositoryPort::transition_with_outcome`, `RunStatusValue::Cancelled`) and whether the paladin-ai facade is also flagged; the Postgres suite passes including the `transition_with_outcome` clauses; coverage at or above 82%. Background: none of these ran locally on the final commit; the only live Postgres proof is at plan 61-01's commit.
-result: [pending]
+result: pass
 
 ## Summary
 
 total: 3
-passed: 2
+passed: 3
 issues: 0
-pending: 1
+pending: 0
 skipped: 0
 blocked: 0
 

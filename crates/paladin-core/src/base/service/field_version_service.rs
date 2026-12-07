@@ -9,7 +9,6 @@ This allows for granular version control where only specific fields of an entity
 are versioned, similar to Drupal's field-level revision system.
 */
 
-use crate::base::entity::field::Field;
 use crate::base::service::entity_version_service::{ChangeType, HashAlgorithm, VersioningError};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -167,33 +166,73 @@ where
         }
     }
 
-    /// Create a new version when a field is created or modified
+    /// Create a new version when a field is created or modified.
+    ///
+    /// The version is described by three plain inputs: `field_id` identifies the
+    /// field whose history grows, `entity_id` is the id of the parent entity the
+    /// field belongs to, and `value` is the payload to record. The version
+    /// number is one more than the field's current version, or 1 for a field
+    /// with no stored version.
+    ///
+    /// # Errors
+    ///
+    /// [`VersioningError::SerializationError`] when `value` cannot be serialized
+    /// for hashing or size tracking, and [`VersioningError::StorageError`] when
+    /// the repository fails.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use paladin_core::base::service::entity_version_service::{ChangeType, VersioningError};
+    /// use paladin_core::base::service::field_version_service::{
+    ///     FieldVersionService, InMemoryFieldVersionRepository,
+    /// };
+    /// use std::sync::Arc;
+    /// use uuid::Uuid;
+    ///
+    /// fn main() -> Result<(), VersioningError> {
+    ///     let service =
+    ///         FieldVersionService::<String>::new(Arc::new(InMemoryFieldVersionRepository::new()), None);
+    ///     let version = service.create_field_version(
+    ///         Uuid::new_v4(),
+    ///         Uuid::new_v4(),
+    ///         &"draft".to_string(),
+    ///         ChangeType::Created,
+    ///         None,
+    ///         None,
+    ///     )?;
+    ///     assert_eq!(version.version_number, 1);
+    ///     Ok(())
+    /// }
+    /// ```
     pub fn create_field_version(
         &self,
-        field: &Field<T>,
+        field_id: Uuid,
+        entity_id: Uuid,
+        value: &T,
         change_type: ChangeType,
         created_by: Option<String>,
         change_summary: Option<String>,
     ) -> Result<FieldVersion<T>, VersioningError> {
         // Get current version number
-        let current_version_number = match self.repository.get_current_field_version(field.fid)? {
+        let current_version_number = match self.repository.get_current_field_version(field_id)? {
             Some(current) => current.version_number + 1,
             None => 1,
         };
 
         // Generate content hash
-        let content_hash = self.generate_content_hash(&field.value)?;
+        let content_hash = self.generate_content_hash(value)?;
 
         // Calculate serialized size
         let size_bytes = if self.config.track_size_changes {
-            Some(self.calculate_size(&field.value)?)
+            Some(self.calculate_size(value)?)
         } else {
             None
         };
 
         // Validate field if enabled
         let validation_status = if self.config.validate_on_save {
-            self.validate_field_value(&field.value)
+            self.validate_field_value(value)
         } else {
             ValidationStatus::Unknown
         };
@@ -209,10 +248,10 @@ where
 
         let version = FieldVersion {
             version_id: Uuid::new_v4(),
-            field_id: field.fid,
-            node_id: field.nid,
+            field_id,
+            node_id: entity_id,
             version_number: current_version_number,
-            field_value: field.value.clone(),
+            field_value: value.clone(),
             metadata,
             created_at: Utc::now(),
             created_by,
@@ -220,7 +259,7 @@ where
         };
 
         // Mark previous version as not current
-        if let Some(mut current) = self.repository.get_current_field_version(field.fid)? {
+        if let Some(mut current) = self.repository.get_current_field_version(field_id)? {
             current.metadata.is_current = false;
             self.repository.save_field_version(&current)?;
         }
@@ -235,7 +274,7 @@ where
         {
             let _ = self
                 .repository
-                .purge_old_field_versions(field.fid, max_versions);
+                .purge_old_field_versions(field_id, max_versions);
         }
 
         Ok(version)
@@ -332,14 +371,10 @@ where
                 VersioningError::VersionNotFound(format!("{}:{}", field_id, version_number))
             })?;
 
-        let field = Field {
-            fid: field_id,
-            nid: version_to_restore.node_id,
-            value: version_to_restore.field_value,
-        };
-
         self.create_field_version(
-            &field,
+            field_id,
+            version_to_restore.node_id,
+            &version_to_restore.field_value,
             ChangeType::Restored,
             restored_by,
             Some(format!("Restored from version {}", version_number)),
@@ -582,49 +617,124 @@ where
 mod tests {
     use super::*;
 
-    #[test]
-    fn test_field_version_creation() {
-        let repository = Arc::new(InMemoryFieldVersionRepository::new());
-        let service = FieldVersionService::new(repository, None);
-
-        let field = Field::new("test_value".to_string());
-
-        let version = service
-            .create_field_version(
-                &field,
-                ChangeType::Created,
-                Some("test_user".to_string()),
-                Some("Initial field creation".to_string()),
-            )
-            .unwrap();
-
-        assert_eq!(version.version_number, 1);
-        assert_eq!(version.field_id, field.fid);
-        assert!(version.metadata.is_current);
+    fn string_service() -> FieldVersionService<String> {
+        FieldVersionService::new(Arc::new(InMemoryFieldVersionRepository::new()), None)
     }
 
     #[test]
-    fn test_field_version_history() {
-        let repository = Arc::new(InMemoryFieldVersionRepository::new());
-        let service = FieldVersionService::new(repository, None);
+    fn test_field_version_creation() -> Result<(), Box<dyn std::error::Error>> {
+        let service = string_service();
+        let field_id = Uuid::new_v4();
+        let entity_id = Uuid::new_v4();
 
-        let mut field = Field::new("original".to_string());
+        let version = service.create_field_version(
+            field_id,
+            entity_id,
+            &"test_value".to_string(),
+            ChangeType::Created,
+            Some("test_user".to_string()),
+            Some("Initial field creation".to_string()),
+        )?;
 
-        // Create initial version
-        service
-            .create_field_version(&field, ChangeType::Created, None, None)
-            .unwrap();
+        assert_eq!(version.version_number, 1);
+        assert_eq!(version.field_id, field_id);
+        assert_eq!(version.node_id, entity_id);
+        assert!(version.metadata.is_current);
+        Ok(())
+    }
 
-        // Update field value
-        field.value = "updated".to_string();
-        service
-            .create_field_version(&field, ChangeType::Updated, None, None)
-            .unwrap();
+    #[test]
+    fn test_field_version_history() -> Result<(), Box<dyn std::error::Error>> {
+        let service = string_service();
+        let field_id = Uuid::new_v4();
+        let entity_id = Uuid::new_v4();
 
-        let history = service.get_field_version_history(field.fid).unwrap();
+        service.create_field_version(
+            field_id,
+            entity_id,
+            &"original".to_string(),
+            ChangeType::Created,
+            None,
+            None,
+        )?;
+        service.create_field_version(
+            field_id,
+            entity_id,
+            &"updated".to_string(),
+            ChangeType::Updated,
+            None,
+            None,
+        )?;
+
+        let history = service.get_field_version_history(field_id)?;
         assert_eq!(history.total_versions, 2);
         assert_eq!(history.current_version, 2);
-        assert_eq!(history.node_id, field.nid);
+        assert_eq!(history.node_id, entity_id);
+        let numbers: Vec<u32> = history.versions.iter().map(|v| v.version_number).collect();
+        assert_eq!(numbers, vec![1, 2]);
+        Ok(())
+    }
+
+    #[test]
+    fn restore_field_version_writes_a_restored_copy_of_the_old_value()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let service = string_service();
+        let field_id = Uuid::new_v4();
+        let entity_id = Uuid::new_v4();
+        service.create_field_version(
+            field_id,
+            entity_id,
+            &"original".to_string(),
+            ChangeType::Created,
+            None,
+            None,
+        )?;
+        service.create_field_version(
+            field_id,
+            entity_id,
+            &"updated".to_string(),
+            ChangeType::Updated,
+            None,
+            None,
+        )?;
+
+        let restored = service.restore_field_version(field_id, 1, Some("restorer".to_string()))?;
+
+        assert_eq!(restored.version_number, 3);
+        assert_eq!(restored.field_value, "original");
+        assert_eq!(restored.node_id, entity_id);
+        assert_eq!(restored.metadata.change_type, ChangeType::Restored);
+        assert_eq!(
+            restored.change_summary.as_deref(),
+            Some("Restored from version 1")
+        );
+        let history = service.get_field_version_history(field_id)?;
+        assert_eq!(history.total_versions, 3);
+        assert_eq!(history.current_version, 3);
+        Ok(())
+    }
+
+    #[test]
+    fn restoring_a_missing_field_version_is_version_not_found()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let service = string_service();
+        let field_id = Uuid::new_v4();
+        service.create_field_version(
+            field_id,
+            Uuid::new_v4(),
+            &"only".to_string(),
+            ChangeType::Created,
+            None,
+            None,
+        )?;
+
+        match service.restore_field_version(field_id, 9, None) {
+            Err(VersioningError::VersionNotFound(text)) => {
+                assert_eq!(text, format!("{field_id}:9"));
+            }
+            other => panic!("expected VersionNotFound, got {other:?}"),
+        }
+        Ok(())
     }
 
     #[test]

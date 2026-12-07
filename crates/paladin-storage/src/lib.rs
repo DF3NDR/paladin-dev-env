@@ -50,8 +50,7 @@ pub(crate) mod redis_fence;
 /// `redis-cache` feature.
 pub mod node_cache;
 
-/// SQLite implementation of `ContentRepository`, `ContentListRepository`,
-/// `MigrationManager`, and `SqlStore`.
+/// SQLite implementation of `ContentRepository`, `MigrationManager`, and `SqlStore`.
 #[cfg(feature = "sqlite")]
 pub mod sqlite_content_repository;
 
@@ -63,8 +62,7 @@ pub mod sqlite_user_repository;
 #[cfg(feature = "sqlite")]
 pub mod sqlite_workflow_repository;
 
-/// MySQL implementation of `ContentRepository`, `ContentListRepository`,
-/// `MigrationManager`, and `SqlStore`.
+/// MySQL implementation of `ContentRepository`, `MigrationManager`, and `SqlStore`.
 #[cfg(feature = "mysql")]
 pub mod mysql_content_repository;
 

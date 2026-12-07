@@ -282,7 +282,7 @@ Phase artifacts: `milestones/v0.11.0-phases/`
 - [x] **Phase 59: Owner Decisions & Gate Repair** - Record the MSRV, `chrono` / `chrono-tz` and `rmcp` pin decisions as ADRs, stand up `MIGRATION.md` §12.2, repair every gate script that passes silently (migration allowlist, findings log, crate-wide-allow mirror, release-body writes, advisory register, MSRV literal, semver baseline re-pin, key-shape and credential probes), and re-date or retire the twelve exception rows that lapse on 2026-12-31 (completed 2026-12-03)
 - [x] **Phase 60: rmcp 3 Migration** - Move the Arsenal MCP client to `rmcp` 3.12.x, cut off an endless response body, stop a credential header following a redirect, and delete the two `rmcp` exception rows (the one live advisory exposure) (completed 2026-12-04)
 - [x] **Phase 61: Durable-Runtime Correctness** - Keep a run's outcome across a redelivery with at most one execution and one settlement, stop a dropped admission refunding a run that commits, settle the fence-marker TTL cap, de-flake the cancel and treasury tests, and add `RunStatusValue::Cancelled` (completed 2026-12-07)
-- [ ] **Phase 62: Base-Layer Retirement** - Retire `Field` and `element` and the fenced content repositories (Option C), keep `CollectionType` / `Item` and the two versioning services, rename the entity-sense identifiers, and guard the retired names against return
+- [x] **Phase 62: Base-Layer Retirement** - Retire `Field` and `element` and the fenced content repositories (Option C), keep `CollectionType` / `Item` and the two versioning services, rename the entity-sense identifiers, and guard the retired names against return (completed 2026-12-07)
 - [ ] **Phase 63: sqlx 0.9 & MSRV 1.94** - Raise the MSRV to 1.94 everywhere it is written and move `sqlx` to 0.9 with `libsqlite3-sys` floored, proving a SQLite database created on 0.8.6 still opens and migrates
 - [ ] **Phase 64: utoipa Trio & Advisory Register Close-Out** - Land `utoipa` 6 / `utoipa-axum` 0.3 / `utoipa-swagger-ui` 10 with a reviewed spec diff, retire the `zip` rows, dispose of `chrono` and `chrono-tz`, clear the unsound-crate warnings and OSV alerts, and reach `make security` green with no interim exception
 - [ ] **Phase 65: z.ai Full Provider** - Configure z.ai through `llm.zai`, put it in the swap matrix, map its finish reasons and quota 429s, document it as a full provider, and seed its model table from a dated live probe (operator-gated)
@@ -711,7 +711,7 @@ Plans:
 | 59. Owner Decisions & Gate Repair | v0.12.0 | 12/12 | Complete    | 2026-12-03 |
 | 60. rmcp 3 Migration | v0.12.0 | 4/4 | Complete    | 2026-12-04 |
 | 61. Durable-Runtime Correctness | v0.12.0 | 9/9 | Complete    | 2026-12-07 |
-| 62. Base-Layer Retirement | v0.12.0 | 0/TBD | Not started | - |
+| 62. Base-Layer Retirement | v0.12.0 | 8/8 | Complete    | 2026-12-07 |
 | 63. sqlx 0.9 & MSRV 1.94 | v0.12.0 | 0/TBD | Not started | - |
 | 64. utoipa Trio & Advisory Register Close-Out | v0.12.0 | 0/TBD | Not started | - |
 | 65. z.ai Full Provider | v0.12.0 | 0/TBD | Not started | - |

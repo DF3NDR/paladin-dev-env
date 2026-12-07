@@ -96,6 +96,12 @@ const ENTITY_FIELD_FILES: [&str; 9] = [
 /// The renamed version module: rule 3 (old identifiers and fields) applies to its production code.
 const VERSION_SERVICE_FILE: &str = "crates/paladin-core/src/base/service/entity_version_service.rs";
 
+/// The two base files Phase 62 deleted (ADR-0067): rule 8 requires them to stay absent.
+const RETIRED_FILES: [&str; 2] = [
+    "crates/paladin-core/src/base/entity/field.rs",
+    "crates/paladin-core/src/base/component/element.rs",
+];
+
 /// Where `Paladin`, `PaladinData` and `PaladinStatus` are declared (rule 4).
 const PALADIN_FILE: &str = "crates/paladin-core/src/platform/container/paladin.rs";
 
@@ -960,11 +966,13 @@ fn every_old_name() -> String {
 }
 
 /// Look-alikes the rules must not match: graph-sense and neighbouring names that share a prefix
-/// or a spelling with an old name, plus the allowed `Entity` paths.
+/// or a spelling with an old name, plus the allowed `Entity` paths and the kept base-item paths.
 fn look_alikes() -> String {
     [
         "use paladin_core::base::entity::Entity;",
         "use paladin_core::base::entity::message::Message;",
+        "use paladin_core::base::entity::collection::Collection;",
+        "use paladin_core::base::service::collection_versioning_service::CollectionVersionService;",
         "use paladin_core::platform::container::node_error::NodeError;",
         "let _ = StateNode::new(spec);",
         "let _ = NodeId::new(\"a\");",
@@ -990,25 +998,28 @@ fn look_alikes() -> String {
         + "\n"
 }
 
-/// The retained base items: their paths and the entity-sense residuals inside them are not banned
-/// (D-07 (d), ADR-0060 (g)).
-fn retained_item_uses() -> String {
+/// A base-layer source file that holds everything Phase 62 kept and nothing it banned: the kept
+/// item paths (`collection` and the two versioning services), the serde read-alias for the v0.10
+/// key beside its renamed field, the old key inside comments and a string literal, look-alikes of
+/// the base identifiers, and the renamed field-version method. No rule may report it (D-08, D-09).
+fn kept_base_source() -> String {
     [
-        "use paladin_core::base::entity::field::Field;",
-        "use paladin_core::base::entity::collection::Collection;",
-        "use paladin_core::base::component::element::Element;",
+        "use crate::base::entity::collection::{CollectionType, Item};",
+        "use crate::base::service::collection_versioning_service::CollectionVersionService;",
         "use paladin_core::base::service::field_version_service::FieldVersionService;",
-        "use paladin_core::base::service::collection_versioning_service::CollectionVersionService;",
-        "let _ = FieldVersionService::get_node_field_versions(&service, nid);",
-        "pub struct Field { pub nid: String }",
-        "let version = FieldVersion { node_id: id, value };",
-        "let id = version.node_id;",
+        "#[serde(alias = \"node_id\")]",
+        "pub entity_id: u8,",
+        "// node_id and nid in a comment",
+        "/// Docs may say node_id and nid.",
+        "let ids = (node_ids, nids, unid, nid_x, x_node_id);",
+        "let _ = record.contains_key(\"node_id\");",
+        "pub fn get_entity_field_versions() {}",
     ]
     .join("\n")
         + "\n"
 }
 
-/// A tree of look-alikes, retained-item uses and history files: no violation anywhere. Every
+/// A tree of look-alikes, kept base-layer source and history files: no violation anywhere. Every
 /// scoped target is present with clean content.
 fn clean_tree(label: &str) -> io::Result<ScratchTree> {
     let tree = ScratchTree::new(label)?;
@@ -1018,12 +1029,8 @@ fn clean_tree(label: &str) -> io::Result<ScratchTree> {
     tree.write("src/look_alikes.rs", &look_alikes())?;
     tree.write("docs/look_alikes.md", &look_alikes())?;
     tree.write(
-        "crates/paladin-core/src/base/entity/field.rs",
-        &retained_item_uses(),
-    )?;
-    tree.write(
         "crates/paladin-core/src/base/service/field_version_service.rs",
-        &retained_item_uses(),
+        &kept_base_source(),
     )?;
     // Dot-directories other than the skipped ones are scanned, so they must be clean too.
     tree.write(".github/copilot-instructions.md", &look_alikes())?;
@@ -1138,6 +1145,10 @@ fn plant_one_violation_per_rule() -> Vec<(String, String, u8)> {
             5,
         ),
     ];
+    // Rule 8: each retired base file reintroduced.
+    for retired in RETIRED_FILES {
+        planted.push((retired.into(), "pub struct Kept;\n".into(), 8));
+    }
     // Rule 4: a second declaration of each single-declaration item, one per file.
     for (index, declaration) in SINGLE_DECLARATIONS.iter().enumerate() {
         planted.push((

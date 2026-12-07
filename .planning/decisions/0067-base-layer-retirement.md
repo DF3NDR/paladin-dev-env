@@ -232,6 +232,83 @@ This ADR is plan 62-01, its commit touches no Rust source, and every removal pla
 - `.planning/decisions/0060-base-entity-rename.md`, `.planning/decisions/PROMOTION.md` and `.planning/PROJECT.md` - the bounded exception this closes, the numbering index and the Key Decisions row.
 - `.planning/phases/62-base-layer-retirement/62-CONTEXT.md` and `.planning/phases/62-base-layer-retirement/62-RESEARCH.md` - the sources of the decisions and the measurements.
 
+## Code Conformance
+
+conforms
+
+Measured at the closeout (plan 62-08) on `5fd3213b2b8ba3b9c58dbc39d89a4ee6b8106f04`, 2026-12-07, on the finished
+tree, against the phase base `b5fdc9316b4e6aae4f90578e82ba2dac3fa1461f` (the parent of this ADR's commit
+`1223088c98361a18cd3e208bb2dfcc700009e8b0`). The range precondition (every commit in `PHASE_BASE..HEAD` that
+touches `*.rs`, `crates`, `Cargo.lock`, `MIGRATION.md` or `.cargo` carries a `(62-NN)` subject scope) printed
+nothing before any measurement. Each decision subsection is proved by a named test or a recorded gate result:
+
+- **(a) X-03 superseded for Phase 62 only, no shim (D-00a, D-00b, D-00d, D-00e, D-03).**
+  `git diff "$PHASE_BASE"..HEAD -- '*.rs' | grep -c '^+.*#\[deprecated'` prints 0, and `MIGRATION.md` 12.7 still
+  reads "No item is marked `#[deprecated]` yet since `v0.11.1`". Guard rule 6 (the retired paths and method name)
+  and rule 8 (the retired files) in `entity_surfaces_are_renamed_in_the_tree` leave no alias or re-export
+  resolvable, and `cargo clippy --workspace --all-targets --all-features -- -D warnings` exits 0.
+- **(b) The ENTITY-06 confirmation (D-04).** This ADR is the confirmation and was committed first:
+  `git merge-base --is-ancestor 1223088c98361a18cd3e208bb2dfcc700009e8b0 2ed6e0c765bba61096ec4fe0fc07f9cb13fb08d0`
+  exits 0 (`2ed6e0c` is the first commit since the base that touches `crates/*/src`), the two SHAs differ, and
+  `git show --name-only --format= 1223088c98361a18cd3e208bb2dfcc700009e8b0 -- '*.rs'` prints nothing.
+- **(c) Removed from `paladin-ai-core`.** `test ! -e crates/paladin-core/src/base/entity/field.rs` and
+  `test ! -e crates/paladin-core/src/base/component/element.rs` both hold, guard rule 8 fails the real tree if
+  either file returns (shown red on a planted file in 62-07), and `cargo check --workspace --all-features
+  --all-targets` exits 0, so no `mod` declaration or import of either survives.
+- **(d) Kept, review closed; plain-parameter `FieldVersionService` (D-01, D-02).**
+  `cargo test -p paladin-ai-core --lib base::service::field_version_service` runs nine unit tests and two doctests,
+  all ok, among them `restore_field_version_writes_a_restored_copy_of_the_old_value`,
+  `restoring_a_missing_field_version_is_version_not_found`, `test_field_version_creation` and
+  `test_field_version_history` (rewritten to plain ids), and the two Phase 55 fences
+  `field_version_history_of_an_unversioned_field_is_entity_not_found` and
+  `purging_an_unversioned_field_purges_nothing`.
+- **(e) Renames and the read-alias (D-06, D-07).** `cargo test -p paladin-ai-core --test entity_serde_compat`
+  passes 15 of 15, including the FieldVersion tests `pre_rename_field_version_json_still_loads`,
+  `field_version_carrying_both_entity_keys_is_rejected`, `field_version_without_an_entity_key_is_rejected` and
+  `new_field_version_writes_only_entity_id`; `field_version_rejects_both_key_spellings` pins the same inside
+  `field_version_service.rs`, and `get_entity_field_versions_returns_only_that_entitys_versions` and
+  `history_and_comparison_report_the_parent_entity_id` pin the renamed method and field. Guard rule 7 bans
+  `node_id` and `nid` in code under `crates/paladin-core/src/base/` with string literals exempt. The D-00e diff
+  `git diff --stat "$PHASE_BASE"..HEAD -- crates/paladin-battalion crates/paladin-core/src/platform` is empty.
+  The `field_version.json` fixture commit `0cdfb3a630a74288f162b746881fe5a41101ee67` lists only the fixture file
+  and is an ancestor of the rename commit `526db9084a351996663fd668e7be5bbe19e4fff7`.
+- **(f) Content crates (D-10, D-11, D-12).** `git grep -nE 'ContentListRepository|INGEST_CONTENT_UNFINISHED|fn
+  ingest_content' -- 'crates/*/src' 'crates/*/tests' tests` prints nothing; the pipeline still holds:
+  `cargo test --features content-processing --test content_ingestion_pipeline` is ok (1 passed, 1 ignored),
+  `cargo test --workspace` passes (see (i)), and `make api-surface` reports the root surface unchanged (4331
+  items). The three `FileContentFetcher` media helpers are untouched: the diff over `file_content_fetcher.rs`
+  adds or removes no `fn get_(video_duration|audio_duration|image_dimensions)` line. The storage `migrate()`
+  DDL and `total_content_lists` are untouched (zero `CREATE TABLE` or `total_content_lists` diff lines under
+  `crates/paladin-storage/src`).
+- **(g) The guard (D-08, D-09).** `cargo test --test entity_rename_guard` passes 9 of 9. Its planted-defect
+  controls (`scanner_reports_planted_entity_rename_violations` and
+  `scanner_reports_a_base_layer_without_rust_source`) were committed red before green for rules 6, 7 and 8
+  (62-07-SUMMARY: red `left: 22, right: 24`, `24 / 28`, `28 / 30`, then green), the clean-tree control
+  `scanner_accepts_a_clean_tree` stays quiet on the graph-sense and alias look-alikes, and three real-tree
+  probes (a retired method name in a doc page, `nid` in a base file, the retired field file recreated) each
+  turned `entity_surfaces_are_renamed_in_the_tree` red before being deleted. No skip set grew.
+- **(h) The register (D-00c).** `make check-gates` exits 0, which includes `check-migration-allowlist` (the
+  allowlist is set-equal to the `MIGRATION.md` 12.2 register, and every crate-wide allow is mirrored) and
+  `check-no-stub-panics`. `git log --format=%H 49abe515c4a0bfae16dc323bd82af3b7aac96bfe..HEAD -- 'crates/*/src/*'`
+  prints nothing, so the register commit is the last source-affecting commit. Semver, measured locally with
+  cargo-semver-checks 0.50.0 at `--default-features --baseline-version 0.11.1 --release-type patch`, via
+  `SEMVER_PRUNE_LOCAL_CACHE=1 ./scripts/check-semver.sh --package <pkg>`: `paladin-ai-core` 215 pass, 39 skip;
+  `paladin-ports` 220 pass, 34 skip; `paladin-storage` 223 pass, 31 skip; `paladin-content` 223 pass, 31 skip;
+  0 failures each. The pre-register lint measurement is in `62-SEMVER-MEASUREMENT.md`.
+- **(i) Ordering (D-05).** The ancestry and no-Rust checks in (b), the register-last check in (h), and the
+  fixture-before-rename check in (e). The remaining shared gates all exit 0 on this tree: `cargo fmt --check`,
+  `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `cargo check --workspace
+  --all-features --all-targets`, `cargo test --workspace --no-fail-fast` (7,983 passed, 0 failed, 229 ignored;
+  the two Phase 48 sandbox-baseline tests `build_run_api_persists_*` also passed here, so no baseline exemption
+  was needed), `make doc-check`, `make check-api-examples` (105 of 105 entry points), `make security`
+  (cargo-audit and cargo-deny: advisories, bans, licenses and sources ok), and `git diff --exit-code
+  "$PHASE_BASE" -- Cargo.lock` (byte-identical).
+
+**CI-only, not claimed as a local pass.** The 82 percent workspace line-coverage floor (ADR-0006) is gated by
+CI's `coverage` job (`cargo llvm-cov --fail-under-lines 82`); `cargo-llvm-cov` is not installed locally and no
+coverage figure is quoted here. The CI `Semver Checks` job is likewise CI's to confirm; the semver result above
+is the local run.
+
 ## Downstream Consumers
 
 - **Phase 63 (`sqlx` 0.9).** Moves the content repositories after this trim; `from_pool` stays in both

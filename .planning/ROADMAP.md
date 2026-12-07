@@ -485,7 +485,7 @@ Plans:
 **Wave 4** *(blocked on Wave 3 completion)*
 
 - [x] 62-05-PLAN.md — Docs pages and five CHANGELOGs for the Phase 62 breaks (ENTITY-07, ENTITY-08) (wave 4)
-- [ ] 62-06-PLAN.md — Semver lints measured on the final tree, then MIGRATION 12.2 rows, allowlist entries and crate-wide allows in one commit; legitimacy checkpoint before the tool install (ENTITY-07, ENTITY-08) (wave 4, checkpoint)
+- [x] 62-06-PLAN.md — Semver lints measured on the final tree, then MIGRATION 12.2 rows, allowlist entries and crate-wide allows in one commit; legitimacy checkpoint before the tool install (ENTITY-07, ENTITY-08) (wave 4, checkpoint)
 
 **Wave 5** *(blocked on Wave 4 completion)*
 

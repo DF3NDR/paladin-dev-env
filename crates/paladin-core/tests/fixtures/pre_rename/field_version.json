@@ -1,0 +1,18 @@
+{
+  "version_id": "499bcc02-9a1c-4c44-857f-9189dadec737",
+  "field_id": "0efdc273-d06d-4b8f-963f-c7531b764537",
+  "node_id": "64a7b466-bd97-45ae-9f10-6ab80110c0a0",
+  "version_number": 1,
+  "field_value": "fixture",
+  "metadata": {
+    "is_current": true,
+    "change_type": "Created",
+    "content_hash": "b086de7b32510701e873f3d4ae742917ca1cc1141ffe4a8387d604ef474ef9e4",
+    "size_bytes": 9,
+    "validation_status": "Valid",
+    "field_type": "alloc::string::String"
+  },
+  "created_at": "2026-12-07T18:30:07.391717473Z",
+  "created_by": "fixture",
+  "change_summary": "captured from the unrenamed v0.11 tree"
+}

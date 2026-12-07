@@ -117,6 +117,37 @@ The IDs below are Phase 63's own. ADR-0064 decisions are cited as "ADR-0064 deci
   at 1.88). Fixtures (D-07, which must land first), tests, docs, MIGRATION and CHANGELOG may be
   separate commits around it.
 
+### Post-research amendments (owner answers, 2026-12-07)
+Research (`63-RESEARCH.md`) measured facts that contradict or sharpen the decisions above. The
+owner answered each; these supersede the earlier wording where they conflict.
+
+- **D-14 (records the D-01 outcome):** The SQLite feature set is `sqlite-bundled` +
+  `sqlite-unlock-notify`. Bare `sqlite-bundled` fails the existing shared-cache `sqlite::memory:`
+  concurrency test 6/6, because sqlx 0.8.6 had unlock-notify always on. The umbrella `sqlite`
+  feature is not used. `paladin-storage` must stop naming `sqlx/sqlite`, which would re-enable the
+  umbrella. The D-02 contract keeps a multi-connection `sqlite::memory:` case next to the
+  file-backed WAL case, and uses autocommit or `BEGIN IMMEDIATE` writes (deferred read-then-write
+  transactions fail with BUSY on 0.8.6 and 0.9.1 alike, so they are not the contract).
+- **D-15 (supersedes D-06's gating):** The `libsqlite3-sys` floor attaches to every feature that
+  builds `sqlx-sqlite`: `sqlite`, `mysql` and `postgres` in `paladin-storage`, and `sqlite` in
+  `paladin-memory`. D-06's premise was false: under D-03 a mysql-only or postgres-only build still
+  compiles libsqlite3. The comment reads "RUSTSEC-2026-0459 floor wherever `sqlx-sqlite` is
+  built; code never uses it directly". The dependency is declared once at workspace level with
+  `default-features = false` and referenced as `{ workspace = true, optional = true }`.
+- **D-16 (confirms D-05 as the proof for success criterion 2):** Removing the manifest floor alone
+  is not red in `make deny`. The evidence for "a manifest floor whose removal turns a check red"
+  is D-05's recorded negative run: drop the floor and downgrade the lock, then `make deny` is red.
+  The verification note states this plainly. No permanent manifest-guard script is added.
+- **D-17:** The committed 0.8.6 fixtures are excluded from the published `paladin-storage` and
+  `paladin-memory` packages (a manifest `exclude` for the fixtures directory).
+- **D-18 (extends D-08):** The three inline-DDL SQLite stores (`SqliteStore`,
+  `SqliteWorkflowRepository`, `SqliteUserRepository`) each get a 0.8.6-era fixture and a smoke
+  case that opens it through the real constructor under 0.9, so the phase goal holds for every
+  SQLite store and not only the two sqlx migrators.
+- **D-19 [informational]:** GATE-09 (`scripts/check-version-strings.sh`) is the authority for the
+  MSRV literal set, not the ADR-0064 decision 3 list, which omits four lines and names one file
+  with no MSRV string. Plan from the script's measured findings.
+
 ### Claude's Discretion
 - The complete compile-fix edit list. The research trial found three `QueryBuilder<'_, X>`
   lifetime edits and two test `.sql().as_str()` edits, and the `runtime-tokio-rustls` feature

@@ -4,7 +4,12 @@ verified: 2026-12-07T00:00:00Z
 status: human_needed
 score: 6/7 must-haves verified
 behavior_unverified: 0
-overrides_applied: 0
+overrides_applied: 1
+overrides:
+  - must_have: "Fault injection at every write in the sequence shows at most one execution and one Treasurer settlement"
+    reason: "D-18: read as no partial terminal row, no re-execution or second settlement after a landed terminal commit, and a refused terminal write re-executes once under a bumped attempt (documented at-least-once window, MIGRATION M-B-56). Agent-kind routes can spend twice in that case; graph routes with a durable Waypoint cannot."
+    accepted_by: "owner (61-CONTEXT D-18, 61-07 tracer gate; confirmed in UAT test 1)"
+    accepted_at: "2026-12-07"
 re_verification: false
 gaps: []
 deferred: []

@@ -5706,6 +5706,177 @@ mod fault_matrix {
         assert!(!cell.pool.run_once().await.unwrap(), "the queue is empty");
     }
 
+    /// Insert `run` and enqueue its pointer, on whatever thread `run` carries.
+    async fn submit_run_on_its_thread(
+        repository: &Arc<dyn RunRepositoryPort>,
+        queue: &Arc<dyn RunQueuePort>,
+        run: Run,
+    ) {
+        repository.insert(&run).await.unwrap();
+        queue
+            .enqueue(QueuedRun {
+                run_id: run.run_id.clone(),
+                thread_id: run.thread_id.clone(),
+                attempt: 1,
+                enqueued_at: chrono::Utc::now(),
+            })
+            .await
+            .unwrap();
+    }
+
+    /// WR-01 (phase 61 review), D-21: a redelivery restates a park only when the park is this
+    /// run's own. Run A parks on a thread and is then cancelled, so the thread still holds A's
+    /// park Waypoint (a Waypoint carries no run id). Run B is submitted on that thread; its
+    /// first dispatch is refused by the engine, and a write fault keeps B from being recorded
+    /// `Failed` (the terminal write is refused, or the claim write applies and reports an
+    /// error), so B is redelivered as `Running`. Before the fix the redelivery read A's park
+    /// as B's own and wrote B `AwaitingInput` on A's Waypoint with a webhook carrying A's
+    /// parley. After it, B is refused and recorded `Failed` exactly as it would be without the
+    /// fault, and A's park is untouched.
+    #[tokio::test]
+    async fn graph_second_run_on_a_parked_thread_is_not_parked_on_the_first_runs_waypoint() {
+        for (fail_nth, mode) in [
+            (2, FaultMode::BeforeApply),
+            (1, FaultMode::AfterApply),
+            (1, FaultMode::BeforeApply),
+        ] {
+            let ctx = format!("fail_nth={fail_nth}, mode={mode:?}");
+            const ASSISTANT: &str = "matrix-graph";
+            let repository = Arc::new(FaultInjectingRepository::new(Some(fail_nth), mode));
+            let queue = Arc::new(ZeroDelayRequeueQueue::new());
+            let repo_port: Arc<dyn RunRepositoryPort> = repository.clone();
+            let queue_port: Arc<dyn RunQueuePort> = queue.clone();
+            let inner = repository.inner();
+            let thread_id = ThreadId::new("thread-shared-by-two-runs").unwrap();
+            let assistant = AssistantRef {
+                assistant_id: ASSISTANT.to_string(),
+                version: 1,
+            };
+
+            let run_a = RunId::new_v7();
+            let executions: ExecLog = Arc::default();
+            let env = NodeEnv {
+                repository: inner.clone(),
+                run_id: run_a.clone(),
+                executions: executions.clone(),
+            };
+            let store = Arc::new(InMemoryWaypointStore::new());
+            let resolver: Arc<dyn AssistantResolver> =
+                Arc::new(CodeWorkflowResolver::new().register(ASSISTANT, parking_graph(&env)));
+            let engine = Arc::new(WarEngine::new(Arc::new(UnusedPaladinPort), store.clone()));
+            let deliveries = Arc::new(InMemoryWebhookDeliveryRepository::new());
+            let delivery_port: Arc<dyn WebhookDeliveryRepositoryPort> = deliveries.clone();
+            let pool = RunWorkerPool::new(
+                engine,
+                store.clone(),
+                repo_port.clone(),
+                queue_port.clone(),
+                resolver,
+                Duration::from_secs(30),
+            )
+            .with_webhook_deliveries(delivery_port);
+
+            // Run A parks, then is cancelled: terminal, but the thread keeps A's park Waypoint.
+            submit_run_on_its_thread(
+                &repo_port,
+                &queue_port,
+                Run::new(
+                    run_a.clone(),
+                    thread_id.clone(),
+                    assistant.clone(),
+                    serde_json::json!({}),
+                ),
+            )
+            .await;
+            assert!(pool.run_once().await.unwrap(), "{ctx}");
+            let parked = inner.get(&run_a).await.unwrap().unwrap();
+            assert_eq!(
+                parked.status,
+                RunStatus::AwaitingInput,
+                "{ctx} / {parked:?}"
+            );
+            inner
+                .update_status(
+                    &run_a,
+                    RunStatus::AwaitingInput,
+                    RunStatus::Cancelled,
+                    chrono::Utc::now(),
+                )
+                .await
+                .unwrap();
+            let park_of_a = store.latest(&thread_id).await.unwrap().unwrap();
+            assert!(
+                matches!(park_of_a.status, WaypointStatus::AwaitingInput { .. }),
+                "{ctx}"
+            );
+
+            // Run B on the same thread, subscribed to `awaiting_input`.
+            let run_b = RunId::new_v7();
+            submit_run_on_its_thread(
+                &repo_port,
+                &queue_port,
+                Run::new(
+                    run_b.clone(),
+                    thread_id.clone(),
+                    assistant,
+                    serde_json::json!({}),
+                )
+                .with_webhook(WebhookSpec {
+                    url: "https://example.com/hook".to_string(),
+                    secret: None,
+                    events: vec![RunEventKind::AwaitingInput],
+                }),
+            )
+            .await;
+
+            // Drive B (and only B) to quiescence under the fault, nacking a lease a failed
+            // `run_once` leaves behind, as the queue's own expiry would.
+            repository.arm();
+            let mut calls = 0;
+            loop {
+                calls += 1;
+                assert!(calls <= 6, "B did not settle: {ctx}");
+                match pool.run_once().await {
+                    Ok(false) => break,
+                    Ok(true) => {}
+                    Err(_) => queue.nack_last_lease().await,
+                }
+            }
+
+            let b = inner.get(&run_b).await.unwrap().unwrap();
+            assert_eq!(
+                b.status,
+                RunStatus::Failed,
+                "B is refused on A's parked thread, not parked on A's Waypoint: {ctx} / {b:?}"
+            );
+            assert!(
+                b.error.as_deref().is_some_and(|error| {
+                    error.contains("awaiting input and cannot be resumed with plain `resume`")
+                }),
+                "the engine's refusal is B's error: {ctx} / {b:?}"
+            );
+            assert_eq!(b.final_waypoint_id, None, "{ctx} / {b:?}");
+            assert_eq!(
+                store.latest(&thread_id).await.unwrap().unwrap(),
+                park_of_a,
+                "A's park Waypoint is unchanged: {ctx}"
+            );
+            let a = inner.get(&run_a).await.unwrap().unwrap();
+            assert_eq!(a.status, RunStatus::Cancelled, "{ctx} / {a:?}");
+            assert_eq!(
+                executions.lock().expect("mutex poisoned").len(),
+                1,
+                "only A's n0 ever ran: {ctx}"
+            );
+            let page = deliveries.list_for_run(&run_b, 10, None).await.unwrap();
+            assert!(
+                page.items.is_empty(),
+                "no awaiting_input delivery for B: {ctx} / {:?}",
+                page.items
+            );
+        }
+    }
+
     /// D-04, D-18: graph resume-with-answers. Every cell holds the D-18 invariants, the clear
     /// write failing before it applies included: the redelivery finds the answers already
     /// consumed by the completed thread and completes the run from its durable Waypoint (plan

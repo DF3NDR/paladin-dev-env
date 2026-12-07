@@ -550,6 +550,21 @@ fn webhook_delivery_for_outcome(
     ))
 }
 
+/// Whether `latest` can be this run's own Waypoint: it was created at or after the run was
+/// submitted.
+///
+/// A [`Waypoint`] carries no run id, and a thread can hold more than one run (an earlier run
+/// that parked and was then cancelled or failed leaves its park Waypoint behind). A Waypoint
+/// this run's own dispatch wrote is necessarily no older than the run, so an older one is a
+/// previous run's and is never restated as this run's park (phase 61 review WR-01, D-21): the
+/// run goes to the engine, which refuses a plain resume of the parked thread and records the run
+/// `Failed`, exactly as its first dispatch would have. Equality counts as the run's own, so a
+/// clock that cannot tell the two instants apart still restates a real park rather than refusing
+/// it. Compares instants only; no Waypoint content is read.
+fn waypoint_postdates_run(latest: &Waypoint, run: &Run) -> bool {
+    latest.created_at >= run.submitted_at
+}
+
 /// The [`RunOutcome::AwaitingInput`] the engine returned when it wrote `latest`, rebuilt from
 /// durable state, or `None` unless `latest` awaits input.
 ///
@@ -1501,14 +1516,18 @@ impl<W: WaypointPort + 'static> RunWorkerPool<W> {
         //
         // Owner decisions: only a redelivery is restated, so a brand-new `Queued` run
         // dispatched on an already parked thread is still refused and recorded `Failed` as
-        // before (D-21). A queue message delivered again for a parked run restates the park and
+        // before (D-21). That holds after a fault too: a redelivery restates only a park
+        // Waypoint no older than the run (`waypoint_postdates_run`), so a faulted first dispatch
+        // that is redelivered as `Running` is not parked on an earlier run's Waypoint. A queue message delivered again for a parked run restates the park and
         // enqueues one more `awaiting_input` delivery (D-20). The claim match is untouched, so
         // the row reads `running` between the claim flip and the restated park, and an answer
         // submitted in that instant gets `record_resume`'s typed refusal and must be retried
         // (D-22).
         let resume_from_waypoint = async {
             let restated = match (&latest, first_dispatch) {
-                (Some(latest), false) => parked_outcome(latest),
+                (Some(latest), false) if waypoint_postdates_run(latest, &run) => {
+                    parked_outcome(latest)
+                }
                 _ => None,
             };
             match restated {
@@ -1544,7 +1563,9 @@ impl<W: WaypointPort + 'static> RunWorkerPool<W> {
                 // (D-21) always delivers its answers as before; that is a guard, not a
                 // reachable path, because `record_resume` is legal only from AwaitingInput.
                 let outstanding = match (&latest, first_dispatch) {
-                    (Some(latest), false) => answers_still_outstanding(latest, &responses),
+                    (Some(latest), false) if waypoint_postdates_run(latest, &run) => {
+                        answers_still_outstanding(latest, &responses)
+                    }
                     _ => true,
                 };
                 let result = if outstanding {

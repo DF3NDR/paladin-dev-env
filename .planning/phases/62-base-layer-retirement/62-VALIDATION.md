@@ -4,8 +4,8 @@ slug: base-layer-retirement
 # status lifecycle: draft (seeded by plan-phase) → validated (set by validate-phase §6)
 # audit-milestone §5.5 distinguishes NOT-VALIDATED (draft) from PARTIAL (validated + nyquist_compliant: false) (#2117)
 status: draft
-nyquist_compliant: false
-wave_0_complete: false
+nyquist_compliant: true
+wave_0_complete: true
 created: 2026-12-07
 ---
 
@@ -48,17 +48,17 @@ Task IDs are bound to the Phase 62 plans (`62-NN-TM` = plan NN, task M). Threat 
 
 | Task ID | Plan | Wave | Requirement | Threat Ref | Secure Behavior | Test Type | Automated Command | File Exists | Status |
 |---------|------|------|-------------|------------|-----------------|-----------|-------------------|-------------|--------|
-| 62-01-T1, 62-01-T2, 62-08-T2 | 62-01, 62-08 | 1, 6 | ENTITY-06 | T-62-01 | N/A | scripted check | `test -f .planning/decisions/0067-*.md && grep -q 'FieldSpec' .planning/decisions/0067-*.md`; ordering `git merge-base --is-ancestor <adr-sha> <first-removal-sha>`; no Rust: `git show --name-only --format= <adr-sha> -- '*.rs'` prints nothing | ❌ W0 | ⬜ pending |
-| 62-02-T1, 62-02-T2, 62-07-T1 | 62-02, 62-07 | 2, 5 | ENTITY-07 | T-62-05 | N/A | integration (guard) + file check | `cargo test --test entity_rename_guard`; `test ! -e crates/paladin-core/src/base/entity/field.rs && test ! -e crates/paladin-core/src/base/component/element.rs` | ✅ (guard extended) | ⬜ pending |
-| 62-02-T1, 62-04-T2, 62-08-T1 | 62-02, 62-04, 62-08 | 2, 6 | ENTITY-07 | — | N/A | build | `cargo check --workspace --all-features --all-targets` | ✅ | ⬜ pending |
-| 62-02-T1 | 62-02 | 2 | ENTITY-07 | T-62-04 | Phase 55 fences hold after the plain-parameter rework | unit | `cargo test -p paladin-ai-core --lib base::service::field_version_service` | ❌ W0 (restore test new) | ⬜ pending |
-| 62-04-T1, 62-04-T2 | 62-04 | 2 | ENTITY-07 | T-62-10 | No code path left that returns success for an unperformed ingestion | build + integration | `cargo check -p paladin-ports -p paladin-storage -p paladin-content --all-features --all-targets`; `cargo test -p paladin-content --lib`; `cargo test --features content-processing --test content_ingestion_pipeline`; `cargo test -p paladin-ports --doc` | ✅ | ⬜ pending |
-| 62-06-T1, 62-06-T3 | 62-06 | 4 | ENTITY-07 | T-62-15 | N/A | gate | `./scripts/check-migration-allowlist.sh` | ✅ | ⬜ pending |
-| 62-06-T3, 62-08-T1 | 62-06, 62-08 | 4, 6 | ENTITY-07 | T-62-SC | N/A | gate | `./scripts/check-semver.sh --package paladin-ai-core` (and `paladin-ports`, `paladin-storage`, `paladin-content`) | ✅ (tool not installed locally) | ⬜ pending |
-| 62-06-T1, 62-08-T1 | 62-06, 62-08 | 4, 6 | ENTITY-07 | — | N/A | gate | `make api-surface` | ✅ | ⬜ pending |
-| 62-03-T1, 62-03-T2 | 62-03 | 3 | ENTITY-08 | T-62-07 | A document with both `node_id` and `entity_id` is rejected, not merged | integration + unit | `cargo test -p paladin-ai-core --test entity_serde_compat`; `cargo test -p paladin-ai-core --lib base::service::field_version_service` | ❌ W0 | ⬜ pending |
-| 62-07-T1, 62-07-T2, 62-07-T3 | 62-07 | 5 | ENTITY-08 | T-62-18 | Guard names a failure when its input is missing | integration | `cargo test --test entity_rename_guard` (planted-defect controls red first, then green) | ✅ (guard extended) | ⬜ pending |
-| 62-03-T2, 62-07-T3, 62-08-T2 | 62-03, 62-07, 62-08 | 3, 5, 6 | ENTITY-08 | T-62-21 | N/A | build + diff | `cargo check --workspace --all-features --all-targets`; `git diff --stat -- crates/paladin-battalion crates/paladin-core/src/platform` shows no change | ✅ | ⬜ pending |
+| 62-01-T1, 62-01-T2, 62-08-T2 | 62-01, 62-08 | 1, 6 | ENTITY-06 | T-62-01 | N/A | scripted check | `test -f .planning/decisions/0067-*.md && grep -q 'FieldSpec' .planning/decisions/0067-*.md`; ordering `git merge-base --is-ancestor <adr-sha> <first-removal-sha>`; no Rust: `git show --name-only --format= <adr-sha> -- '*.rs'` prints nothing | ✅ | ✅ green |
+| 62-02-T1, 62-02-T2, 62-07-T1 | 62-02, 62-07 | 2, 5 | ENTITY-07 | T-62-05 | N/A | integration (guard) + file check | `cargo test --test entity_rename_guard`; `test ! -e crates/paladin-core/src/base/entity/field.rs && test ! -e crates/paladin-core/src/base/component/element.rs` | ✅ (guard extended) | ✅ green |
+| 62-02-T1, 62-04-T2, 62-08-T1 | 62-02, 62-04, 62-08 | 2, 6 | ENTITY-07 | — | N/A | build | `cargo check --workspace --all-features --all-targets` | ✅ | ✅ green |
+| 62-02-T1 | 62-02 | 2 | ENTITY-07 | T-62-04 | Phase 55 fences hold after the plain-parameter rework | unit | `cargo test -p paladin-ai-core --lib base::service::field_version_service` | ✅ (restore test added) | ✅ green |
+| 62-04-T1, 62-04-T2 | 62-04 | 2 | ENTITY-07 | T-62-10 | No code path left that returns success for an unperformed ingestion | build + integration | `cargo check -p paladin-ports -p paladin-storage -p paladin-content --all-features --all-targets`; `cargo test -p paladin-content --lib`; `cargo test --features content-processing --test content_ingestion_pipeline`; `cargo test -p paladin-ports --doc` | ✅ | ✅ green |
+| 62-06-T1, 62-06-T3 | 62-06 | 4 | ENTITY-07 | T-62-15 | N/A | gate | `./scripts/check-migration-allowlist.sh` | ✅ | ✅ green |
+| 62-06-T3, 62-08-T1 | 62-06, 62-08 | 4, 6 | ENTITY-07 | T-62-SC | N/A | gate | `./scripts/check-semver.sh --package paladin-ai-core` (and `paladin-ports`, `paladin-storage`, `paladin-content`) | ✅ (installed locally, 0.50.0) | ✅ green |
+| 62-06-T1, 62-08-T1 | 62-06, 62-08 | 4, 6 | ENTITY-07 | — | N/A | gate | `make api-surface` | ✅ | ✅ green |
+| 62-03-T1, 62-03-T2 | 62-03 | 3 | ENTITY-08 | T-62-07 | A document with both `node_id` and `entity_id` is rejected, not merged | integration + unit | `cargo test -p paladin-ai-core --test entity_serde_compat`; `cargo test -p paladin-ai-core --lib base::service::field_version_service` | ✅ | ✅ green |
+| 62-07-T1, 62-07-T2, 62-07-T3 | 62-07 | 5 | ENTITY-08 | T-62-18 | Guard names a failure when its input is missing | integration | `cargo test --test entity_rename_guard` (planted-defect controls red first, then green) | ✅ (guard extended) | ✅ green |
+| 62-03-T2, 62-07-T3, 62-08-T2 | 62-03, 62-07, 62-08 | 3, 5, 6 | ENTITY-08 | T-62-21 | N/A | build + diff | `cargo check --workspace --all-features --all-targets`; `git diff --stat -- crates/paladin-battalion crates/paladin-core/src/platform` shows no change | ✅ | ✅ green |
 
 *Status: ⬜ pending · ✅ green · ❌ red · ⚠️ flaky*
 
@@ -66,11 +66,11 @@ Task IDs are bound to the Phase 62 plans (`62-NN-TM` = plan NN, task M). Threat 
 
 ## Wave 0 Requirements
 
-- [ ] `crates/paladin-core/tests/fixtures/pre_rename/field_version.json` — captured from the unrenamed tree in its own commit
-- [ ] `crates/paladin-core/tests/entity_serde_compat.rs` — old key loads and round-trips, new key loads, both keys rejected, new write has no `node_id`; plus an inline both-keys test in `field_version_service.rs`
-- [ ] `restore_field_version` test (none exists) and rewritten `test_field_version_creation` / `test_field_version_history` using plain ids
-- [ ] Guard planted-defect controls for each new rule in `tests/entity_rename_guard.rs` (red before the rules exist), plus the clean-tree alias look-alike
-- [ ] ADR-0067 file and its `PROMOTION.md` row
+- [x] `crates/paladin-core/tests/fixtures/pre_rename/field_version.json` — captured from the unrenamed tree in its own commit
+- [x] `crates/paladin-core/tests/entity_serde_compat.rs` — old key loads and round-trips, new key loads, both keys rejected, new write has no `node_id`; plus an inline both-keys test in `field_version_service.rs`
+- [x] `restore_field_version` test (none exists) and rewritten `test_field_version_creation` / `test_field_version_history` using plain ids
+- [x] Guard planted-defect controls for each new rule in `tests/entity_rename_guard.rs` (red before the rules exist), plus the clean-tree alias look-alike
+- [x] ADR-0067 file and its `PROMOTION.md` row
 
 No framework install is needed.
 
@@ -87,11 +87,11 @@ No framework install is needed.
 
 ## Validation Sign-Off
 
-- [ ] All tasks have `<automated>` verify or Wave 0 dependencies
-- [ ] Sampling continuity: no 3 consecutive tasks without automated verify
-- [ ] Wave 0 covers all MISSING references
-- [ ] No watch-mode flags
-- [ ] Feedback latency within one single-crate test run per task
-- [ ] `nyquist_compliant: true` set in frontmatter
+- [x] All tasks have `<automated>` verify or Wave 0 dependencies
+- [x] Sampling continuity: no 3 consecutive tasks without automated verify
+- [x] Wave 0 covers all MISSING references
+- [x] No watch-mode flags
+- [x] Feedback latency within one single-crate test run per task
+- [x] `nyquist_compliant: true` set in frontmatter
 
 **Approval:** pending

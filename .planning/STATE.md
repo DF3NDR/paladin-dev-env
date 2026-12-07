@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 62
 current_phase_name: base-layer-retirement
 status: executing
-stopped_at: Completed 62-04-PLAN.md
-last_updated: "2026-12-07T18:06:52.410Z"
+stopped_at: Completed 62-03-PLAN.md
+last_updated: "2026-12-07T18:43:29.365Z"
 last_activity: 2026-12-07
 last_activity_desc: Phase 62 execution started
 progress:
   total_phases: 4
   completed_phases: 3
   total_plans: 33
-  completed_plans: 28
+  completed_plans: 29
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 62 (base-layer-retirement) — EXECUTING
-Plan: 4 of 8
+Plan: 5 of 8
 Status: Ready to execute
 Last activity: 2026-12-07 — Phase 62 execution started
 
-Progress: [████████████████████] 25/25 plans ([█████████░] 85%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([█████████░] 88%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -478,6 +478,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 61 P08 | two sessions | 3 tasks | 8 files |
 | Phase 62 P02 | 40min | 2 tasks | 9 files |
 | Phase 62 P04 | 2 sessions | 2 tasks | 6 files |
+| Phase 62 P03 | 35min | 3 tasks | 3 files |
 
 ## Accumulated Context
 
@@ -583,6 +584,7 @@ kept here:
 - [Phase 62]: ADR-0067: Option C base-layer retirement; FieldName/FieldSpec successor concept (not drop-in); X-03 superseded for Phase 62 only
 - [Phase ?]: 62-02: create_field_version takes (field_id, entity_id, value, change_type, created_by, change_summary); Field and element retired with no shim
 - [Phase ?]: [Phase 62-04]: Removed ingest_content and the ContentListRepository surface with no replacement; content_lists schema, from_pool, stats and ContentListError kept for Phase 63
+- [Phase ?]: [Phase 62-03]: FieldVersion persisted key node_id -> entity_id with serde read-alias; both-keys rejected, never merged (D-07)
 
 ### Pending Todos
 
@@ -1107,8 +1109,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-07T18:06:52.378Z
-Stopped at: Completed 62-04-PLAN.md
+Last session: 2026-12-07T18:43:29.342Z
+Stopped at: Completed 62-03-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

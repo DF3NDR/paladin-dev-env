@@ -480,7 +480,7 @@ Plans:
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
-- [ ] 62-03-PLAN.md — Pre-rename `FieldVersion` fixture first, then `node_id` → `entity_id` with a `node_id` read-alias and `get_entity_field_versions`; compat tests (ENTITY-08) (wave 3)
+- [x] 62-03-PLAN.md — Pre-rename `FieldVersion` fixture first, then `node_id` → `entity_id` with a `node_id` read-alias and `get_entity_field_versions`; compat tests (ENTITY-08) (wave 3)
 
 **Wave 4** *(blocked on Wave 3 completion)*
 

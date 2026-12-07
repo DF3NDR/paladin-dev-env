@@ -87,7 +87,7 @@ These land before any of them.
 
 - [x] **ENTITY-06**: `Battlefield`'s `FieldName` / `FieldSpec` are confirmed in writing as the replacement for the base-layer `Field` and `element` before anything is removed
 - [x] **ENTITY-07**: `Field` and `element` are removed (Option C), `CollectionType` / `Item` and the two versioning services are kept, and the fenced `ContentListRepository` impls and `ingest_content` are deleted in the same break, each with a MIGRATION 12.2 row and allowlist entry
-- [ ] **ENTITY-08**: The entity-sense identifier renames are done on what remains (`node_id` fields, `get_node_field_versions`), and a repository-scan guard rule stops the retired names returning
+- [x] **ENTITY-08**: The entity-sense identifier renames are done on what remains (`node_id` fields, `get_node_field_versions`), and a repository-scan guard rule stops the retired names returning
 
 ### z.ai Full Provider (ZAI)
 
@@ -249,7 +249,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | MODEL-05 | Phase 67 | Pending |
 | ENTITY-06 | Phase 62 | Complete |
 | ENTITY-07 | Phase 62 | Complete |
-| ENTITY-08 | Phase 62 | Pending |
+| ENTITY-08 | Phase 62 | Complete |
 | ZAI-01 | Phase 65 | Pending |
 | ZAI-02 | Phase 65 | Pending |
 | ZAI-03 | Phase 65 | Pending |

@@ -131,4 +131,21 @@ are not edited.
 
 ## After the register commit
 
-Pending.
+Register commit: `49abe515c4a0bfae16dc323bd82af3b7aac96bfe` (MIGRATION.md, `.cargo/semver-checks-allowlist.toml`,
+`crates/paladin-core/Cargo.toml`, `crates/paladin-ports/Cargo.toml`). No commit touching `crates/*/src` follows it.
+The paladin-ports lints table is back in force (the measurement-time comment-out was restored byte-for-byte
+before any commit). Same command as the measurement, `SEMVER_PRUNE_LOCAL_CACHE=1 ./scripts/check-semver.sh
+--package <pkg>`, tool `cargo-semver-checks 0.50.0`:
+
+| Package | Exit | Check line |
+|---|---|---|
+| `paladin-ai-core` | 0 | `215 checks: 215 pass, 39 skip` |
+| `paladin-ports` | 0 | `220 checks: 220 pass, 34 skip` |
+| `paladin-storage` | 0 | `223 checks: 223 pass, 31 skip` |
+| `paladin-content` | 0 | `223 checks: 223 pass, 31 skip` |
+| `paladin-ai` (root control) | 0 | `223 checks: 223 pass, 31 skip` |
+
+The pass count for `paladin-ai-core` (215) and `paladin-ports` (220) equals the measured pass count before the
+register commit; the 8 and 3 lints that failed are now skipped by the crate-wide allows, which is the intended
+effect. `make check-migration-allowlist` exits 0 (allowlist set-equal to the 12.2 `Y` rows, every crate-wide
+allow mirrored). `git diff --exit-code b5fdc9316b4e6aae4f90578e82ba2dac3fa1461f -- Cargo.lock` exits 0.

@@ -38,3 +38,22 @@ futures = "0.3.31"
 # runtime; `rand` is already a vetted workspace dependency used elsewhere
 # (paladin-battalion, paladin-llm).
 rand = { workspace = true }
+
+# ENTITY-07 / ENTITY-08 (Phase 62, ADR-0067): the base-layer retirement and the entity-sense renames are
+# deliberate breaks, one MIGRATION.md section 12.2 row each (`paladin-ai-core | Field`,
+# `paladin-ai-core | element`, `paladin-ai-core | FieldVersionService`,
+# `paladin-ai-core | FieldVersionRepository`, `paladin-ai-core | FieldVersion`,
+# `paladin-ai-core | FieldVersionHistory`, `paladin-ai-core | FieldVersionComparison`), mirrored in
+# `.cargo/semver-checks-allowlist.toml`. The eight lints below are the ones cargo-semver-checks 0.50.0
+# reported on this crate against the 0.11.1 baseline (62-SEMVER-MEASUREMENT.md). cargo-semver-checks offers
+# no finer granularity than the crate, so each allow is crate-wide for paladin-ai-core until the semver
+# baseline re-pins at the 0.12.0 release.
+[package.metadata.cargo-semver-checks.lints]
+constructible_struct_adds_field = "allow"
+inherent_method_missing = "allow"
+method_parameter_count_changed = "allow"
+module_missing = "allow"
+struct_missing = "allow"
+struct_pub_field_missing = "allow"
+trait_method_added = "allow"
+trait_method_missing = "allow"

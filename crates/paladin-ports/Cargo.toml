@@ -30,5 +30,13 @@ mime_guess = "2"
 # trait method (MIGRATION.md section 12.2, row `paladin-ports | RunRepositoryPort`, mirrored in
 # `.cargo/semver-checks-allowlist.toml`). The allow is crate-wide for paladin-ports until the
 # semver baseline re-pins at the 0.12.0 release.
+#
+# ENTITY-07 (Phase 62, ADR-0067): `paladin-ports | ContentListRepository` (the trait is removed) and
+# `paladin-ports | ContentIngestionPort` (`ingest_content` is removed) are deliberate breaks, one MIGRATION.md
+# section 12.2 row each, mirrored in `.cargo/semver-checks-allowlist.toml`. `trait_missing` and
+# `trait_method_missing` are the lints cargo-semver-checks 0.50.0 reported against the 0.11.1 baseline
+# (62-SEMVER-MEASUREMENT.md); they are crate-wide for paladin-ports until the same 0.12.0 re-pin.
 [package.metadata.cargo-semver-checks.lints]
 trait_method_added = "allow"
+trait_method_missing = "allow"
+trait_missing = "allow"

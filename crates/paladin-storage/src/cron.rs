@@ -233,4 +233,37 @@ mod tests {
         let next = cron.next_after(start).unwrap();
         assert_eq!(next, Utc.with_ymd_and_hms(2026, 1, 1, 8, 0, 0).unwrap());
     }
+
+    /// Build a whole-minute UTC instant for the DST pin tests below.
+    fn utc(y: i32, mo: u32, d: u32, h: u32, mi: u32) -> DateTime<Utc> {
+        Utc.with_ymd_and_hms(y, mo, d, h, mi, 0).unwrap()
+    }
+
+    /// Walk `n` successive occurrences, each call starting from the previous result.
+    fn next_instants(cron: &RunCron, start: DateTime<Utc>, n: usize) -> Vec<DateTime<Utc>> {
+        let mut out = Vec::with_capacity(n);
+        let mut cursor = start;
+        for _ in 0..n {
+            cursor = cron.next_after(cursor).unwrap();
+            out.push(cursor);
+        }
+        out
+    }
+
+    // Pins croner 2.2 + chrono-tz behaviour for the ADR-0065 spike (D-07); the dst_pin_
+    // prefix marks the D-08 set: a later difference goes to the owner.
+    #[test]
+    fn dst_pin_berlin_spring_gap_daily_0230() {
+        // 02:30 does not exist on 2026-03-29 in Berlin; today it fires at 03:00 CEST (01:00Z).
+        let cron = parse_run_cron("30 2 * * *", "Europe/Berlin").unwrap();
+        let got = next_instants(&cron, utc(2026, 3, 27, 12, 0), 3);
+        assert_eq!(
+            got,
+            vec![
+                utc(2026, 3, 28, 1, 30),
+                utc(2026, 3, 29, 1, 0),
+                utc(2026, 3, 30, 0, 30),
+            ]
+        );
+    }
 }

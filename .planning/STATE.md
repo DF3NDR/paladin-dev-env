@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 64
 current_phase_name: utoipa Trio & Advisory Register Close-Out
 status: executing
-stopped_at: Phase 64 context gathered
-last_updated: "2026-12-08T22:20:42.019Z"
+stopped_at: Completed 64-02-PLAN.md
+last_updated: "2026-12-08T22:31:45.482Z"
 last_activity: 2026-12-08
 last_activity_desc: Phase 64 execution started
 progress:
   total_phases: 6
   completed_phases: 5
   total_plans: 46
-  completed_plans: 39
+  completed_plans: 40
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 64 (utoipa Trio & Advisory Register Close-Out) — EXECUTING
-Plan: 1 of 7
-Status: Executing Phase 64
+Plan: 2 of 7
+Status: Ready to execute
 Last activity: 2026-12-08 — Phase 64 execution started
 
-Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([█████████░] 87%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -491,6 +491,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 63 P04 | 70min | 3 tasks | 14 files |
 | Phase 63 P05 | 55min | 2 tasks | 1 files |
 | Phase 63 P06 | 1 session plus checkpoint | 3 tasks | 1 files |
+| Phase 64 P02 | 60min | 3 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -606,6 +607,7 @@ kept here:
 - [Phase ?]: Phase 63-03: sqlx 0.9.1 with sqlite-bundled + sqlite-unlock-notify (D-14), libsqlite3-sys floor >=0.39.0 (lock 0.40.0) with deny ban; MSRV 1.94; RUSTSEC-2026-0459 and -2023-0071 rows retired in one commit
 - [Phase ?]: Phase 63-03: pre-existing stale check-migration-allowlist_test.sh real-tree assertions (62-06) deferred; make test-shell-guards red independent of this plan
 - [Phase ?]: 63-04: MySQL TLS docs name MySQL 8.0.46 only; from_pool changes recorded as manual N rows in MIGRATION 12.2
+- [Phase ?]: Phase 64-02: utoipa 6 trio landed in one commit (44193313); 9 hunks all reorder-only, D-02 checkpoint not triggered; six zip rows retired; paste row kept with corrected tokenizers provenance, review_date 2027-03-01 unchanged
 
 ### Pending Todos
 
@@ -1130,9 +1132,9 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-08T19:59:30.597Z
-Stopped at: Phase 64 context gathered
-Resume file: .planning/phases/64-utoipa-trio-advisory-register-close-out/64-CONTEXT.md
+Last session: 2026-12-08T22:31:45.463Z
+Stopped at: Completed 64-02-PLAN.md
+Resume file: None
 
 ## Operator Next Steps
 

@@ -44,8 +44,8 @@ These land before any of them.
 - [x] **SEC-10**: The workspace MSRV is 1.94 in the manifest, the `msrv` CI job, all three Dockerfiles, the devcontainers and every docs literal, with a MIGRATION note for consumers
 - [x] **SEC-11**: `sqlx` is at 0.9.x with `runtime-tokio` + `tls-rustls-ring-webpki`, `mysql-rsa` off, and the locked `libsqlite3-sys` is >= 0.39.0 with a floor that stops it regressing; the RUSTSEC-2026-0459 row (and the `rsa` row if it leaves the lockfile) is deleted
 - [x] **SEC-12**: A SQLite database created by Paladin on sqlx 0.8.6 opens and migrates cleanly under 0.9 for every migrator, proven by a test
-- [ ] **SEC-13**: `utoipa` 6, `utoipa-axum` 0.3 and `utoipa-swagger-ui` 10 land together; the `openapi.json` diff is measured, classified hunk by hunk and committed reviewed; the frozen v0.9 golden is untouched
-- [ ] **SEC-14**: The locked `zip` is >= 9.0.5 and all six `zip` exception rows are deleted
+- [x] **SEC-13**: `utoipa` 6, `utoipa-axum` 0.3 and `utoipa-swagger-ui` 10 land together; the `openapi.json` diff is measured, classified hunk by hunk and committed reviewed; the frozen v0.9 golden is untouched
+- [x] **SEC-14**: The locked `zip` is >= 9.0.5 and all six `zip` exception rows are deleted
 - [ ] **SEC-15**: `chrono` is carried under a governed unmaintained-crate exception (owner, review trigger, compensating control) mirrored in `deny.toml`
 - [ ] **SEC-16**: `chrono-tz` is either replaced in `crates/paladin-storage/src/cron.rs` (timeboxed `croner` 5 + `jiff` spike) or, if the spike does not compile cleanly, carried under a governed exception with a stale-tzdata note
 - [ ] **SEC-17**: The unsound-crate warnings (`event-listener`, `rustix`, `scc`) are cleared by lockfile bumps or governed, and OSV-Scanner alerts 23-25 each have a fix or a governing exception
@@ -218,8 +218,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 | SEC-10 | Phase 63 | Complete |
 | SEC-11 | Phase 63 | Complete |
 | SEC-12 | Phase 63 | Complete |
-| SEC-13 | Phase 64 | Pending |
-| SEC-14 | Phase 64 | Pending |
+| SEC-13 | Phase 64 | Complete |
+| SEC-14 | Phase 64 | Complete |
 | SEC-15 | Phase 64 | Pending |
 | SEC-16 | Phase 64 | Pending |
 | SEC-17 | Phase 64 | Pending |

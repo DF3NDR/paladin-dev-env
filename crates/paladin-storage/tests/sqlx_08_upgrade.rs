@@ -386,6 +386,141 @@ async fn waypoint_store_opens_sqlx_086_database() {
     .await;
 }
 
+/// A sqlx 0.8.6 database opens through `SqliteRunRepository::new` and keeps its seeded Run.
+#[tokio::test(flavor = "multi_thread")]
+async fn run_repository_opens_sqlx_086_database() {
+    use paladin_ports::output::run_repository_port::RunRepositoryPort;
+    use paladin_storage::run::sqlite::SqliteRunRepository;
+
+    assert_migrator_fixture_opens(|url| async move {
+        let repository = SqliteRunRepository::new(&url).await.unwrap();
+        let loaded = repository
+            .get(&fixture_run_id())
+            .await
+            .unwrap()
+            .expect("the seeded run is present");
+        assert_eq!(loaded.run_id, fixture_run_id());
+        assert_eq!(loaded.assistant.assistant_id, FIXTURE_ASSISTANT_ID);
+        assert_eq!(loaded.thread_id.as_str(), FIXTURE_THREAD_ID);
+        drop(repository);
+    })
+    .await;
+}
+
+/// A sqlx 0.8.6 database opens through `SqliteAssistantRepository::new` and keeps its seeded
+/// Assistant.
+#[tokio::test(flavor = "multi_thread")]
+async fn assistant_repository_opens_sqlx_086_database() {
+    use paladin_core::platform::container::assistant::AssistantId;
+    use paladin_ports::output::assistant_repository_port::AssistantRepositoryPort;
+    use paladin_storage::assistant::sqlite::SqliteAssistantRepository;
+
+    assert_migrator_fixture_opens(|url| async move {
+        let repository = SqliteAssistantRepository::new(&url).await.unwrap();
+        let id = AssistantId::new(FIXTURE_ASSISTANT_ID).unwrap();
+        let loaded = repository
+            .get(&id)
+            .await
+            .unwrap()
+            .expect("the seeded assistant is present");
+        assert_eq!(loaded.assistant_id, id);
+        assert_eq!(loaded.latest, 1);
+        drop(repository);
+    })
+    .await;
+}
+
+/// A sqlx 0.8.6 database opens through `SqliteRunScheduleRepository::new` and keeps its seeded
+/// RunSchedule.
+#[tokio::test(flavor = "multi_thread")]
+async fn run_schedule_repository_opens_sqlx_086_database() {
+    use paladin_core::platform::container::run_schedule::RunScheduleId;
+    use paladin_ports::output::run_schedule_repository_port::RunScheduleRepositoryPort;
+    use paladin_storage::run_schedule::sqlite::SqliteRunScheduleRepository;
+
+    assert_migrator_fixture_opens(|url| async move {
+        let repository = SqliteRunScheduleRepository::new(&url).await.unwrap();
+        let id = RunScheduleId::parse(FIXTURE_SCHEDULE_ID).unwrap();
+        let loaded = repository
+            .get(&id)
+            .await
+            .unwrap()
+            .expect("the seeded schedule is present");
+        assert_eq!(loaded.schedule_id, id);
+        drop(repository);
+    })
+    .await;
+}
+
+/// A sqlx 0.8.6 database opens through `SqliteWebhookDeliveryRepository::new` and keeps its
+/// seeded WebhookDelivery.
+#[tokio::test(flavor = "multi_thread")]
+async fn webhook_delivery_repository_opens_sqlx_086_database() {
+    use paladin_core::platform::container::webhook::WebhookDeliveryId;
+    use paladin_ports::output::webhook_delivery_port::WebhookDeliveryRepositoryPort;
+    use paladin_storage::webhook::sqlite::SqliteWebhookDeliveryRepository;
+
+    assert_migrator_fixture_opens(|url| async move {
+        let repository = SqliteWebhookDeliveryRepository::new(&url).await.unwrap();
+        let id = WebhookDeliveryId::parse(FIXTURE_DELIVERY_ID).unwrap();
+        let loaded = repository
+            .get(&id)
+            .await
+            .unwrap()
+            .expect("the seeded delivery is present");
+        assert_eq!(loaded.delivery_id, id);
+        assert_eq!(loaded.run_id, fixture_run_id());
+        drop(repository);
+    })
+    .await;
+}
+
+/// A sqlx 0.8.6 database opens through `SqliteRunTraceStore::new` and keeps its seeded record.
+#[tokio::test(flavor = "multi_thread")]
+async fn run_trace_store_opens_sqlx_086_database() {
+    use paladin_ports::output::run_trace_port::RunTracePort;
+    use paladin_storage::run_trace::sqlite::SqliteRunTraceStore;
+
+    assert_migrator_fixture_opens(|url| async move {
+        let store = SqliteRunTraceStore::new(&url).await.unwrap();
+        let thread = ThreadId::new(FIXTURE_TRACE_THREAD_ID).unwrap();
+        let records = store.read(&thread, 0, 10).await.unwrap();
+        assert_eq!(records.len(), 1, "exactly the seeded record is present");
+        assert_eq!(records[0].thread_id, thread);
+        assert_eq!(records[0].seq, 1);
+        drop(store);
+    })
+    .await;
+}
+
+/// A sqlx 0.8.6 database opens through `SqliteTreasuryLedger::new`, keeps the settled spend row
+/// and the recorded notice.
+#[tokio::test(flavor = "multi_thread")]
+async fn treasury_ledger_opens_sqlx_086_database() {
+    use paladin_core::platform::container::cost::{Cost, CurrencyCode};
+    use paladin_core::platform::container::treasury_ledger::SpendQuery;
+    use paladin_ports::output::treasury_ledger_port::TreasuryLedgerPort;
+    use paladin_ports::output::treasury_notice_port::TreasuryNoticePort;
+    use paladin_storage::treasury::sqlite::SqliteTreasuryLedger;
+
+    assert_migrator_fixture_opens(|url| async move {
+        let ledger = SqliteTreasuryLedger::new(&url).await.unwrap();
+        let spend = ledger.spend(SpendQuery::default()).await.unwrap();
+        assert_eq!(spend.len(), 1, "one tenant group is present");
+        assert_eq!(spend[0].group, FIXTURE_TENANT);
+        assert_eq!(
+            spend[0].amount,
+            Cost::new(7, CurrencyCode::new("USD").unwrap())
+        );
+        assert_eq!(spend[0].settlements, 1);
+        let notices = ledger.notices_for_run(&fixture_run_id()).await.unwrap();
+        assert_eq!(notices.len(), 1, "exactly the seeded notice is present");
+        assert_eq!(notices[0].notice_id, FIXTURE_NOTICE_ID);
+        drop(ledger);
+    })
+    .await;
+}
+
 /// The adjacency edge: 008 and 010 are both applied and nothing fills 009.
 #[tokio::test(flavor = "multi_thread")]
 async fn sqlx_086_history_has_thirteen_rows_with_the_009_gap() {

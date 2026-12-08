@@ -2,13 +2,13 @@
 gsd_state_version: 1.0
 milestone: v0.12.0
 milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-71) — in progress
-current_phase: 63
-current_phase_name: sqlx-0-9-msrv-1-94
-status: verifying
+current_phase: 64
+current_phase_name: utoipa Trio & Advisory Register Close-Out
+status: planning
 stopped_at: Completed 63-06-PLAN.md
-last_updated: "2026-12-08T18:57:29.787Z"
+last_updated: "2026-12-08T19:17:50.339Z"
 last_activity: 2026-12-08
-last_activity_desc: Phase 63 execution started
+last_activity_desc: Phase 63 complete, transitioned to Phase 64
 progress:
   total_phases: 5
   completed_phases: 5
@@ -53,10 +53,10 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 ## Current Position
 
-Phase: 63 (sqlx-0-9-msrv-1-94) — EXECUTING
-Plan: 6 of 6
-Status: Phase complete — ready for verification
-Last activity: 2026-12-08 — Phase 63 execution started
+Phase: 64 — utoipa Trio & Advisory Register Close-Out
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-12-08 — Phase 63 complete, transitioned to Phase 64
 
 Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete
 
@@ -64,7 +64,7 @@ Progress: [████████████████████] 25/25 p
 
 **Velocity:**
 
-- Total plans completed: 706
+- Total plans completed: 712
 - Average duration: —
 - Total execution time: —
 
@@ -136,6 +136,7 @@ Progress: [████████████████████] 25/25 p
 | 60 | 4 | - | - |
 | 61 | 9 | - | - |
 | 62 | 8 | - | - |
+| 63 | 6 | - | - |
 
 *Updated after each plan completion*
 

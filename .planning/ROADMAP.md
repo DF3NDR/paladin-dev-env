@@ -518,7 +518,7 @@ Plans:
 **Wave 1** *(on the sqlx 0.8.6 tree, before the lock moves)*
 
 - [x] 63-01-PLAN.md — Tracer: genuine sqlx 0.8.6 Garrison/Vault fixture with provenance and constructor-level upgrade tests; D-02 concurrent-writer contract (WAL and shared-cache memory); `.gitattributes`, sidecar ignores, memory package exclude (SEC-11, SEC-12) (wave 1)
-- [ ] 63-02-PLAN.md — Genuine sqlx 0.8.6 storage fixtures (shared migrator, inline-DDL stores) opened through all ten SQLite constructors, 009-gap and fresh-file cases, storage package exclude (SEC-12) (wave 1)
+- [x] 63-02-PLAN.md — Genuine sqlx 0.8.6 storage fixtures (shared migrator, inline-DDL stores) opened through all ten SQLite constructors, 009-gap and fresh-file cases, storage package exclude (SEC-12) (wave 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 

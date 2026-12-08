@@ -3,8 +3,9 @@
 **Phase:** 63-sqlx-0-9-msrv-1-94
 **Plan:** 63-06
 **Branch:** `claude/inspiring-rubin-pf3kvg`
-**Written:** 2026-12-08 (Task 1; the owner results are added by Task 3 after the checkpoint)
-**HEAD (`EV_HEAD`):** `89efc5de307736a8e84c2922be1ec104b79c6b43`
+**Written:** 2026-12-08 (Task 1: executor run; Task 3: owner results added after the checkpoint)
+**HEAD (`EV_HEAD`, executor run):** `89efc5de307736a8e84c2922be1ec104b79c6b43`
+**HEAD (`OWNER_HEAD`, owner run):** `c0551e8eed875653f065a0f56de666fdea80a0af` (contains `5484bfc` and `89efc5d`; the only change since `EV_HEAD` is the whitespace strip of `63-RESEARCH.md`, so the build inputs are identical)
 **63-03 task commit (sqlx 0.9.1, MSRV 1.94, Dockerfiles on `rust:1.97.1-slim-bookworm`):** `5484bfc1dbaf7f500777cf1a49a77995ba79cb4b`
 **63-04 sqlx-cli pin commit:** `8a5cad07c27fdd2942e372cbed07ff10159872ae`
 
@@ -32,9 +33,13 @@ not the compose container.
 
 | Item | How measured | SHA | Exit | Date | Result |
 |------|--------------|-----|------|------|--------|
-| Docker builds: `Dockerfile`, `Dockerfile.chef`, `Dockerfile.server` | not run here | n/a | n/a | n/a | not run here (no Docker daemon). Static check only: all three `FROM` lines read `rust:1.97.1-slim-bookworm` at `EV_HEAD`. That is not a build. |
-| Postgres contract suites (D-08) | local command, live Ubuntu apt PostgreSQL 16.15 server on 127.0.0.1:5433 (not the `postgres:16-alpine` compose container) | `89efc5de307736a8e84c2922be1ec104b79c6b43` | 0 | 2026-12-08 | 182 passed, 0 failed, 0 `SKIP:` lines. Pending owner or CI confirmation against the compose container (`Postgres Storage Contract Suites (live server)`). |
-| mysql:8.0 TLS matrix (D-12) | not run here | n/a | n/a | n/a | not run here (needs the `mysql:8.0` container image). |
+| Docker builds: `Dockerfile`, `Dockerfile.chef`, `Dockerfile.server` | owner, local (Docker 29.9.2), `docker build -f <file>` | `c0551e8eed875653f065a0f56de666fdea80a0af` | 0, 0, 0 | 2026-12-08 | PASS: `Dockerfile` 956 s, `Dockerfile.chef` 1279 s, `Dockerfile.server` 978 s, each on `FROM rust:1.97.1-slim-bookworm`. |
+| Postgres contract suites (D-08) | owner, local, `postgres:16-alpine` from the compose `postgres-test` service, CI's own command | `c0551e8eed875653f065a0f56de666fdea80a0af` | 0 | 2026-12-08 | PASS: 182 passed; 0 failed; 0 `SKIP:` lines. The executor's earlier apt-server run (`89efc5d`, also 182 passed, 0 `SKIP:`) is confirmed by this run on the CI image and superseded as the D-08 evidence. |
+| mysql:8.0 TLS matrix (D-12) | owner, local, `mysql:8.0` container (`SELECT VERSION()` = 8.0.45), sqlx-cli 0.9.1 built `--no-default-features --features sqlite,mysql,rustls`, `FLUSH PRIVILEGES` before each mode | `c0551e8eed875653f065a0f56de666fdea80a0af` | required 0, disabled 1, preferred 0 | 2026-12-08 | PASS: matches `MIGRATION.md` M-B-60 (`disabled` fails with `RSA auth backend disabled`). |
+
+2026-12-08: the owner replied that all three items were measured and PASS on `c0551e8eed875653f065a0f56de666fdea80a0af`, which the plan
+counts as "approved". The rows above record the owner's reported output; the executor did not re-run them (no Docker daemon here). There is no
+CI run URL for these rows. Every item is measured.
 
 CI state for `EV_HEAD` when this was written: the `ci.yml` run `48111541340` for `89efc5de307736a8e84c2922be1ec104b79c6b43`
 was `queued`, with the jobs `Postgres Storage Contract Suites (live server)` (check-run `147638015186`) and `Docker Build`
@@ -45,9 +50,18 @@ No earlier phase-63 SHA has a completed Docker or Postgres job either: the runs 
 
 ## Docker builds (SEC-10, D-10)
 
-**Result: not run here.** No daemon.
+**Result: PASS (owner, local).** Three builds, three exit 0, on `c0551e8eed875653f065a0f56de666fdea80a0af`, 2026-12-08, Docker 29.9.2.
+The executor's environment has no daemon (`docker info` error above), so these are the owner's outputs, not the executor's.
 
-Static fact at `EV_HEAD` (`grep -n 'FROM ' Dockerfile Dockerfile.chef Dockerfile.server`):
+Owner's result lines (the loop below, printed per file):
+
+```text
+RESULT Dockerfile exit=0 wall=956s sha=c0551e8eed875653f065a0f56de666fdea80a0af date=2026-12-08
+RESULT Dockerfile.chef exit=0 wall=1279s sha=c0551e8eed875653f065a0f56de666fdea80a0af date=2026-12-08
+RESULT Dockerfile.server exit=0 wall=978s sha=c0551e8eed875653f065a0f56de666fdea80a0af date=2026-12-08
+```
+
+Base image, checked at `c0551e8` (`grep -n 'FROM ' Dockerfile Dockerfile.chef Dockerfile.server`, builder stage lines):
 
 ```text
 Dockerfile:10:FROM rust:1.97.1-slim-bookworm AS builder
@@ -55,25 +69,48 @@ Dockerfile.chef:10:FROM rust:1.97.1-slim-bookworm AS chef
 Dockerfile.server:19:FROM rust:1.97.1-slim-bookworm AS builder
 ```
 
-Commands for the checkpoint (a machine with Docker, this branch at `89efc5de307736a8e84c2922be1ec104b79c6b43` or later;
-each prints its own exit status and wall time):
+Procedure the owner was given (each file prints its own exit status and wall time):
 
 ```bash
 for spec in "Dockerfile paladin-p63:dockerfile" "Dockerfile.chef paladin-p63:chef" "Dockerfile.server paladin-p63:server"; do
   set -- $spec
   start=$(date +%s)
   docker build -f "$1" -t "$2" . ; rc=$?
-  echo "$1 exit=$rc wall=$(( $(date +%s) - start ))s sha=$(git rev-parse HEAD) date=$(date -u +%F)"
+  echo "RESULT $1 exit=$rc wall=$(( $(date +%s) - start ))s sha=$(git rev-parse HEAD) date=$(date -u +%F)"
 done
 docker rmi paladin-p63:dockerfile paladin-p63:chef paladin-p63:server
 ```
 
-Alternative for `Dockerfile` only: the CI `Docker Build` job on a SHA at or after `5484bfc1dbaf7f500777cf1a49a77995ba79cb4b`
-(its measured wall time on 2026-08-03 was 2946 s for the two-platform build, so it is slow).
+Owner's deviations (none affects the result): the `docker rmi` removed only `paladin-p63:dockerfile` in the scripted call; the other two images
+were removed separately afterwards. No `paladin-p63` image or container remains on the owner's host.
+
+The CI `Docker Build` job (two-platform build of `Dockerfile` only, measured at 2946 s on 2026-08-03) is not used here; the run above covers
+all three files, and the CI job remains the gate on the pull request.
 
 ## Postgres contract suites (D-08)
 
-**Result: measured, pending confirmation against the compose container.**
+**Result: PASS on the CI image (owner, local), confirming the executor's earlier apt-server run.**
+
+### Owner run on the compose container (the D-08 evidence)
+
+- SHA: `c0551e8eed875653f065a0f56de666fdea80a0af` (contains the 63-03 commit `5484bfc`; `Cargo.lock` at sqlx 0.9.1), date 2026-12-08, Docker 29.9.2.
+- Server: image `postgres:16-alpine`, the `postgres-test` service of `docker/docker-compose.test.yml` (port 5433), CI's own command and `--test-threads=1`.
+- Exit status 0. Result line:
+
+```text
+test result: ok. 182 passed; 0 failed; 0 ignored; 0 measured; 313 filtered out; finished in 76.57s
+```
+
+- `SKIP:` lines in the captured log: 0.
+- Owner's deviation (none affects the result): the first run exited 101 before compiling (`Permission denied (os error 13)` creating `target/debug`)
+  because the host repository's `target/` is an empty root-owned directory. The passing run set `CARGO_TARGET_DIR` to a scratch folder; the test
+  command was otherwise unchanged. The log went to the owner's session scratchpad instead of `/tmp/pg.log`. Afterwards the compose stack was down
+  and its volume removed.
+
+The count is the same 182 as the executor's run below, which is the expected cross-check: same tree content, different server build and storage.
+
+### Executor run on a local apt server (earlier; superseded as D-08 evidence, kept as the cross-check)
+
 
 Server: `psql -Atc 'select version()'` printed
 `PostgreSQL 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit`.
@@ -109,10 +146,10 @@ Passed tests by module (from the `test <module>::postgres::` lines): `treasury` 
 `waypoint::redact::tests::redacts_password_from_postgres_style_url`, matched by the `postgres` substring filter), `run_schedule` 14,
 `run_trace` 14, `webhook` 12, `assistant` 10.
 
-What this does not show: the `postgres:16-alpine` image, and the CI job itself. The checkpoint asks the owner to confirm with the CI run
-`Postgres Storage Contract Suites (live server)` for a SHA at or after `5484bfc` (or the `docker compose` command sequence below).
+What this run did not show was the `postgres:16-alpine` image; the owner run above does. The CI job itself (`Postgres Storage Contract Suites
+(live server)`) has no completed run for a phase-63 SHA in this record.
 
-Compose sequence for the owner (verbatim from `ci.yml`):
+Compose sequence the owner was given (verbatim from `ci.yml`):
 
 ```bash
 docker compose -f docker/docker-compose.test.yml up -d postgres-test
@@ -128,15 +165,26 @@ docker compose -f docker/docker-compose.test.yml down -v
 
 ## mysql:8.0 TLS matrix (D-12)
 
-**Result: not run here.** The plan's item is a measurement against the `mysql:8.0` container image; there is no daemon to run it.
+**Result: PASS (owner, local). M-B-60 is confirmed on the `mysql:8.0` container image; it is not contradicted.**
 
-This container does have an apt MySQL (`mysqld  Ver 8.0.46-0ubuntu0.24.04.5`). It was deliberately not run: that is the apt
-build `63-RESEARCH.md` section 6 already measured on 2026-12-07, which `MIGRATION.md` M-B-60 cites ("Measured on MySQL 8.0.46"),
-and D-12 asks for the container image precisely because the apt build is not it. Re-running the apt build would add no new evidence.
-M-B-60 is therefore neither confirmed nor contradicted for the container image.
+- SHA: `c0551e8eed875653f065a0f56de666fdea80a0af`, date 2026-12-08.
+- Server: `mysql:8.0` container, `SELECT VERSION()` = `8.0.45`. This differs from the apt build that `63-RESEARCH.md` section 6 measured and `MIGRATION.md`
+  M-B-60 cites (8.0.46, Ubuntu 24.04 apt); the behaviour is the same, so the version gap does not change the conclusion.
+- Client: sqlx-cli 0.9.1 built `--no-default-features --features sqlite,mysql,rustls` (no `mysql-rsa`).
+- Account: `sha2`, plugin confirmed `caching_sha2_password` by the owner. `FLUSH PRIVILEGES` exited 0 before each mode, so every attempt ran on a cold cache.
+- Passwords: never printed or logged by the owner; recorded here as `<redacted>` only.
 
-Command sequence for the checkpoint (sqlx-cli 0.9.1 built as the devcontainers build it, with no `mysql-rsa`). `<throwaway>` is a
-password you choose; do not record it.
+| Order | `ssl-mode` | Exit | Output |
+|-------|------------|------|--------|
+| 1 | `required` | 0 | none |
+| 2 | `disabled` | 1 | `error: error with configuration: RSA auth backend disabled; enable feature mysql-rsa (or rsa if using sqlx-mysql directly) or use TLS.` |
+| 3 | `preferred` | 0 | none; TLS negotiated with the image's auto-generated self-signed certificate |
+
+Owner's deviations (none affects the result): the MySQL readiness wait used a TCP ping inside the container with a 240 s cap instead of the unbounded
+socket ping; the step also printed the user-setup and flush exit codes and the user's auth plugin; the scratch directory and logs went to the owner's
+session scratchpad. Cleanup: the container is gone, the scratch sqlx-cli and target are deleted.
+
+Procedure the owner was given (sqlx-cli built as the devcontainers build it; `<throwaway>` was a password the owner chose and did not record):
 
 ```bash
 SCRATCH=$(mktemp -d)
@@ -159,17 +207,13 @@ done
 docker rm -f paladin-p63-mysql; rm -rf "$SCRATCH"
 ```
 
-Expected (per M-B-60): `required` exits 0, `disabled` fails with `RSA auth backend disabled`, `preferred` exits 0. Record `SELECT VERSION()`, each
-exit status and the `disabled` error text. If `disabled` connects on a cold cache, M-B-60 is contradicted and the plan stops with a reported
-gap. A pre-built sqlx-cli 0.9.1 (same flags) from plan 63-04 sits at
-`/tmp/claude-0/s/254557093672/scratchpad/sqlx-cli/bin/sqlx` on the executor's machine only.
+Expected (per M-B-60) and observed agree: `required` exits 0, `disabled` fails with `RSA auth backend disabled`, `preferred` exits 0.
 
 ## Open items
 
-Written at Task 1; Task 3 replaces this section with the outcome after the checkpoint.
+None blocking. Every Status row is measured and passing, so SEC-10's Docker clause, D-08 and D-12 are evidenced beside a SHA. Two residual notes:
 
-| Item | State | Consequence if it stays open |
-|------|-------|------------------------------|
-| Docker builds of `Dockerfile`, `Dockerfile.chef`, `Dockerfile.server` | not run here | SEC-10's "the Docker images build" clause stays unmet; SEC-10 is not marked complete |
-| Postgres suites on `postgres:16-alpine` | measured on a local apt server only | D-08 is evidenced on a live server but not on the CI image; the owner or the CI job confirms |
-| mysql:8.0 TLS matrix | not run here | D-12 unmet; `MIGRATION.md` M-B-60 stays limited to the MySQL 8.0.46 apt measurement |
+| Note | State | Consequence |
+|------|-------|-------------|
+| The owner's outputs are reported, not executor-observed | The executor has no Docker daemon; the three rows rest on the owner's pasted result lines | Evidence strength is "owner-reported local run beside `c0551e8`", not a CI run URL. The CI `Docker Build` and `Postgres Storage Contract Suites (live server)` jobs remain the gates on the pull request. |
+| `MIGRATION.md` M-B-60 says "Measured on MySQL 8.0.46" | The `mysql:8.0` container measured 8.0.45 with the same behaviour | Not edited here (the plan forbids it and M-B-60 is confirmed, not contradicted). Possible follow-up: add "and on the `mysql:8.0` container image (8.0.45)" to the M-B-60 measurement sentence. |

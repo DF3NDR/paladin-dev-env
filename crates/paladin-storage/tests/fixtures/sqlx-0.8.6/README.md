@@ -56,7 +56,44 @@ The migration sequence has no 009: the history is versions 1-8 and 10-14 (13 row
 
 ## storage_inline_ddl_0.8.6.db (inline-DDL stores, D-18)
 
-Filled in by the commit that adds this file.
+Written by the three stores that create their own tables inline with `CREATE TABLE IF NOT EXISTS`
+instead of a migrator: `SqliteStore`, `SqliteWorkflowRepository` and `SqliteUserRepository`, one
+after the other on the same file, each dropped before the next opens. These stores do not use
+`_sqlx_migrations`, so this fixture proves the open path (connect, re-run the inline DDL, read the
+seeded row), not a migrator. `SqliteStore::new` does not create a missing file, so the generator
+opens it first with `?mode=rwc`. `SqliteUserRepository::new` also re-runs
+`ALTER TABLE users ADD COLUMN role ...` against a table that already has the column, which
+exercises its duplicate-column branch.
+
+| Field | Value |
+|-------|-------|
+| Generating commit | `267cf9d7f7e7d23c79a10dcbbbb68bb24e133998` (parent of the commit that adds this file) |
+| sqlx | 0.8.6 (as locked at the generating commit) |
+| libsqlite3-sys | 0.30.1 (as locked at the generating commit) |
+| rustc | `rustc 1.97.1 (8bab26f4f 2026-07-14)` |
+| Generator command | `PALADIN_WRITE_SQLX_086_FIXTURES=1 cargo test -p paladin-storage --features sqlite --test sqlx_08_upgrade -- --ignored generate_sqlx_086_inline_ddl_fixture --nocapture` |
+| Journal mode | DELETE; no `-wal`, `-shm` or `-journal` sidecar exists |
+| Size | 98304 bytes |
+| sha256 | `a887056c1482ce3be7f83ec3fae8b1a4f63dcbd35df93cbcb6d7ada4d9a3c581` |
+
+The generator function itself is added by the same commit as the fixture, so it is absent from the
+generating (parent) commit; it runs against that commit's lock file and store code.
+
+### Seeds
+
+| Store | Constructor | Write method | Identifier | Read method |
+|-------|-------------|--------------|------------|-------------|
+| Content | `SqliteStore::new` (URL ends `?mode=rwc` when generating) | `ContentRepository::create` | `0193a5c0-0000-7000-8000-000000000006` | `ContentRepository::get_by_id` |
+| Workflow | `SqliteWorkflowRepository::new` | `WorkflowRepositoryPort::save` | `0193a5c0-0000-7000-8000-000000000007` | `WorkflowRepositoryPort::load` |
+| User | `SqliteUserRepository::new` | `UserRepositoryPort::save` | uuid `0193a5c0-0000-7000-8000-000000000008`, username `fixture-user`, email `fixture@example.invalid`, password-hash column `fixture-hash-not-a-secret` | `UserRepositoryPort::find_by_username` |
+
+### Independent reader (python3 `sqlite3` 3.53.1, on a scratch copy)
+
+| Query | Result |
+|-------|--------|
+| tables | `content_items`, `content_list_items`, `content_lists`, `users`, `workflow_state`; no `_sqlx_migrations` |
+| `PRAGMA journal_mode` | `delete` |
+| `content_items` / `workflow_state` / `users` | 1 / 1 / 1 |
 
 The seed text is benign by construction (free text is `sqlx 0.8.6 fixture` or a fixed identifier).
 The files are binary, so the repository key-shape scan skips them; a byte-level regex scan for

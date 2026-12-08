@@ -11,6 +11,10 @@ repository = "https://github.com/DF3NDR/paladin-dev-env"
 keywords = ["ai", "storage", "sqlite", "mysql", "sqlx"]
 categories = ["development-tools", "asynchronous", "api-bindings"]
 documentation = "https://docs.rs/paladin-storage"
+# D-17: the committed sqlx 0.8.6 fixtures are binary databases and the upgrade test that opens them
+# needs them, so neither belongs in the published crate. `tests/sqlite_writer_contract.rs` needs no
+# fixture and stays packaged.
+exclude = ["tests/fixtures/", "tests/sqlx_08_upgrade.rs"]
 
 [lib]
 doctest = false

@@ -32,6 +32,8 @@ use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 const MIGRATOR_FIXTURE: &str = "storage_sqlite_0.8.6.db";
 /// Environment variable that switches the generators on (test-only).
 const GENERATE_ENV: &str = "PALADIN_WRITE_SQLX_086_FIXTURES";
+/// File name of the committed inline-DDL fixture (`SqliteStore`, workflow and user repositories).
+const INLINE_DDL_FIXTURE: &str = "storage_inline_ddl_0.8.6.db";
 /// The versions the shared migrator records: 001-008 and 010-014 (there is no 009).
 const EXPECTED_VERSIONS: [i64; 13] = [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14];
 
@@ -57,6 +59,18 @@ const FIXTURE_TENANT: &str = "fixture-tenant";
 const FIXTURE_API_KEY: &str = "fixture-key";
 /// Model name in the settled spend breakdown.
 const FIXTURE_MODEL: &str = "fixture-model";
+/// Identity of the seeded content item (a UUID).
+const FIXTURE_CONTENT_ID: &str = "0193a5c0-0000-7000-8000-000000000006";
+/// Identity of the seeded persisted workflow (a UUID).
+const FIXTURE_WORKFLOW_ID: &str = "0193a5c0-0000-7000-8000-000000000007";
+/// Identity of the seeded user (a UUID).
+const FIXTURE_USER_ID: &str = "0193a5c0-0000-7000-8000-000000000008";
+/// Username of the seeded user.
+const FIXTURE_USER_NAME: &str = "fixture-user";
+/// Email of the seeded user (a reserved, undeliverable domain).
+const FIXTURE_USER_EMAIL: &str = "fixture@example.invalid";
+/// Password-hash column of the seeded user: a benign string, not a secret.
+const FIXTURE_USER_HASH: &str = "fixture-hash-not-a-secret";
 /// Benign free text carried by every seeded row.
 const FIXTURE_NOTE: &str = "sqlx 0.8.6 fixture";
 
@@ -367,6 +381,176 @@ async fn generate_sqlx_086_migrator_fixture() {
     println!("wrote {} ({FIXTURE_NOTE})", path.display());
 }
 
+/// The three tables the inline-DDL stores create and the fixture seeds.
+#[derive(Debug, Clone, Copy)]
+enum InlineTable {
+    ContentItems,
+    WorkflowState,
+    Users,
+}
+
+/// Counts the rows of one inline-DDL table through an independent single-connection pool that is
+/// closed before returning, so a constructor can open the file afterwards. Each arm is a literal
+/// query so the file compiles unchanged on sqlx 0.9.
+async fn count_rows(path: &Path, table: InlineTable) -> i64 {
+    let options = SqliteConnectOptions::from_str(&sqlite_url(path)).unwrap();
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(options)
+        .await
+        .unwrap();
+    let count: i64 = match table {
+        InlineTable::ContentItems => sqlx::query_scalar("SELECT COUNT(*) FROM content_items")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        InlineTable::WorkflowState => sqlx::query_scalar("SELECT COUNT(*) FROM workflow_state")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        InlineTable::Users => sqlx::query_scalar("SELECT COUNT(*) FROM users")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+    };
+    pool.close().await;
+    count
+}
+
+/// The seeded content item: a text item pinned to the fixture identity and instant.
+fn fixture_content_item() -> paladin_core::platform::container::content::ContentItem {
+    use paladin_core::base::entity::Entity;
+    use paladin_core::platform::container::content::{
+        ContentData, ContentItem, ContentType, TextContent,
+    };
+
+    let data = ContentData {
+        content: ContentType::Text(TextContent {
+            path: None,
+            content: Some(FIXTURE_NOTE.to_string()),
+            filesize: 18,
+        }),
+        url: None,
+        hash: Some("fixture-content-hash".to_string()),
+        source_id: None,
+        source_url: None,
+        description: Some(FIXTURE_NOTE.to_string()),
+        tags: None,
+        source: Some("fixture".to_string()),
+        author: None,
+        pub_date: None,
+        mod_date: None,
+    };
+    ContentItem {
+        entity: Entity {
+            uuid: uuid::Uuid::parse_str(FIXTURE_CONTENT_ID).unwrap(),
+            created: fixture_instant(),
+            modified: fixture_instant(),
+            data,
+            name: Some("fixture content".to_string()),
+            version: true,
+        },
+    }
+}
+
+/// The seeded persisted workflow: an empty pending definition pinned to the fixture identity.
+fn fixture_persisted_workflow() -> paladin_ports::output::workflow_repository_port::PersistedWorkflow
+{
+    use paladin_core::platform::container::orchestration_context::OrchestrationContext;
+    use paladin_core::platform::container::workflow::{Workflow, WorkflowExecutionOrder};
+    use paladin_ports::output::workflow_repository_port::PersistedWorkflow;
+
+    let id = uuid::Uuid::parse_str(FIXTURE_WORKFLOW_ID).unwrap();
+    let mut context = OrchestrationContext::new("fixture".to_string(), "fixture".to_string());
+    context.started_at = fixture_instant();
+    let definition = Workflow {
+        id,
+        name: "fixture-workflow".to_string(),
+        description: FIXTURE_NOTE.to_string(),
+        jobs: Vec::new(),
+        listeners: Vec::new(),
+        queues: Vec::new(),
+        execution_order: WorkflowExecutionOrder::Sequential,
+        context,
+        created_at: fixture_instant(),
+        updated_at: fixture_instant(),
+    };
+    let mut record = PersistedWorkflow::pending(definition);
+    record.updated_at = fixture_instant();
+    record
+}
+
+/// The seeded user: benign username, email and password-hash strings pinned to the fixture
+/// identity and instant.
+fn fixture_user() -> paladin_core::platform::container::user::User {
+    use paladin_core::platform::container::user::{Email, User};
+
+    let email = Email::new(FIXTURE_USER_EMAIL.to_string()).unwrap();
+    let mut user = User::new_user(
+        FIXTURE_USER_NAME.to_string(),
+        email,
+        FIXTURE_USER_HASH.to_string(),
+        None,
+    );
+    user.uuid = uuid::Uuid::parse_str(FIXTURE_USER_ID).unwrap();
+    user.created = fixture_instant();
+    user.modified = fixture_instant();
+    user
+}
+
+/// Writes the committed inline-DDL fixture through the three stores that run their own
+/// `CREATE TABLE IF NOT EXISTS` (D-18). Ignored by default and guarded exactly like the migrator
+/// generator: `PALADIN_WRITE_SQLX_086_FIXTURES=1`, sqlx 0.8.6 locked, no existing file.
+#[tokio::test]
+#[ignore = "generator: writes the committed sqlx 0.8.6 fixture, see PALADIN_WRITE_SQLX_086_FIXTURES"]
+async fn generate_sqlx_086_inline_ddl_fixture() {
+    use paladin_ports::output::repository_port::ContentRepository;
+    use paladin_ports::output::user_repository_port::UserRepositoryPort;
+    use paladin_ports::output::workflow_repository_port::WorkflowRepositoryPort;
+    use paladin_storage::sqlite_content_repository::SqliteStore;
+    use paladin_storage::sqlite_user_repository::SqliteUserRepository;
+    use paladin_storage::sqlite_workflow_repository::SqliteWorkflowRepository;
+
+    if std::env::var(GENERATE_ENV).as_deref() != Ok("1") {
+        println!("{GENERATE_ENV} is not set to 1: generator skipped, nothing written");
+        return;
+    }
+    assert_eq!(
+        locked_sqlx_version(),
+        "0.8.6",
+        "fixtures are only generated on the sqlx 0.8.6 tree (D-07)"
+    );
+    let dir = fixture_dir();
+    let path = dir.join(INLINE_DDL_FIXTURE);
+    assert!(
+        !path.exists(),
+        "{} already exists: the fixture is never overwritten",
+        path.display()
+    );
+    std::fs::create_dir_all(&dir).unwrap();
+    let url = sqlite_url(&path);
+    let settle = || tokio::time::sleep(Duration::from_millis(250));
+
+    // `SqliteStore::new` does not create a missing file, so the first open asks for it.
+    let content = SqliteStore::new(&format!("{url}?mode=rwc")).await.unwrap();
+    content.create(fixture_content_item()).await.unwrap();
+    drop(content);
+    settle().await;
+
+    let workflows = SqliteWorkflowRepository::new(&url).await.unwrap();
+    workflows.save(&fixture_persisted_workflow()).await.unwrap();
+    drop(workflows);
+    settle().await;
+
+    let users = SqliteUserRepository::new(&url).await.unwrap();
+    users.save(fixture_user()).await.unwrap();
+    drop(users);
+    settle().await;
+
+    assert_no_sidecars(&path);
+    println!("wrote {} ({FIXTURE_NOTE})", path.display());
+}
+
 /// A sqlx 0.8.6 database opens through `SqliteWaypointStore::new`, keeps its seeded Waypoint and
 /// leaves the migration history untouched.
 #[tokio::test(flavor = "multi_thread")]
@@ -562,4 +746,84 @@ async fn fresh_file_migrates_to_thirteen_versions() {
         .map(|row| row.version)
         .collect();
     assert_eq!(versions, EXPECTED_VERSIONS.to_vec());
+}
+
+/// A sqlx 0.8.6 database opens through `SqliteStore::new` and keeps its seeded content item.
+#[tokio::test(flavor = "multi_thread")]
+async fn sqlite_store_opens_sqlx_086_database() {
+    use paladin_ports::output::repository_port::ContentRepository;
+    use paladin_storage::sqlite_content_repository::SqliteStore;
+
+    let dir = tempfile::tempdir().unwrap();
+    let copy = copy_fixture(dir.path(), INLINE_DDL_FIXTURE);
+    let before = count_rows(&copy, InlineTable::ContentItems).await;
+    assert_eq!(before, 1);
+
+    let store = SqliteStore::new(&sqlite_url(&copy)).await.unwrap();
+    let id = uuid::Uuid::parse_str(FIXTURE_CONTENT_ID).unwrap();
+    let loaded = store
+        .get_by_id(id)
+        .await
+        .unwrap()
+        .expect("the seeded content item is present");
+    assert_eq!(loaded.uuid(), id);
+    drop(store);
+    tokio::time::sleep(Duration::from_millis(250)).await;
+
+    assert_eq!(count_rows(&copy, InlineTable::ContentItems).await, before);
+}
+
+/// A sqlx 0.8.6 database opens through `SqliteWorkflowRepository::new` and keeps its seeded
+/// persisted workflow.
+#[tokio::test(flavor = "multi_thread")]
+async fn workflow_repository_opens_sqlx_086_database() {
+    use paladin_ports::output::workflow_repository_port::WorkflowRepositoryPort;
+    use paladin_storage::sqlite_workflow_repository::SqliteWorkflowRepository;
+
+    let dir = tempfile::tempdir().unwrap();
+    let copy = copy_fixture(dir.path(), INLINE_DDL_FIXTURE);
+    let before = count_rows(&copy, InlineTable::WorkflowState).await;
+    assert_eq!(before, 1);
+
+    let repository = SqliteWorkflowRepository::new(&sqlite_url(&copy))
+        .await
+        .unwrap();
+    let id = uuid::Uuid::parse_str(FIXTURE_WORKFLOW_ID).unwrap();
+    let loaded = repository
+        .load(id)
+        .await
+        .unwrap()
+        .expect("the seeded workflow is present");
+    assert_eq!(loaded.workflow_id, id);
+    drop(repository);
+    tokio::time::sleep(Duration::from_millis(250)).await;
+
+    assert_eq!(count_rows(&copy, InlineTable::WorkflowState).await, before);
+}
+
+/// A sqlx 0.8.6 database opens through `SqliteUserRepository::new`, which re-runs its inline
+/// `CREATE TABLE` and the duplicate-column-tolerant `ALTER TABLE users ADD COLUMN role`, and
+/// keeps its seeded user.
+#[tokio::test(flavor = "multi_thread")]
+async fn user_repository_opens_sqlx_086_database() {
+    use paladin_ports::output::user_repository_port::UserRepositoryPort;
+    use paladin_storage::sqlite_user_repository::SqliteUserRepository;
+
+    let dir = tempfile::tempdir().unwrap();
+    let copy = copy_fixture(dir.path(), INLINE_DDL_FIXTURE);
+    let before = count_rows(&copy, InlineTable::Users).await;
+    assert_eq!(before, 1);
+
+    let repository = SqliteUserRepository::new(&sqlite_url(&copy)).await.unwrap();
+    let loaded = repository
+        .find_by_username(FIXTURE_USER_NAME)
+        .await
+        .unwrap()
+        .expect("the seeded user is present");
+    assert_eq!(loaded.username(), FIXTURE_USER_NAME);
+    assert_eq!(loaded.uuid.to_string(), FIXTURE_USER_ID);
+    drop(repository);
+    tokio::time::sleep(Duration::from_millis(250)).await;
+
+    assert_eq!(count_rows(&copy, InlineTable::Users).await, before);
 }

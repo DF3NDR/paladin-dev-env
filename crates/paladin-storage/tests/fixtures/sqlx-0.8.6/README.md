@@ -10,7 +10,23 @@ The files must never be regenerated after the lock moves to sqlx 0.9: a file wri
 proves nothing about 0.8 databases. Each generator refuses to run unless the lock still reads
 sqlx 0.8.6 and its fixture does not exist. The shipped migration files under
 `crates/paladin-storage/migrations/` are never edited to make a fixture open (D-09). To reproduce
-the bytes, check out the generating commit below and run the generator command.
+the bytes, follow "Reproducing the bytes" below.
+
+## Reproducing the bytes
+
+The generator tests live in `crates/paladin-storage/tests/sqlx_08_upgrade.rs`. Each generator is
+added by the same commit as its fixture, so it is absent from that fixture's generating (parent)
+commit. To reproduce a fixture:
+
+1. Check out its generating commit (listed in the fixture's provenance table) in a scratch
+   worktree. It locks sqlx 0.8.6 and has no copy of that fixture.
+2. Copy the test file from the commit that adds the fixture (also listed in the provenance
+   table): `git checkout <adding commit> -- crates/paladin-storage/tests/sqlx_08_upgrade.rs`.
+3. Run that fixture's generator command.
+
+On any tree whose `Cargo.lock` locks sqlx 0.9 the `#[ignore]` generators are inert by design: each
+asserts that the lock reads `0.8.6` and that its fixture does not exist, so running one on the
+current tree fails or writes nothing, and none of them regenerates a committed file.
 
 ## storage_sqlite_0.8.6.db (shared `migrations/sqlite` migrator, D-08)
 
@@ -20,6 +36,7 @@ other on the same file, each dropped before the next opens.
 | Field | Value |
 |-------|-------|
 | Generating commit | `d89a4aba03631658f78b9b88916460ad8c6ad9e7` (parent of the commit that adds this file) |
+| Commit that adds the file and the generator | `1a338b163e9b3f898929a8c56ce67203917571eb` |
 | sqlx | 0.8.6 (as locked at the generating commit) |
 | libsqlite3-sys | 0.30.1 (as locked at the generating commit) |
 | rustc | `rustc 1.97.1 (8bab26f4f 2026-07-14)` |
@@ -68,6 +85,7 @@ exercises its duplicate-column branch.
 | Field | Value |
 |-------|-------|
 | Generating commit | `267cf9d7f7e7d23c79a10dcbbbb68bb24e133998` (parent of the commit that adds this file) |
+| Commit that adds the file and the generator | `64d05251b9fff4a580aca10e7467c55c13f90fe0` |
 | sqlx | 0.8.6 (as locked at the generating commit) |
 | libsqlite3-sys | 0.30.1 (as locked at the generating commit) |
 | rustc | `rustc 1.97.1 (8bab26f4f 2026-07-14)` |
@@ -77,7 +95,10 @@ exercises its duplicate-column branch.
 | sha256 | `a887056c1482ce3be7f83ec3fae8b1a4f63dcbd35df93cbcb6d7ada4d9a3c581` |
 
 The generator function itself is added by the same commit as the fixture, so it is absent from the
-generating (parent) commit; it runs against that commit's lock file and store code.
+generating (parent) commit: copy the test file from the adding commit as described in "Reproducing
+the bytes". It then runs against the generating commit's lock file and store code. (The parent
+already carries the migrator generator and its test file, so copying the adding commit's version
+of the file replaces it.)
 
 ### Seeds
 

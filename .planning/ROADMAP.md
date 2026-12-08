@@ -555,7 +555,31 @@ Plans:
   4. The unsound-crate warnings (`event-listener`, `rustix`, `scc`) are cleared by lockfile bumps or governed, and each of OSV-Scanner alerts 23-25 has a fix or a governing exception.
   5. `make security` and `scripts/check-advisory-register.sh` pass with none of the seven interim exceptions added 2026-11-20 remaining, and every dependency major that appears in a public signature (`from_pool` pools, `OpenApiRouter`, `utoipa::openapi::OpenApi`, the `rmcp` types on `MCPClient`) has a manual `MIGRATION.md` row.
 
-**Plans**: TBD
+**Plans**: 7 plans
+
+Plans:
+**Wave 1** *(disjoint files; no croner, chrono-tz or jiff move yet)*
+
+- [ ] 64-01-PLAN.md — Tracer: D-07 DST, gap and timezone-name pin tests on croner 2.2 + chrono-tz (`dst_pin_*` / `pin_*`), and the dated D-08 amendment of ADR-0065 decision 4 (SEC-16) (wave 1)
+- [ ] 64-02-PLAN.md — Tracer: measure and classify the utoipa 6 `openapi.json` diff (D-01, D-03, D-04, D-06), blocking D-02 owner stop on any wire-visible hunk, then one D-05 commit: trio + `zip` 9.x + regenerated spec + six `zip` rows deleted + `paste` provenance corrected (D-19) (SEC-13, SEC-14) (wave 1)
+- [ ] 64-03-PLAN.md — Tracer: map OSV alerts 23-25 to crates offline (D-14), with a human-action checkpoint if alert 23 cannot be mapped here (SEC-17) (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [ ] 64-04-PLAN.md — Tracer: clear the `event-listener`, `rustix`, `scc` unsound warnings by lockfile bump (D-12), then the unsound gate in `.cargo/audit.toml` and `deny.toml` proven red before green (D-13), then fix or govern OSV alert 23 (D-16) (SEC-17) (wave 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [ ] 64-05-PLAN.md — Tracer: D-09 gate re-check, then the one-plan `croner` 5 + `jiff` spike or the D-11 governed `chrono-tz` fallback with a stale-tzdata note; D-08 owner checkpoint on any DST difference (SEC-16) (wave 3)
+
+**Wave 4** *(blocked on Wave 3 completion; settled lock)*
+
+- [ ] 64-06-PLAN.md — Tracer: SEC-19 `MIGRATION.md` 12.2 rows for `OpenApiRouter` and `utoipa::openapi::OpenApi`, 12.3/12.8 and CHANGELOG entries, and the D-17 completeness table with a multi-line sweep (SEC-19) (wave 4)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+
+- [ ] 64-07-PLAN.md — Tracer: D-18 per-row table of the seven interim exceptions, SEC-15 evidence, SEC-20 gates on the final tree (idempotency, no red intermediate commit), D-15 owner OSV alert checklist (SEC-15, SEC-17, SEC-20) (wave 5)
+
 **Scope notes**:
 
 - The research trial moved the three `utoipa` crates with zero Rust source edits and a 72-line `openapi.json` drift (`{"type":"null"}` moves last in nullable `oneOf`). That is a prediction; the measured diff in this tree is the evidence, and the todo omitted `utoipa-axum` and `utoipa-swagger-ui`, which must move with it. `zip` must lock at 9.0.5 or newer for the six rows to go.
@@ -734,7 +758,7 @@ Plans:
 | 61. Durable-Runtime Correctness | v0.12.0 | 9/9 | Complete    | 2026-12-07 |
 | 62. Base-Layer Retirement | v0.12.0 | 8/8 | Complete    | 2026-12-07 |
 | 63. sqlx 0.9 & MSRV 1.94 | v0.12.0 | 6/6 | Complete    | 2026-12-08 |
-| 64. utoipa Trio & Advisory Register Close-Out | v0.12.0 | 0/TBD | Not started | - |
+| 64. utoipa Trio & Advisory Register Close-Out | v0.12.0 | 0/7 | Not started | - |
 | 65. z.ai Full Provider | v0.12.0 | 0/TBD | Not started | - |
 | 66. OpenAI Responses Wire | v0.12.0 | 0/TBD | Not started | - |
 | 67. Model Registry, Pricing & Reasoning Budget | v0.12.0 | 0/TBD | Not started | - |

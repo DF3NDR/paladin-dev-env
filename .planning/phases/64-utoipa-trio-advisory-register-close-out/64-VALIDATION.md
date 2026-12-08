@@ -43,24 +43,26 @@ Task IDs are assigned by the planner; the requirement-level map below is the con
 
 | Task ID | Plan | Wave | Requirement | Threat Ref | Secure Behavior | Test Type | Automated Command | File Exists | Status |
 |---------|------|------|-------------|------------|-----------------|-----------|-------------------|-------------|--------|
-| TBD | TBD | TBD | SEC-13 | — | Regenerated spec equals the committed baseline | unit | `cargo test -p paladin-web --lib openapi_matches_committed_baseline` | ✅ | ⬜ pending |
-| TBD | TBD | TBD | SEC-13 | — | Frozen v0.9 golden unchanged and passing | integration + git | `cargo test -p paladin-web --test openapi_golden_v0_9` and `git diff --exit-code <base> -- crates/paladin-web/tests/fixtures/openapi-v0.9.0.json` | ✅ | ⬜ pending |
-| TBD | TBD | TBD | SEC-13 (D-04) | — | Every hunk is reorder-only by proof, or a wire-visible hunk stops the plan (D-02) | one-off script | order-insensitive comparison script in the phase directory prints `equal ignoring oneOf/anyOf order: True` | ❌ W0 | ⬜ pending |
-| TBD | TBD | TBD | SEC-13 (D-03) | — | `64-SPEC-DIFF.md` has one row per hunk with class, reason and before/after hashes | doc check | row count equals the hunk count of the measured diff | ❌ W0 | ⬜ pending |
-| TBD | TBD | TBD | SEC-13 | — | Trio on the expected versions; no Rust edits; clippy clean | command | `cargo tree --locked -i utoipa@6.0.0` (and `utoipa-axum`, `utoipa-swagger-ui`); `cargo clippy -p paladin-web --all-targets -- -D warnings` | ✅ | ⬜ pending |
-| TBD | TBD | TBD | SEC-14 | — | Locked `zip` >= 9.0.5 | command | `cargo tree --locked --workspace --all-features -e normal,build,dev -i zip` | ✅ | ⬜ pending |
-| TBD | TBD | TBD | SEC-14 (D-05) | — | Six `zip` rows gone from all three mirrored files in the lock-moving commit; guard green | script | `./scripts/check-advisory-register.sh`; zero matches for the six ids in each file | ✅ | ⬜ pending |
-| TBD | TBD | TBD | SEC-14 | — | Guard still red on a planted stale row | negative run | scratch copy or `ADVISORY_REGISTER_ROOT` seam yields `CLAUSE4_PATCHED` | ✅ | ⬜ pending |
-| TBD | TBD | TBD | SEC-15 | — | `chrono` row carries three triggers and a dated review, mirrored in `deny.toml` | script + grep | guard green; `RUSTSEC-2026-0543` present in the `deny.toml` ignore list | ✅ | ⬜ pending |
-| TBD | TBD | TBD | SEC-16 (D-07) | — | DST behaviour pinned on `croner` 2.2 before any dependency moves; existing 11 tests unchanged | unit | `cargo test -p paladin-storage --lib cron::` | ❌ W0 | ⬜ pending |
-| TBD | TBD | TBD | SEC-16 (D-09) | — | Spike verdict recorded: locked `croner` version and open-issue check | evidence | plan summary names the issue state and `croner` latest version with date | ❌ W0 | ⬜ pending |
-| TBD | TBD | TBD | SEC-16 (D-11, fallback) | — | RUSTSEC-2026-0555 row is a long-term governed exception with a stale-tzdata note, mirrored | script | guard green; grep the row for the tzdata note | ❌ W0 | ⬜ pending |
-| TBD | TBD | TBD | SEC-16 (spike taken) | — | `chrono-tz` not in the lock; bans pass | command | `cargo tree -i chrono-tz` does not match; `cargo deny check bans` | n/a | ⬜ pending |
-| TBD | TBD | TBD | SEC-17 (D-12) | — | No unsound warning remains | command | `cargo audit -n` shows no `Warning: unsound` | ✅ | ⬜ pending |
-| TBD | TBD | TBD | SEC-17 (D-13) | — | Unsound gate red on a planted case, then green | negative run | recorded in `64-NEGATIVE-RUNS.md` | ❌ W0 | ⬜ pending |
-| TBD | TBD | TBD | SEC-17 | — | Workflow suppression guard still green | script | `make check-workflow-suppressions` | ✅ | ⬜ pending |
-| TBD | TBD | TBD | SEC-19 (D-17) | — | Four known cases each have a `MIGRATION.md` line; fresh sweep found no other | doc check | D-17 table; grep `MIGRATION.md` for each case; `make check-migration-allowlist` | partly | ⬜ pending |
-| TBD | TBD | TBD | SEC-20 (D-18) | — | `make security` and the guard green; per-row disposition of the seven ids with commits | command + doc | `make security`; `./scripts/check-advisory-register.sh`; D-18 table | ✅ (commands) | ⬜ pending |
+| 64-02-T3 | 64-02 | 1 | SEC-13 | T-64-05 | Regenerated spec equals the committed baseline | unit | `cargo test -p paladin-web --lib openapi_matches_committed_baseline` | ✅ | ⬜ pending |
+| 64-02-T3 | 64-02 | 1 | SEC-13 | T-64-06 | Frozen v0.9 golden unchanged and passing | integration + git | `cargo test -p paladin-web --test openapi_golden_v0_9` and `git diff --exit-code BASE_SHA D05_SHA -- crates/paladin-web/tests/fixtures/openapi-v0.9.0.json` | ✅ | ⬜ pending |
+| 64-02-T1 | 64-02 | 1 | SEC-13 (D-04) | T-64-05 | Every hunk is reorder-only by proof, or a wire-visible hunk stops the plan (D-02, 64-02-T2) | one-off script | `python3 -I .planning/phases/64-utoipa-trio-advisory-register-close-out/64-compare-spec.py <before> crates/paladin-web/openapi.json` prints `equal ignoring oneOf/anyOf order: True` | ❌ W0 (64-02-T1 creates) | ⬜ pending |
+| 64-02-T1 | 64-02 | 1 | SEC-13 (D-03) | T-64-05 | `64-SPEC-DIFF.md` has one row per hunk with class, reason and before/after hashes | doc check | `grep -cE '^\| [0-9]+ \|' 64-SPEC-DIFF.md` equals the recorded `@@` count | ❌ W0 (64-02-T1 creates) | ⬜ pending |
+| 64-02-T1 | 64-02 | 1 | SEC-13 | T-64-04 | Trio on the expected versions; clippy clean | command | `cargo tree --locked -i utoipa` (and `utoipa-axum`, `utoipa-swagger-ui`); `cargo clippy -p paladin-web --all-targets -- -D warnings` | ✅ | ⬜ pending |
+| 64-02-T3 | 64-02 | 1 | SEC-14 | — | Locked `zip` >= 9.0.5, one version | command | `grep -A1 '^name = "zip"$' Cargo.lock` | ✅ | ⬜ pending |
+| 64-02-T3 | 64-02 | 1 | SEC-14 (D-05) | T-64-07 | Six `zip` rows gone from all three mirrored files in the lock-moving commit; guard green | script | `./scripts/check-advisory-register.sh`; zero matches for the six ids in each file | ✅ | ⬜ pending |
+| 64-02-T3 | 64-02 | 1 | SEC-14 | T-64-07 | Guard red on the left-behind rows | negative run | `./scripts/check-advisory-register.sh` before deletion yields six `CLAUSE4_PATCHED` (64-NEGATIVE-RUNS.md Run (b)) | ✅ | ⬜ pending |
+| 64-07-T1 | 64-07 | 5 | SEC-15 | — | `chrono` row carries three triggers and a dated review, mirrored in `deny.toml` | script + grep | guard green; `RUSTSEC-2026-0543` present in the `deny.toml` ignore list; quoted in 64-CLOSEOUT.md | ✅ | ⬜ pending |
+| 64-01-T1, 64-01-T2 | 64-01 | 1 | SEC-16 (D-07) | T-64-01 | DST behaviour pinned on `croner` 2.2 before any dependency moves; existing 11 tests unchanged | unit | `cargo test -p paladin-storage --lib cron::` | ❌ W0 (64-01 creates) | ⬜ pending |
+| 64-05-T1 | 64-05 | 3 | SEC-16 (D-09) | T-64-19 | Spike verdict recorded: newest `croner`, issue #70 state, open-issue scan | evidence | `grep -cE '^D-09 verdict: (PASS\|FAIL)' 64-SPIKE.md` | ❌ W0 (64-05-T1 creates) | ⬜ pending |
+| 64-05-T2 | 64-05 | 3 | SEC-16 (D-11, fallback) | T-64-17 | RUSTSEC-2026-0555 row is a long-term governed exception with a stale-tzdata note, mirrored | script | guard green; the row contains `tzdata`, `5.0.2` and `review_date = "2027-06-30"` | ❌ W0 | ⬜ pending |
+| 64-05-T2/T4 | 64-05 | 3 | SEC-16 (spike taken) | T-64-16 | `chrono-tz` not in the lock; bans pass | command | `grep -c '^name = "chrono-tz"$' Cargo.lock` = 0; `cargo deny check bans` | n/a | ⬜ pending |
+| 64-04-T1 | 64-04 | 2 | SEC-17 (D-12) | T-64-12 | No unsound warning remains | command | `cargo audit -n` shows no unsound warning | ✅ | ⬜ pending |
+| 64-04-T2 | 64-04 | 2 | SEC-17 (D-13) | T-64-13 | Unsound gate red on the pre-bump lock, then green | negative run | 64-NEGATIVE-RUNS.md Runs (c), (d), (e) | ❌ W0 (64-04-T2 creates) | ⬜ pending |
+| 64-04-T2 | 64-04 | 2 | SEC-17 | T-64-14 | Workflow suppression guard still green | script | `make check-workflow-suppressions` | ✅ | ⬜ pending |
+| 64-03-T1..T3, 64-04-T3 | 64-03, 64-04 | 1, 2 | SEC-17 (D-14, D-16) | T-64-09, T-64-15 | Each OSV alert 23-25 mapped with a source, then fixed or governed | evidence + script | 64-OSV-ALERTS.md verdict and Disposition column; guard and `make security` green | ❌ W0 (64-03 creates) | ⬜ pending |
+| 64-06-T1, 64-06-T3 | 64-06 | 4 | SEC-19 (D-17) | T-64-20 | Four known cases each have a `MIGRATION.md` line; fresh multi-line sweep found no other | doc check | D-17 table in 64-CLOSEOUT.md; `make check-migration-allowlist` | partly | ⬜ pending |
+| 64-07-T1 | 64-07 | 5 | SEC-20 (D-18) | T-64-23, T-64-25 | `make security` and the guard green on FINAL_SHA; per-row disposition of the seven ids with commits; no red intermediate commit | command + doc | `make security`; `./scripts/check-advisory-register.sh`; D-18 and intermediate-commit tables | ✅ (commands) | ⬜ pending |
+| 64-07-T2, T3 | 64-07 | 5 | SEC-17 (D-15) | T-64-24 | Owner confirms alerts 23-25 closed or dismissed | human-verify | owner reply recorded in 64-CLOSEOUT.md | manual | ⬜ pending |
 
 *Status: ⬜ pending · ✅ green · ❌ red · ⚠️ flaky*
 

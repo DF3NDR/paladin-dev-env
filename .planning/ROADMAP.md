@@ -526,7 +526,7 @@ Plans:
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
-- [ ] 63-04-PLAN.md — MIGRATION.md section 12 (M-B-60 MySQL TLS, `from_pool` rows, MSRV/sqlx/floor bullets, 0.8 database compatibility), CHANGELOGs, storage README and docs coherence, ADR-0064 D-19 note, devcontainer `sqlx-cli` 0.9.1 pins (SEC-10, SEC-11, SEC-12) (wave 3)
+- [x] 63-04-PLAN.md — MIGRATION.md section 12 (M-B-60 MySQL TLS, `from_pool` rows, MSRV/sqlx/floor bullets, 0.8 database compatibility), CHANGELOGs, storage README and docs coherence, ADR-0064 D-19 note, devcontainer `sqlx-cli` 0.9.1 pins (SEC-10, SEC-11, SEC-12) (wave 3)
 - [ ] 63-05-PLAN.md — Recorded scratch-tree negative runs: floor/ban (D-05, D-16), GATE-09 reverted literal and floor boundary, edited migration, unlock-notify removal, busy timeout (SEC-10, SEC-11, SEC-12) (wave 3)
 
 **Wave 4** *(blocked on Wave 3 completion)*

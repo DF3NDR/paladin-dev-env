@@ -7,6 +7,15 @@ and this project follows lockstep workspace versioning.
 
 ## [Unreleased]
 
+### Changed
+
+- sqlx moves from 0.8.6 to 0.9.1 with `sqlite-bundled` and `sqlite-unlock-notify`; the MSRV is 1.94
+  (SEC-10, SEC-11, MIGRATION 12.3).
+- The `sqlite` feature declares `libsqlite3-sys >= 0.39.0` (RUSTSEC-2026-0459), and the workspace bans
+  older versions (SEC-11, MIGRATION 12.3).
+- `SqliteGarrison` and `SqliteVault` databases created on sqlx 0.8.6 open unchanged under 0.9, with no
+  schema change and no operator step (MIGRATION 12.4, SEC-12).
+
 ## [0.11.1] - 2026-11-06
 
 ### Fixed

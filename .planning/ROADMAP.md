@@ -522,7 +522,7 @@ Plans:
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
-- [ ] 63-03-PLAN.md — Tracer: one atomic commit (D-13) moving MSRV literals to 1.94, sqlx to 0.9 (`sqlite-bundled` + `sqlite-unlock-notify`), `libsqlite3-sys` floor and ban, five Rust edits, both register rows retired, harness re-pointed; 0.8.6 fixtures proven under 0.9 (SEC-10, SEC-11, SEC-12) (wave 2)
+- [x] 63-03-PLAN.md — Tracer: one atomic commit (D-13) moving MSRV literals to 1.94, sqlx to 0.9 (`sqlite-bundled` + `sqlite-unlock-notify`), `libsqlite3-sys` floor and ban, five Rust edits, both register rows retired, harness re-pointed; 0.8.6 fixtures proven under 0.9 (SEC-10, SEC-11, SEC-12) (wave 2)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 

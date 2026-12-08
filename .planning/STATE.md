@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 63
 current_phase_name: sqlx-0-9-msrv-1-94
 status: executing
-stopped_at: Completed 63-02-PLAN.md
-last_updated: "2026-12-08T16:03:01.851Z"
+stopped_at: Completed 63-03-PLAN.md
+last_updated: "2026-12-08T16:26:17.415Z"
 last_activity: 2026-12-08
 last_activity_desc: Phase 63 execution started
 progress:
   total_phases: 5
   completed_phases: 4
   total_plans: 39
-  completed_plans: 35
+  completed_plans: 36
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 63 (sqlx-0-9-msrv-1-94) — EXECUTING
-Plan: 3 of 6
+Plan: 4 of 6
 Status: Ready to execute
 Last activity: 2026-12-08 — Phase 63 execution started
 
-Progress: [████████████████████] 25/25 plans ([█████████░] 90%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([█████████░] 92%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -486,6 +486,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 62 P08 | ~1h | 3 tasks | 2 files |
 | Phase 63 P01 | 12min | 2 tasks | 7 files |
 | Phase 63 P02 | 25min | 3 tasks | 5 files |
+| Phase 63 P03 | 75min | 1 tasks | 26 files |
 
 ## Accumulated Context
 
@@ -598,6 +599,8 @@ kept here:
 - [Phase ?]: Phase 63-01: sqlx 0.8.6 fixture is generated once and never regenerated; generator refuses after the lock moves (D-07)
 - [Phase ?]: Phase 63-01: SQLite writer contract excludes deferred read-then-write transactions (SQLITE_BUSY on 0.8.6 and 0.9.1 alike)
 - [Phase ?]: 63-02: storage fixtures generated once on sqlx 0.8.6 (migrator and inline-DDL), generators refuse after lock move; paladin-storage excludes fixtures and sqlx_08_upgrade.rs from the package (D-17)
+- [Phase ?]: Phase 63-03: sqlx 0.9.1 with sqlite-bundled + sqlite-unlock-notify (D-14), libsqlite3-sys floor >=0.39.0 (lock 0.40.0) with deny ban; MSRV 1.94; RUSTSEC-2026-0459 and -2023-0071 rows retired in one commit
+- [Phase ?]: Phase 63-03: pre-existing stale check-migration-allowlist_test.sh real-tree assertions (62-06) deferred; make test-shell-guards red independent of this plan
 
 ### Pending Todos
 
@@ -1122,8 +1125,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-08T16:03:01.823Z
-Stopped at: Completed 63-02-PLAN.md
+Last session: 2026-12-08T16:26:17.399Z
+Stopped at: Completed 63-03-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

@@ -151,8 +151,10 @@ RUN cargo install --locked --version 0.4.40 mdbook
 RUN cargo install --locked --version 0.13.0 mdbook-mermaid
 RUN cargo install --locked --version 0.7.7 mdbook-linkcheck
 
-# Install sqlx-cli for database migrations
-RUN cargo install --locked sqlx-cli --no-default-features --features sqlite,mysql
+# Install sqlx-cli for database migrations. Pinned to the sqlx version in Cargo.lock so the CLI and
+# the library agree on the migration table (D-11). `rustls` lets the CLI reach a TLS MySQL server;
+# `mysql-rsa` stays off, as in the library (D-00b).
+RUN cargo install --locked --version 0.9.1 sqlx-cli --no-default-features --features sqlite,mysql,rustls
 
 # Install cargo-nextest (optional, can fail without breaking the build)
 RUN cargo install --locked cargo-nextest || echo "cargo-nextest installation failed, skipping"

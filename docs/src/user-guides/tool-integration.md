@@ -649,17 +649,19 @@ impl ArsenalPort for DatabaseTool {
             .await
             .map_err(|e| ArsenalError::TransportError(e.to_string()))?;
 
-        // Convert rows to JSON
+        // Convert rows to JSON. `try_get` returns an error for a missing column, a NULL or a
+        // type mismatch, where `Row::get` would panic and abort the task.
         let result_json = serde_json::Value::Array(
             rows.iter()
-                .map(|row| {
-                    serde_json::json!({
-                        "id": row.get::<i64, _>("id"),
-                        "status": row.get::<String, _>("status"),
-                        "total": row.get::<f64, _>("total"),
-                    })
+                .map(|row| -> Result<serde_json::Value, sqlx::Error> {
+                    Ok(serde_json::json!({
+                        "id": row.try_get::<i64, _>("id")?,
+                        "status": row.try_get::<String, _>("status")?,
+                        "total": row.try_get::<f64, _>("total")?,
+                    }))
                 })
-                .collect(),
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| ArsenalError::TransportError(e.to_string()))?,
         );
 
         Ok(ArmamentResult {

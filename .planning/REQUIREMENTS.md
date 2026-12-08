@@ -41,7 +41,7 @@ These land before any of them.
 - [x] **SEC-07**: `rmcp` is at 3.12.x (floor 3.12.0, caret `"3.12"` per ADR-0066) with the Arsenal MCP client compiling under `clippy -D warnings`, and the RUSTSEC-2026-0457 and -0462 exception rows are deleted from all three mirrored files
 - [x] **SEC-08**: An MCP server that returns an endless response body is cut off at a bounded size, proven by a test; no custom Streamable HTTP client or `auth` feature bypasses rmcp's cap
 - [x] **SEC-09**: An MCP client carrying a credential header does not forward it across a redirect, proven by a test, and rmcp error text is redacted before it is bounded
-- [ ] **SEC-10**: The workspace MSRV is 1.94 in the manifest, the `msrv` CI job, all three Dockerfiles, the devcontainers and every docs literal, with a MIGRATION note for consumers
+- [x] **SEC-10**: The workspace MSRV is 1.94 in the manifest, the `msrv` CI job, all three Dockerfiles, the devcontainers and every docs literal, with a MIGRATION note for consumers
 - [x] **SEC-11**: `sqlx` is at 0.9.x with `runtime-tokio` + `tls-rustls-ring-webpki`, `mysql-rsa` off, and the locked `libsqlite3-sys` is >= 0.39.0 with a floor that stops it regressing; the RUSTSEC-2026-0459 row (and the `rsa` row if it leaves the lockfile) is deleted
 - [x] **SEC-12**: A SQLite database created by Paladin on sqlx 0.8.6 opens and migrates cleanly under 0.9 for every migrator, proven by a test
 - [ ] **SEC-13**: `utoipa` 6, `utoipa-axum` 0.3 and `utoipa-swagger-ui` 10 land together; the `openapi.json` diff is measured, classified hunk by hunk and committed reviewed; the frozen v0.9 golden is untouched
@@ -215,7 +215,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | SEC-07 | Phase 60 | Complete |
 | SEC-08 | Phase 60 | Complete |
 | SEC-09 | Phase 60 | Complete |
-| SEC-10 | Phase 63 | Pending |
+| SEC-10 | Phase 63 | Complete |
 | SEC-11 | Phase 63 | Complete |
 | SEC-12 | Phase 63 | Complete |
 | SEC-13 | Phase 64 | Pending |

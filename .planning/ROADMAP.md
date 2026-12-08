@@ -531,7 +531,7 @@ Plans:
 
 **Wave 4** *(blocked on Wave 3 completion)*
 
-- [ ] 63-06-PLAN.md — Docker builds of all three Dockerfiles, live Postgres contract suites and the mysql:8.0 TLS matrix, with a blocking human-verify checkpoint for what this environment cannot run (SEC-10, SEC-11) (wave 4)
+- [x] 63-06-PLAN.md — Docker builds of all three Dockerfiles, live Postgres contract suites and the mysql:8.0 TLS matrix, with a blocking human-verify checkpoint for what this environment cannot run (SEC-10, SEC-11) (wave 4)
 
 **Scope notes**:
 

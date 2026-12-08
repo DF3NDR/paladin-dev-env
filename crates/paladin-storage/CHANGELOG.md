@@ -24,8 +24,10 @@ and this project follows lockstep workspace versioning.
 - `SqliteStore::from_pool` takes sqlx 0.9's `SqlitePool` and `MySqlContentRepository::from_pool` takes its
   `MySqlPool`; a pool built with sqlx 0.8 no longer type-checks. Breaking; see MIGRATION 12.2 (SEC-11).
 - With the MySQL RSA backend off, an account on `caching_sha2_password` or `sha256_password` must connect
-  over TLS (`ssl-mode=required` or stronger); see the README section "MySQL connections and TLS" and
-  MIGRATION 12.1 `M-B-60` (SEC-11).
+  over TLS. Use `ssl-mode=verify_identity` (or `verify_ca` with `ssl-ca`): `required` and `preferred`
+  encrypt but accept any server certificate, so they do not protect the password from an active
+  man-in-the-middle. See the README section "MySQL connections and TLS" and MIGRATION 12.1 `M-B-60`
+  (SEC-11).
 - SQLite databases created on sqlx 0.8.6 open unchanged under 0.9 through every SQLite store; no schema
   change and no operator step (MIGRATION 12.4, SEC-12).
 

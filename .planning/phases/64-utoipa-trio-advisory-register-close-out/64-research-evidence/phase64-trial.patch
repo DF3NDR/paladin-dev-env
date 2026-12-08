@@ -1,0 +1,710 @@
+diff --git a/.cargo/audit.toml b/.cargo/audit.toml
+index 031e1a1..cba45df 100644
+--- a/.cargo/audit.toml
++++ b/.cargo/audit.toml
+@@ -53,10 +53,8 @@ ignore = [
+     "RUSTSEC-2026-0187",
+     "RUSTSEC-2026-0194",
+     "RUSTSEC-2026-0195",
+-    "RUSTSEC-2026-0367",
+-    "RUSTSEC-2026-0368",
+-    "RUSTSEC-2026-0369",
+-    "RUSTSEC-2026-0429",
+-    "RUSTSEC-2026-0545",
+-    "RUSTSEC-2026-0548",
+ ]
++
++[output]
++deny = ["unsound"]
++quiet = false
+diff --git a/Cargo.lock b/Cargo.lock
+index 633d902..b22ee98 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -127,15 +127,6 @@ version = "1.0.103"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "2a4385e2e34eb35d6b3efe798b9eb88096925d87726c0798709bf56d9ed84af3"
+ 
+-[[package]]
+-name = "arbitrary"
+-version = "1.4.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "c3d036a3c4ab069c7b410a2ce876bd74808d2d0888a82667669f8e783a898bf1"
+-dependencies = [
+- "derive_arbitrary",
+-]
+-
+ [[package]]
+ name = "arc-swap"
+ version = "1.9.1"
+@@ -839,7 +830,7 @@ version = "3.1.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "faf9468729b8cbcea668e36183cb69d317348c2e08e994829fb56ebfdfbaac34"
+ dependencies = [
+- "windows-sys 0.61.2",
++ "windows-sys 0.52.0",
+ ]
+ 
+ [[package]]
+@@ -882,15 +873,6 @@ dependencies = [
+  "static_assertions",
+ ]
+ 
+-[[package]]
+-name = "concurrent-queue"
+-version = "2.5.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "4ca0197aee26d1ae37445ee532fefce43251d24cc7c166799f4d46817f1d3973"
+-dependencies = [
+- "crossbeam-utils",
+-]
+-
+ [[package]]
+ name = "config"
+ version = "0.15.23"
+@@ -1332,17 +1314,6 @@ dependencies = [
+  "serde_core",
+ ]
+ 
+-[[package]]
+-name = "derive_arbitrary"
+-version = "1.4.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "1e567bd82dcff979e4b03460c307b3cdc9e96fde3d73bed1496d2bc75d9dd62a"
+-dependencies = [
+- "proc-macro2",
+- "quote",
+- "syn 2.0.117",
+-]
+-
+ [[package]]
+ name = "derive_builder"
+ version = "0.20.2"
+@@ -1602,7 +1573,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
+ dependencies = [
+  "libc",
+- "windows-sys 0.61.2",
++ "windows-sys 0.52.0",
+ ]
+ 
+ [[package]]
+@@ -1649,11 +1620,10 @@ dependencies = [
+ 
+ [[package]]
+ name = "event-listener"
+-version = "5.4.1"
++version = "5.4.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "e13b66accf52311f30a0db42147dadea9850cb48cd070028831ae5f5d4b856ab"
++checksum = "5a23add41df1562121a9393cb065eab5146a1242410f23a644851e90cfd669d2"
+ dependencies = [
+- "concurrent-queue",
+  "parking",
+  "pin-project-lite",
+ ]
+@@ -2623,7 +2593,7 @@ checksum = "3640c1c38b8e4e43584d8df18be5fc6b0aa314ce6ebf51b53313d4306cca8e46"
+ dependencies = [
+  "hermit-abi",
+  "libc",
+- "windows-sys 0.61.2",
++ "windows-sys 0.52.0",
+ ]
+ 
+ [[package]]
+@@ -3208,6 +3178,18 @@ version = "1.0.6"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
+ 
++[[package]]
++name = "nix"
++version = "0.31.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2bc81ce8148d3b4f3274da811f11cdd824ae661ee4ef732cdb229825cf5be7f7"
++dependencies = [
++ "bitflags 2.11.1",
++ "cfg-if",
++ "cfg_aliases",
++ "libc",
++]
++
+ [[package]]
+ name = "nix"
+ version = "0.32.0"
+@@ -3257,7 +3239,7 @@ version = "0.50.3"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
+ dependencies = [
+- "windows-sys 0.61.2",
++ "windows-sys 0.59.0",
+ ]
+ 
+ [[package]]
+@@ -4310,7 +4292,7 @@ checksum = "e3655b18489c90df24f2c401ac65f908b17210e59cf676127f79890f67f3e30e"
+ dependencies = [
+  "futures",
+  "indexmap 2.14.0",
+- "nix",
++ "nix 0.32.0",
+  "tokio",
+  "windows",
+ ]
+@@ -4506,7 +4488,7 @@ dependencies = [
+  "once_cell",
+  "socket2 0.6.3",
+  "tracing",
+- "windows-sys 0.61.2",
++ "windows-sys 0.52.0",
+ ]
+ 
+ [[package]]
+@@ -4939,40 +4921,6 @@ dependencies = [
+  "quick-xml 0.41.0",
+ ]
+ 
+-[[package]]
+-name = "rust-embed"
+-version = "8.11.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "04113cb9355a377d83f06ef1f0a45b8ab8cd7d8b1288160717d66df5c7988d27"
+-dependencies = [
+- "rust-embed-impl",
+- "rust-embed-utils",
+- "walkdir",
+-]
+-
+-[[package]]
+-name = "rust-embed-impl"
+-version = "8.11.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "da0902e4c7c8e997159ab384e6d0fc91c221375f6894346ae107f47dd0f3ccaa"
+-dependencies = [
+- "proc-macro2",
+- "quote",
+- "rust-embed-utils",
+- "syn 2.0.117",
+- "walkdir",
+-]
+-
+-[[package]]
+-name = "rust-embed-utils"
+-version = "8.11.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "5bcdef0be6fe7f6fa333b1073c949729274b05f123a0ad7efcb8efd878e5c3b1"
+-dependencies = [
+- "sha2 0.10.9",
+- "walkdir",
+-]
+-
+ [[package]]
+ name = "rust-ini"
+ version = "0.21.3"
+@@ -5043,15 +4991,15 @@ dependencies = [
+ 
+ [[package]]
+ name = "rustix"
+-version = "1.1.4"
++version = "1.1.6"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "b6fe4565b9518b83ef4f91bb47ce29620ca828bd32cb7e408f0062e9930ba190"
++checksum = "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
+ dependencies = [
+  "bitflags 2.11.1",
+  "errno",
+  "libc",
+  "linux-raw-sys",
+- "windows-sys 0.61.2",
++ "windows-sys 0.52.0",
+ ]
+ 
+ [[package]]
+@@ -5119,7 +5067,7 @@ dependencies = [
+  "security-framework",
+  "security-framework-sys",
+  "webpki-root-certs",
+- "windows-sys 0.61.2",
++ "windows-sys 0.52.0",
+ ]
+ 
+ [[package]]
+@@ -5203,15 +5151,6 @@ dependencies = [
+  "winapi-util",
+ ]
+ 
+-[[package]]
+-name = "scc"
+-version = "2.4.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "46e6f046b7fef48e2660c57ed794263155d713de679057f2d0c169bfc6e756cc"
+-dependencies = [
+- "sdd",
+-]
+-
+ [[package]]
+ name = "schannel"
+ version = "0.1.29"
+@@ -5279,12 +5218,6 @@ dependencies = [
+  "tendril",
+ ]
+ 
+-[[package]]
+-name = "sdd"
+-version = "3.0.10"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "490dcfcbfef26be6800d11870ff2df8774fa6e86d047e3e8c8a76b25655e41ca"
+-
+ [[package]]
+ name = "security-framework"
+ version = "3.7.0"
+@@ -5498,24 +5431,23 @@ dependencies = [
+ 
+ [[package]]
+ name = "serial_test"
+-version = "3.4.0"
++version = "3.5.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "911bd979bf1070a3f3aa7b691a3b3e9968f339ceeec89e08c280a8a22207a32f"
++checksum = "699f4197115b8a7e7ff19c9a315a4bd6fffec26cc4626ef45ecaea389e081c6d"
+ dependencies = [
+  "futures-executor",
+  "futures-util",
+  "log",
+  "once_cell",
+  "parking_lot",
+- "scc",
+  "serial_test_derive",
+ ]
+ 
+ [[package]]
+ name = "serial_test_derive"
+-version = "3.4.0"
++version = "3.5.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "0a7d91949b85b0d2fb687445e448b40d322b6b3e4af6b44a29b21d9a5f33e6d9"
++checksum = "94e153fc76e1c6a068703d6d29c508a0b15c061c4b7e43da59cc097bc342673c"
+ dependencies = [
+  "proc-macro2",
+  "quote",
+@@ -6061,7 +5993,7 @@ dependencies = [
+  "getrandom 0.4.2",
+  "once_cell",
+  "rustix",
+- "windows-sys 0.61.2",
++ "windows-sys 0.52.0",
+ ]
+ 
+ [[package]]
+@@ -6690,6 +6622,12 @@ dependencies = [
+  "pom",
+ ]
+ 
++[[package]]
++name = "typed-path"
++version = "0.13.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "9ce898823d8cd0f028662d2f349694b1af0a5cc9be83f1d213a00d3147445e1e"
++
+ [[package]]
+ name = "typeid"
+ version = "1.0.3"
+@@ -6847,9 +6785,9 @@ checksum = "06abde3611657adf66d383f00b093d7faecc7fa57071cce2578660c9f1010821"
+ 
+ [[package]]
+ name = "utoipa"
+-version = "5.5.0"
++version = "6.0.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "8bde15df68e80b16c7d16b9616e80770ad158988daa56a27dccd1e55558b0160"
++checksum = "8765fe27aeff71012a3f90fa474cf1df863a7d0dd81ed25de4e63fff2544994f"
+ dependencies = [
+  "indexmap 2.14.0",
+  "serde",
+@@ -6859,12 +6797,12 @@ dependencies = [
+ 
+ [[package]]
+ name = "utoipa-axum"
+-version = "0.2.0"
++version = "0.3.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "7c25bae5bccc842449ec0c5ddc5cbb6a3a1eaeac4503895dc105a1138f8234a0"
++checksum = "865319162dc3d0032e1e40ed11bd49d5b78e8ef576740589fd6823e2e9977423"
+ dependencies = [
+  "axum 0.8.9",
+- "paste",
++ "pastey",
+  "tower-layer",
+  "tower-service",
+  "utoipa",
+@@ -6872,28 +6810,27 @@ dependencies = [
+ 
+ [[package]]
+ name = "utoipa-gen"
+-version = "5.5.0"
++version = "6.0.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "6ba0b99ee52df3028635d93840c797102da61f8a7bb3cf751032455895b52ef8"
++checksum = "d935f1c83fdf8b88f09bbe050d0cea78ea4afee6d7b0317403228c1200b2c8ab"
+ dependencies = [
+  "proc-macro2",
+  "quote",
+  "regex",
+- "syn 2.0.117",
++ "syn 3.0.10",
+  "uuid",
+ ]
+ 
+ [[package]]
+ name = "utoipa-swagger-ui"
+-version = "9.0.2"
++version = "10.0.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "d047458f1b5b65237c2f6dc6db136945667f40a7668627b3490b9513a3d43a55"
++checksum = "4f1fd2f9615838885c6ff4115fde8a2b58825dc7b4617f78d29c167377a15c92"
+ dependencies = [
+  "axum 0.8.9",
+- "base64 0.22.1",
++ "base64 0.23.1",
+  "mime_guess",
+  "regex",
+- "rust-embed",
+  "serde",
+  "serde_json",
+  "url",
+@@ -6904,9 +6841,9 @@ dependencies = [
+ 
+ [[package]]
+ name = "utoipa-swagger-ui-vendored"
+-version = "0.1.2"
++version = "0.2.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "e2eebbbfe4093922c2b6734d7c679ebfebd704a0d7e56dfcb0d05818ce28977d"
++checksum = "552a64d6a0d251ae28bc021838800943cce60c9ec2e60ff331f54e79f696268f"
+ 
+ [[package]]
+ name = "uuid"
+@@ -7184,7 +7121,7 @@ version = "0.1.11"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
+ dependencies = [
+- "windows-sys 0.61.2",
++ "windows-sys 0.52.0",
+ ]
+ 
+ [[package]]
+@@ -7686,15 +7623,19 @@ dependencies = [
+ 
+ [[package]]
+ name = "zip"
+-version = "3.0.0"
++version = "9.4.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "12598812502ed0105f607f941c386f43d441e00148fce9dec3ca5ffb0bde9308"
++checksum = "23f17fbc870bfac28c6228aed7d6e6df352e26bf7015c4313727e16a7a01ce5e"
+ dependencies = [
+- "arbitrary",
+  "crc32fast",
+  "flate2",
++ "getrandom 0.4.2",
+  "indexmap 2.14.0",
++ "libc",
+  "memchr",
++ "nix 0.31.4",
++ "typed-path",
++ "windows-sys 0.61.2",
+  "zopfli",
+ ]
+ 
+diff --git a/SECURITY-EXCEPTIONS.md b/SECURITY-EXCEPTIONS.md
+index c34d1fb..82f6d86 100644
+--- a/SECURITY-EXCEPTIONS.md
++++ b/SECURITY-EXCEPTIONS.md
+@@ -175,96 +175,6 @@ revisit_condition = "paladin-storage moves rust-s3 to 0.38 or later in the manif
+ patched = [">= 0.41.0"]
+ unaffected = []
+ 
+-[[exception]]
+-id = "RUSTSEC-2026-0367"
+-class = "vulnerability"
+-crate = "zip"
+-path = "zip 3.0.0 -> utoipa-swagger-ui 9.0.2 [build-dependencies] -> paladin-web (Swagger UI bundle, `vendored` feature)"
+-why_present = "utoipa-swagger-ui's build script unpacks the Swagger UI dist bundle with zip at build time so paladin-web can serve the OpenAPI UI; zip is a build-dependency only (insecure preservation of SUID/SGID bits during extraction)."
+-why_not_fixable = "Upstream condition met 2026-11-04 but not taken in v0.11.1: utoipa-swagger-ui 10.0.2 depends on zip ^9.0 (build) and utoipa ^6.0.0 (crates.io, checked 2026-11-04); the tree is on utoipa 5.5.0 / utoipa-axum 0.2 / utoipa-swagger-ui 9.0.2, so the lift is a utoipa 6 migration (derive macros, utoipa-axum 0.3, the committed crates/paladin-web/openapi.json snapshot) deferred to the next minor release, not a build-dependency bump; a [patch] override cannot bridge the zip 3 -> 9 API gap. Re-dated 2026-12-02 (Phase 59, SEC-18): Phase 64 (utoipa 6, utoipa-axum 0.3, utoipa-swagger-ui 10) deletes the six zip rows in the commit that moves the lock to zip >= 9.0.5; a slipped Phase 64 turns the guard red after 2027-03-01."
+-owner = "DF3NDR"
+-review_date = "2027-03-01"
+-scope = "build time only: zip runs inside utoipa-swagger-ui's build script and is linked into no shipped binary; with the `vendored` feature the archive it opens is the fixed bundle compiled into utoipa-swagger-ui-vendored, never a download or user-supplied file"
+-compensating_control = "The build script never calls ZipArchive::extract or ZipStreamReader::extract, the APIs all four advisories concern; it walks entries with by_index + enclosed_name() and writes each file itself, and its only input is the crate's own embedded bundle, so no attacker-controlled archive, symlink or mode bit reaches the vulnerable code."
+-revisit_condition = "Phase 64 lands the utoipa 6 migration (utoipa, utoipa-axum, utoipa-swagger-ui 10.x), which deletes this row; reviewed again at the first planning day of the next milestone if still present"
+-patched = [">= 9.0.0"]
+-unaffected = []
+-
+-[[exception]]
+-id = "RUSTSEC-2026-0368"
+-class = "vulnerability"
+-crate = "zip"
+-path = "zip 3.0.0 -> utoipa-swagger-ui 9.0.2 [build-dependencies] -> paladin-web (Swagger UI bundle, `vendored` feature)"
+-why_present = "utoipa-swagger-ui's build script unpacks the Swagger UI dist bundle with zip at build time so paladin-web can serve the OpenAPI UI; zip is a build-dependency only (ZipArchive::extract creates symlinks whose targets point outside the destination directory)."
+-why_not_fixable = "Upstream condition met 2026-11-04 but not taken in v0.11.1: utoipa-swagger-ui 10.0.2 depends on zip ^9.0 (build) and utoipa ^6.0.0 (crates.io, checked 2026-11-04); the tree is on utoipa 5.5.0 / utoipa-axum 0.2 / utoipa-swagger-ui 9.0.2, so the lift is a utoipa 6 migration (derive macros, utoipa-axum 0.3, the committed crates/paladin-web/openapi.json snapshot) deferred to the next minor release, not a build-dependency bump; a [patch] override cannot bridge the zip 3 -> 9 API gap. Re-dated 2026-12-02 (Phase 59, SEC-18): Phase 64 (utoipa 6, utoipa-axum 0.3, utoipa-swagger-ui 10) deletes the six zip rows in the commit that moves the lock to zip >= 9.0.5; a slipped Phase 64 turns the guard red after 2027-03-01."
+-owner = "DF3NDR"
+-review_date = "2027-03-01"
+-scope = "build time only: zip runs inside utoipa-swagger-ui's build script and is linked into no shipped binary; with the `vendored` feature the archive it opens is the fixed bundle compiled into utoipa-swagger-ui-vendored, never a download or user-supplied file"
+-compensating_control = "The build script never calls ZipArchive::extract or ZipStreamReader::extract, the APIs all four advisories concern; it walks entries with by_index + enclosed_name() and writes each file itself, and its only input is the crate's own embedded bundle, so no attacker-controlled archive, symlink or mode bit reaches the vulnerable code."
+-revisit_condition = "Phase 64 lands the utoipa 6 migration (utoipa, utoipa-axum, utoipa-swagger-ui 10.x), which deletes this row; reviewed again at the first planning day of the next milestone if still present"
+-patched = [">= 9.0.0"]
+-unaffected = []
+-
+-[[exception]]
+-id = "RUSTSEC-2026-0369"
+-class = "vulnerability"
+-crate = "zip"
+-path = "zip 3.0.0 -> utoipa-swagger-ui 9.0.2 [build-dependencies] -> paladin-web (Swagger UI bundle, `vendored` feature)"
+-why_present = "utoipa-swagger-ui's build script unpacks the Swagger UI dist bundle with zip at build time so paladin-web can serve the OpenAPI UI; zip is a build-dependency only (extract applies Unix permissions through symlinks without confining the target)."
+-why_not_fixable = "Upstream condition met 2026-11-04 but not taken in v0.11.1: utoipa-swagger-ui 10.0.2 depends on zip ^9.0 (build) and utoipa ^6.0.0 (crates.io, checked 2026-11-04); the tree is on utoipa 5.5.0 / utoipa-axum 0.2 / utoipa-swagger-ui 9.0.2, so the lift is a utoipa 6 migration (derive macros, utoipa-axum 0.3, the committed crates/paladin-web/openapi.json snapshot) deferred to the next minor release, not a build-dependency bump; a [patch] override cannot bridge the zip 3 -> 9 API gap. Re-dated 2026-12-02 (Phase 59, SEC-18): Phase 64 (utoipa 6, utoipa-axum 0.3, utoipa-swagger-ui 10) deletes the six zip rows in the commit that moves the lock to zip >= 9.0.5; a slipped Phase 64 turns the guard red after 2027-03-01."
+-owner = "DF3NDR"
+-review_date = "2027-03-01"
+-scope = "build time only: zip runs inside utoipa-swagger-ui's build script and is linked into no shipped binary; with the `vendored` feature the archive it opens is the fixed bundle compiled into utoipa-swagger-ui-vendored, never a download or user-supplied file"
+-compensating_control = "The build script never calls ZipArchive::extract or ZipStreamReader::extract, the APIs all four advisories concern; it walks entries with by_index + enclosed_name() and writes each file itself, and its only input is the crate's own embedded bundle, so no attacker-controlled archive, symlink or mode bit reaches the vulnerable code."
+-revisit_condition = "Phase 64 lands the utoipa 6 migration (utoipa, utoipa-axum, utoipa-swagger-ui 10.x), which deletes this row; reviewed again at the first planning day of the next milestone if still present"
+-patched = [">= 9.0.0"]
+-unaffected = []
+-
+-[[exception]]
+-id = "RUSTSEC-2026-0429"
+-class = "vulnerability"
+-crate = "zip"
+-path = "zip 3.0.0 -> utoipa-swagger-ui 9.0.2 [build-dependencies] -> paladin-web (Swagger UI bundle, `vendored` feature)"
+-why_present = "utoipa-swagger-ui's build script unpacks the Swagger UI dist bundle with zip at build time so paladin-web can serve the OpenAPI UI; zip is a build-dependency only (the zip extraction API sizes a symlink-target buffer from the entry's declared size before reading it, so a crafted archive aborts the process)."
+-why_not_fixable = "Upstream condition met 2026-11-04 but not taken in v0.11.1: utoipa-swagger-ui 10.0.2 depends on zip ^9.0 (build) and utoipa ^6.0.0 (crates.io, checked 2026-11-04); the tree is on utoipa 5.5.0 / utoipa-axum 0.2 / utoipa-swagger-ui 9.0.2, so the lift is a utoipa 6 migration (derive macros, utoipa-axum 0.3, the committed crates/paladin-web/openapi.json snapshot) deferred to the next minor release, not a build-dependency bump; a [patch] override cannot bridge the zip 3 -> 9 API gap. Re-dated 2026-12-02 (Phase 59, SEC-18): Phase 64 (utoipa 6, utoipa-axum 0.3, utoipa-swagger-ui 10) deletes the six zip rows in the commit that moves the lock to zip >= 9.0.5; a slipped Phase 64 turns the guard red after 2027-03-01."
+-owner = "DF3NDR"
+-review_date = "2027-03-01"
+-scope = "build time only: zip runs inside utoipa-swagger-ui's build script and is linked into no shipped binary; with the `vendored` feature the archive it opens is the fixed bundle compiled into utoipa-swagger-ui-vendored, never a download or user-supplied file"
+-compensating_control = "The build script never calls ZipArchive::extract or ZipStreamReader::extract, the APIs all four advisories concern; it walks entries with by_index + enclosed_name() and writes each file itself, and its only input is the crate's own embedded bundle, so no attacker-controlled archive, symlink or mode bit reaches the vulnerable code."
+-revisit_condition = "Phase 64 lands the utoipa 6 migration (utoipa, utoipa-axum, utoipa-swagger-ui 10.x), which deletes this row; reviewed again at the first planning day of the next milestone if still present"
+-patched = [">= 9.0.0"]
+-unaffected = []
+-
+-[[exception]]
+-id = "RUSTSEC-2026-0545"
+-class = "vulnerability"
+-crate = "zip"
+-path = "zip 3.0.0 -> utoipa-swagger-ui 9.0.2 [build-dependencies] -> paladin-web (Swagger UI bundle, `vendored` feature)"
+-why_present = "utoipa-swagger-ui's build script unpacks the Swagger UI dist bundle with zip at build time so paladin-web can serve the OpenAPI UI; zip is a build-dependency only (the advisory is that WinZip AES entries can be returned without their authentication code being checked)."
+-why_not_fixable = "Same lift as RUSTSEC-2026-0367/-0368/-0369/-0429: utoipa-swagger-ui 10.0.2 depends on zip ^9.0 (build) and utoipa ^6.0.0, so reaching zip >= 9.0.0 is the utoipa 6 migration, scheduled for the v0.12.0 milestone, not a build-dependency bump. Re-dated 2026-12-02 (Phase 59, SEC-18): Phase 64 (utoipa 6, utoipa-axum 0.3, utoipa-swagger-ui 10) deletes the six zip rows in the commit that moves the lock to zip >= 9.0.5; a slipped Phase 64 turns the guard red after 2027-03-01."
+-owner = "DF3NDR"
+-review_date = "2027-03-01"
+-scope = "build time only, and not compiled: zip runs inside utoipa-swagger-ui's build script and is linked into no shipped binary, and its `aes-crypto` feature is off"
+-compensating_control = "zip's `aes-crypto` feature is not enabled (resolved features are the deflate family only, measured 2026-11-20 with `cargo tree -e features -i zip@3.0.0 --all-features`), so the AES decryption path the advisory concerns is not built; the build script opens only the crate's own embedded, unencrypted bundle."
+-revisit_condition = "Phase 64 lands the utoipa 6 migration (utoipa, utoipa-axum, utoipa-swagger-ui 10.x), which deletes this row; reviewed again at the first planning day of the next milestone if still present"
+-patched = [">= 9.0.0"]
+-unaffected = ["< 0.6.0"]
+-
+-[[exception]]
+-id = "RUSTSEC-2026-0548"
+-class = "vulnerability"
+-crate = "zip"
+-path = "zip 3.0.0 -> utoipa-swagger-ui 9.0.2 [build-dependencies] -> paladin-web (Swagger UI bundle, `vendored` feature)"
+-why_present = "utoipa-swagger-ui's build script unpacks the Swagger UI dist bundle with zip at build time so paladin-web can serve the OpenAPI UI; zip is a build-dependency only (the advisory is that ZipStreamReader extracts entries under local-header names that can differ from the central directory)."
+-why_not_fixable = "Same lift as RUSTSEC-2026-0367/-0368/-0369/-0429: utoipa-swagger-ui 10.0.2 depends on zip ^9.0 (build) and utoipa ^6.0.0, so reaching zip >= 9.0.5 is the utoipa 6 migration, scheduled for the v0.12.0 milestone, not a build-dependency bump. Re-dated 2026-12-02 (Phase 59, SEC-18): Phase 64 (utoipa 6, utoipa-axum 0.3, utoipa-swagger-ui 10) deletes the six zip rows in the commit that moves the lock to zip >= 9.0.5; a slipped Phase 64 turns the guard red after 2027-03-01."
+-owner = "DF3NDR"
+-review_date = "2027-03-01"
+-scope = "build time only: zip runs inside utoipa-swagger-ui's build script and is linked into no shipped binary; with the `vendored` feature the archive it opens is the fixed bundle compiled into utoipa-swagger-ui-vendored, never a download or user-supplied file"
+-compensating_control = "The 9.0.2 build script never uses ZipStreamReader or read_zipfile_from_stream, the APIs the advisory concerns (re-read 2026-11-20): it opens the bundle with ZipArchive and walks entries with by_index + enclosed_name(), which uses central-directory names, and its only input is the crate's own embedded bundle."
+-revisit_condition = "Phase 64 lands the utoipa 6 migration (utoipa, utoipa-axum, utoipa-swagger-ui 10.x), which deletes this row; reviewed again at the first planning day of the next milestone if still present"
+-patched = [">= 9.0.5"]
+-unaffected = []
+-
+ [[exception]]
+ id = "RUSTSEC-2026-0249"
+ class = "unmaintained"
+diff --git a/crates/paladin-web/Cargo.toml b/crates/paladin-web/Cargo.toml
+index b7d3302..1949430 100644
+--- a/crates/paladin-web/Cargo.toml
++++ b/crates/paladin-web/Cargo.toml
+@@ -35,13 +35,13 @@ tower = "0.5"
+ tower-http = { version = "0.6", features = ["cors", "limit", "timeout"] }
+ tower_governor = { version = "0.8", features = ["axum"] }
+ # OpenAPI spec + interactive docs (Epic 6): derive the spec from DTOs/handlers, serve Swagger UI.
+-utoipa = { version = "5", features = ["axum_extras", "chrono", "uuid"] }
+-utoipa-axum = "0.2"
++utoipa = { version = "6", features = ["axum_extras", "chrono", "uuid"] }
++utoipa-axum = "0.3"
+ # `vendored` embeds the Swagger UI bundle via utoipa-swagger-ui-vendored instead of
+ # having build.rs curl the zip from github.com at compile time. That download was a
+ # recurring CI flake (truncated archive -> "Could not find EOCD" panic in build.rs),
+ # and it made every cold `cargo build` depend on GitHub being reachable.
+-utoipa-swagger-ui = { version = "9", features = ["axum", "vendored"] }
++utoipa-swagger-ui = { version = "10", features = ["axum", "vendored"] }
+ 
+ [dev-dependencies]
+ mockito = "1.7.0"
+diff --git a/crates/paladin-web/openapi.json b/crates/paladin-web/openapi.json
+index 01b470c..098cdbf 100644
+--- a/crates/paladin-web/openapi.json
++++ b/crates/paladin-web/openapi.json
+@@ -3428,12 +3428,12 @@
+           },
+           "webhook": {
+             "oneOf": [
+-              {
+-                "type": "null"
+-              },
+               {
+                 "$ref": "#/components/schemas/WebhookRequestDto",
+                 "description": "An optional webhook delivery target, validated by the write-time SSRF guard (D-42)."
++              },
++              {
++                "type": "null"
+               }
+             ]
+           }
+@@ -3512,12 +3512,12 @@
+         "properties": {
+           "cost": {
+             "oneOf": [
+-              {
+-                "type": "null"
+-              },
+               {
+                 "$ref": "#/components/schemas/CostDto",
+                 "description": "This call's currency cost, from [`PaladinResult::cost`] (D-10, LEDGR-04). `null`\nwhen any model call in the run was unpriced or no pricing is configured --\nnever a zero stand-in (D-00c)."
++              },
++              {
++                "type": "null"
+               }
+             ]
+           },
+@@ -3571,12 +3571,12 @@
+           },
+           "webhook": {
+             "oneOf": [
+-              {
+-                "type": "null"
+-              },
+               {
+                 "$ref": "#/components/schemas/RunWebhookRequestDto",
+                 "description": "An optional webhook delivery target for the forked run's lifecycle\nevents."
++              },
++              {
++                "type": "null"
+               }
+             ]
+           }
+@@ -3836,12 +3836,12 @@
+           },
+           "webhook": {
+             "oneOf": [
+-              {
+-                "type": "null"
+-              },
+               {
+                 "$ref": "#/components/schemas/WebhookRequestDto",
+                 "description": "A new webhook target, if changing it -- re-validated by the write-time SSRF guard."
++              },
++              {
++                "type": "null"
+               }
+             ]
+           }
+@@ -3945,12 +3945,12 @@
+           },
+           "cost": {
+             "oneOf": [
+-              {
+-                "type": "null"
+-              },
+               {
+                 "$ref": "#/components/schemas/CostDto",
+                 "description": "This run's cost, derived from the ledger's settlements for `run_id` at read\ntime (D-10) -- `null` when no ledger backend is configured, the run has no\nsettled spend, or its settlements span more than one currency. Never\npersisted on the run row; a ledger read failure degrades this to `null`\nrather than failing the read (D-08)."
++              },
++              {
++                "type": "null"
+               }
+             ]
+           },
+@@ -4011,12 +4011,12 @@
+           },
+           "submitted_by": {
+             "oneOf": [
+-              {
+-                "type": "null"
+-              },
+               {
+                 "$ref": "#/components/schemas/RunAttributionDto",
+                 "description": "The principal recorded when this run was submitted (D-19): the tenant and the API\nkey's configured name, never the key value or the role. `null` for a run with no\nrecorded principal -- schedule-fired, submitted from the same process, or\nsubmitted before v0.11 (D-10). Always serialised, mirroring `cost`."
++              },
++              {
++                "type": "null"
+               }
+             ]
+           },
+@@ -4032,12 +4032,12 @@
+           },
+           "webhook": {
+             "oneOf": [
+-              {
+-                "type": "null"
+-              },
+               {
+                 "$ref": "#/components/schemas/RunWebhookDto",
+                 "description": "The webhook delivery target, if any -- `secret` redacted to `\"***\"`\n(mirrors `schedule_controller::WebhookResponseDto`'s identical\nprecedent; the raw signing secret is never echoed back)."
++              },
++              {
++                "type": "null"
+               }
+             ]
+           }
+@@ -4213,12 +4213,12 @@
+           },
+           "webhook": {
+             "oneOf": [
+-              {
+-                "type": "null"
+-              },
+               {
+                 "$ref": "#/components/schemas/WebhookResponseDto",
+                 "description": "The webhook delivery target, if any -- `secret` redacted to `\"***\"` (T-27-14-03)."
++              },
++              {
++                "type": "null"
+               }
+             ]
+           }
+@@ -4257,12 +4257,12 @@
+           },
+           "webhook": {
+             "oneOf": [
+-              {
+-                "type": "null"
+-              },
+               {
+                 "$ref": "#/components/schemas/RunWebhookRequestDto",
+                 "description": "An optional webhook delivery target for this run's lifecycle events\n(D-40) -- validated by the write-time SSRF guard (D-42) before the\nrun is ever persisted."
++              },
++              {
++                "type": "null"
+               }
+             ]
+           }
+diff --git a/deny.toml b/deny.toml
+index 3b6f4d3..7bc908e 100644
+--- a/deny.toml
++++ b/deny.toml
+@@ -116,18 +116,13 @@ deny = [
+ # ADR-0024 decision 1.
+ # ---------------------------------------------------------------------------
+ [advisories]
++unsound = "all"
+ ignore = [
+     # --- Vulnerability advisories (mirrored from .cargo/audit.toml; see SECURITY-EXCEPTIONS.md) ---
+     "RUSTSEC-2025-0111", # tokio-tar (path-traversal) — transitive dev/test dep of testcontainers
+     "RUSTSEC-2026-0187", # lopdf (stack-overflow) — transitive via pdf-extract (paladin-content)
+     "RUSTSEC-2026-0194", # quick-xml (quadratic attr parsing DoS) — transitive via rust-s3/aws-creds (optional s3)
+     "RUSTSEC-2026-0195", # quick-xml (namespace-alloc DoS) — transitive via rust-s3/aws-creds (optional s3)
+-    "RUSTSEC-2026-0367", # zip (SUID/SGID bits on extract) — build-dependency of utoipa-swagger-ui (paladin-web), build time only
+-    "RUSTSEC-2026-0368", # zip (symlink target outside destination) — build-dependency of utoipa-swagger-ui (paladin-web), build time only
+-    "RUSTSEC-2026-0369", # zip (permissions through symlinks) — build-dependency of utoipa-swagger-ui (paladin-web), build time only
+-    "RUSTSEC-2026-0429", # zip (extract aborts on a symlink entry with a large declared size, DoS) — build-dependency of utoipa-swagger-ui (paladin-web), build time only
+-    "RUSTSEC-2026-0545", # zip (AES authentication code not checked) — build-dependency of utoipa-swagger-ui, `aes-crypto` off, build time only
+-    "RUSTSEC-2026-0548", # zip (ZipStreamReader local-header names) — build-dependency of utoipa-swagger-ui, ZipStreamReader unused, build time only
+ 
+     # --- Unmaintained advisories (cargo-deny only; cargo-audit does not gate on these; see SECURITY-EXCEPTIONS.md) ---
+     "RUSTSEC-2021-0141", # dotenv (unmaintained) — local .env file loading; replace with dotenvy later

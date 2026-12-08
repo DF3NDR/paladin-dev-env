@@ -35,3 +35,24 @@ equal ignoring ALL key and array order (sorted-keys, arrays as-is): True
 
 The comparison is red on a planted type change (`equal ignoring oneOf/anyOf order: False` plus a `DIFF value` line)
 and green on identical copies, so a `True` on the real before/after pair is evidence, not a vacuous result.
+
+---
+
+### Run (b): register guard with the lock moved and the zip rows left behind
+
+Tree: `BASE_SHA` with `64-trio.patch` applied (hashes equal to the reviewed ones in `64-SPEC-DIFF.md`), the six
+zip rows still present in `SECURITY-EXCEPTIONS.md`, `deny.toml` and `.cargo/audit.toml`.
+
+Command: `./scripts/check-advisory-register.sh` (exit 1)
+
+```
+FAIL: CLAUSE4_PATCHED: row RUSTSEC-2026-0367 crate zip locked ['9.4.1'] is inside patched/unaffected ['>= 9.0.0']; delete the row in the commit that moves the lock.
+FAIL: CLAUSE4_PATCHED: row RUSTSEC-2026-0368 crate zip locked ['9.4.1'] is inside patched/unaffected ['>= 9.0.0']; delete the row in the commit that moves the lock.
+FAIL: CLAUSE4_PATCHED: row RUSTSEC-2026-0369 crate zip locked ['9.4.1'] is inside patched/unaffected ['>= 9.0.0']; delete the row in the commit that moves the lock.
+FAIL: CLAUSE4_PATCHED: row RUSTSEC-2026-0429 crate zip locked ['9.4.1'] is inside patched/unaffected ['>= 9.0.0']; delete the row in the commit that moves the lock.
+FAIL: CLAUSE4_PATCHED: row RUSTSEC-2026-0545 crate zip locked ['9.4.1'] is inside patched/unaffected ['>= 9.0.0', '< 0.6.0']; delete the row in the commit that moves the lock.
+FAIL: CLAUSE4_PATCHED: row RUSTSEC-2026-0548 crate zip locked ['9.4.1'] is inside patched/unaffected ['>= 9.0.5']; delete the row in the commit that moves the lock.
+```
+
+Six `CLAUSE4_PATCHED` lines, one per zip row, and exit 1. The six rows were deleted in the D-05 commit that moves the
+lock; they were not re-dated or re-classed.

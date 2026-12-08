@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 64
 current_phase_name: utoipa Trio & Advisory Register Close-Out
 status: executing
-stopped_at: Completed 64-02-PLAN.md
-last_updated: "2026-12-08T22:31:45.482Z"
+stopped_at: Completed 64-01-PLAN.md
+last_updated: "2026-12-08T23:07:16.630Z"
 last_activity: 2026-12-08
 last_activity_desc: Phase 64 execution started
 progress:
   total_phases: 6
   completed_phases: 5
   total_plans: 46
-  completed_plans: 40
+  completed_plans: 41
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 64 (utoipa Trio & Advisory Register Close-Out) — EXECUTING
-Plan: 2 of 7
+Plan: 3 of 7
 Status: Ready to execute
 Last activity: 2026-12-08 — Phase 64 execution started
 
-Progress: [████████████████████] 25/25 plans ([█████████░] 87%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([█████████░] 89%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -492,6 +492,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 63 P05 | 55min | 2 tasks | 1 files |
 | Phase 63 P06 | 1 session plus checkpoint | 3 tasks | 1 files |
 | Phase 64 P02 | 60min | 3 tasks | 10 files |
+| Phase 64 P01 | 20min | 3 tasks | 2 files |
 
 ## Accumulated Context
 
@@ -608,6 +609,7 @@ kept here:
 - [Phase ?]: Phase 63-03: pre-existing stale check-migration-allowlist_test.sh real-tree assertions (62-06) deferred; make test-shell-guards red independent of this plan
 - [Phase ?]: 63-04: MySQL TLS docs name MySQL 8.0.46 only; from_pool changes recorded as manual N rows in MIGRATION 12.2
 - [Phase ?]: Phase 64-02: utoipa 6 trio landed in one commit (44193313); 9 hunks all reorder-only, D-02 checkpoint not triggered; six zip rows retired; paste row kept with corrected tokenizers provenance, review_date 2027-03-01 unchanged
+- [Phase ?]: [Phase 64-01] DST pins record croner 2.2 + chrono-tz 0.10.4 behaviour as measured (quirks included); dst_pin_* differences go to the owner (D-08), pin_* fall back without asking
 
 ### Pending Todos
 
@@ -1132,8 +1134,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-08T22:31:45.463Z
-Stopped at: Completed 64-02-PLAN.md
+Last session: 2026-12-08T23:07:16.608Z
+Stopped at: Completed 64-01-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

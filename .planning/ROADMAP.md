@@ -560,7 +560,7 @@ Plans:
 Plans:
 **Wave 1** *(disjoint files; no croner, chrono-tz or jiff move yet)*
 
-- [ ] 64-01-PLAN.md — Tracer: D-07 DST, gap and timezone-name pin tests on croner 2.2 + chrono-tz (`dst_pin_*` / `pin_*`), and the dated D-08 amendment of ADR-0065 decision 4 (SEC-16) (wave 1)
+- [x] 64-01-PLAN.md — Tracer: D-07 DST, gap and timezone-name pin tests on croner 2.2 + chrono-tz (`dst_pin_*` / `pin_*`), and the dated D-08 amendment of ADR-0065 decision 4 (SEC-16) (wave 1)
 - [x] 64-02-PLAN.md — Tracer: measure and classify the utoipa 6 `openapi.json` diff (D-01, D-03, D-04, D-06), blocking D-02 owner stop on any wire-visible hunk, then one D-05 commit: trio + `zip` 9.x + regenerated spec + six `zip` rows deleted + `paste` provenance corrected (D-19) (SEC-13, SEC-14) (wave 1)
 - [ ] 64-03-PLAN.md — Tracer: map OSV alerts 23-25 to crates offline (D-14), with a human-action checkpoint if alert 23 cannot be mapped here (SEC-17) (wave 1)
 

@@ -366,7 +366,7 @@ impl PostgresRunRepository {
 /// is a predicate INSIDE this one statement, never a Rust post-filter over a
 /// fetched page, so a scoped page is exactly as full as an unscoped one and
 /// `next_cursor` keeps a correct keyset walk (T-40-09).
-fn list_query(query: &RunQuery, fetch_limit: i64) -> sqlx::QueryBuilder<'_, sqlx::Postgres> {
+fn list_query(query: &RunQuery, fetch_limit: i64) -> sqlx::QueryBuilder<sqlx::Postgres> {
     let mut builder: sqlx::QueryBuilder<sqlx::Postgres> =
         sqlx::QueryBuilder::new(LIST_SELECT_PREFIX);
     if let Some(thread_id) = &query.thread_id {
@@ -1460,7 +1460,7 @@ mod tests {
             scope: RunReadScope::Tenant(tenant),
             ..Default::default()
         };
-        let sql = list_query(&scoped, 3).sql().to_string();
+        let sql = list_query(&scoped, 3).sql().as_str().to_string();
         let tenant_at = sql
             .find(" AND tenant_id = $")
             .expect("Tenant scope pushes a bound tenant_id predicate");
@@ -1482,7 +1482,7 @@ mod tests {
             scope: RunReadScope::All,
             ..Default::default()
         };
-        let sql = list_query(&unscoped, 3).sql().to_string();
+        let sql = list_query(&unscoped, 3).sql().as_str().to_string();
         assert!(
             !sql.contains("tenant_id ="),
             "All must add no tenant predicate: {sql}"

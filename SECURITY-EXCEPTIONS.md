@@ -13,7 +13,7 @@ Two configuration files mirror this register mechanically, and neither is itself
 governance:
 
 - **`.cargo/audit.toml`** is the authoritative *suppression* surface for `cargo audit`. Its
-  `[advisories] ignore` array holds exactly the twelve `vulnerability`-class rows below, and nothing
+  `[advisories] ignore` array holds exactly the ten `vulnerability`-class rows below, and nothing
   else.
 - **`deny.toml`** mirrors `.cargo/audit.toml`'s vulnerability class exactly, and adds one
   clearly-labelled `unmaintained` class of its own. `cargo audit` does not fail a build on an
@@ -45,9 +45,9 @@ and security-advisory UI, aimed at a security researcher disclosing a *new* find
 developer auditing an *existing* suppression — is a separate deliverable for a different audience,
 and is deliberately not addressed by this file.
 
-## The twenty-one live suppressions
+## The nineteen live suppressions
 
-Twelve vulnerability-class advisories (mirrored exactly between `.cargo/audit.toml` and `deny.toml`)
+Ten vulnerability-class advisories (mirrored exactly between `.cargo/audit.toml` and `deny.toml`)
 and nine unmaintained-class advisories (`deny.toml` only). This is the tree-verified live set, not
 the fifteen the corpus's own record remembers — see the note immediately below the payload for why
 four advisories that appear in `deny.toml`'s history are absent from this register on purpose.
@@ -107,23 +107,14 @@ fails clause 2. 23 rows, 23 `deny.toml` entries, 14 `.cargo/audit.toml` entries.
 commit that moved rmcp from the exact `2.1.0` pin to the caret `3.12` requirement (lock `3.12.x`), as
 GATE-06's clause 4 requires. 21 rows, 21 `deny.toml` entries, 12 `.cargo/audit.toml` entries.)*
 
+*(Rows retired 2026-12-08 at Phase 63 (SEC-11, ADR-0064, D-00c): `RUSTSEC-2026-0459` (`libsqlite3-sys`)
+and `RUSTSEC-2023-0071` (`rsa`) were deleted from this register, `deny.toml` and `.cargo/audit.toml`
+in the same commit that moved `sqlx` 0.8.6 to 0.9.1 with `libsqlite3-sys` floored at 0.39.0 (lock
+`0.40.0`) and took `rsa` out of `Cargo.lock`, as GATE-06's clauses 3 and 4 require. 19 rows, 19
+`deny.toml` entries, 10 `.cargo/audit.toml` entries.)*
+
 <!-- BEGIN MACHINE-READABLE REGISTER -->
 ```toml
-[[exception]]
-id = "RUSTSEC-2023-0071"
-class = "vulnerability"
-crate = "rsa"
-path = "rsa 0.9.10 -> sqlx-mysql 0.8.6 -> sqlx 0.8.6 (`mysql` feature) -> paladin-storage (optional `mysql` feature; facade `storage-mysql`)"
-why_present = "Transitive dependency of sqlx-mysql, compiled only when paladin-storage optional `mysql` feature (facade `storage-mysql`, part of `storage` and `full`) enables the sqlx mysql backend. Measured 2026-12-02 with `cargo tree --locked --workspace --all-features -e normal,build,dev -i rsa@0.9.10`; the same command without `--all-features` prints nothing."
-why_not_fixable = "Corrected 2026-12-02 (Phase 59, SEC-18): the earlier text said no fixed rsa exists. The advisory database lists patched `>= 0.10.0` (read 2026-12-02) and rsa 0.10.0 stable is published (crates.io sparse index, 2026-12-02). The 0.8.6 lock cannot reach it: it resolves rsa 0.9.10 through sqlx-mysql 0.8.6. sqlx-mysql 0.9.0 and 0.9.1 require `rsa ^0.10.0-rc.18`, a prerelease floor that admits 0.10.0, as an optional (feature-gated) dependency (sparse index, 2026-12-02), so the lift is the sqlx 0.8 -> 0.9 migration, not a lockfile bump. Phase 63 (sqlx 0.9, MSRV 1.94, ADR-0064) deletes this row in the commit that moves the lock; a slipped Phase 63 turns the guard red after 2027-02-15."
-owner = "DF3NDR"
-review_date = "2027-02-15"
-scope = "optional `mysql` feature path only (paladin-storage `mysql`, facade `storage-mysql`); absent from a default-feature build and from a build without that feature"
-compensating_control = "sqlx-mysql 0.8.6 uses rsa only to encrypt the login password with the server public key (`RsaPublicKey` and `Oaep` in src/connection/auth.rs, read 2026-12-02); it performs no private-key operation, which is the operation the Marvin timing side channel leaks. The path is also off unless the operator enables the optional MySQL feature."
-revisit_condition = "Phase 63 moves sqlx to 0.9 so the lock resolves rsa >= 0.10.0, which deletes this row; reviewed again at the first planning day of the next milestone if still present"
-patched = [">= 0.10.0"]
-unaffected = []
-
 [[exception]]
 id = "RUSTSEC-2025-0111"
 class = "vulnerability"
@@ -243,21 +234,6 @@ compensating_control = "The build script never calls ZipArchive::extract or ZipS
 revisit_condition = "Phase 64 lands the utoipa 6 migration (utoipa, utoipa-axum, utoipa-swagger-ui 10.x), which deletes this row; reviewed again at the first planning day of the next milestone if still present"
 patched = [">= 9.0.0"]
 unaffected = []
-
-[[exception]]
-id = "RUSTSEC-2026-0459"
-class = "vulnerability"
-crate = "libsqlite3-sys"
-path = "libsqlite3-sys 0.30.1 (bundled SQLite) -> sqlx-sqlite 0.8.6 -> sqlx 0.8 -> paladin-memory, paladin-storage, paladin-ai"
-why_present = "sqlx's sqlite backend is the persistence engine for the Garrison (paladin-memory) and the repositories (paladin-storage); it builds SQLite from libsqlite3-sys's bundled source, which is older than the patched SQLite 3.54.0."
-why_not_fixable = "The fix is libsqlite3-sys >= 0.39.0. sqlx-sqlite 0.8.x requires libsqlite3-sys ^0.30.1, so no 0.8 release reaches it; sqlx-sqlite 0.9.1 accepts < 0.41.0 (crates.io index, checked 2026-11-18), making the lift a sqlx 0.8 -> 0.9 minor-version migration across paladin-memory and paladin-storage, scheduled for the v0.12.0 milestone. Re-dated 2026-12-02 (Phase 59, SEC-18): Phase 63 (sqlx 0.9, MSRV 1.94, ADR-0064) deletes this row in the commit that moves the lock to sqlx 0.9.x with libsqlite3-sys floored at 0.39.0; a slipped Phase 63 turns the guard red after 2027-02-15."
-owner = "DF3NDR"
-review_date = "2027-02-15"
-scope = "processes that open a SQLite database file whose sibling `-wal` file a less trusted local party could have written; the advisory's vector is local and needs the victim process to open the crafted pair"
-compensating_control = "Paladin opens only SQLite files at operator-configured paths (for example `garrison.path`) that Paladin itself creates and writes; no API, upload or model-driven path lets a caller supply a database or `-wal` file, so a crafted pair requires local write access to the operator's data directory, which already exposes the data directly."
-revisit_condition = "Phase 63 moves sqlx to 0.9.x with libsqlite3-sys >= 0.39.0, which deletes this row; reviewed again at the first planning day of the next milestone if still present"
-patched = [">= 0.39.0"]
-unaffected = ["< 0.6.0"]
 
 [[exception]]
 id = "RUSTSEC-2026-0545"

@@ -61,7 +61,7 @@ blocking a merge into `main`.
 | `cargo-deny` | License & Dependency Policy | `cargo deny check` plus the repository's own policy scripts (changelogs, crate names, advisory register, workflow-suppression and workflow-trigger guards, CodeQL dismissal register, semver allowlist / MIGRATION.md §12.2 set-equality and the MIGRATION.md placeholder-marker check, `scripts/check-key-shapes.sh` credential key-shape scan of the tracked tree, `scripts/check-first-log-line.sh` startup-logging probe, `scripts/check-doc-models.sh` deprecated-model-id guard, shell-guard regression tests) | Required |
 | `osv-scanner` | OSV Scanner | Google OSV database scan of `Cargo.lock`; SARIF uploaded for PR annotation | Required |
 | `api-surface` | API Surface Tracking | `cargo public-api` diff against `.project/current-exports.txt`, plus deprecation-warning checks | Required |
-| `msrv` | MSRV (Rust 1.88) | `cargo check --workspace --all-features --all-targets` at the pinned MSRV | Advisory |
+| `msrv` | MSRV (Rust 1.94) | `cargo check --workspace --all-features --all-targets` at the pinned MSRV | Advisory |
 | `semver-checks` | Semver Checks | `scripts/check-semver.sh` running `cargo-semver-checks` for all twelve publishable crates against the published version in `SEMVER_BASELINE_VERSION` (0.11.1) at `--release-type patch`, failing on zero checks | Required |
 | `test` | Unit Tests (stable / beta) | `cargo test --workspace --lib --bins` and `cargo test --workspace --doc`, matrixed over stable and beta | Required |
 | `examples` | Example Muster (Feature Matrix) | Builds all 47 `examples/*.rs` targets across a 4-invocation feature matrix | Required |

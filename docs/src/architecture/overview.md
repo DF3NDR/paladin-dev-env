@@ -269,7 +269,7 @@ An HTTP route surface (`paladin-web`) for Runs, Threads, Assistants, Schedules a
 
 | Component | Technology |
 |-----------|-----------|
-| Language | Rust (edition 2024, MSRV 1.88) |
+| Language | Rust (edition 2024, MSRV 1.94) |
 | Async runtime | Tokio |
 | HTTP client | reqwest |
 | Serialization | serde / serde_json / serde_yaml |

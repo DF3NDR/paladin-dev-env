@@ -11,11 +11,10 @@ resolver = "3"
 
 [workspace.package]
 # Single source of the workspace MSRV floor (D-10, X-11.2). Measured, not
-# declared: `time` >= 0.3.47 (the RUSTSEC-2026-0009 fix) requires rustc 1.88,
-# and rmcp 3.12 (with its `process-wrap` 11 and `sha2` 0.11 dependencies) also
-# declares rust-version 1.88, so the floor stays 1.88. See MIGRATION.md §9.3
-# for the full chain and the two rejected alternatives.
-rust-version = "1.88"
+# declared: sqlx 0.9 (0.9.1 declares rust-version 1.94.0) sets the floor
+# (ADR-0064). `time` >= 0.3.47 and rmcp 3.12 need less and no longer set it.
+# See MIGRATION.md §12.3.
+rust-version = "1.94"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -41,16 +40,27 @@ paladin-storage = { version = "0.11.1", path = "crates/paladin-storage" }
 paladin-notifications = { version = "0.11.1", path = "crates/paladin-notifications" }
 paladin-content = { version = "0.11.1", path = "crates/paladin-content" }
 paladin-web = { version = "0.11.1", path = "crates/paladin-web" }
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "sqlite", "chrono", "uuid", "json", "migrate", "macros"] }
+# D-14: SQLite is bundled and statically linked. `sqlite-unlock-notify` is required because sqlx
+# maps `sqlite::memory:` to a shared-cache database whose pooled writers fail with code 262 without
+# it (sqlx 0.8.6 had it always on; crates/paladin-storage/tests/sqlite_writer_contract.rs guards
+# it). The umbrella SQLite feature is not used because it adds the deserialize and load-extension
+# APIs that no code uses. The MySQL RSA auth backend stays off (D-00b): MySQL accounts on
+# caching_sha2_password or sha256_password connect over TLS (MIGRATION.md 12.1). This line is the
+# only place SQLite features are chosen (D-03).
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "sqlite-bundled", "sqlite-unlock-notify", "chrono", "uuid", "json", "migrate", "macros"] }
+# RUSTSEC-2026-0459 floor wherever sqlx-sqlite is built; code never uses it directly (D-04, D-06,
+# D-15). No upper bound: sqlx-sqlite caps the range itself. default-features = false so the floor
+# adds no feature (RESEARCH Pitfall 8).
+libsqlite3-sys = { version = ">=0.39.0", default-features = false }
 qdrant-client = { version = "1.14" }
 # croner is already resolved in Cargo.lock at 2.2.0, pulled transitively via
 # tokio-cron-scheduler -- pinning the same "2.2" here (D-38) promotes it to a
 # direct dependency with no new package entering the graph (27-CONTEXT.md
 # "Dependency head start", 2026-09-08).
 croner = "2.2"
-# chrono-tz is NOT in Cargo.lock today -- a genuinely new dependency (D-38's
-# IANA timezone support), MSRV-verified at 1.88 (X-11.1, see MIGRATION.md
-# §9.3).
+# chrono-tz is a genuinely new dependency (D-38's IANA timezone support); it
+# declares a rust-version below the 1.94 workspace floor (X-11.1, see
+# MIGRATION.md §9.3).
 chrono-tz = "0.10"
 
 [package]

@@ -287,9 +287,10 @@ assert_fire "${FX}" "${PINNED_TODAY}" "an empty review_date and a missing patche
     "CLAUSE5_REVIEW_DATE_INVALID" "RUSTSEC-2026-0187" "CLAUSE2_INCOMPLETE_ROW" "RUSTSEC-2026-0194"
 
 fresh prerelease-release
-set_lock rsa 0.10.0
-assert_fire "${FX}" "${PINNED_TODAY}" "rsa 0.10.0 release is inside >= 0.10.0: red" \
-    "CLAUSE4_PATCHED" "RUSTSEC-2023-0071"
+set_field RUSTSEC-2026-0187 patched '[">= 0.10.0"]'
+set_lock lopdf 0.10.0
+assert_fire "${FX}" "${PINNED_TODAY}" "lopdf 0.10.0 release is inside an injected >= 0.10.0: red" \
+    "CLAUSE4_PATCHED" "RUSTSEC-2026-0187"
 
 # --- Passing cases (CLAUSE5) ------------------------------------------------
 
@@ -322,9 +323,10 @@ assert_silent "${FX}" "${PINNED_TODAY}" \
     "quick-xml at 0.41.0 and 0.32.0 (reversed lock order): same verdict, green"
 
 fresh prerelease
-set_lock rsa 0.10.0-rc.18
+set_field RUSTSEC-2026-0187 patched '[">= 0.10.0"]'
+set_lock lopdf 0.10.0-rc.18
 assert_silent "${FX}" "${PINNED_TODAY}" \
-    "rsa 0.10.0-rc.18 sorts below >= 0.10.0: still vulnerable, green"
+    "lopdf 0.10.0-rc.18 sorts below an injected >= 0.10.0: still vulnerable, green"
 
 fresh empty-patched
 set_lock tokio-tar 99.0.0

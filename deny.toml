@@ -100,6 +100,9 @@ deny = [
     # paladin-web standardizes on axum; a second HTTP framework is not allowed
     # (Milestone 8 Epic 7). Reintroducing actix-web must be a deliberate, reviewed decision.
     { crate = "actix-web", reason = "paladin-web standardizes on axum; no second web framework" },
+    # RUSTSEC-2026-0459: libsqlite3-sys below 0.39.0 bundles SQLite below 3.54.0. The manifest floor
+    # stops resolution regressing; this ban turns make deny red if the lock regresses anyway (D-04).
+    { crate = "libsqlite3-sys:<0.39.0", reason = "RUSTSEC-2026-0459: libsqlite3-sys < 0.39.0 bundles SQLite < 3.54.0" },
 ]
 
 # ---------------------------------------------------------------------------
@@ -115,7 +118,6 @@ deny = [
 [advisories]
 ignore = [
     # --- Vulnerability advisories (mirrored from .cargo/audit.toml; see SECURITY-EXCEPTIONS.md) ---
-    "RUSTSEC-2023-0071", # rsa (timing side-channel) — transitive via sqlx-mysql under the optional mysql feature; fixed by rsa >= 0.10.0, reached by sqlx 0.9 in Phase 63
     "RUSTSEC-2025-0111", # tokio-tar (path-traversal) — transitive dev/test dep of testcontainers
     "RUSTSEC-2026-0187", # lopdf (stack-overflow) — transitive via pdf-extract (paladin-content)
     "RUSTSEC-2026-0194", # quick-xml (quadratic attr parsing DoS) — transitive via rust-s3/aws-creds (optional s3)
@@ -124,7 +126,6 @@ ignore = [
     "RUSTSEC-2026-0368", # zip (symlink target outside destination) — build-dependency of utoipa-swagger-ui (paladin-web), build time only
     "RUSTSEC-2026-0369", # zip (permissions through symlinks) — build-dependency of utoipa-swagger-ui (paladin-web), build time only
     "RUSTSEC-2026-0429", # zip (extract aborts on a symlink entry with a large declared size, DoS) — build-dependency of utoipa-swagger-ui (paladin-web), build time only
-    "RUSTSEC-2026-0459", # libsqlite3-sys (bundled SQLite < 3.54.0, crafted db/-wal pair, local) — transitive via sqlx 0.8; fixed by sqlx 0.9.x in Phase 63
     "RUSTSEC-2026-0545", # zip (AES authentication code not checked) — build-dependency of utoipa-swagger-ui, `aes-crypto` off, build time only
     "RUSTSEC-2026-0548", # zip (ZipStreamReader local-header names) — build-dependency of utoipa-swagger-ui, ZipStreamReader unused, build time only
 

@@ -20,13 +20,16 @@ exclude = ["tests/fixtures/", "tests/sqlx_08_upgrade.rs"]
 doctest = false
 
 [features]
-## Enable the SQLite repository adapters.
-sqlite = ["dep:sqlx", "sqlx/sqlite"]
-## Enable the MySQL repository adapters.
-mysql = ["dep:sqlx", "sqlx/mysql"]
+## Enable the SQLite repository adapters. The `libsqlite3-sys` floor rides along because the
+## workspace sqlx line builds sqlx-sqlite for every backend (D-15).
+sqlite = ["dep:sqlx", "dep:libsqlite3-sys"]
+## Enable the MySQL repository adapters. The `libsqlite3-sys` floor rides along because the
+## workspace sqlx line builds sqlx-sqlite for every backend (D-15).
+mysql = ["dep:sqlx", "sqlx/mysql", "dep:libsqlite3-sys"]
 ## Enable the PostgreSQL `WaypointPort` adapter (ENG-05, D-01). `sqlx/postgres`
-## on the already-pinned `sqlx 0.8` -- no new crate name.
-postgres = ["dep:sqlx", "sqlx/postgres"]
+## on the workspace-pinned `sqlx 0.9` -- no new crate name. The `libsqlite3-sys` floor rides
+## along because the workspace sqlx line builds sqlx-sqlite for every backend (D-15).
+postgres = ["dep:sqlx", "sqlx/postgres", "dep:libsqlite3-sys"]
 ## Enable the MinIO / S3 file-storage adapter.
 s3 = ["dep:rust-s3"]
 ## Enable the Redis queue adapter.
@@ -66,8 +69,11 @@ rand       = { workspace = true }
 croner     = { workspace = true }
 chrono-tz  = { workspace = true }
 
-# sqlx is optional: activated by the sqlite or mysql feature.
+# sqlx is optional: activated by the sqlite, mysql or postgres feature.
 sqlx = { workspace = true, optional = true }
+# RUSTSEC-2026-0459 floor wherever sqlx-sqlite is built; code never uses it directly (D-15).
+# Declared once in [workspace.dependencies].
+libsqlite3-sys = { workspace = true, optional = true }
 
 # rust-s3 is optional: activated by the s3 feature (MinIO/S3 file storage).
 rust-s3 = { version = "0.35.1", optional = true }

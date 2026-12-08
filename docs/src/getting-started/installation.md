@@ -9,14 +9,14 @@ Paladin workspace for development.
 
 | Requirement | Minimum | Recommended |
 |-------------|---------|-------------|
-| **Rust** | 1.88.0 | Latest stable (1.95+) |
+| **Rust** | 1.94.0 | Latest stable (1.95+) |
 | **Cargo** | Included with Rust | - |
 | **Edition** | 2024 | 2024 |
 | **LLM API Key** | At least one | - |
 
-> **Why Rust >= 1.88?** Paladin uses edition 2024 features. Verify your toolchain:
+> **Why Rust >= 1.94?** sqlx 0.9, Paladin's SQL driver, declares rust-version 1.94.0 (ADR-0064); Paladin also uses edition 2024 features. Verify your toolchain:
 > ```bash
-> rustc --version   # should print >= 1.88.0
+> rustc --version   # should print >= 1.94.0
 > ```
 > Update with `rustup update stable`.
 

@@ -37,7 +37,7 @@ This directory contains comprehensive examples demonstrating Paladin's capabilit
 ## Getting Started
 
 All examples require:
-- Rust 1.88 or later
+- Rust 1.94 or later
 - API keys for LLM providers (OpenAI, DeepSeek, or Anthropic)
 - Docker (for examples using Redis/MinIO)
 

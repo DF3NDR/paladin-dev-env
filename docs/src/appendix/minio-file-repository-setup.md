@@ -26,7 +26,7 @@ We use the `rust-s3` crate instead of the `minio` crate because:
 ## Prerequisites
 
 - Docker and Docker Compose
-- Rust 1.88 or later
+- Rust 1.94 or later
 - An S3-compatible object store (RustFS via Docker for development; works with rust-s3)
 - Redis 7.0 or later (if running locally)
 

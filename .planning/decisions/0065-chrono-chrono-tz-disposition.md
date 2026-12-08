@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted (amended 2026-12-08)
 
 **Date:** 2026-12-02
 
@@ -73,6 +73,8 @@ pin policy (ADR-0066).
    note (the bundled IANA database ages without a maintainer to refresh it). Falling back is a
    valid outcome, not a failure.
 
+   Amended 2026-12-08 by Phase 64 (D-08): a DST-pin difference goes to the owner; see "Phase 64 amendment (2026-12-08)" below.
+
 ## Considered Options
 
 - **Migrate the whole workspace to `jiff` or `time` now.** Rejected: every crate is touched, the
@@ -96,6 +98,28 @@ pin policy (ADR-0066).
   `Cargo.lock`; `chrono` itself stays. If it falls back, the row stays with a stale-tzdata note and
   the next look is the review date.
 - A reader of the register can no longer mistake the `chrono` exception for a promise to migrate.
+- Phase 64 (D-08) softens decision 4 for DST-pin differences only: the owner sees them before any fallback.
+
+## Phase 64 amendment (2026-12-08)
+
+**(Amended by Phase 64, dated 2026-12-08, citing 64-CONTEXT.md D-08; the owner made this decision on 2026-12-08):**
+The DST pin tests that plan 64-01 added to `crates/paladin-storage/src/cron.rs` (test names prefixed
+`dst_pin_`) are the D-08 set. They record what `croner` 2.2.0 with `chrono-tz` 0.10.4 do today,
+quirks included, and were committed before any `croner`, `chrono-tz` or `jiff` dependency moved. If
+`croner` 5 with `jiff` gives a different answer for any of them, the spike pauses and the differing
+cases are shown to the owner. The owner then chooses between accepting the new behaviour, recorded
+as a `MIGRATION.md` 12.1 behavioural-change row, and falling back to the governed exception for
+RUSTSEC-2026-0555.
+
+This replaces decision 4's fall-back-without-asking for DST-gap and DST-overlap differences only.
+Every other clause of decision 4 still falls back without asking: `chrono-tz` leaves `Cargo.lock`,
+`cargo clippy -- -D warnings` is clean, the existing `cron.rs` tests and the `pin_` tests (unknown
+timezone input and the `NoNextOccurrence` mapping) pass unchanged, unknown-timezone input and the
+typed `CronParseError` mapping are unchanged, and no public signature changes. Decision 3's
+one-plan, one-session timebox and its rule of no second attempt in v0.12.0 are unchanged.
+
+Reversibility is costly. Accepting changed DST behaviour alters when persisted cron triggers fire for
+existing deployments, and undoing it means reverting the dependency and re-adding `chrono-tz`.
 
 ## Code Locations
 

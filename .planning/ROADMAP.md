@@ -517,7 +517,7 @@ Plans:
 Plans:
 **Wave 1** *(on the sqlx 0.8.6 tree, before the lock moves)*
 
-- [ ] 63-01-PLAN.md — Tracer: genuine sqlx 0.8.6 Garrison/Vault fixture with provenance and constructor-level upgrade tests; D-02 concurrent-writer contract (WAL and shared-cache memory); `.gitattributes`, sidecar ignores, memory package exclude (SEC-11, SEC-12) (wave 1)
+- [x] 63-01-PLAN.md — Tracer: genuine sqlx 0.8.6 Garrison/Vault fixture with provenance and constructor-level upgrade tests; D-02 concurrent-writer contract (WAL and shared-cache memory); `.gitattributes`, sidecar ignores, memory package exclude (SEC-11, SEC-12) (wave 1)
 - [ ] 63-02-PLAN.md — Genuine sqlx 0.8.6 storage fixtures (shared migrator, inline-DDL stores) opened through all ten SQLite constructors, 009-gap and fresh-file cases, storage package exclude (SEC-12) (wave 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
@@ -532,6 +532,7 @@ Plans:
 **Wave 4** *(blocked on Wave 3 completion)*
 
 - [ ] 63-06-PLAN.md — Docker builds of all three Dockerfiles, live Postgres contract suites and the mysql:8.0 TLS matrix, with a blocking human-verify checkpoint for what this environment cannot run (SEC-10, SEC-11) (wave 4)
+
 **Scope notes**:
 
 - The `sqlx` bump is an MSRV bump: `sqlx` 0.9.1 declares `rust-version = 1.94.0` and cannot compile at 1.88, which is why SEC-10 and SEC-11 are one step. Three Dockerfiles use `rust:1.93` and `cargo install --locked sqlx-cli` fails there; about 25 docs name 1.88.

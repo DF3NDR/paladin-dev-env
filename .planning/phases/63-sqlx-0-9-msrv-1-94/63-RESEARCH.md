@@ -179,7 +179,7 @@ No new crate name enters the graph except through the `sqlx` 0.9 transitive set 
    [0.9 tree]  test: copy fixture -> tempdir -> real constructor (7 storage, SqliteGarrison, SqliteVault)
         |            -> snapshot _sqlx_migrations before / after -> equal; seeded rows readable
 
- MSRV literal move (one commit): Cargo.toml rust-version -> ci.yml msrv job -> README/docs -> Dockerfiles (floor) 
+ MSRV literal move (one commit): Cargo.toml rust-version -> ci.yml msrv job -> README/docs -> Dockerfiles (floor)
         -> scripts/check-version-strings.sh (GATE-09) is the guard
 ```
 
@@ -538,7 +538,7 @@ Default sqlx `ssl-mode` is `Preferred` (`sqlx-mysql-0.9.1/src/options/mod.rs:118
    - What we know: attaching `dep:libsqlite3-sys` to `sqlite`, `mysql` and `postgres` in `paladin-storage` (and `sqlite` in `paladin-memory`) resolves identically and keeps the floor wherever sqlx-sqlite is compiled.
    - What's unclear: whether the owner wants the narrative "consumers who disable `sqlite` do not pull in libsqlite3" kept (it cannot be, under D-03) or the floor attached to all three features.
    - Recommendation: attach to all three, and reword D-06's comment to "floor wherever `sqlx-sqlite` is built".
-2. **Floor removal as a red check.** Success criterion 2 literally wants the floor's removal to turn a check red. Measured: only `--locked` (stale lock) or a lock regression does. 
+2. **Floor removal as a red check.** Success criterion 2 literally wants the floor's removal to turn a check red. Measured: only `--locked` (stale lock) or a lock regression does.
    - Recommendation: accept D-05's negative run (b) as the evidence, and say so in the verification note; add a manifest-assertion script only if the owner wants it.
 3. **D-01/D-02 outcome sign-off.** Research found the lowest passing set is `sqlite-bundled` + `sqlite-unlock-notify`. D-01 allowed falling back "to whatever 0.9 feature restores the waiting behaviour", so no owner escalation is needed, but the plan must record the outcome (comment on the root line) and keep the `sqlite::memory:` multi-connection test.
 4. **Other SQLite stores.** Should `SqliteStore`, `SqliteWorkflowRepository` and `SqliteUserRepository` (inline DDL, no `_sqlx_migrations`) get a 0.8-era smoke case? They are outside D-08's literal wording. Cheap: one extra fixture-free test that opens a DB with their old DDL.

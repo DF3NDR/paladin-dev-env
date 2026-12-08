@@ -5,12 +5,12 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 64
 current_phase_name: utoipa Trio & Advisory Register Close-Out
 status: planning
-stopped_at: Completed 63-06-PLAN.md
-last_updated: "2026-12-08T19:17:50.339Z"
+stopped_at: Phase 64 context gathered
+last_updated: "2026-12-08T19:59:30.622Z"
 last_activity: 2026-12-08
 last_activity_desc: Phase 63 complete, transitioned to Phase 64
 progress:
-  total_phases: 5
+  total_phases: 6
   completed_phases: 5
   total_plans: 39
   completed_plans: 39
@@ -1130,9 +1130,9 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-08T18:57:29.762Z
-Stopped at: Completed 63-06-PLAN.md
-Resume file: None
+Last session: 2026-12-08T19:59:30.597Z
+Stopped at: Phase 64 context gathered
+Resume file: .planning/phases/64-utoipa-trio-advisory-register-close-out/64-CONTEXT.md
 
 ## Operator Next Steps
 

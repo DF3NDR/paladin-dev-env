@@ -2631,6 +2631,17 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
+*Last updated: 2026-12-08 after **Phase 63: sqlx 0.9 & MSRV 1.94** completed and verified — 6 plans;
+SEC-10, SEC-11 and SEC-12 validated (VERIFICATION 7/7 `passed`, SC2 floor wording accepted by override
+per D-16). One atomic commit (`5484bfc`) moved the workspace to sqlx 0.9.1 and MSRV 1.94, floored
+`libsqlite3-sys` at >= 0.39.0 behind a `cargo-deny` ban, dropped `rsa` and retired RUSTSEC-2026-0459 and
+RUSTSEC-2023-0071. Genuine sqlx 0.8.6 fixtures for every SQLite migrator open unchanged under 0.9; the
+D-02 writer contract and every guard were seen red (`63-NEGATIVE-RUNS.md`). Docker builds, Postgres on
+`postgres:16-alpine` and the `mysql:8.0` TLS matrix were owner-measured at `c0551e8`. Code review
+advisory: 0 critical / 4 warnings (WR-01: TLS guidance names `ssl-mode=required`, which does not verify
+the server certificate). Carried over: the stale `check-migration-allowlist_test.sh` (2/51, Phase 62).
+Next: Phase 64 utoipa trio & advisory register close-out.*
+
 *Last updated: 2026-12-07 after **Phase 62: Base-Layer Retirement** completed and verified — 8 plans;
 ENTITY-06, ENTITY-07 and ENTITY-08 validated (VERIFICATION 13/13 `passed`). ADR-0067 records Option C
 and supersedes X-03 for this phase's listed removals only: `Field<T>` and `element` retired from

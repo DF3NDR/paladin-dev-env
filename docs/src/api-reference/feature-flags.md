@@ -84,7 +84,7 @@ Feature flags in Paladin follow these principles:
 | `s3-storage` | `rust-s3` | `paladin-storage/s3` | S3/MinIO file storage adapter |
 | `openai-embeddings` | None | Embedding generation utilities | OpenAI embedding model support |
 | `qdrant` | `qdrant-client` | Qdrant vector database adapter | Vector database for semantic search |
-| `storage-mysql` | `sqlx` (mysql) | `paladin-storage/mysql` | MySQL-based persistent repository |
+| `storage-mysql` | `sqlx` (mysql) | `paladin-storage/mysql` | MySQL-based persistent repository. TLS required for `caching_sha2_password` / `sha256_password` accounts (MIGRATION.md 12.1 M-B-60) |
 | `storage-postgres` | `sqlx` (postgres) | `paladin-storage/postgres` | PostgreSQL `WaypointPort` adapter. Not part of `default` or `full`'s implicit set beyond this explicit passthrough. |
 | `storage` | `storage-mysql`, `storage-postgres` | Both non-SQLite storage adapters | Convenience flag enabling MySQL and PostgreSQL backends (SQLite is always on) |
 
@@ -433,7 +433,7 @@ jobs:
 ```dockerfile
 # Builder with only needed features. Base image kept in sync with the real
 # builder stage in `Dockerfile` — see that file for the authoritative pin.
-FROM rust:1.93-slim-bookworm as builder
+FROM rust:1.97.1-slim-bookworm as builder
 WORKDIR /app
 COPY . .
 RUN cargo build --release --features "llm-openai,redis-queue,s3-storage"

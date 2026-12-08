@@ -28,3 +28,17 @@ let _user_repo = std::any::type_name::<sqlite_user_repository::SqliteUserReposit
 - `default = ["sqlite"]`
 - `sqlite`: Enable SQLite repository adapters.
 - `mysql`: Enable MySQL repository adapters.
+
+## MySQL connections and TLS
+
+With sqlx 0.9 the `mysql` feature builds without the RSA authentication backend (`mysql-rsa` is not enabled). An account that authenticates with `caching_sha2_password` or `sha256_password` must therefore connect over TLS: use `ssl-mode=required`, `verify_ca` or `verify_identity`. The default `preferred` also works when the server offers TLS. Over a non-TLS connection (`ssl-mode=disabled`, or a server without TLS) the connection fails with:
+
+```text
+error with configuration: RSA auth backend disabled; enable feature `mysql-rsa` (or `rsa` if using sqlx-mysql directly) or use TLS.
+```
+
+`mysql_native_password` accounts are unaffected. This was measured on MySQL 8.0.46 (2026-12-07). A non-TLS login can still succeed while the server holds a cached credential from an earlier successful login, so test with a cold cache before concluding a deployment is safe. See `MIGRATION.md` section 12.1, row M-B-60.
+
+## SQLite engine
+
+SQLite is bundled through sqlx's `sqlite-bundled` and `sqlite-unlock-notify` features. Every backend feature that builds `sqlx-sqlite` (`sqlite`, `mysql`, `postgres`) also declares `libsqlite3-sys >= 0.39.0`, which closes RUSTSEC-2026-0459; `deny.toml` bans anything older.

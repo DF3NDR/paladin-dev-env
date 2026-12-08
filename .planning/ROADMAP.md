@@ -546,6 +546,7 @@ Plans:
 **Goal**: The last dependency majors land and the advisory register closes: the OpenAPI stack is on `utoipa` 6 with its measured spec diff reviewed, `zip` leaves the exception list, `chrono` and `chrono-tz` have recorded dispositions, and `make security` passes with none of the interim exceptions.
 **Depends on**: Phase 63 (`utoipa` follows `sqlx` and the MSRV raise, and the register can only close on the settled lockfile)
 **Requirements**: SEC-13, SEC-14, SEC-15, SEC-16, SEC-17, SEC-19, SEC-20
+**UI hint**: no
 **Success Criteria** (what must be TRUE):
 
   1. `utoipa` 6, `utoipa-axum` 0.3 and `utoipa-swagger-ui` 10 land in one change, the `openapi.json` diff is measured, classified hunk by hunk and committed reviewed, and the frozen v0.9 golden is untouched.

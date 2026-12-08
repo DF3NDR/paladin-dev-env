@@ -11,6 +11,9 @@ repository = "https://github.com/DF3NDR/paladin-dev-env"
 keywords = ["ai", "memory", "vector", "garrison", "sanctum"]
 categories = ["development-tools", "asynchronous", "api-bindings"]
 documentation = "https://docs.rs/paladin-memory"
+# D-17: the published crate carries neither the binary sqlx 0.8.6 fixtures nor the upgrade test
+# that reads them.
+exclude = ["tests/fixtures/", "tests/sqlx_08_upgrade.rs"]
 
 [lib]
 doctest = false

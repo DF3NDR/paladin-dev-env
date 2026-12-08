@@ -13,7 +13,7 @@ Two configuration files mirror this register mechanically, and neither is itself
 governance:
 
 - **`.cargo/audit.toml`** is the authoritative *suppression* surface for `cargo audit`. Its
-  `[advisories] ignore` array holds exactly the ten `vulnerability`-class rows below, and nothing
+  `[advisories] ignore` array holds exactly the four `vulnerability`-class rows below, and nothing
   else.
 - **`deny.toml`** mirrors `.cargo/audit.toml`'s vulnerability class exactly, and adds one
   clearly-labelled `unmaintained` class of its own. `cargo audit` does not fail a build on an
@@ -45,9 +45,9 @@ and security-advisory UI, aimed at a security researcher disclosing a *new* find
 developer auditing an *existing* suppression — is a separate deliverable for a different audience,
 and is deliberately not addressed by this file.
 
-## The nineteen live suppressions
+## The thirteen live suppressions
 
-Ten vulnerability-class advisories (mirrored exactly between `.cargo/audit.toml` and `deny.toml`)
+Four vulnerability-class advisories (mirrored exactly between `.cargo/audit.toml` and `deny.toml`)
 and nine unmaintained-class advisories (`deny.toml` only). This is the tree-verified live set, not
 the fifteen the corpus's own record remembers — see the note immediately below the payload for why
 four advisories that appear in `deny.toml`'s history are absent from this register on purpose.
@@ -113,6 +113,13 @@ in the same commit that moved `sqlx` 0.8.6 to 0.9.1 with `libsqlite3-sys` floore
 `0.40.0`) and took `rsa` out of `Cargo.lock`, as GATE-06's clauses 3 and 4 require. 19 rows, 19
 `deny.toml` entries, 10 `.cargo/audit.toml` entries.)*
 
+*(Rows retired 2026-12-08 at Phase 64 (SEC-14, D-05): the six `zip` rows, `RUSTSEC-2026-0367`, `-0368`, `-0369`,
+`-0429`, `-0545` and `-0548`, were deleted from this register, `deny.toml` and `.cargo/audit.toml` in the same
+commit that moved `utoipa-swagger-ui` 9.0.2 to 10.0.2 (with `utoipa` 6.0.0 and `utoipa-axum` 0.3.0) and `zip` 3.0.0
+to 9.4.1, as GATE-06's clause 4 requires. The `paste` row's provenance was corrected in the same commit (D-19):
+`utoipa-axum` 0.3 uses `pastey`, and `paste` stays locked through `tokenizers` and `fastembed` under `paladin-llm`'s
+optional `local-embeddings` feature. 13 rows, 13 `deny.toml` entries, 4 `.cargo/audit.toml` entries.)*
+
 <!-- BEGIN MACHINE-READABLE REGISTER -->
 ```toml
 [[exception]]
@@ -173,96 +180,6 @@ scope = "optional s3 feature path only, via rust-s3/aws-creds in paladin-storage
 compensating_control = "The namespace-allocation path only processes XML returned by a configured S3-compatible endpoint at a project-controlled hostname, never an attacker-supplied document."
 revisit_condition = "paladin-storage moves rust-s3 to 0.38 or later in the manifest so the lock drops quick-xml 0.32.0 (measured 2026-12-02 with cargo tree -i quick-xml@0.32.0: parents are aws-creds 0.37.0 and rust-s3 0.35.1); otherwise reviewed again on the review date"
 patched = [">= 0.41.0"]
-unaffected = []
-
-[[exception]]
-id = "RUSTSEC-2026-0367"
-class = "vulnerability"
-crate = "zip"
-path = "zip 3.0.0 -> utoipa-swagger-ui 9.0.2 [build-dependencies] -> paladin-web (Swagger UI bundle, `vendored` feature)"
-why_present = "utoipa-swagger-ui's build script unpacks the Swagger UI dist bundle with zip at build time so paladin-web can serve the OpenAPI UI; zip is a build-dependency only (insecure preservation of SUID/SGID bits during extraction)."
-why_not_fixable = "Upstream condition met 2026-11-04 but not taken in v0.11.1: utoipa-swagger-ui 10.0.2 depends on zip ^9.0 (build) and utoipa ^6.0.0 (crates.io, checked 2026-11-04); the tree is on utoipa 5.5.0 / utoipa-axum 0.2 / utoipa-swagger-ui 9.0.2, so the lift is a utoipa 6 migration (derive macros, utoipa-axum 0.3, the committed crates/paladin-web/openapi.json snapshot) deferred to the next minor release, not a build-dependency bump; a [patch] override cannot bridge the zip 3 -> 9 API gap. Re-dated 2026-12-02 (Phase 59, SEC-18): Phase 64 (utoipa 6, utoipa-axum 0.3, utoipa-swagger-ui 10) deletes the six zip rows in the commit that moves the lock to zip >= 9.0.5; a slipped Phase 64 turns the guard red after 2027-03-01."
-owner = "DF3NDR"
-review_date = "2027-03-01"
-scope = "build time only: zip runs inside utoipa-swagger-ui's build script and is linked into no shipped binary; with the `vendored` feature the archive it opens is the fixed bundle compiled into utoipa-swagger-ui-vendored, never a download or user-supplied file"
-compensating_control = "The build script never calls ZipArchive::extract or ZipStreamReader::extract, the APIs all four advisories concern; it walks entries with by_index + enclosed_name() and writes each file itself, and its only input is the crate's own embedded bundle, so no attacker-controlled archive, symlink or mode bit reaches the vulnerable code."
-revisit_condition = "Phase 64 lands the utoipa 6 migration (utoipa, utoipa-axum, utoipa-swagger-ui 10.x), which deletes this row; reviewed again at the first planning day of the next milestone if still present"
-patched = [">= 9.0.0"]
-unaffected = []
-
-[[exception]]
-id = "RUSTSEC-2026-0368"
-class = "vulnerability"
-crate = "zip"
-path = "zip 3.0.0 -> utoipa-swagger-ui 9.0.2 [build-dependencies] -> paladin-web (Swagger UI bundle, `vendored` feature)"
-why_present = "utoipa-swagger-ui's build script unpacks the Swagger UI dist bundle with zip at build time so paladin-web can serve the OpenAPI UI; zip is a build-dependency only (ZipArchive::extract creates symlinks whose targets point outside the destination directory)."
-why_not_fixable = "Upstream condition met 2026-11-04 but not taken in v0.11.1: utoipa-swagger-ui 10.0.2 depends on zip ^9.0 (build) and utoipa ^6.0.0 (crates.io, checked 2026-11-04); the tree is on utoipa 5.5.0 / utoipa-axum 0.2 / utoipa-swagger-ui 9.0.2, so the lift is a utoipa 6 migration (derive macros, utoipa-axum 0.3, the committed crates/paladin-web/openapi.json snapshot) deferred to the next minor release, not a build-dependency bump; a [patch] override cannot bridge the zip 3 -> 9 API gap. Re-dated 2026-12-02 (Phase 59, SEC-18): Phase 64 (utoipa 6, utoipa-axum 0.3, utoipa-swagger-ui 10) deletes the six zip rows in the commit that moves the lock to zip >= 9.0.5; a slipped Phase 64 turns the guard red after 2027-03-01."
-owner = "DF3NDR"
-review_date = "2027-03-01"
-scope = "build time only: zip runs inside utoipa-swagger-ui's build script and is linked into no shipped binary; with the `vendored` feature the archive it opens is the fixed bundle compiled into utoipa-swagger-ui-vendored, never a download or user-supplied file"
-compensating_control = "The build script never calls ZipArchive::extract or ZipStreamReader::extract, the APIs all four advisories concern; it walks entries with by_index + enclosed_name() and writes each file itself, and its only input is the crate's own embedded bundle, so no attacker-controlled archive, symlink or mode bit reaches the vulnerable code."
-revisit_condition = "Phase 64 lands the utoipa 6 migration (utoipa, utoipa-axum, utoipa-swagger-ui 10.x), which deletes this row; reviewed again at the first planning day of the next milestone if still present"
-patched = [">= 9.0.0"]
-unaffected = []
-
-[[exception]]
-id = "RUSTSEC-2026-0369"
-class = "vulnerability"
-crate = "zip"
-path = "zip 3.0.0 -> utoipa-swagger-ui 9.0.2 [build-dependencies] -> paladin-web (Swagger UI bundle, `vendored` feature)"
-why_present = "utoipa-swagger-ui's build script unpacks the Swagger UI dist bundle with zip at build time so paladin-web can serve the OpenAPI UI; zip is a build-dependency only (extract applies Unix permissions through symlinks without confining the target)."
-why_not_fixable = "Upstream condition met 2026-11-04 but not taken in v0.11.1: utoipa-swagger-ui 10.0.2 depends on zip ^9.0 (build) and utoipa ^6.0.0 (crates.io, checked 2026-11-04); the tree is on utoipa 5.5.0 / utoipa-axum 0.2 / utoipa-swagger-ui 9.0.2, so the lift is a utoipa 6 migration (derive macros, utoipa-axum 0.3, the committed crates/paladin-web/openapi.json snapshot) deferred to the next minor release, not a build-dependency bump; a [patch] override cannot bridge the zip 3 -> 9 API gap. Re-dated 2026-12-02 (Phase 59, SEC-18): Phase 64 (utoipa 6, utoipa-axum 0.3, utoipa-swagger-ui 10) deletes the six zip rows in the commit that moves the lock to zip >= 9.0.5; a slipped Phase 64 turns the guard red after 2027-03-01."
-owner = "DF3NDR"
-review_date = "2027-03-01"
-scope = "build time only: zip runs inside utoipa-swagger-ui's build script and is linked into no shipped binary; with the `vendored` feature the archive it opens is the fixed bundle compiled into utoipa-swagger-ui-vendored, never a download or user-supplied file"
-compensating_control = "The build script never calls ZipArchive::extract or ZipStreamReader::extract, the APIs all four advisories concern; it walks entries with by_index + enclosed_name() and writes each file itself, and its only input is the crate's own embedded bundle, so no attacker-controlled archive, symlink or mode bit reaches the vulnerable code."
-revisit_condition = "Phase 64 lands the utoipa 6 migration (utoipa, utoipa-axum, utoipa-swagger-ui 10.x), which deletes this row; reviewed again at the first planning day of the next milestone if still present"
-patched = [">= 9.0.0"]
-unaffected = []
-
-[[exception]]
-id = "RUSTSEC-2026-0429"
-class = "vulnerability"
-crate = "zip"
-path = "zip 3.0.0 -> utoipa-swagger-ui 9.0.2 [build-dependencies] -> paladin-web (Swagger UI bundle, `vendored` feature)"
-why_present = "utoipa-swagger-ui's build script unpacks the Swagger UI dist bundle with zip at build time so paladin-web can serve the OpenAPI UI; zip is a build-dependency only (the zip extraction API sizes a symlink-target buffer from the entry's declared size before reading it, so a crafted archive aborts the process)."
-why_not_fixable = "Upstream condition met 2026-11-04 but not taken in v0.11.1: utoipa-swagger-ui 10.0.2 depends on zip ^9.0 (build) and utoipa ^6.0.0 (crates.io, checked 2026-11-04); the tree is on utoipa 5.5.0 / utoipa-axum 0.2 / utoipa-swagger-ui 9.0.2, so the lift is a utoipa 6 migration (derive macros, utoipa-axum 0.3, the committed crates/paladin-web/openapi.json snapshot) deferred to the next minor release, not a build-dependency bump; a [patch] override cannot bridge the zip 3 -> 9 API gap. Re-dated 2026-12-02 (Phase 59, SEC-18): Phase 64 (utoipa 6, utoipa-axum 0.3, utoipa-swagger-ui 10) deletes the six zip rows in the commit that moves the lock to zip >= 9.0.5; a slipped Phase 64 turns the guard red after 2027-03-01."
-owner = "DF3NDR"
-review_date = "2027-03-01"
-scope = "build time only: zip runs inside utoipa-swagger-ui's build script and is linked into no shipped binary; with the `vendored` feature the archive it opens is the fixed bundle compiled into utoipa-swagger-ui-vendored, never a download or user-supplied file"
-compensating_control = "The build script never calls ZipArchive::extract or ZipStreamReader::extract, the APIs all four advisories concern; it walks entries with by_index + enclosed_name() and writes each file itself, and its only input is the crate's own embedded bundle, so no attacker-controlled archive, symlink or mode bit reaches the vulnerable code."
-revisit_condition = "Phase 64 lands the utoipa 6 migration (utoipa, utoipa-axum, utoipa-swagger-ui 10.x), which deletes this row; reviewed again at the first planning day of the next milestone if still present"
-patched = [">= 9.0.0"]
-unaffected = []
-
-[[exception]]
-id = "RUSTSEC-2026-0545"
-class = "vulnerability"
-crate = "zip"
-path = "zip 3.0.0 -> utoipa-swagger-ui 9.0.2 [build-dependencies] -> paladin-web (Swagger UI bundle, `vendored` feature)"
-why_present = "utoipa-swagger-ui's build script unpacks the Swagger UI dist bundle with zip at build time so paladin-web can serve the OpenAPI UI; zip is a build-dependency only (the advisory is that WinZip AES entries can be returned without their authentication code being checked)."
-why_not_fixable = "Same lift as RUSTSEC-2026-0367/-0368/-0369/-0429: utoipa-swagger-ui 10.0.2 depends on zip ^9.0 (build) and utoipa ^6.0.0, so reaching zip >= 9.0.0 is the utoipa 6 migration, scheduled for the v0.12.0 milestone, not a build-dependency bump. Re-dated 2026-12-02 (Phase 59, SEC-18): Phase 64 (utoipa 6, utoipa-axum 0.3, utoipa-swagger-ui 10) deletes the six zip rows in the commit that moves the lock to zip >= 9.0.5; a slipped Phase 64 turns the guard red after 2027-03-01."
-owner = "DF3NDR"
-review_date = "2027-03-01"
-scope = "build time only, and not compiled: zip runs inside utoipa-swagger-ui's build script and is linked into no shipped binary, and its `aes-crypto` feature is off"
-compensating_control = "zip's `aes-crypto` feature is not enabled (resolved features are the deflate family only, measured 2026-11-20 with `cargo tree -e features -i zip@3.0.0 --all-features`), so the AES decryption path the advisory concerns is not built; the build script opens only the crate's own embedded, unencrypted bundle."
-revisit_condition = "Phase 64 lands the utoipa 6 migration (utoipa, utoipa-axum, utoipa-swagger-ui 10.x), which deletes this row; reviewed again at the first planning day of the next milestone if still present"
-patched = [">= 9.0.0"]
-unaffected = ["< 0.6.0"]
-
-[[exception]]
-id = "RUSTSEC-2026-0548"
-class = "vulnerability"
-crate = "zip"
-path = "zip 3.0.0 -> utoipa-swagger-ui 9.0.2 [build-dependencies] -> paladin-web (Swagger UI bundle, `vendored` feature)"
-why_present = "utoipa-swagger-ui's build script unpacks the Swagger UI dist bundle with zip at build time so paladin-web can serve the OpenAPI UI; zip is a build-dependency only (the advisory is that ZipStreamReader extracts entries under local-header names that can differ from the central directory)."
-why_not_fixable = "Same lift as RUSTSEC-2026-0367/-0368/-0369/-0429: utoipa-swagger-ui 10.0.2 depends on zip ^9.0 (build) and utoipa ^6.0.0, so reaching zip >= 9.0.5 is the utoipa 6 migration, scheduled for the v0.12.0 milestone, not a build-dependency bump. Re-dated 2026-12-02 (Phase 59, SEC-18): Phase 64 (utoipa 6, utoipa-axum 0.3, utoipa-swagger-ui 10) deletes the six zip rows in the commit that moves the lock to zip >= 9.0.5; a slipped Phase 64 turns the guard red after 2027-03-01."
-owner = "DF3NDR"
-review_date = "2027-03-01"
-scope = "build time only: zip runs inside utoipa-swagger-ui's build script and is linked into no shipped binary; with the `vendored` feature the archive it opens is the fixed bundle compiled into utoipa-swagger-ui-vendored, never a download or user-supplied file"
-compensating_control = "The 9.0.2 build script never uses ZipStreamReader or read_zipfile_from_stream, the APIs the advisory concerns (re-read 2026-11-20): it opens the bundle with ZipArchive and walks entries with by_index + enclosed_name(), which uses central-directory names, and its only input is the crate's own embedded bundle."
-revisit_condition = "Phase 64 lands the utoipa 6 migration (utoipa, utoipa-axum, utoipa-swagger-ui 10.x), which deletes this row; reviewed again at the first planning day of the next milestone if still present"
-patched = [">= 9.0.5"]
 unaffected = []
 
 [[exception]]
@@ -344,14 +261,14 @@ unaffected = []
 id = "RUSTSEC-2024-0436"
 class = "unmaintained"
 crate = "paste"
-path = "paste 1.0.15 (proc-macro) -> utoipa-axum 0.2.0 -> paladin-web (OpenAPI route registration)"
-why_present = "Transitive proc-macro dependency of utoipa-axum 0.2.0 in paladin-web OpenAPI generation. Measured 2026-12-02 with `cargo tree --locked --workspace --all-features -e normal,build,dev -i paste`: utoipa-axum is its only parent."
-why_not_fixable = "Corrected 2026-12-02 (Phase 59, SEC-18): utoipa-axum 0.3.0 depends on pastey ^0.2 instead of paste and on utoipa ^6.0.0 (crates.io sparse index, 2026-12-02), so the replacement arrives with the utoipa 6 migration, not as a bump. Phase 64 deletes this row in the commit that moves the lock; a slipped Phase 64 turns the guard red after 2027-03-01."
+path = "paste 1.0.15 (proc-macro) -> tokenizers 0.23.2 -> fastembed 7.1.0 -> paladin-llm (optional `local-embeddings` feature)"
+why_present = "Transitive proc-macro dependency of tokenizers, reached through fastembed 7.1.0 under paladin-llm's optional `local-embeddings` feature, which deny.toml's all-features evaluation includes. Measured 2026-12-08 (Phase 64, D-19) with `cargo tree --locked --workspace --all-features -e normal,build,dev -i paste` on the utoipa 6 tree: paladin-llm is the only workspace parent; utoipa-axum is not."
+why_not_fixable = "Corrected 2026-12-08 (Phase 64, D-19): utoipa-axum 0.3.0 replaced paste with pastey, but tokenizers (pinned through fastembed =7.1.0, owned by Phase 68) still depends on paste, which has no maintained release. The review date is kept from the Phase 59 re-dating, and Phase 68 re-examines this row when it lands fastembed (ROADMAP Phase 68 criterion 5)."
 owner = "DF3NDR"
 review_date = "2027-03-01"
-scope = "paladin-web's compile-time OpenAPI schema generation via utoipa's derive macros"
+scope = "compile-time macro expansion inside tokenizers in builds that enable paladin-llm's `local-embeddings` feature"
 compensating_control = "paste is a compile-time proc-macro token-pasting helper with no runtime behaviour whatsoever; it cannot process any request-time or attacker-supplied input."
-revisit_condition = "Phase 64 moves utoipa-axum to 0.3 (paste replaced by pastey), which deletes this row; reviewed again at the first planning day of the next milestone if still present"
+revisit_condition = "tokenizers drops paste, or fastembed changes its tokenizers requirement (Phase 68), or the advisory is upgraded to a vulnerability class; otherwise reviewed on the review date"
 patched = []
 unaffected = []
 

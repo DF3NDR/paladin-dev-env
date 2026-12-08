@@ -32,31 +32,9 @@
 #   (optional `s3`); `rust-s3` 0.38.0 and later use quick-xml 0.41 (measured 2026-12-02), so the
 #   lift is a `rust-s3` manifest requirement bump in `paladin-storage`, not a lockfile bump. The
 #   `rss`/`atom_syndication` path was upgraded to quick-xml 0.41.
-#
-# RUSTSEC-2026-0367 / -0368 / -0369 / -0429: zip 3.0.0 extraction advisories (SUID/SGID bits,
-#   symlink targets outside the destination, permissions applied through symlinks, abort on a
-#   symlink entry with a large declared size). zip is a build-dependency of `utoipa-swagger-ui`
-#   (paladin-web, `vendored` feature) only: its build script unpacks the crate's own embedded
-#   Swagger UI bundle, never calls the affected `extract` APIs, and zip is linked into no shipped
-#   binary. utoipa-swagger-ui 10.0.2 reaches zip ^9.0 but requires utoipa ^6.0.0 (checked
-#   2026-11-04), so the lift is the utoipa 6 migration. Revisit when that lands in a minor release.
-#
-# --- Added 2026-11-20: fixes are version migrations owned by the v0.12.0 milestone ---
-# Governance (scope, compensating control, review date) is in SECURITY-EXCEPTIONS.md.
-#
-# RUSTSEC-2026-0545 / -0548: zip 3.0.0 (AES authentication code not checked; ZipStreamReader
-#   local-header names). Same build-dependency of utoipa-swagger-ui as the four zip rows above:
-#   `aes-crypto` is off and the build script never uses ZipStreamReader. Fixed by the utoipa 6
-#   migration (zip >= 9.0.5).
 ignore = [
     "RUSTSEC-2025-0111",
     "RUSTSEC-2026-0187",
     "RUSTSEC-2026-0194",
     "RUSTSEC-2026-0195",
-    "RUSTSEC-2026-0367",
-    "RUSTSEC-2026-0368",
-    "RUSTSEC-2026-0369",
-    "RUSTSEC-2026-0429",
-    "RUSTSEC-2026-0545",
-    "RUSTSEC-2026-0548",
 ]

@@ -35,13 +35,13 @@ tower = "0.5"
 tower-http = { version = "0.6", features = ["cors", "limit", "timeout"] }
 tower_governor = { version = "0.8", features = ["axum"] }
 # OpenAPI spec + interactive docs (Epic 6): derive the spec from DTOs/handlers, serve Swagger UI.
-utoipa = { version = "5", features = ["axum_extras", "chrono", "uuid"] }
-utoipa-axum = "0.2"
+utoipa = { version = "6", features = ["axum_extras", "chrono", "uuid"] }
+utoipa-axum = "0.3"
 # `vendored` embeds the Swagger UI bundle via utoipa-swagger-ui-vendored instead of
 # having build.rs curl the zip from github.com at compile time. That download was a
 # recurring CI flake (truncated archive -> "Could not find EOCD" panic in build.rs),
 # and it made every cold `cargo build` depend on GitHub being reachable.
-utoipa-swagger-ui = { version = "9", features = ["axum", "vendored"] }
+utoipa-swagger-ui = { version = "10", features = ["axum", "vendored"] }
 
 [dev-dependencies]
 mockito = "1.7.0"

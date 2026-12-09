@@ -4,7 +4,9 @@
 //! OpenAI-compatible protocol engine. This adapter supplies only Z.ai's `base_url`, credential
 //! env var, default model, curated fallback model list and capabilities block; every other
 //! behaviour (request shaping, retry, streaming, error mapping, credential redaction, memoized
-//! model-list resolution) is inherited from the engine unchanged.
+//! model-list resolution) is inherited from the engine unchanged. The adapter is configured
+//! through the `llm.zai` settings block, with the `ZAI_*` environment variables as a per-field
+//! fallback (ZAI-01).
 //!
 //! ## Provenance: nothing here is live-measured
 //!
@@ -13,8 +15,9 @@
 //! probe (so the seeded model table is empty and every model is unprofiled, see
 //! [`crate::registry`]), no effort probe (so the reasoning wire is
 //! [`ReasoningWire::Unsupported`] and every explicit effort is refused), no usage probe and no
-//! quota-body capture (so there is no `error_override`). A documented value is a vendor claim,
-//! not a measurement; each one below is labelled "vendor-documented, not live-measured".
+//! captured quota body (the 429 split below is inferred from the vendor's business-code page and
+//! unit-tested against scripted bodies only). A documented value is a vendor claim, not a
+//! measurement; each one below is labelled "vendor-documented, not live-measured".
 //!
 //! ### Verified facts (read on docs.z.ai)
 //!
@@ -100,9 +103,14 @@
 //! - Usage semantics: the engine default (`ReasoningInsideCompletion`) is kept and was not
 //!   live-measured; a mismatch with the vendor's own total surfaces at runtime as
 //!   `paladin.usage_unreconciled` (G-50-5a).
-//! - A quota or business-code error body: the vendor documents business codes
-//!   (<https://docs.z.ai/api-reference/api-code>), but no real body was captured, so
-//!   `error_override` is `None` and the shared status mapping applies.
+//! - A live-captured quota or business-code error body: none exists. The 429 split (ZAI-04) is
+//!   shipped from the vendor's business-code page (<https://docs.z.ai/api-reference/api-code>,
+//!   accessed 2026-12-09) and unit-tested against scripted bodies, not live-captured; the
+//!   operator probe re-verifies it. A 429 whose business code is on the closed balance/plan list
+//!   is `UsageLimitExceeded` (not retried, not paced by Cadence, not hopped by a fallback chain);
+//!   every other 429, including the rate code `1302`, the capacity code `1305`, an unknown code
+//!   and an unreadable body, stays a paced `RateLimitExceeded`. No vendor prose enters the error
+//!   (`regain_hint` is `None`).
 //! - Tool calling, function calling, vision and embeddings: the vendor documents tool calls and
 //!   vision models, but this is the text adapter and reports only what its own request path
 //!   implements (the engine request has no tools field), so all four are `false`.
@@ -165,16 +173,15 @@ pub const ZAI_FALLBACK_MODELS: &[&str] = &[ZAI_DEFAULT_MODEL, "glm-5.2", "glm-5.
 /// <https://docs.z.ai/guides/llm/glm-5.3>, accessed 2026-11-17).
 const ZAI_DEFAULT_TIMEOUT_SECONDS: u64 = REASONING_DEFAULT_TIMEOUT_SECONDS;
 
-/// The z.ai business codes that mean a balance or plan limit rather than a transient throttle.
+/// The z.ai business codes that mean a balance or plan limit rather than a transient throttle:
+/// `1113`, `1308` to `1311` and `1313` to `1321`.
 ///
 /// Source: the business-code page <https://docs.z.ai/api-reference/api-code>, accessed
-/// 2026-12-09: `1113` (account in arrears), `1308` to `1311` and `1313` to `1321` (the plan's
-/// usage allowance, per-period cap or subscription is exhausted or not eligible). The request-rate
-/// code `1302` and the capacity code `1305` are deliberately absent: they clear on their own, so
-/// they stay a paced `RateLimitExceeded`. This list is an inference from the vendor's
-/// documentation, unit-tested against scripted bodies; it is NOT live-captured and is re-verified
-/// at the operator probe (plan 65-10). The list is closed: a code that is not here is never a
-/// usage limit.
+/// 2026-12-09. The request-rate code `1302` and the capacity code `1305` are deliberately absent:
+/// they clear on their own, so they stay a paced `RateLimitExceeded`. This list is an inference
+/// from the vendor's documentation, unit-tested against scripted bodies; it is NOT live-captured
+/// and is re-verified at the operator probe (plan 65-10). The list is closed: a code that is not
+/// here is never a usage limit.
 const ZAI_QUOTA_CODES: [u32; 14] = [
     1113, 1308, 1309, 1310, 1311, 1313, 1314, 1315, 1316, 1317, 1318, 1319, 1320, 1321,
 ];
@@ -619,7 +626,7 @@ mod tests {
         PromptItem, PromptParameters, PromptType, UserPrompt,
     };
     use paladin_core::platform::container::transience::Transience;
-    use paladin_ports::output::cadence_port::{CadenceKey, CadencePolicy};
+    use paladin_ports::output::cadence_port::{CadenceKey, CadencePolicy, GateReading};
     use paladin_ports::output::llm_port::FinishReason;
     use paladin_storage::cadence::InMemoryCadence;
     use serde_json::json;
@@ -1271,7 +1278,7 @@ mod tests {
         let policy = CadencePolicy::new(Duration::from_millis(500), Duration::from_secs(30))
             .expect("policy");
         CadenceWiring::new(
-            Arc::new(InMemoryCadence::new(policy)),
+            Arc::new(InMemoryCadence::new(policy).with_jitter(|| 0.999)),
             CadenceSettings::default(),
         )
     }
@@ -1318,6 +1325,244 @@ mod tests {
             reading.is_clear(),
             "a usage limit opens no gate: {reading:?}"
         );
+    }
+
+    /// One `generate` against a scripted 429 body, behind the Cadence decorator and with the
+    /// default retries: exactly one HTTP call is expected, and the error and the gate reading it
+    /// left for `(zai, ZAI_DEFAULT_MODEL)` come back.
+    async fn paced_429(body: &str) -> (LlmError, GateReading) {
+        let mut server = Server::new_async().await;
+        let mock = server
+            .mock("POST", "/chat/completions")
+            .with_status(429)
+            .with_body(body)
+            .expect(1)
+            .create_async()
+            .await;
+        let config = ZaiConfig::new("test-key".to_string(), ZAI_DEFAULT_MODEL.to_string())
+            .with_base_url(server.url());
+        let wiring = cadence_wiring();
+        let paced = with_cadence(Arc::new(ZaiAdapter::new(config).unwrap()), Some(&wiring));
+
+        let error = paced
+            .generate(build_request(ZAI_DEFAULT_MODEL))
+            .await
+            .expect_err("a 429 is an error");
+        mock.assert_async().await;
+        let reading = wiring
+            .port()
+            .gate(&CadenceKey::new("zai", ZAI_DEFAULT_MODEL))
+            .await
+            .expect("gate");
+        (error, reading)
+    }
+
+    /// The 1302 body the vendor documents for a request-rate limit stays a paced rate limit.
+    #[tokio::test]
+    async fn zai_rate_429_stays_a_rate_limit_and_opens_a_cadence_gate() {
+        let (error, reading) =
+            paced_429(r#"{"error":{"code":"1302","message":"scripted rate body"}}"#).await;
+        assert!(
+            matches!(error, LlmError::RateLimitExceeded { .. }),
+            "{error:?}"
+        );
+        assert!(!reading.is_clear(), "a rate 429 opens a gate: {reading:?}");
+        assert_eq!(reading.streak(), 1);
+    }
+
+    /// Code 1305 (service overloaded) is capacity, not a balance: it clears on its own.
+    #[tokio::test]
+    async fn zai_capacity_429_stays_a_rate_limit() {
+        let (error, reading) =
+            paced_429(r#"{"error":{"code":"1305","message":"scripted overload body"}}"#).await;
+        assert!(
+            matches!(error, LlmError::RateLimitExceeded { .. }),
+            "{error:?}"
+        );
+        assert!(!reading.is_clear(), "{reading:?}");
+        assert_eq!(reading.streak(), 1);
+    }
+
+    /// When unsure, pace: an unknown code, a missing code, prose and an empty body all stay a
+    /// rate limit with a recorded gate.
+    #[tokio::test]
+    async fn zai_unknown_or_unreadable_429_code_stays_a_rate_limit() {
+        for body in [
+            r#"{"error":{"code":"1999","message":"scripted unknown code"}}"#,
+            r#"{"error":{"message":"scripted body with no code"}}"#,
+            r#"{"error":"scripted string error"}"#,
+            "rate limited",
+            "",
+        ] {
+            let (error, reading) = paced_429(body).await;
+            assert!(
+                matches!(error, LlmError::RateLimitExceeded { .. }),
+                "body {body:?}: {error:?}"
+            );
+            assert!(!reading.is_clear(), "body {body:?}: {reading:?}");
+            assert_eq!(reading.streak(), 1, "body {body:?}");
+        }
+    }
+
+    /// Every documented balance or plan code is a usage limit at the adapter, through the real
+    /// engine hook, and opens no gate.
+    #[tokio::test]
+    async fn zai_every_listed_code_is_a_usage_limit_through_the_adapter() {
+        for code in ZAI_QUOTA_CODES {
+            let (error, reading) =
+                paced_429(&format!(r#"{{"error":{{"code":"{code}","message":"m"}}}}"#)).await;
+            assert!(
+                matches!(&error, LlmError::UsageLimitExceeded { provider, regain_hint: None }
+                    if provider == "zai"),
+                "code {code}: {error:?}"
+            );
+            assert!(reading.is_clear(), "code {code}: {reading:?}");
+        }
+    }
+
+    /// A quota 429 opened through `generate_stream` is a usage limit, whether the error comes
+    /// back from the open call or as the stream's first item.
+    #[tokio::test]
+    async fn zai_quota_429_on_the_stream_path_is_a_usage_limit() {
+        use futures::StreamExt;
+
+        let mut server = Server::new_async().await;
+        server
+            .mock("POST", "/chat/completions")
+            .with_status(429)
+            .with_body(r#"{"error":{"code":"1113","message":"scripted balance body"}}"#)
+            .expect(1)
+            .create_async()
+            .await;
+        let config = ZaiConfig::new("test-key".to_string(), ZAI_DEFAULT_MODEL.to_string())
+            .with_base_url(server.url());
+        let adapter = ZaiAdapter::new(config).unwrap();
+
+        let error = match adapter
+            .generate_stream(build_request(ZAI_DEFAULT_MODEL))
+            .await
+        {
+            Err(error) => error,
+            Ok(stream) => Box::into_pin(stream)
+                .next()
+                .await
+                .expect("a first item")
+                .expect_err("the first item is the error"),
+        };
+        assert!(
+            matches!(&error, LlmError::UsageLimitExceeded { provider, .. } if provider == "zai"),
+            "{error:?}"
+        );
+    }
+
+    /// T-65-17: a quota 429 body that echoes the configured key yields an error whose Display
+    /// and Debug do not contain it. The override reads the redacted excerpt and keeps no prose.
+    #[tokio::test]
+    async fn zai_quota_429_body_echoing_the_key_does_not_leak_it() {
+        const KEY: &str = "zai-secret-key-0123456789";
+        let mut server = Server::new_async().await;
+        server
+            .mock("POST", "/chat/completions")
+            .with_status(429)
+            .with_body(format!(
+                r#"{{"error":{{"code":"1113","message":"balance of credential {KEY} is empty"}}}}"#
+            ))
+            .expect(1)
+            .create_async()
+            .await;
+        let config = ZaiConfig::new(KEY.to_string(), ZAI_DEFAULT_MODEL.to_string())
+            .with_base_url(server.url());
+        let adapter = ZaiAdapter::new(config).unwrap();
+
+        let error = adapter
+            .generate(build_request(ZAI_DEFAULT_MODEL))
+            .await
+            .expect_err("a quota 429 is an error");
+        assert!(
+            matches!(error, LlmError::UsageLimitExceeded { .. }),
+            "{error:?}"
+        );
+        assert!(!error.to_string().contains(KEY));
+        assert!(!format!("{error:?}").contains(KEY));
+    }
+
+    /// The same, when the key is echoed ahead of the code and the body is cut by the excerpt
+    /// bound: the key is redacted before the cut, and the error still carries no body text.
+    #[tokio::test]
+    async fn zai_quota_429_with_the_key_before_the_code_and_a_cut_body_does_not_leak_it() {
+        const KEY: &str = "zai-secret-key-0123456789";
+        let mut server = Server::new_async().await;
+        server
+            .mock("POST", "/chat/completions")
+            .with_status(429)
+            .with_body(format!(
+                r#"{{"error":{{"message":"{KEY}","code":"1113","detail":"{}"}}}}"#,
+                "x".repeat(700)
+            ))
+            .expect(1)
+            .create_async()
+            .await;
+        let config = ZaiConfig::new(KEY.to_string(), ZAI_DEFAULT_MODEL.to_string())
+            .with_base_url(server.url());
+        let adapter = ZaiAdapter::new(config).unwrap();
+
+        let error = adapter
+            .generate(build_request(ZAI_DEFAULT_MODEL))
+            .await
+            .expect_err("a quota 429 is an error");
+        assert!(
+            matches!(error, LlmError::UsageLimitExceeded { .. }),
+            "{error:?}"
+        );
+        assert!(!error.to_string().contains(KEY));
+        assert!(!format!("{error:?}").contains(KEY));
+    }
+
+    /// Behind a fallback chain a z.ai quota 429 is permanent, so the secondary is never called;
+    /// a z.ai 1302 is transient, so the chain hops and the secondary answers once.
+    #[cfg(feature = "mock")]
+    #[tokio::test]
+    async fn zai_quota_429_does_not_hop_a_fallback_chain_and_a_rate_429_does() {
+        use crate::fallback::FallbackLlmAdapter;
+        use crate::mock::{MockLlmAdapter, MockScriptEntry};
+
+        async fn chain_over(code: &str) -> (Result<LlmResponse, LlmError>, Arc<MockLlmAdapter>) {
+            let mut server = Server::new_async().await;
+            let mock = server
+                .mock("POST", "/chat/completions")
+                .with_status(429)
+                .with_body(format!(r#"{{"error":{{"code":"{code}","message":"m"}}}}"#))
+                .expect(1)
+                .create_async()
+                .await;
+            let config = ZaiConfig::new("test-key".to_string(), ZAI_DEFAULT_MODEL.to_string())
+                .with_base_url(server.url());
+            let secondary = Arc::new(
+                MockLlmAdapter::new()
+                    .with_provider_name("mock-secondary")
+                    .with_script(vec![MockScriptEntry::Text("ok".to_string())]),
+            );
+            let chain = FallbackLlmAdapter::new(vec![
+                Arc::new(ZaiAdapter::new(config).unwrap()),
+                Arc::clone(&secondary) as Arc<dyn LlmPort>,
+            ])
+            .expect("a two-element chain");
+            let result = chain.generate(build_request(ZAI_DEFAULT_MODEL)).await;
+            mock.assert_async().await;
+            (result, secondary)
+        }
+
+        let (result, secondary) = chain_over("1113").await;
+        assert!(
+            matches!(result, Err(LlmError::UsageLimitExceeded { .. })),
+            "a quota 429 is returned, not hopped: {result:?}"
+        );
+        assert_eq!(secondary.call_count(), 0, "the secondary is never called");
+
+        let (result, secondary) = chain_over("1302").await;
+        let response = result.expect("a rate 429 hops to the secondary");
+        assert_eq!(response.content, "ok");
+        assert_eq!(secondary.call_count(), 1, "the secondary is called once");
     }
 
     #[tokio::test]
@@ -1490,6 +1735,146 @@ mod tests {
     // Z.ai delegates every method to `CompatEngine`, so it speaks the identical OpenAI-compatible
     // wire shape the other presets instantiate the suite against; bodies below mirror those
     // fixtures' shape (distinct model/provider names only).
+    // ── The business-code reader and the 429 override (ZAI-04), against scripted bodies ──
+
+    #[test]
+    fn zai_business_code_reads_both_documented_shapes() {
+        for body in [
+            r#"{"error":{"code":"1113"}}"#,
+            r#"{"error":{"code":1113}}"#,
+            r#"{"code":"1113"}"#,
+            r#"{"code":1113}"#,
+            r#"{"error":{"code":"1113","message":"scripted"}}"#,
+            r#"{"error":"not an object","code":"1113"}"#,
+        ] {
+            assert_eq!(zai_business_code(body), Some(1113), "body {body}");
+        }
+        // The nested code wins over a top-level one.
+        assert_eq!(
+            zai_business_code(r#"{"code":"1302","error":{"code":"1113"}}"#),
+            Some(1113)
+        );
+    }
+
+    /// The engine bounds the excerpt to 512 characters, so a long body is not valid JSON by the
+    /// time the override sees it. A code that appears before the cut is still read; one after
+    /// the cut is not.
+    #[test]
+    fn zai_business_code_reads_a_code_before_the_excerpt_cut() {
+        use crate::redaction::{RESPONSE_EXCERPT_CHAR_BUDGET, bounded_excerpt};
+
+        let padding = "x".repeat(600);
+        let before = format!(r#"{{"error":{{"code":"1113","message":"{padding}"}}}}"#);
+        let excerpt = bounded_excerpt(&before, RESPONSE_EXCERPT_CHAR_BUDGET);
+        assert!(excerpt.contains("[truncated"), "the body is cut: {excerpt}");
+        assert!(serde_json::from_str::<serde_json::Value>(&excerpt).is_err());
+        assert_eq!(zai_business_code(&excerpt), Some(1113));
+        assert!(zai_error_override(429, &excerpt).is_some());
+
+        let numeric = format!(r#"{{"code":1113,"message":"{padding}"}}"#);
+        let excerpt = bounded_excerpt(&numeric, RESPONSE_EXCERPT_CHAR_BUDGET);
+        assert_eq!(zai_business_code(&excerpt), Some(1113));
+
+        let after = format!(r#"{{"error":{{"message":"{padding}","code":"1113"}}}}"#);
+        let excerpt = bounded_excerpt(&after, RESPONSE_EXCERPT_CHAR_BUDGET);
+        assert_eq!(
+            zai_business_code(&excerpt),
+            None,
+            "a code after the cut is lost"
+        );
+        assert!(zai_error_override(429, &excerpt).is_none());
+
+        // A cut mid-number is not read as a prefix: `11` is not a code.
+        assert_eq!(
+            zai_business_code(r#"{"code":11... [truncated, 9 total bytes]"#),
+            None
+        );
+    }
+
+    #[test]
+    fn zai_business_code_rejects_non_canonical_and_out_of_range_codes() {
+        // Valid JSON with a non-canonical code, then the same token inside text that is not
+        // valid JSON (the cut-body path applies the same rules).
+        for token in [
+            "1113.0",
+            r#""1113 ""#,
+            r#"" 1113""#,
+            r#""01113""#,
+            r#""1113a""#,
+            r#""+1113""#,
+            "-1113",
+            r#""-1113""#,
+            "4294968409",
+            r#""4294968409""#,
+            "1e3",
+            "true",
+            "null",
+            r#"["1113"]"#,
+            r#""""#,
+        ] {
+            let json = format!(r#"{{"error":{{"code":{token}}}}}"#);
+            assert_eq!(zai_business_code(&json), None, "json {json}");
+            assert!(zai_error_override(429, &json).is_none(), "json {json}");
+            let cut = format!(r#"{{"error":{{"code":{token},"message":"... [truncated"#);
+            assert_eq!(zai_business_code(&cut), None, "cut {cut}");
+        }
+        // Absent, or only mentioned outside a `"code":` key.
+        assert_eq!(
+            zai_business_code(r#"{"error":{"message":"scripted"}}"#),
+            None
+        );
+        assert_eq!(zai_business_code("account 1113 rate limited"), None);
+        assert_eq!(zai_business_code(r#"{"message":"error 1113"}"#), None);
+        assert_eq!(zai_business_code(""), None);
+        // A listed code written canonically still reads, so the rejections above are the rule's
+        // doing and not a reader that finds nothing.
+        assert_eq!(
+            zai_business_code(r#"{"error":{"code":"1113"}}"#),
+            Some(1113)
+        );
+    }
+
+    #[test]
+    fn zai_error_override_maps_every_listed_code_at_429() {
+        assert_eq!(ZAI_QUOTA_CODES.len(), 14);
+        for code in ZAI_QUOTA_CODES {
+            for body in [
+                format!(r#"{{"error":{{"code":"{code}"}}}}"#),
+                format!(r#"{{"error":{{"code":{code}}}}}"#),
+                format!(r#"{{"code":"{code}"}}"#),
+                format!(r#"{{"code":{code}}}"#),
+            ] {
+                match zai_error_override(429, &body) {
+                    Some(LlmError::UsageLimitExceeded {
+                        provider,
+                        regain_hint: None,
+                    }) => assert_eq!(provider, "zai"),
+                    other => panic!("code {code}, body {body}: {other:?}"),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn zai_error_override_leaves_unlisted_codes_and_other_statuses_to_the_shared_mapper() {
+        let body = |code: u32| format!(r#"{{"error":{{"code":"{code}"}}}}"#);
+        // The rate and capacity codes, the codes one step either side of the list's edges
+        // (1112, 1114, 1322) and of its gap (1307, 1312), and an unknown code.
+        for code in [1112, 1114, 1302, 1305, 1307, 1312, 1322, 1999, 0] {
+            assert!(
+                zai_error_override(429, &body(code)).is_none(),
+                "code {code} stays rate-limited"
+            );
+        }
+        // The override acts only at 429.
+        for status in [400_u16, 401, 402, 403, 428, 430, 500, 503] {
+            assert!(
+                zai_error_override(status, &body(1113)).is_none(),
+                "status {status} maps as the shared mapper maps it"
+            );
+        }
+    }
+
     mod conformance_suite {
         use super::*;
         use std::sync::Arc;

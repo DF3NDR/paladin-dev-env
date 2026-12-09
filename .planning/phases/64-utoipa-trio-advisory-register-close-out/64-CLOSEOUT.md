@@ -267,11 +267,27 @@ is expected.
 
 | Alert | Advisory id | Crate | Disposition | Fixing commit or register row | Evidence at FINAL_SHA | Expected GitHub action | Owner reply |
 |-------|-------------|-------|-------------|-------------------------------|-----------------------|------------------------|-------------|
-| 23 | GHSA-7gcf-g7xr-8hxj | `serde_with` | fixed | `65d8252` (lockfile bump 3.20.0 to 3.21.0; affected range `>= 2.3.0, < 3.21.0`) | `Cargo.lock` locks `serde_with` 3.21.0 | Closes after `65d8252` reaches `main` and a later OSV-Scanner CI run no longer reports it, or dismiss as fixed citing `65d8252`. cargo-audit and cargo-deny cannot see this GHSA (no RUSTSEC alias), so `make security` says nothing about it. | |
-| 24 | RUSTSEC-2026-0205 | `scc` | fixed | `bae2cdb` (`scc` 2.4.0 removed from `Cargo.lock`; affected `< 3.8.4`) | `grep -c '^name = "scc"$' Cargo.lock` returns 0 | Closes after `bae2cdb` reaches `main` and a later OSV-Scanner CI run no longer reports it, or dismiss as fixed citing `bae2cdb`. | |
-| 25 | RUSTSEC-2026-0221 | `event-listener` | fixed | `bae2cdb` (5.4.1 to 5.4.2; affected `>= 5.1.0, < 5.4.2`) | `Cargo.lock` locks `event-listener` 5.4.2 | Closes after `bae2cdb` reaches `main` and a later OSV-Scanner CI run no longer reports it, or dismiss as fixed citing `bae2cdb`. | |
+| 23 | GHSA-7gcf-g7xr-8hxj | `serde_with` | fixed | `65d8252` (lockfile bump 3.20.0 to 3.21.0; affected range `>= 2.3.0, < 3.21.0`) | `Cargo.lock` locks `serde_with` 3.21.0 | Closes after `65d8252` reaches `main` and a later OSV-Scanner CI run no longer reports it, or dismiss as fixed citing `65d8252`. cargo-audit and cargo-deny cannot see this GHSA (no RUSTSEC alias), so `make security` says nothing about it. | 2026-12-09, verbatim: "Alert 23: pending-merge". **Open until merge.** |
+| 24 | RUSTSEC-2026-0205 | `scc` | fixed | `bae2cdb` (`scc` 2.4.0 removed from `Cargo.lock`; affected `< 3.8.4`) | `grep -c '^name = "scc"$' Cargo.lock` returns 0 | Closes after `bae2cdb` reaches `main` and a later OSV-Scanner CI run no longer reports it, or dismiss as fixed citing `bae2cdb`. | 2026-12-09, verbatim: "Alert 24, pending-merge". **Open until merge.** |
+| 25 | RUSTSEC-2026-0221 | `event-listener` | fixed | `bae2cdb` (5.4.1 to 5.4.2; affected `>= 5.1.0, < 5.4.2`) | `Cargo.lock` locks `event-listener` 5.4.2 | Closes after `bae2cdb` reaches `main` and a later OSV-Scanner CI run no longer reports it, or dismiss as fixed citing `bae2cdb`. | 2026-12-09, verbatim: "Alert 25, pending-merge". **Open until merge.** |
 
 Reply format, one line per alert: `23: closed | dismissed (<comment>) | pending-merge | wrong-mapping (<what the alert
 shows>)`, and the same for 24 and 25.
+
+### Owner confirmation
+
+2026-12-09: the owner replied `pending-merge` for alerts 23, 24 and 25 (the three replies are quoted in the Owner reply
+column above). The rows record the owner's reported state; the executor did not verify GitHub code-scanning state (the
+agent token gets HTTP 403).
+
+**Open items.** All three alerts stay **open** until branch `claude/inspiring-rubin-pf3kvg` merges to `main` and a later
+OSV-Scanner CI run no longer reports them. The fixing commits are `65d8252` for alert 23 and `bae2cdb` for alerts 24 and
+25. None of the three is recorded as closed or dismissed anywhere in this file. No `wrong-mapping` reply was given, so no
+SEC-17 mapping gap is opened by the replies and no disposition was changed.
+
+**Assumption A1** (which of 24 and 25 is which): unchanged. It was settled by the owner's run on 2026-12-08 (24 is
+RUSTSEC-2026-0205, 25 is RUSTSEC-2026-0221). The 2026-12-09 replies neither contradict that mapping nor restate what the
+alert pages show, so this record does not treat them as a fresh confirmation of it. Research assumption A2 (the alerts close
+by themselves after merge) is not assumed: it is the condition the three open items wait on.
 
 Manual credential-handling review: not engaged (no code handling an API key or an external response body changed in Phase 64).

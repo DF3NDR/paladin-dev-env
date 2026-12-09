@@ -614,7 +614,7 @@ Plans:
 
 - [x] 65-04-PLAN.md — Tracer: measure the facade `paladin-ai` semver result (A1), owner `checkpoint:decision` on the facade register row (ZAI-01) (wave 2)
 - [x] 65-05-PLAN.md — Tracer: z.ai balance/plan 429 to `UsageLimitExceeded` via `error_override` (no Cadence gate, no fallback hop), rate and unknown codes stay paced (ZAI-04) (wave 2)
-- [ ] 65-06-PLAN.md — Tracer: shipped `llm.zai` example block builds a z.ai agent; roundtrip fixtures; ten-provider swap matrix (ZAI-02, ZAI-06) (wave 2)
+- [x] 65-06-PLAN.md — Tracer: shipped `llm.zai` example block builds a z.ai agent; roundtrip fixtures; ten-provider swap matrix (ZAI-02, ZAI-06) (wave 2)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 

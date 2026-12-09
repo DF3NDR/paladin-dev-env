@@ -2,13 +2,13 @@
 gsd_state_version: 1.0
 milestone: v0.12.0
 milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-71) — in progress
-current_phase: 64
-current_phase_name: utoipa Trio & Advisory Register Close-Out
-status: verifying
-stopped_at: Completed 64-07-PLAN.md
-last_updated: "2026-12-09T01:30:42.783Z"
-last_activity: 2026-12-08
-last_activity_desc: Phase 64 execution started
+current_phase: 65
+current_phase_name: z.ai Full Provider
+status: planning
+stopped_at: Phase 64 complete, ready to plan Phase 65
+last_updated: "2026-12-09T17:36:44.840Z"
+last_activity: 2026-12-09
+last_activity_desc: Phase 64 complete, transitioned to Phase 65
 progress:
   total_phases: 6
   completed_phases: 6
@@ -20,12 +20,12 @@ progress:
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-07 after Phase 61)
+See: .planning/PROJECT.md (updated 2026-12-09 after Phase 64)
 
 **Core value:** A Rust developer can compose and run multi-agent workflows against any supported
 LLM provider through stable port abstractions — without their own domain code depending on a
 provider, transport, or storage implementation.
-**Current focus:** Phase 64 — utoipa Trio & Advisory Register Close-Out
+**Current focus:** Phase 65 — z.ai Full Provider
 created from the 47 pending todos, PR #68 and `.planning/research/SUMMARY.md`: 13 phases (59-71),
 92/92 requirements mapped. Next: Phase 59 (Owner Decisions & Gate Repair). Owner decisions at
 scoping: MSRV 1.94, base-layer Option C, PR #68 Linux-only with the researched gaps closed.
@@ -53,10 +53,10 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 ## Current Position
 
-Phase: 64 (utoipa Trio & Advisory Register Close-Out) — EXECUTING
-Plan: 7 of 7
-Status: Phase complete — ready for verification
-Last activity: 2026-12-08 — Phase 64 execution started
+Phase: 65 — z.ai Full Provider
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-12-09 — Phase 64 complete, transitioned to Phase 65
 
 Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete
 
@@ -64,7 +64,7 @@ Progress: [████████████████████] 25/25 p
 
 **Velocity:**
 
-- Total plans completed: 712
+- Total plans completed: 719
 - Average duration: —
 - Total execution time: —
 
@@ -137,6 +137,7 @@ Progress: [████████████████████] 25/25 p
 | 61 | 9 | - | - |
 | 62 | 8 | - | - |
 | 63 | 6 | - | - |
+| 64 | 7 | - | - |
 
 *Updated after each plan completion*
 
@@ -636,6 +637,12 @@ Treasurer price losing digits, the DeepSeek reasoning-budget hint). By owner: 33
 `todos/completed/`.
 
 ### Blockers/Concerns
+
+- ⚠️ [Phase 64] 13 CodeQL alerts raised on PR #71 are open on `main` (7 `rust/cleartext-logging` in
+  `src/config/treasurer.rs` tests, 2 deserialization in `crates/paladin-web/src/thread_controller.rs`,
+  4 deserialization in `tests/integration/mcp_streamable_http_test.rs`). Triaged as false positives;
+  advisory-only. Follow-up: the owner dismisses them and their rows are added to
+  `CODEQL-DISMISSALS.md` (alert numbers needed; 134-136 known).
 
 - ⚠️ [Phase 60] `MCPStreamableHttpAdapter` derives `Debug` over `custom_headers`, so `{:?}` would
   print header values (T-60-13, transferred; no current call site). Follow-up: a redacting `Debug`
@@ -1145,8 +1152,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-09T01:30:42.764Z
-Stopped at: Completed 64-07-PLAN.md
+Last session: 2026-12-09T17:45:00.000Z
+Stopped at: Phase 64 complete, ready to plan Phase 65
 Resume file: None
 
 ## Operator Next Steps

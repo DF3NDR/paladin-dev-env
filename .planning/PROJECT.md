@@ -2631,6 +2631,21 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
+*Last updated: 2026-12-09 after **Phase 64: utoipa Trio & Advisory Register Close-Out** completed and
+verified — 7 plans; SEC-13, SEC-14, SEC-15, SEC-16, SEC-17, SEC-19 and SEC-20 validated (VERIFICATION
+5/5 `passed`, UAT 2/2, SECURITY 28/28 closed). `paladin-web` moved to `utoipa` 6 / `utoipa-axum` 0.3 /
+`utoipa-swagger-ui` 10 with the `openapi.json` diff measured and classified (`64-SPEC-DIFF.md`); `zip`
+is at 9.4.1 and its six exception rows are retired. Lockfile bumps cleared the `event-listener`,
+`rustix` and `scc` unsound warnings (`bae2cdb`) and `serde_with` went to 3.21.0 (`65d8252`);
+`make security` now fails on unsound advisories. SEC-16 took the D-11 fallback: `chrono-tz` is carried
+under the governed RUSTSEC-2026-0555 exception (review 2027-06-30) because the D-09 gate could not be
+measured (croner-rust tracker HTTP 403), not because a `croner` 5 + `jiff` spike failed; the owner
+accepted that basis. Phases 60-64 merged to `main` in PR #71 (`d7b3bcb`) and the owner confirmed OSV
+alerts 23, 24 and 25 closed. The stale `check-migration-allowlist_test.sh` carried from Phase 62 is
+fixed (`9936a26`, 51/51). Code review advisory: 0 critical / 2 warnings. Carried over: 13 CodeQL
+alerts raised on PR #71 (advisory-only, triaged as false positives) are open on `main` with no
+`CODEQL-DISMISSALS.md` rows yet. Next: Phase 65 z.ai full provider.*
+
 *Last updated: 2026-12-08 after **Phase 63: sqlx 0.9 & MSRV 1.94** completed and verified — 6 plans;
 SEC-10, SEC-11 and SEC-12 validated (VERIFICATION 7/7 `passed`, SC2 floor wording accepted by override
 per D-16). One atomic commit (`5484bfc`) moved the workspace to sqlx 0.9.1 and MSRV 1.94, floored

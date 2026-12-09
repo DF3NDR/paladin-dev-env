@@ -38,3 +38,13 @@ ignore = [
     "RUSTSEC-2026-0194",
     "RUSTSEC-2026-0195",
 ]
+
+# Phase 64 (D-13): advisories of the `unsound` class fail `make audit` and CI's Security Audit
+# job (a bare `cargo audit`, which auto-discovers this file). Yanked crates and informational
+# notices (unmaintained) stay warnings; the gate covers the unsound class only. cargo-audit
+# requires `quiet` once an `[output]` table exists. A future unsound advisory that a lockfile
+# bump cannot clear needs a SECURITY-EXCEPTIONS.md row whose class keeps
+# scripts/check-advisory-register.sh clause 1 true.
+[output]
+deny = ["unsound"]
+quiet = false

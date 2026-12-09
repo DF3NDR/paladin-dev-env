@@ -116,6 +116,10 @@ deny = [
 # ADR-0024 decision 1.
 # ---------------------------------------------------------------------------
 [advisories]
+# Phase 64 (D-13): cargo-deny's default unsound scope is workspace crates only; "all" makes an
+# unsound advisory in a transitive crate fail `make deny` and CI's License & Dependency Policy
+# job too. Yanked and unmaintained notices keep their existing handling.
+unsound = "all"
 ignore = [
     # --- Vulnerability advisories (mirrored from .cargo/audit.toml; see SECURITY-EXCEPTIONS.md) ---
     "RUSTSEC-2025-0111", # tokio-tar (path-traversal) — transitive dev/test dep of testcontainers

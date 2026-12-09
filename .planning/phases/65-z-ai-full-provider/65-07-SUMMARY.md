@@ -111,3 +111,10 @@ Wording that describes past measurements or counts without z.ai was left as writ
 ## Threat Flags
 
 None. Docs and test-only changes; no new endpoint, auth path or trust boundary.
+
+## Self-Check: PASSED
+
+Added by the orchestrator (the executor's SUMMARY omitted the section): commits `163fa1b` and `a8d125a`
+exist; `docs/src/user-guides/switching-providers.md` and `docs/src/user-guides/reasoning-effort.md`
+carry the z.ai rows; `cargo test -p paladin-llm --all-features --lib -- switching_page_tests
+reasoning_page_tests` reports 30 passed, 0 failed.

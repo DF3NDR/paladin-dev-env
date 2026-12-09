@@ -628,7 +628,7 @@ Plans:
 **Wave 5-7** *(evidence-gated tail; each blocked on the previous)*
 
 - [x] 65-10-PLAN.md — Tracer: scrub and curate the transcript, seed `seeded::ZAI` rows from it with the widened probe-date pin, owner `checkpoint:decision` on default model, stop cap, effort wire, quota list (ZAI-05, ZAI-04) (wave 5)
-- [ ] 65-11-PLAN.md — Tracer: apply the owner's rulings in the adapter and tests; propagate the default model if it changed (ZAI-05, ZAI-04, ZAI-06) (wave 6)
+- [x] 65-11-PLAN.md — Tracer: apply the owner's rulings in the adapter and tests; propagate the default model if it changed (ZAI-05, ZAI-04, ZAI-06) (wave 6)
 - [ ] 65-12-PLAN.md — Tracer: post-probe MIGRATION, CHANGELOG and status prose; every local phase gate on the final tree (ZAI-05, ZAI-06) (wave 7)
 
 **Scope notes**:

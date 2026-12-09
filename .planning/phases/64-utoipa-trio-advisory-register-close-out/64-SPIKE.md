@@ -69,3 +69,29 @@ D-09 verdict: FAIL (issue tracker Hexagon/croner-rust unreachable from this sess
 
 Consequence: Task 2 takes Branch F (D-11 fallback). No manifest, lockfile or `cron.rs` change; the spike is not
 run; Tasks 3 and 4 (the D-08 owner checkpoint) are skipped.
+
+## Owner review of the tracer
+
+The owner reviewed the Task 1 tracer and replied `proceed` on the recorded D-09 verdict FAIL, so Branch F ran.
+
+D-08 checkpoint not triggered: D-09 verdict FAIL, fallback taken
+
+## Fallback record (Branch F, D-11)
+
+Written: 2026-12-09 (UTC). No manifest, lockfile or `cron.rs` change.
+
+- Register row `RUSTSEC-2026-0555` rewritten in `SECURITY-EXCEPTIONS.md`: consumer re-measured with
+  `cargo tree --locked --workspace --all-features -e normal,build,dev -i chrono-tz` (only parent `paladin-storage`,
+  only consumer `crates/paladin-storage/src/cron.rs`).
+- Stale-tzdata note: chrono-tz 0.10.4 bundles IANA tzdata release 2025b of 2025-03-22, read from the first `Release`
+  line of `tz/NEWS` in the 0.10.4 registry source.
+- `review_date = "2027-06-30"` (ADR-0065 decision 1's about-six-months review; same date as the RUSTSEC-2026-0543 row).
+  This is a planner choice for the owner to confirm.
+- Revisit condition: croner >= 5.0.2 with `FixedTimeRule::All` and issue #70 closed; advisory upgraded to a
+  vulnerability class; or a used zone changes its DST rules after tzdata 2025b.
+- `deny.toml` comment updated; dated register note added (13 rows, 13 `deny.toml` entries, 4 `.cargo/audit.toml`
+  entries, all measured by `./scripts/check-advisory-register.sh`).
+- Gates on the committed tree: `./scripts/check-advisory-register.sh` exit 0, `bash tests/scripts/check-advisory-register_test.sh`
+  exit 0 (27 assertions), `make security` exit 0.
+
+Outcome: FALLBACK (D-09 gate not shown to hold: Hexagon/croner-rust tracker unreachable from the executing session, HTTP 403; ADR-0065 decision 3 allows no second attempt in v0.12.0) at commit 5f924b8

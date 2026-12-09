@@ -91,7 +91,7 @@ These land before any of them.
 
 ### z.ai Full Provider (ZAI)
 
-- [ ] **ZAI-01**: An operator can configure z.ai through an `llm.zai` YAML block (`${ZAI_API_KEY}` placeholder, env fallback); `LlmConfig.zai` ships with its MIGRATION 12.2 row and allowlist entry for both `paladin-llm` and the facade
+- [x] **ZAI-01**: An operator can configure z.ai through an `llm.zai` YAML block (`${ZAI_API_KEY}` placeholder, env fallback); `LlmConfig.zai` ships registered in MIGRATION 12.2 for both `paladin-llm` (row and allowlist entry) and the facade (manual `N` row, no allowlist entry, because the facade's semver run reports no lint; owner decision 2026-12-09, plan 65-04)
 - [ ] **ZAI-02**: z.ai appears in `tests/provider_swap_matrix.rs` and the `config_example_roundtrip` fixtures, and the three `provider_factory` tests pass under `--no-default-features --features zai`
 - [x] **ZAI-03**: z.ai finish reasons map explicitly: `sensitive` to a content-filter result, and `model_context_window_exceeded` to something other than `Length`
 - [ ] **ZAI-04**: z.ai 429 responses distinguish transient rate limits from balance and plan limits, so Cadence does not pace on a quota failure
@@ -250,7 +250,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | ENTITY-06 | Phase 62 | Complete |
 | ENTITY-07 | Phase 62 | Complete |
 | ENTITY-08 | Phase 62 | Complete |
-| ZAI-01 | Phase 65 | Pending |
+| ZAI-01 | Phase 65 | Complete |
 | ZAI-02 | Phase 65 | Pending |
 | ZAI-03 | Phase 65 | Complete |
 | ZAI-04 | Phase 65 | Pending |

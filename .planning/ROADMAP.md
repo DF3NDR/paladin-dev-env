@@ -595,7 +595,7 @@ Plans:
 **Requirements**: ZAI-01, ZAI-02, ZAI-03, ZAI-04, ZAI-05, ZAI-06
 **Success Criteria** (what must be TRUE):
 
-  1. An operator configures z.ai through an `llm.zai` YAML block with a `${ZAI_API_KEY}` placeholder and an environment fallback, and the deliberate `LlmConfig.zai` break has its `MIGRATION.md` 12.2 row and allowlist entries for both `paladin-llm` and the facade.
+  1. An operator configures z.ai through an `llm.zai` YAML block with a `${ZAI_API_KEY}` placeholder and an environment fallback, and the deliberate `LlmConfig.zai` break is registered in `MIGRATION.md` 12.2 for both `paladin-llm` (row and allowlist entry) and the facade (a manual `N` row with no allowlist entry: the facade's own semver run reports no lint, owner decision 2026-12-09 in plan 65-04).
   2. z.ai appears in `tests/provider_swap_matrix.rs` and the `config_example_roundtrip` fixtures, and the three `provider_factory` tests pass under `--no-default-features --features zai`.
   3. A z.ai `sensitive` finish maps to a content-filter result, `model_context_window_exceeded` maps to something other than `Length`, and a z.ai 429 for a balance or plan limit is distinguished from a transient rate limit so Cadence does not pace on a quota failure, each shown against a scripted vendor body.
   4. Docs, rustdoc, `config.example.yml` and the switching-providers and reasoning-effort tables describe z.ai as a full provider, and the test that pins the `llm.zai` block as unread is removed.

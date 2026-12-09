@@ -570,7 +570,7 @@ Plans:
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
-- [ ] 64-05-PLAN.md — Tracer: D-09 gate re-check, then the one-plan `croner` 5 + `jiff` spike or the D-11 governed `chrono-tz` fallback with a stale-tzdata note; D-08 owner checkpoint on any DST difference (SEC-16) (wave 3)
+- [x] 64-05-PLAN.md — Tracer: D-09 gate re-check, then the one-plan `croner` 5 + `jiff` spike or the D-11 governed `chrono-tz` fallback with a stale-tzdata note; D-08 owner checkpoint on any DST difference (SEC-16) (wave 3)
 
 **Wave 4** *(blocked on Wave 3 completion; settled lock)*
 

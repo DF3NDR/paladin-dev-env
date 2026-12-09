@@ -28,12 +28,165 @@ transcript follows the `---` rule verbatim, after the scrub.
 
 ## Planned runs
 
-Filled by plan 65-09 from the harness's `--dry-run` output, before any key is read.
+Filled by plan 65-09 from the harness's `--dry-run` output, before any key is read. Produced with `env -u
+ZAI_API_KEY`: no key was present and no network call was made. Nothing in this section is a measurement; every number
+below is a planned call count or a cap read from the harness constants.
 
-- Mode: <`--probe`, with the other flags>
-- Candidate ids: <the ids passed with `--models z.ai=...`, and the curated defaults the harness adds>
-- Planned call count: <the exact count printed by `--dry-run`, per candidate and in total; each candidate makes one call
-  per row of the probe plan, including the stop sequences 1, 2, 4 and 5 rows>
+- Date: 2026-12-09.
+- Commit: the code tree the probe runs at is `3cf2364` (`git rev-parse --short HEAD` at the time of the dry-runs; full
+  hash `3cf2364c1dd42741f2644564a51ad7ef7f3e17b6`). The harness prints `commit:` from `git rev-parse --short HEAD` at run
+  time, so the transcript will name whatever HEAD the operator has checked out. Plan 65-09's own documentation commits
+  (this section and `## Owner approvals`) only touch `.planning/`, so they move HEAD without changing a line of code the
+  probe runs. The operator must run from a checkout whose `git diff --stat 3cf2364 HEAD` lists `.planning/` paths only,
+  and the transcript's `commit:` line is read against that rule, not as a string equal to `3cf2364`.
+- Mode: three modes, each run separately against the same candidate set (the commands are key-free; `ZAI_API_KEY` is set
+  only in the operator's shell, and the run needs no other credential: providers whose key is unset print `SKIPPED`).
+  Every command starts from the repository root and uses the example's full feature list
+  `openai,anthropic,deepseek,kimi,qwen,grok,ollama,gemini,zai,openai-compatible`.
+  - `--probe`: `cargo run -p paladin-llm --example live_vendor_smoke --features openai,anthropic,deepseek,kimi,qwen,grok,ollama,gemini,zai,openai-compatible -- --probe --models z.ai=glm-5.4,glm-5.3,glm-5.2,glm-5.1,glm-5`
+  - `--usage`: `cargo run -p paladin-llm --example live_vendor_smoke --features openai,anthropic,deepseek,kimi,qwen,grok,ollama,gemini,zai,openai-compatible -- --usage --models z.ai=glm-5.4,glm-5.3,glm-5.2,glm-5.1,glm-5`
+  - `--effort`: `cargo run -p paladin-llm --example live_vendor_smoke --features openai,anthropic,deepseek,kimi,qwen,grok,ollama,gemini,zai,openai-compatible -- --effort --models z.ai=glm-5.4,glm-5.3,glm-5.2,glm-5.1,glm-5`
+  - Each dry-run used the same command with `--dry-run` appended after the mode flag.
+- Candidate ids (proposed, the owner may change them): `glm-5.4`, `glm-5.3`, `glm-5.2`, `glm-5.1`, `glm-5`. The harness
+  adds the adapter's curated defaults (`ZAI_FALLBACK_MODELS` = `glm-5.3`, `glm-5.2`, `glm-5.1`, `glm-5`) to `--probe` and
+  `--usage` itself, so `glm-5.4` is the one id the owner adds. `--effort` probes only the ids passed with `--models`
+  (no curated defaults), so with no `--models` it plans no call. `glm-5.4` is a candidate to measure, not a seed:
+  whether it is serving on the owner's account is unmeasured (research A6).
+
+### Planned call counts
+
+Chat calls are billed `POST .../chat/completions` requests. The harness has no retry, so each planned call is one
+request. `--probe` also makes one `GET .../models` listing request per run, which carries no output tokens and is not
+counted in the call totals below.
+
+| Mode | Calls per candidate | Output cap per call | Max output tokens per candidate | Calls, 5 candidates | Calls, 4 default candidates |
+|------|---------------------|---------------------|----------------------------------|---------------------|------------------------------|
+| `--probe` | 15 | 256 (row 13, `max_tokens=64`, caps at 64) | 14 x 256 + 64 = 3,648 | 75 | 60 |
+| `--usage` | 1 | 1,024 | 1,024 | 5 | 4 |
+| `--effort` | 12 | 2,048 | 12 x 2,048 = 24,576 | 60 | 48 |
+| Total | 28 | - | 29,248 | **140** | **112** |
+
+- Maximum output tokens over the run, as caps, not expectations: 5 candidates 5 x 29,248 = 146,240; 4 default candidates
+  4 x 29,248 = 116,992. Per mode, 5 candidates: `--probe` 18,240, `--usage` 5,120, `--effort` 122,880. The `--effort`
+  mode is 84 percent of the output-token ceiling. A reasoning model may spend a call's whole cap on reasoning; whether the
+  cap includes reasoning tokens on this vendor is unmeasured.
+- Input tokens per call are a prompt of a few dozen tokens ("Reply with the single word: ping", the stop prompt, the
+  arithmetic prompt), so the planned spend is dominated by output.
+- Price: no z.ai per-token price is recorded anywhere in this repository, so none is stated here. The currency cost is
+  owner-supplied: the owner reads the rate for each candidate (and whether the key is on a Coding Plan, which may bill
+  by quota rather than per token) from the z.ai console and multiplies by the caps above.
+- Wall time: each call has a 120 s client timeout, so the worst case is 140 x 120 s; a normal run is far shorter.
+- Alternative, no `glm-5.4` (the four curated defaults only): `--probe` and `--usage` without `--models`; `--effort
+  --models z.ai=glm-5.3,glm-5.2,glm-5.1,glm-5`. Planned calls 60 + 4 + 48 = 112 (dry-run counts above).
+- Alternative, `glm-5.4` only (the research suggestion for the effort mode): `--models z.ai=glm-5.4` still plans the four
+  curated defaults for `--probe` and `--usage`, because the harness adds them; only `--effort` is limited to `glm-5.4`
+  (12 calls). A reduced list for `--probe` and `--usage` is therefore not expressible with `--models` alone, and a
+  reduced plan is re-planned with `--dry-run` before it is approved.
+
+### Dry-run output
+
+The Z.ai section of each dry-run, verbatim (the `## Z.ai` and `###` headings are inside the fences). Each table is "run
+once per candidate model"; the candidates are listed above it. The `--probe` list contains `stop sequences: 2` (row 10)
+and `stop sequences: 4` (row 11) for every candidate.
+
+`--probe --dry-run`:
+
+```text
+## Z.ai
+
+- base URL: `https://api.z.ai/api/paas/v4`
+- chat endpoint: `POST https://api.z.ai/api/paas/v4/chat/completions`; credential header `Authorization` (name only, value never printed)
+- models endpoint: `GET https://api.z.ai/api/paas/v4/models`
+- declared temperature range: 0..1
+- every call carries `max_tokens` = 256 and a 120 s timeout; redirects are never followed
+- credential variables required: `ZAI_API_KEY`
+
+### Candidate models
+
+- `glm-5.3`
+- `glm-5.2`
+- `glm-5.1`
+- `glm-5`
+- `glm-5.4`
+
+### Ordered probe list (run once per candidate model)
+
+| # | probe | body extras | applicability |
+|---|-------|-------------|---------------|
+| 1 | default parameters | - | planned |
+| 2 | temperature=0.00 (declared low end) | - | planned |
+| 3 | temperature=1.00 (declared high end) | - | planned |
+| 4 | temperature=0.50 (mid-range) | - | planned |
+| 5 | temperature=1.01 (just outside the high end) | - | planned |
+| 6 | top_p=0.5 | - | planned |
+| 7 | frequency_penalty=0.5 | - | planned |
+| 8 | presence_penalty=0.5 | - | planned |
+| 9 | stop sequences: 1 | - | planned |
+| 10 | stop sequences: 2 | - | planned |
+| 11 | stop sequences: 4 | - | planned |
+| 12 | stop sequences: 5 | - | planned |
+| 13 | max_tokens=64 | - | planned |
+| 14 | json_object mode (response_format json_object; prompt names JSON) | - | planned |
+| 15 | json_schema mode (response_format json_schema; prompt names JSON) | - | planned |
+
+```
+
+`--usage --dry-run`:
+
+```text
+## Z.ai
+
+- base URL: `https://api.z.ai/api/paas/v4`
+- chat endpoint: `POST https://api.z.ai/api/paas/v4/chat/completions`; credential header `Authorization` (name only, value never printed)
+- every call carries `max_tokens` = 1024, a 120 s timeout, no body extras and no sampling parameters; redirects are never followed
+- credential variables required: `ZAI_API_KEY`
+
+### Planned usage calls
+
+- `glm-5.3`: 1 call
+- `glm-5.4`: 1 call
+- `glm-5.2`: 1 call
+- `glm-5.1`: 1 call
+- `glm-5`: 1 call
+
+```
+
+`--effort --dry-run`:
+
+```text
+## Z.ai
+
+- base URL: `https://api.z.ai/api/paas/v4`
+- chat endpoint: `POST https://api.z.ai/api/paas/v4/chat/completions`; credential header `Authorization` (name only, value never printed)
+- every call carries `max_tokens` = 2048, a 120 s timeout, no acceptance extra; redirects are never followed
+- credential variables required: `ZAI_API_KEY`
+
+### Candidate models
+
+- `glm-5.4`: 12 calls
+- `glm-5.3`: 12 calls
+- `glm-5.2`: 12 calls
+- `glm-5.1`: 12 calls
+- `glm-5`: 12 calls
+
+### Planned calls (run once per candidate model)
+
+| # | form | value | role | body extras |
+|---|------|-------|------|-------------|
+| 1 | default | - | Default | - |
+| 2 | top_level_effort | minimal | Level | `{"reasoning_effort":"minimal"}` |
+| 3 | top_level_effort | low | Level | `{"reasoning_effort":"low"}` |
+| 4 | top_level_effort | medium | Level | `{"reasoning_effort":"medium"}` |
+| 5 | top_level_effort | high | Level | `{"reasoning_effort":"high"}` |
+| 6 | top_level_effort | xhigh | Level | `{"reasoning_effort":"xhigh"}` |
+| 7 | top_level_effort | max | Level | `{"reasoning_effort":"max"}` |
+| 8 | thinking_object | off | Off | `{"thinking":{"type":"disabled"}}` |
+| 9 | thinking_object | auto | Auto | `{"thinking":{"type":"enabled"}}` |
+| 10 | top_level_effort | bogus-effort-51 | Invalid | `{"reasoning_effort":"bogus-effort-51"}` |
+| 11 | thinking_object | bogus-effort-51 | Invalid | `{"thinking":{"type":"bogus-effort-51"}}` |
+| 12 | top_level_effort | high+temperature=0.5 | Sampling | `{"reasoning_effort":"high","temperature":0.5}` |
+
+```
 
 ## Owner approvals
 

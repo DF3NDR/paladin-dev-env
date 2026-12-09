@@ -149,6 +149,46 @@ impl RunRepositoryPort for InMemoryRunRepository {
         Ok(())
     }
 
+    async fn transition_with_outcome(
+        &self,
+        run_id: &RunId,
+        from: RunStatus,
+        to: RunStatus,
+        at: DateTime<Utc>,
+        outcome: RunOutcomeRecord,
+    ) -> Result<(), RunRepositoryError> {
+        // ONE write-lock critical section: the lookup, both checks and every assignment
+        // happen under the same guard, so a reader (which takes the read lock) never sees
+        // the status without its outcome, and of two racing callers exactly one passes
+        // the compare-and-set. Nothing is assigned until BOTH checks have passed.
+        let mut runs = self.runs.write().await;
+        let run = runs
+            .get_mut(run_id)
+            .ok_or_else(|| RunRepositoryError::NotFound {
+                run_id: run_id.clone(),
+            })?;
+        if run.status != from {
+            return Err(RunRepositoryError::IllegalTransition {
+                from: run.status,
+                to,
+            });
+        }
+        let new_status = RunStatus::try_transition(from, to)
+            .map_err(|_| RunRepositoryError::IllegalTransition { from, to })?;
+        run.status = new_status;
+        if new_status == RunStatus::Running {
+            run.started_at = Some(at);
+        }
+        if new_status.is_terminal() {
+            run.finished_at = Some(at);
+        }
+        run.error = outcome.error;
+        run.output = outcome.output;
+        run.final_waypoint_id = outcome.final_waypoint_id;
+        run.halt_reason = outcome.halt_reason;
+        Ok(())
+    }
+
     async fn list(&self, query: RunQuery) -> Result<RunPage, RunRepositoryError> {
         let runs = self.runs.read().await;
         let mut items: Vec<Run> = runs
@@ -612,6 +652,62 @@ mod contract_suite {
     #[tokio::test]
     async fn record_outcome_before_status_flip_is_accepted() {
         contract_tests::record_outcome_before_status_flip_is_accepted(&InMemoryRunRepository::new()).await;
+    }
+
+    #[tokio::test]
+    async fn transition_with_outcome_writes_status_and_outcome_together() {
+        contract_tests::transition_with_outcome_writes_status_and_outcome_together(
+            &InMemoryRunRepository::new(),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn transition_with_outcome_on_status_mismatch_changes_nothing() {
+        contract_tests::transition_with_outcome_on_status_mismatch_changes_nothing(
+            &InMemoryRunRepository::new(),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn transition_with_outcome_rejects_an_illegal_edge() {
+        contract_tests::transition_with_outcome_rejects_an_illegal_edge(
+            &InMemoryRunRepository::new(),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn transition_with_outcome_on_an_unknown_run_is_not_found() {
+        contract_tests::transition_with_outcome_on_an_unknown_run_is_not_found(
+            &InMemoryRunRepository::new(),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn transition_with_outcome_from_a_terminal_status_keeps_the_first_outcome() {
+        contract_tests::transition_with_outcome_from_a_terminal_status_keeps_the_first_outcome(
+            &InMemoryRunRepository::new(),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn concurrent_terminal_transitions_have_exactly_one_winner() {
+        contract_tests::concurrent_terminal_transitions_have_exactly_one_winner(
+            &InMemoryRunRepository::new(),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn legacy_terminal_row_without_an_outcome_reads_back() {
+        contract_tests::legacy_terminal_row_without_an_outcome_reads_back(
+            &InMemoryRunRepository::new(),
+        )
+        .await;
     }
 
     #[tokio::test]

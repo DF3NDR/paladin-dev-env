@@ -92,7 +92,7 @@ The modular design ensures that new features can be added without disrupting exi
 
 #### 1. Core Layer (Domain)
 The innermost layer containing pure framework logic:
-- **Entities**: Node, Collection, Field, Message
+- **Entities**: `Entity<T>`, `CollectionType` / `Item`, `Message`
 - **Components**: Event, Action, Trigger
 - **Base Services**: Version management, collection management
 - **No external dependencies**

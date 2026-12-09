@@ -12,9 +12,6 @@ use std::fs;
 use std::io::Read;
 use std::path::Path;
 
-/// Refusal text returned by `ingest_content` once validation has passed (FIXES-02, D-03).
-const INGEST_CONTENT_UNFINISHED: &str = "FileContentFetcher::ingest_content is unfinished: content ingestion is not implemented, nothing was stored";
-
 #[doc(hidden)]
 pub struct FileContentFetcher;
 
@@ -149,51 +146,6 @@ impl ContentIngestionPort for FileContentFetcher {
 
         Ok(content_item)
     }
-
-    /// Validates the item, then refuses: content ingestion is **unfinished**.
-    ///
-    /// Each content type still requires a URL, so a URL-less item gets its specific
-    /// `<Type> content requires a URL` error. A well-formed item then gets an `Err` naming this
-    /// method, because nothing is stored, indexed or thumbnailed; reporting `Ok(())` would tell
-    /// the caller its content was ingested when it was not. The decision is recorded in
-    /// `.planning/phases/55-correctness-fixes-test-hygiene-lint-bar/55-BASE-LAYER-REVIEW.md`.
-    ///
-    /// # Errors
-    ///
-    /// Always returns `Err`: a validation message for an item without a URL, otherwise the
-    /// unfinished-ingestion refusal.
-    fn ingest_content(&self, content: ContentItem) -> Result<(), String> {
-        // Validate that the content is properly formed before refusing.
-        match content.content() {
-            ContentType::Text(_) => {
-                // Validate text content
-                if content.url().is_none() {
-                    return Err("Text content requires a URL".to_string());
-                }
-            }
-            ContentType::Video(_) => {
-                // Validate video content
-                if content.url().is_none() {
-                    return Err("Video content requires a URL".to_string());
-                }
-            }
-            ContentType::Audio(_) => {
-                // Validate audio content
-                if content.url().is_none() {
-                    return Err("Audio content requires a URL".to_string());
-                }
-            }
-            ContentType::Image(_) => {
-                // Validate image content
-                if content.url().is_none() {
-                    return Err("Image content requires a URL".to_string());
-                }
-            }
-        }
-
-        // Unfinished: refuse rather than report a success that stored nothing (FIXES-02, D-03).
-        Err(INGEST_CONTENT_UNFINISHED.to_string())
-    }
 }
 
 #[cfg(test)]
@@ -306,32 +258,6 @@ mod tests {
         let result = fetcher.determine_content_type(&unsupported_path);
         assert!(result.is_err());
         assert!(result.unwrap_err().contains("Unsupported file type"));
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_ingest_content_refuses_valid_content_as_unfinished()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let fetcher = FileContentFetcher;
-
-        // A valid item passes validation and is then refused: nothing is stored.
-        let text_content = TextContent::new(None, Some("test".to_string()))?;
-        let mut valid_content = ContentItem::new(ContentType::Text(text_content))?;
-        valid_content.set_url(Some(Url::parse("file:///test.txt")?));
-
-        let result = fetcher.ingest_content(valid_content);
-        assert_eq!(
-            result,
-            Err("FileContentFetcher::ingest_content is unfinished: content ingestion is not implemented, nothing was stored".to_string())
-        );
-
-        // An item without a URL still gets its specific validation error.
-        let text_content = TextContent::new(None, Some("test".to_string()))?;
-        let invalid_content = ContentItem::new(ContentType::Text(text_content))?;
-
-        let result = fetcher.ingest_content(invalid_content);
-        assert_eq!(result, Err("Text content requires a URL".to_string()));
 
         Ok(())
     }

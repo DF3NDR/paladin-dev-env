@@ -7,7 +7,7 @@
 # Builds the application with all dependencies
 # Note: Using Bookworm (Debian 12) for OpenSSL 3.x support
 # =============================================================================
-FROM rust:1.93-slim-bookworm AS builder
+FROM rust:1.97.1-slim-bookworm AS builder
 WORKDIR /app
 
 # Install required build dependencies.

@@ -1,0 +1,148 @@
+diff --git a/crates/paladin-web/openapi.json b/crates/paladin-web/openapi.json
+index 01b470c..098cdbf 100644
+--- a/crates/paladin-web/openapi.json
++++ b/crates/paladin-web/openapi.json
+@@ -3428,12 +3428,12 @@
+           },
+           "webhook": {
+             "oneOf": [
+-              {
+-                "type": "null"
+-              },
+               {
+                 "$ref": "#/components/schemas/WebhookRequestDto",
+                 "description": "An optional webhook delivery target, validated by the write-time SSRF guard (D-42)."
++              },
++              {
++                "type": "null"
+               }
+             ]
+           }
+@@ -3512,12 +3512,12 @@
+         "properties": {
+           "cost": {
+             "oneOf": [
+-              {
+-                "type": "null"
+-              },
+               {
+                 "$ref": "#/components/schemas/CostDto",
+                 "description": "This call's currency cost, from [`PaladinResult::cost`] (D-10, LEDGR-04). `null`\nwhen any model call in the run was unpriced or no pricing is configured --\nnever a zero stand-in (D-00c)."
++              },
++              {
++                "type": "null"
+               }
+             ]
+           },
+@@ -3571,12 +3571,12 @@
+           },
+           "webhook": {
+             "oneOf": [
+-              {
+-                "type": "null"
+-              },
+               {
+                 "$ref": "#/components/schemas/RunWebhookRequestDto",
+                 "description": "An optional webhook delivery target for the forked run's lifecycle\nevents."
++              },
++              {
++                "type": "null"
+               }
+             ]
+           }
+@@ -3836,12 +3836,12 @@
+           },
+           "webhook": {
+             "oneOf": [
+-              {
+-                "type": "null"
+-              },
+               {
+                 "$ref": "#/components/schemas/WebhookRequestDto",
+                 "description": "A new webhook target, if changing it -- re-validated by the write-time SSRF guard."
++              },
++              {
++                "type": "null"
+               }
+             ]
+           }
+@@ -3945,12 +3945,12 @@
+           },
+           "cost": {
+             "oneOf": [
+-              {
+-                "type": "null"
+-              },
+               {
+                 "$ref": "#/components/schemas/CostDto",
+                 "description": "This run's cost, derived from the ledger's settlements for `run_id` at read\ntime (D-10) -- `null` when no ledger backend is configured, the run has no\nsettled spend, or its settlements span more than one currency. Never\npersisted on the run row; a ledger read failure degrades this to `null`\nrather than failing the read (D-08)."
++              },
++              {
++                "type": "null"
+               }
+             ]
+           },
+@@ -4011,12 +4011,12 @@
+           },
+           "submitted_by": {
+             "oneOf": [
+-              {
+-                "type": "null"
+-              },
+               {
+                 "$ref": "#/components/schemas/RunAttributionDto",
+                 "description": "The principal recorded when this run was submitted (D-19): the tenant and the API\nkey's configured name, never the key value or the role. `null` for a run with no\nrecorded principal -- schedule-fired, submitted from the same process, or\nsubmitted before v0.11 (D-10). Always serialised, mirroring `cost`."
++              },
++              {
++                "type": "null"
+               }
+             ]
+           },
+@@ -4032,12 +4032,12 @@
+           },
+           "webhook": {
+             "oneOf": [
+-              {
+-                "type": "null"
+-              },
+               {
+                 "$ref": "#/components/schemas/RunWebhookDto",
+                 "description": "The webhook delivery target, if any -- `secret` redacted to `\"***\"`\n(mirrors `schedule_controller::WebhookResponseDto`'s identical\nprecedent; the raw signing secret is never echoed back)."
++              },
++              {
++                "type": "null"
+               }
+             ]
+           }
+@@ -4213,12 +4213,12 @@
+           },
+           "webhook": {
+             "oneOf": [
+-              {
+-                "type": "null"
+-              },
+               {
+                 "$ref": "#/components/schemas/WebhookResponseDto",
+                 "description": "The webhook delivery target, if any -- `secret` redacted to `\"***\"` (T-27-14-03)."
++              },
++              {
++                "type": "null"
+               }
+             ]
+           }
+@@ -4257,12 +4257,12 @@
+           },
+           "webhook": {
+             "oneOf": [
+-              {
+-                "type": "null"
+-              },
+               {
+                 "$ref": "#/components/schemas/RunWebhookRequestDto",
+                 "description": "An optional webhook delivery target for this run's lifecycle events\n(D-40) -- validated by the write-time SSRF guard (D-42) before the\nrun is ever persisted."
++              },
++              {
++                "type": "null"
+               }
+             ]
+           }

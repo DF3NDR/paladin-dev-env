@@ -16,7 +16,7 @@
 # Stage 1: Builder — compiles `paladin-server` with the `web-server` feature.
 # Bookworm (Debian 12) for OpenSSL 3.x, matching the runtime ABI.
 # =============================================================================
-FROM rust:1.93-slim-bookworm AS builder
+FROM rust:1.97.1-slim-bookworm AS builder
 WORKDIR /app
 
 # `curl` is required by the `utoipa-swagger-ui` build script to download the Swagger UI

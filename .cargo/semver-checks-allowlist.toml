@@ -23,6 +23,9 @@
 # --release-type patch against 0.11.0 with no table in force and every one of the
 # twelve packages passed. A later phase that genuinely needs a deliberate break
 # adds an `[[entry]]` here in the SAME commit as its MIGRATION.md §12.2 `Y` row.
+# Phase 61 adds entries for FIXES-07 (the required `RunRepositoryPort::transition_with_outcome`)
+# and, in plan 61-06, FIXES-04.
+# Phase 62 adds entries for ENTITY-07 and ENTITY-08 (the base-layer retirement under Option C, ADR-0067).
 #
 # Schema per entry:
 #   crate           = "<published crates.io package name>"
@@ -31,3 +34,122 @@
 #   requirement_id  = "<owning requirement, e.g. FT-01>"
 #   justification   = "<one line: why this is deliberate-breaking, not a mitigation>"
 #
+
+[[entry]]
+crate = "paladin-ports"
+lint = "trait_method_added"
+migration_row = "paladin-ports | `RunRepositoryPort`"
+requirement_id = "FIXES-07"
+justification = "transition_with_outcome is a required method so every RunRepositoryPort implementor writes a run's status and outcome atomically; the allow is crate-wide for paladin-ports (every trait, not only this one) until the 0.12.0 baseline re-pin retires it."
+
+[[entry]]
+crate = "paladin-eval"
+lint = "enum_variant_added"
+migration_row = "paladin-eval | `RunStatusValue`"
+requirement_id = "FIXES-04"
+justification = "RunStatusValue gains a Cancelled variant so a scenario can assert run_status: cancelled; adding a variant to an exhaustive public enum is major-class, and the allow is crate-wide for paladin-eval until the 0.12.0 baseline re-pin retires it."
+
+[[entry]]
+crate = "paladin-ai-core"
+lint = "struct_missing"
+migration_row = "paladin-ai-core | `Field`"
+requirement_id = "ENTITY-07"
+justification = "Field<T> is removed with its module; it carried no behaviour and had no consumer outside the base layer (ADR-0067 (c))."
+
+[[entry]]
+crate = "paladin-ai-core"
+lint = "module_missing"
+migration_row = "paladin-ai-core | `Field`"
+requirement_id = "ENTITY-07"
+justification = "The base::entity::field module is removed with Field<T>, and no module keeps the old path resolvable (ADR-0067 (c), no shim)."
+
+[[entry]]
+crate = "paladin-ai-core"
+lint = "module_missing"
+migration_row = "paladin-ai-core | `element`"
+requirement_id = "ENTITY-07"
+justification = "The comment-only base::component::element module is removed; it declared no item (ADR-0067 (c))."
+
+[[entry]]
+crate = "paladin-ai-core"
+lint = "inherent_method_missing"
+migration_row = "paladin-ai-core | `FieldVersionService`"
+requirement_id = "ENTITY-08"
+justification = "The per-entity listing method is renamed get_entity_field_versions on the service (ADR-0067 (e)); the old name is not kept."
+
+[[entry]]
+crate = "paladin-ai-core"
+lint = "method_parameter_count_changed"
+migration_row = "paladin-ai-core | `FieldVersionService`"
+requirement_id = "ENTITY-07"
+justification = "create_field_version takes the field id, entity id and value instead of &Field<T>, which no longer exists (ADR-0067 (d))."
+
+[[entry]]
+crate = "paladin-ai-core"
+lint = "trait_method_added"
+migration_row = "paladin-ai-core | `FieldVersionRepository`"
+requirement_id = "ENTITY-08"
+justification = "get_entity_field_versions is the renamed required method, with no default body; the allow is crate-wide for paladin-ai-core until the 0.12.0 baseline re-pin retires it."
+
+[[entry]]
+crate = "paladin-ai-core"
+lint = "trait_method_missing"
+migration_row = "paladin-ai-core | `FieldVersionRepository`"
+requirement_id = "ENTITY-08"
+justification = "The per-entity listing method is renamed get_entity_field_versions on the trait (ADR-0067 (e)); the old name is not kept."
+
+[[entry]]
+crate = "paladin-ai-core"
+lint = "struct_pub_field_missing"
+migration_row = "paladin-ai-core | `FieldVersion`"
+requirement_id = "ENTITY-08"
+justification = "The public field node_id is renamed entity_id (ADR-0067 (e)); the JSON key keeps a serde read-alias, the Rust field name does not."
+
+[[entry]]
+crate = "paladin-ai-core"
+lint = "constructible_struct_adds_field"
+migration_row = "paladin-ai-core | `FieldVersion`"
+requirement_id = "ENTITY-08"
+justification = "The renamed entity_id is a new public field name on an exhaustively constructible struct (ADR-0067 (e))."
+
+[[entry]]
+crate = "paladin-ai-core"
+lint = "struct_pub_field_missing"
+migration_row = "paladin-ai-core | `FieldVersionHistory`"
+requirement_id = "ENTITY-08"
+justification = "The public field node_id is renamed entity_id (ADR-0067 (e))."
+
+[[entry]]
+crate = "paladin-ai-core"
+lint = "constructible_struct_adds_field"
+migration_row = "paladin-ai-core | `FieldVersionHistory`"
+requirement_id = "ENTITY-08"
+justification = "The renamed entity_id is a new public field name on an exhaustively constructible struct (ADR-0067 (e))."
+
+[[entry]]
+crate = "paladin-ai-core"
+lint = "struct_pub_field_missing"
+migration_row = "paladin-ai-core | `FieldVersionComparison`"
+requirement_id = "ENTITY-08"
+justification = "The public field node_id is renamed entity_id (ADR-0067 (e))."
+
+[[entry]]
+crate = "paladin-ai-core"
+lint = "constructible_struct_adds_field"
+migration_row = "paladin-ai-core | `FieldVersionComparison`"
+requirement_id = "ENTITY-08"
+justification = "The renamed entity_id is a new public field name on an exhaustively constructible struct (ADR-0067 (e))."
+
+[[entry]]
+crate = "paladin-ports"
+lint = "trait_missing"
+migration_row = "paladin-ports | `ContentListRepository`"
+requirement_id = "ENTITY-07"
+justification = "The trait is removed with both implementations; every method already refused as unfinished, so no substitute exists (ADR-0067 (f), D-10)."
+
+[[entry]]
+crate = "paladin-ports"
+lint = "trait_method_missing"
+migration_row = "paladin-ports | `ContentIngestionPort`"
+requirement_id = "ENTITY-07"
+justification = "ingest_content is removed from the trait; it always refused as unfinished, and the trait keeps fetch_content (ADR-0067 (f), D-11)."

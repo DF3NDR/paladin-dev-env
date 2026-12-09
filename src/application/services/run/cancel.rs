@@ -277,6 +277,17 @@ mod tests {
             unreachable!("not exercised by these tests")
         }
 
+        async fn transition_with_outcome(
+            &self,
+            _run_id: &RunId,
+            _from: paladin_core::platform::container::run::RunStatus,
+            _to: paladin_core::platform::container::run::RunStatus,
+            _at: chrono::DateTime<chrono::Utc>,
+            _outcome: RunOutcomeRecord,
+        ) -> Result<(), RunRepositoryError> {
+            unreachable!("not exercised by these tests")
+        }
+
         async fn list(&self, _query: RunQuery) -> Result<RunPage, RunRepositoryError> {
             unreachable!("not exercised by these tests")
         }

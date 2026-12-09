@@ -38,30 +38,30 @@ These land before any of them.
 ### Security Upgrade (SEC)
 
 - [x] **SEC-06**: ADRs record the MSRV raise to 1.94, the `chrono` / `chrono-tz` disposition and the `rmcp` version-pin policy before the migrations they govern
-- [ ] **SEC-07**: `rmcp` is at 3.12.x (floor 3.9.0) with the Arsenal MCP client compiling under `clippy -D warnings`, and the RUSTSEC-2026-0457 and -0462 exception rows are deleted from all three mirrored files
-- [ ] **SEC-08**: An MCP server that returns an endless response body is cut off at a bounded size, proven by a test; no custom Streamable HTTP client or `auth` feature bypasses rmcp's cap
-- [ ] **SEC-09**: An MCP client carrying a credential header does not forward it across a redirect, proven by a test, and rmcp error text is redacted before it is bounded
-- [ ] **SEC-10**: The workspace MSRV is 1.94 in the manifest, the `msrv` CI job, all three Dockerfiles, the devcontainers and every docs literal, with a MIGRATION note for consumers
-- [ ] **SEC-11**: `sqlx` is at 0.9.x with `runtime-tokio` + `tls-rustls-ring-webpki`, `mysql-rsa` off, and the locked `libsqlite3-sys` is >= 0.39.0 with a floor that stops it regressing; the RUSTSEC-2026-0459 row (and the `rsa` row if it leaves the lockfile) is deleted
-- [ ] **SEC-12**: A SQLite database created by Paladin on sqlx 0.8.6 opens and migrates cleanly under 0.9 for every migrator, proven by a test
-- [ ] **SEC-13**: `utoipa` 6, `utoipa-axum` 0.3 and `utoipa-swagger-ui` 10 land together; the `openapi.json` diff is measured, classified hunk by hunk and committed reviewed; the frozen v0.9 golden is untouched
-- [ ] **SEC-14**: The locked `zip` is >= 9.0.5 and all six `zip` exception rows are deleted
-- [ ] **SEC-15**: `chrono` is carried under a governed unmaintained-crate exception (owner, review trigger, compensating control) mirrored in `deny.toml`
-- [ ] **SEC-16**: `chrono-tz` is either replaced in `crates/paladin-storage/src/cron.rs` (timeboxed `croner` 5 + `jiff` spike) or, if the spike does not compile cleanly, carried under a governed exception with a stale-tzdata note
-- [ ] **SEC-17**: The unsound-crate warnings (`event-listener`, `rustix`, `scc`) are cleared by lockfile bumps or governed, and OSV-Scanner alerts 23-25 each have a fix or a governing exception
+- [x] **SEC-07**: `rmcp` is at 3.12.x (floor 3.12.0, caret `"3.12"` per ADR-0066) with the Arsenal MCP client compiling under `clippy -D warnings`, and the RUSTSEC-2026-0457 and -0462 exception rows are deleted from all three mirrored files
+- [x] **SEC-08**: An MCP server that returns an endless response body is cut off at a bounded size, proven by a test; no custom Streamable HTTP client or `auth` feature bypasses rmcp's cap
+- [x] **SEC-09**: An MCP client carrying a credential header does not forward it across a redirect, proven by a test, and rmcp error text is redacted before it is bounded
+- [x] **SEC-10**: The workspace MSRV is 1.94 in the manifest, the `msrv` CI job, all three Dockerfiles, the devcontainers and every docs literal, with a MIGRATION note for consumers
+- [x] **SEC-11**: `sqlx` is at 0.9.x with `runtime-tokio` + `tls-rustls-ring-webpki`, `mysql-rsa` off, and the locked `libsqlite3-sys` is >= 0.39.0 with a floor that stops it regressing; the RUSTSEC-2026-0459 row (and the `rsa` row if it leaves the lockfile) is deleted
+- [x] **SEC-12**: A SQLite database created by Paladin on sqlx 0.8.6 opens and migrates cleanly under 0.9 for every migrator, proven by a test
+- [x] **SEC-13**: `utoipa` 6, `utoipa-axum` 0.3 and `utoipa-swagger-ui` 10 land together; the `openapi.json` diff is measured, classified hunk by hunk and committed reviewed; the frozen v0.9 golden is untouched
+- [x] **SEC-14**: The locked `zip` is >= 9.0.5 and all six `zip` exception rows are deleted
+- [x] **SEC-15**: `chrono` is carried under a governed unmaintained-crate exception (owner, review trigger, compensating control) mirrored in `deny.toml`
+- [x] **SEC-16**: `chrono-tz` is either replaced in `crates/paladin-storage/src/cron.rs` (timeboxed `croner` 5 + `jiff` spike) or, if the spike does not compile cleanly, carried under a governed exception with a stale-tzdata note
+- [x] **SEC-17**: The unsound-crate warnings (`event-listener`, `rustix`, `scc`) are cleared by lockfile bumps or governed, and OSV-Scanner alerts 23-25 each have a fix or a governing exception
 - [x] **SEC-18**: Each of the twelve exception rows lapsing on 2026-12-31 is retired or re-dated with a written reason
-- [ ] **SEC-19**: Dependency major versions that appear in public signatures (`from_pool` pools, `OpenApiRouter`, `utoipa::openapi::OpenApi`, the rmcp types on `MCPClient`) each have a manual `MIGRATION.md` row
-- [ ] **SEC-20**: `make security` and `scripts/check-advisory-register.sh` pass with none of the seven interim exceptions added 2026-11-20 remaining
+- [x] **SEC-19**: Dependency major versions that appear in public signatures (`from_pool` pools, `OpenApiRouter`, `utoipa::openapi::OpenApi`, the rmcp types on `MCPClient`) each have a manual `MIGRATION.md` row
+- [x] **SEC-20**: `make security` and `scripts/check-advisory-register.sh` pass with none of the seven interim exceptions added 2026-11-20 remaining
 
 ### Durable-Runtime Correctness (FIXES)
 
-- [ ] **FIXES-04**: `paladin-eval` `RunStatusValue` has a `Cancelled` value, with its deliberate-break row in MIGRATION 12.2 (re-homed from v0.11.1)
-- [ ] **FIXES-07**: A run whose outcome write fails after its terminal status write keeps its outcome after redelivery, with fault injection at every write proving at most one execution and one Treasurer settlement (57 CR-01)
-- [ ] **FIXES-08**: Dropping an in-flight admission cannot refund a run that then commits (57 IN-03)
-- [ ] **FIXES-09**: The fence-marker TTL cap is either changed so a stale writer cannot overwrite a long-lived node-cache entry or recorded as accepted in an ADR-0058 note (57 IN-05)
-- [ ] **FIXES-10**: `local_cancel_signals_token` and `cross_instance_cancel_probe` pass 20 consecutive full-binary runs
-- [ ] **FIXES-11**: `treasury_spend_prints_one_row_per_currency` passes 20 consecutive full-binary runs (F-58-03)
-- [ ] **FIXES-12**: An unquoted Treasurer price with 19 significant digits loads without losing digits, or is refused at load
+- [x] **FIXES-04**: `paladin-eval` `RunStatusValue` has a `Cancelled` value, with its deliberate-break row in MIGRATION 12.2 (re-homed from v0.11.1)
+- [x] **FIXES-07**: A run whose outcome write fails after its terminal status write keeps its outcome after redelivery, with fault injection at every write proving at most one execution and one Treasurer settlement (57 CR-01)
+- [x] **FIXES-08**: Dropping an in-flight admission cannot refund a run that then commits (57 IN-03)
+- [x] **FIXES-09**: The fence-marker TTL cap is either changed so a stale writer cannot overwrite a long-lived node-cache entry or recorded as accepted in an ADR-0058 note (57 IN-05)
+- [x] **FIXES-10**: `local_cancel_signals_token` and `cross_instance_cancel_probe` pass 20 consecutive full-binary runs
+- [x] **FIXES-11**: `treasury_spend_prints_one_row_per_currency` passes 20 consecutive full-binary runs (F-58-03)
+- [x] **FIXES-12**: An unquoted Treasurer price with 19 significant digits loads without losing digits, or is refused at load
 
 ### Credential and Config Hygiene (HYG)
 
@@ -85,9 +85,9 @@ These land before any of them.
 
 ### Base-Layer Retirement (ENTITY)
 
-- [ ] **ENTITY-06**: `Battlefield`'s `FieldName` / `FieldSpec` are confirmed in writing as the replacement for the base-layer `Field` and `element` before anything is removed
-- [ ] **ENTITY-07**: `Field` and `element` are removed (Option C), `CollectionType` / `Item` and the two versioning services are kept, and the fenced `ContentListRepository` impls and `ingest_content` are deleted in the same break, each with a MIGRATION 12.2 row and allowlist entry
-- [ ] **ENTITY-08**: The entity-sense identifier renames are done on what remains (`node_id` fields, `get_node_field_versions`), and a repository-scan guard rule stops the retired names returning
+- [x] **ENTITY-06**: `Battlefield`'s `FieldName` / `FieldSpec` are confirmed in writing as the replacement for the base-layer `Field` and `element` before anything is removed
+- [x] **ENTITY-07**: `Field` and `element` are removed (Option C), `CollectionType` / `Item` and the two versioning services are kept, and the fenced `ContentListRepository` impls and `ingest_content` are deleted in the same break, each with a MIGRATION 12.2 row and allowlist entry
+- [x] **ENTITY-08**: The entity-sense identifier renames are done on what remains (`node_id` fields, `get_node_field_versions`), and a repository-scan guard rule stops the retired names returning
 
 ### z.ai Full Provider (ZAI)
 
@@ -212,27 +212,27 @@ Which phases cover which requirements. Updated during roadmap creation.
 | GATE-08 | Phase 59 | Complete |
 | GATE-09 | Phase 59 | Complete |
 | SEC-06 | Phase 59 | Complete |
-| SEC-07 | Phase 60 | Pending |
-| SEC-08 | Phase 60 | Pending |
-| SEC-09 | Phase 60 | Pending |
-| SEC-10 | Phase 63 | Pending |
-| SEC-11 | Phase 63 | Pending |
-| SEC-12 | Phase 63 | Pending |
-| SEC-13 | Phase 64 | Pending |
-| SEC-14 | Phase 64 | Pending |
-| SEC-15 | Phase 64 | Pending |
-| SEC-16 | Phase 64 | Pending |
-| SEC-17 | Phase 64 | Pending |
+| SEC-07 | Phase 60 | Complete |
+| SEC-08 | Phase 60 | Complete |
+| SEC-09 | Phase 60 | Complete |
+| SEC-10 | Phase 63 | Complete |
+| SEC-11 | Phase 63 | Complete |
+| SEC-12 | Phase 63 | Complete |
+| SEC-13 | Phase 64 | Complete |
+| SEC-14 | Phase 64 | Complete |
+| SEC-15 | Phase 64 | Complete |
+| SEC-16 | Phase 64 | Complete |
+| SEC-17 | Phase 64 | Complete |
 | SEC-18 | Phase 59 | Complete |
-| SEC-19 | Phase 64 | Pending |
-| SEC-20 | Phase 64 | Pending |
-| FIXES-04 | Phase 61 | Pending |
-| FIXES-07 | Phase 61 | Pending |
-| FIXES-08 | Phase 61 | Pending |
-| FIXES-09 | Phase 61 | Pending |
-| FIXES-10 | Phase 61 | Pending |
-| FIXES-11 | Phase 61 | Pending |
-| FIXES-12 | Phase 61 | Pending |
+| SEC-19 | Phase 64 | Complete |
+| SEC-20 | Phase 64 | Complete |
+| FIXES-04 | Phase 61 | Complete |
+| FIXES-07 | Phase 61 | Complete |
+| FIXES-08 | Phase 61 | Complete |
+| FIXES-09 | Phase 61 | Complete |
+| FIXES-10 | Phase 61 | Complete |
+| FIXES-11 | Phase 61 | Complete |
+| FIXES-12 | Phase 61 | Complete |
 | HYG-01 | Phase 69 | Pending |
 | HYG-02 | Phase 69 | Pending |
 | HYG-03 | Phase 69 | Pending |
@@ -247,9 +247,9 @@ Which phases cover which requirements. Updated during roadmap creation.
 | MODEL-03 | Phase 67 | Pending |
 | MODEL-04 | Phase 67 | Pending |
 | MODEL-05 | Phase 67 | Pending |
-| ENTITY-06 | Phase 62 | Pending |
-| ENTITY-07 | Phase 62 | Pending |
-| ENTITY-08 | Phase 62 | Pending |
+| ENTITY-06 | Phase 62 | Complete |
+| ENTITY-07 | Phase 62 | Complete |
+| ENTITY-08 | Phase 62 | Complete |
 | ZAI-01 | Phase 65 | Pending |
 | ZAI-02 | Phase 65 | Pending |
 | ZAI-03 | Phase 65 | Pending |

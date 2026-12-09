@@ -600,8 +600,10 @@ let paladin = PaladinBuilder::new(llm_adapter)
 
 ### Database Query Tool
 
+Never pass model-supplied SQL to a query function. sqlx 0.9 accepts only string literals (or an explicit audit wrapper) as SQL text, and a tool should expose fixed statements with bound parameters, so the model chooses a value and never the statement.
+
 ```rust,ignore
-use sqlx::SqlitePool;
+use sqlx::{Row, SqlitePool};
 
 pub struct DatabaseTool {
     pool: SqlitePool,
@@ -619,46 +621,48 @@ impl ArsenalPort for DatabaseTool {
     async fn list_armaments(&self) -> Vec<Armament> {
         vec![
             Armament {
-                name: "query_database".to_string(),
-                description: "Execute a read-only SQL query".to_string(),
+                name: "lookup_order".to_string(),
+                description: "Look up one order by its id".to_string(),
                 parameters: serde_json::json!({
                     "type": "object",
                     "properties": {
-                        "query": { "type": "string", "description": "SQL SELECT query" }
+                        "order_id": { "type": "integer", "description": "Order id" }
                     },
-                    "required": ["query"]
+                    "required": ["order_id"]
                 }),
-                required_params: vec!["query".to_string()],
+                required_params: vec!["order_id".to_string()],
             },
         ]
     }
 
     async fn invoke(&self, call: ArmamentCall) -> Result<ArmamentResult, ArsenalError> {
-        let query = call.arguments.get("query")
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| ArsenalError::InvalidArguments("query".to_string()))?;
-
-        // Security: Only allow SELECT queries
-        if !query.trim().to_lowercase().starts_with("select") {
-            return Ok(ArmamentResult {
-                call_id: call.call_id,
-                success: false,
-                output: None,
-                error: Some("Only SELECT queries are allowed".to_string()),
-                execution_time_ms: 0,
-            });
-        }
+        let order_id = call.arguments.get("order_id")
+            .and_then(|v| v.as_i64())
+            .ok_or_else(|| ArsenalError::InvalidArguments("order_id".to_string()))?;
 
         let start = std::time::Instant::now();
 
-        let rows = sqlx::query(query)
+        // The statement is a fixed string literal; only the value is bound.
+        let rows = sqlx::query("SELECT id, status, total FROM orders WHERE id = ?1")
+            .bind(order_id)
             .fetch_all(&self.pool)
             .await
             .map_err(|e| ArsenalError::TransportError(e.to_string()))?;
 
-        // Convert rows to JSON
-        let result_json = serde_json::to_value(&rows)
-            .unwrap_or_else(|_| serde_json::json!([]));
+        // Convert rows to JSON. `try_get` returns an error for a missing column, a NULL or a
+        // type mismatch, where `Row::get` would panic and abort the task.
+        let result_json = serde_json::Value::Array(
+            rows.iter()
+                .map(|row| -> Result<serde_json::Value, sqlx::Error> {
+                    Ok(serde_json::json!({
+                        "id": row.try_get::<i64, _>("id")?,
+                        "status": row.try_get::<String, _>("status")?,
+                        "total": row.try_get::<f64, _>("total")?,
+                    }))
+                })
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| ArsenalError::TransportError(e.to_string()))?,
+        );
 
         Ok(ArmamentResult {
             call_id: call.call_id,
@@ -670,8 +674,8 @@ impl ArsenalPort for DatabaseTool {
     }
 
     fn validate_call(&self, call: &ArmamentCall) -> Result<(), ArsenalError> {
-        if !call.arguments.contains_key("query") {
-            return Err(ArsenalError::InvalidArguments("missing required parameter: query".to_string()));
+        if !call.arguments.contains_key("order_id") {
+            return Err(ArsenalError::InvalidArguments("missing required parameter: order_id".to_string()));
         }
         Ok(())
     }

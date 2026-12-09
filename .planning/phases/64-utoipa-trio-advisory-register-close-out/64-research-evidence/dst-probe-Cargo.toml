@@ -1,0 +1,15 @@
+[package]
+name = "spike"
+version = "0.0.0"
+edition = "2021"
+
+[dependencies]
+croner_old = { package = "croner", version = "=2.2.0" }
+chrono = { version = "=0.4.44", default-features = false, features = ["std", "clock"] }
+chrono-tz = "=0.10.4"
+croner_new = { package = "croner", version = "=5.0.1", default-features = false, features = ["std", "jiff"] }
+jiff = { version = "=1.1.0", default-features = false, features = ["std", "tzdb-bundle-always"] }
+
+croner_head = { package = "croner", path = "../croner-head", default-features = false, features = ["std", "jiff"] }
+
+[workspace]

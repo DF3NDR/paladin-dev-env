@@ -2,30 +2,30 @@
 gsd_state_version: 1.0
 milestone: v0.12.0
 milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-71) — in progress
-current_phase: 60
-current_phase_name: rmcp 3 Migration
-status: planning
-stopped_at: Completed 59-12-PLAN.md
-last_updated: "2026-12-03T18:22:01.446Z"
-last_activity: 2026-12-03
-last_activity_desc: Phase 59 complete, transitioned to Phase 60
+current_phase: 64
+current_phase_name: utoipa Trio & Advisory Register Close-Out
+status: verifying
+stopped_at: Completed 64-07-PLAN.md
+last_updated: "2026-12-09T01:30:42.783Z"
+last_activity: 2026-12-08
+last_activity_desc: Phase 64 execution started
 progress:
-  total_phases: 1
-  completed_phases: 1
-  total_plans: 12
-  completed_plans: 12
+  total_phases: 6
+  completed_phases: 6
+  total_plans: 46
+  completed_plans: 46
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-11-07 after the v0.11.1 milestone close)
+See: .planning/PROJECT.md (updated 2026-12-07 after Phase 61)
 
 **Core value:** A Rust developer can compose and run multi-agent workflows against any supported
 LLM provider through stable port abstractions — without their own domain code depending on a
 provider, transport, or storage implementation.
-**Current focus:** Phase 59 — owner-decisions-gate-repair
+**Current focus:** Phase 64 — utoipa Trio & Advisory Register Close-Out
 created from the 47 pending todos, PR #68 and `.planning/research/SUMMARY.md`: 13 phases (59-71),
 92/92 requirements mapped. Next: Phase 59 (Owner Decisions & Gate Repair). Owner decisions at
 scoping: MSRV 1.94, base-layer Option C, PR #68 Linux-only with the researched gaps closed.
@@ -53,18 +53,18 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 ## Current Position
 
-Phase: 60 — rmcp 3 Migration
-Plan: Not started
-Status: Ready to plan
-Last activity: 2026-12-03 — Phase 59 complete, transitioned to Phase 60
+Phase: 64 (utoipa Trio & Advisory Register Close-Out) — EXECUTING
+Plan: 7 of 7
+Status: Phase complete — ready for verification
+Last activity: 2026-12-08 — Phase 64 execution started
 
-Progress: [██████████] 100% (0 of 13 phases)
+Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
 **Velocity:**
 
-- Total plans completed: 685
+- Total plans completed: 712
 - Average duration: —
 - Total execution time: —
 
@@ -133,6 +133,10 @@ Progress: [██████████] 100% (0 of 13 phases)
 | 57 | 16 | - | - |
 | 58 | 16 | - | - |
 | 59 | 12 | - | - |
+| 60 | 4 | - | - |
+| 61 | 9 | - | - |
+| 62 | 8 | - | - |
+| 63 | 6 | - | - |
 
 *Updated after each plan completion*
 
@@ -461,6 +465,39 @@ Progress: [██████████] 100% (0 of 13 phases)
 | Phase 59 P10 | 35min | 2 tasks | 5 files |
 | Phase 59 P11 | 25min | 3 tasks | 1 files |
 | Phase 59 P12 | 20min | 2 tasks | 10 files |
+| Phase 60 P01 | 42min | 1 tasks | 11 files |
+| Phase 60 P02 | 55min | 2 tasks | 2 files |
+| Phase 60 P03 | 75min | 2 tasks | 3 files |
+| Phase 60 P04 | 50min | 2 tasks | 7 files |
+| Phase 61 P01 | 1 session | 2 tasks | 15 files |
+| Phase 61 P02 | 1 session plus one checkpoint resume | 2 tasks | 3 files |
+| Phase 61 P03 | 1 session | 3 tasks | 2 files |
+| Phase 61 P04 | 2 sessions | 2 tasks | 2 files |
+| Phase 61 P05 | 2 sessions | 2 tasks | 2 files |
+| Phase 61 P06 | two sessions | 2 tasks | 8 files |
+| Phase 61 P07 | two sessions | 3 tasks | 1 files |
+| Phase 61 P09 | two sessions | 3 tasks | 3 files |
+| Phase 61 P08 | two sessions | 3 tasks | 8 files |
+| Phase 62 P02 | 40min | 2 tasks | 9 files |
+| Phase 62 P04 | 2 sessions | 2 tasks | 6 files |
+| Phase 62 P03 | 35min | 3 tasks | 3 files |
+| Phase 62 P05 | 25min | 2 tasks | 10 files |
+| Phase 62 P06 | ~1h | 3 tasks | 5 files |
+| Phase 62 P07 | 25min | 3 tasks | 1 files |
+| Phase 62 P08 | ~1h | 3 tasks | 2 files |
+| Phase 63 P01 | 12min | 2 tasks | 7 files |
+| Phase 63 P02 | 25min | 3 tasks | 5 files |
+| Phase 63 P03 | 75min | 1 tasks | 26 files |
+| Phase 63 P04 | 70min | 3 tasks | 14 files |
+| Phase 63 P05 | 55min | 2 tasks | 1 files |
+| Phase 63 P06 | 1 session plus checkpoint | 3 tasks | 1 files |
+| Phase 64 P02 | 60min | 3 tasks | 10 files |
+| Phase 64 P01 | 20min | 3 tasks | 2 files |
+| Phase 64 P03 | 2 sessions | 3 tasks | 1 files |
+| Phase 64 P04 | 2 sessions | 3 tasks | 5 files |
+| Phase 64 P05 | 20min | 2 tasks | 3 files |
+| Phase 64 P06 | about 1h | 3 tasks | 5 files |
+| Phase 64 P07 | 22min | 3 tasks | 2 files |
 
 ## Accumulated Context
 
@@ -543,6 +580,47 @@ kept here:
 - [Phase 59]: 59-11: PR 2 branch is claude/inspiring-rubin-pf3kvg (reset to origin/main 6d5d5dc) instead of chore/59-semver-bridge-close; session push restriction
 - [Phase 59]: 59-12: the old-named semver job was deleted and the committed ruleset record moved to the version-free `Semver Checks` in one commit (57e0679), after the 59-11 post-swap read-back; GATE-07 bridge closed (46 contexts)
 - [Phase 59]: 59-12: ADR-0044 amended (2026-12-03): a baseline re-pin, SHIP-14's included, is a one-line `SEMVER_BASELINE_VERSION` edit with no ruleset change (D-17)
+- [Phase 60]: 60-01: rmcp on caret 3.12 (lock 3.12.1, auth off); RUSTSEC-2026-0457/-0462 rows deleted in the lock-move commit; guard harness anchored on lopdf/quick-xml rows
+- [Phase 60]: Phase 60-02: rmcp is handed a Paladin-built reqwest client with Policy::none() (D-06) and the three response limits are pinned to Paladin constants (D-03); no custom StreamableHttpClient
+- [Phase 60]: Phase 60-03: carry bearer/header secrets in zeroized RemoteSecrets and sanitise all rmcp error text redact-then-bound (512 chars) at the MCPClient boundary; auth classification runs on raw text first
+- [Phase 60]: Phase 60-03: made paladin-llm redact_jwt_triples linear (was quadratic on long base64url runs, 264s for 256 KiB)
+- [Phase 60]: Phase 60-04: MIGRATION 12.2 holds a manual N row for MCPClient::server_capabilities (doc(hidden)); the allowlist guard test now counts Y rows, not all rows
+- [Phase ?]: 61-01: transition_with_outcome is a required port method (no default body); trait_method_added allowed crate-wide for paladin-ports until the 0.12.0 re-pin
+- [Phase ?]: 61-02: money rule decided from the parsed f64: more than 15 significant digits (f64::DIGITS) is refused, integers and quoted strings untouched; 18+ digit collapse residual accepted (T-61-09)
+- [Phase ?]: 61-03: cancel-test gate lives in the graph node (RunGate semaphores), not the engine factory; outer 30 s wall-clock bounds removed from both cancel tests (D-16)
+- [Phase ?]: 61-03: treasury spend flake (F-58-03) exposure eliminated via explicit until after last settle; root cause not established (D-19)
+- [Phase ?]: 61-04: every worker terminal write goes through transition_with_outcome; no in-place retry (D-18); FailAt reduced to Terminal
+- [Phase ?]: 61-05: persist, enqueue and settle a submission in one detached task (spawn on current runtime, inline with none); AdmissionSettlement guard is a last-resort give-back with no row read
+- [Phase ?]: 61-06: RunStatusValue stays exhaustive; Cancelled added as a registered deliberate break (FIXES-04), asserted at assertion level only
+- [Phase ?]: 61-07: graph routes with a durable Waypoint add 0 executions after a fail-before-apply terminal write; agent routes add exactly 1 under the bumped attempt (approved D-18 (c) reading)
+- [Phase ?]: 61-07: two graph-path defects found by the fault matrix are pinned, not fixed: a failed park write fails the parked run, and a failed clear_pending_responses write fails a completed run (open in WINDOWS.md)
+- [Phase ?]: 61-09: a redelivered run restates its durable Waypoint (parked_outcome / answers_still_outstanding) instead of making an engine call the engine must refuse; D-20 (second awaiting_input delivery accepted), D-21 (redeliveries only), D-22 (claim arm unchanged, brief running accepted)
+- [Phase 61]: 61-08: ADR-0058 (g) records the fence-marker cap as accepted; the marker expires before its entry only when the entry TTL is above 30 minutes (owner-approved refinement of D-11's 15-minute wording)
+- [Phase 61]: 61-08: Loop B for FIXES-11 ran on cli plus the default provider features; the plan's literal cli,llm-deepseek set fails seven unrelated agent_runtime tests deterministically
+
+- [Phase 61]: UAT test 1: owner accepted the D-18 reading of ROADMAP criterion 1 / FIXES-07; recorded as an override in 61-VERIFICATION.md (agent-kind runs can execute and settle twice when a terminal write is refused before it applies)
+- [Phase 61]: serde_json moved to 1.0.157 (lockfile only) for RUSTSEC-2026-0649/-0650, published 2026-12-06; owner chose the bump over an accepted risk to close T-61-28
+- [Phase 62]: ADR-0067: Option C base-layer retirement; FieldName/FieldSpec successor concept (not drop-in); X-03 superseded for Phase 62 only
+- [Phase ?]: 62-02: create_field_version takes (field_id, entity_id, value, change_type, created_by, change_summary); Field and element retired with no shim
+- [Phase ?]: [Phase 62-04]: Removed ingest_content and the ContentListRepository surface with no replacement; content_lists schema, from_pool, stats and ContentListError kept for Phase 63
+- [Phase ?]: [Phase 62-03]: FieldVersion persisted key node_id -> entity_id with serde read-alias; both-keys rejected, never merged (D-07)
+- [Phase ?]: [Phase 62-05] Field CHANGELOG entry states no replacement type; FieldName/FieldSpec are a successor concept, not a drop-in (D-04)
+- [Phase 62]: 62-06: Phase 62 semver register measured with cargo-semver-checks 0.50.0 (local install, Cargo.lock unchanged): 9 Y rows with 15 allowlist entries, 3 N rows (SqliteStore, MySqlContentRepository feature-gated; FileContentFetcher doc(hidden)) with none
+- [Phase ?]: 62-07: rule 7 reads only .rs files under crates/paladin-core/src/base/ after blank_non_code; no guard skip set grew
+- [Phase ?]: Phase 63-01: sqlx 0.8.6 fixture is generated once and never regenerated; generator refuses after the lock moves (D-07)
+- [Phase ?]: Phase 63-01: SQLite writer contract excludes deferred read-then-write transactions (SQLITE_BUSY on 0.8.6 and 0.9.1 alike)
+- [Phase ?]: 63-02: storage fixtures generated once on sqlx 0.8.6 (migrator and inline-DDL), generators refuse after lock move; paladin-storage excludes fixtures and sqlx_08_upgrade.rs from the package (D-17)
+- [Phase ?]: Phase 63-03: sqlx 0.9.1 with sqlite-bundled + sqlite-unlock-notify (D-14), libsqlite3-sys floor >=0.39.0 (lock 0.40.0) with deny ban; MSRV 1.94; RUSTSEC-2026-0459 and -2023-0071 rows retired in one commit
+- [Phase ?]: Phase 63-03: pre-existing stale check-migration-allowlist_test.sh real-tree assertions (62-06) deferred; make test-shell-guards red independent of this plan
+- [Phase ?]: 63-04: MySQL TLS docs name MySQL 8.0.46 only; from_pool changes recorded as manual N rows in MIGRATION 12.2
+- [Phase ?]: Phase 64-02: utoipa 6 trio landed in one commit (44193313); 9 hunks all reorder-only, D-02 checkpoint not triggered; six zip rows retired; paste row kept with corrected tokenizers provenance, review_date 2027-03-01 unchanged
+- [Phase ?]: [Phase 64-01] DST pins record croner 2.2 + chrono-tz 0.10.4 behaviour as measured (quirks included); dst_pin_* differences go to the owner (D-08), pin_* fall back without asking
+- [Phase ?]: 64-03: Alert 23 (GHSA-7gcf-g7xr-8hxj) is serde_with 3.20.0 (fixed 3.21.0, no RUSTSEC alias, so cargo-audit/cargo-deny cannot govern it); alerts 24/25 are RUSTSEC-2026-0205 (scc) and RUSTSEC-2026-0221 (event-listener), swapped vs research A1 (owner osv-scanner run 2026-12-08)
+- [Phase 64]: Plan 04: unsound class gated in both .cargo/audit.toml (output deny) and deny.toml (unsound = all); alerts 23-25 all fixed by lockfile bumps (serde_with 3.21.0 via --precise), no register row, no osv-scanner.toml
+- [Phase ?]: Phase 64-05: D-09 FAIL (croner-rust tracker unreachable); chrono-tz carried under governed exception, review_date 2027-06-30 (D-11)
+- [Phase 64]: 64-06: D-17 sweep found 47 paladin-web ToSchema derive impls (utoipa trait impls) not covered by signature rows; closed with a third MIGRATION 12.2 N row at line 51
+- [Phase ?]: 64-07: chrono and chrono-tz count as converted to long-term governed exceptions; the other five 2026-11-20 interim rows are deleted
+- [Phase ?]: 64-07: OSV alerts 23, 24, 25 recorded as open (owner replied pending-merge 2026-12-09); fixes 65d8252 and bae2cdb await merge to main and a later OSV-Scanner run
 
 ### Pending Todos
 
@@ -558,6 +636,20 @@ Treasurer price losing digits, the DeepSeek reasoning-budget hint). By owner: 33
 `todos/completed/`.
 
 ### Blockers/Concerns
+
+- ⚠️ [Phase 60] `MCPStreamableHttpAdapter` derives `Debug` over `custom_headers`, so `{:?}` would
+  print header values (T-60-13, transferred; no current call site). Follow-up: a redacting `Debug`
+  as `BearerToken` has.
+
+- ⚠️ [Phase 60] COVERAGE.md declares no external API integration while the api-coverage gate
+  detected 3 MCP/API signals (advisory, non-blocking) — confirm the declaration.
+
+- ⚠️ [Phase 61] COVERAGE.md declares no external API integration; the api-coverage gate matched
+  plan 61-09's "wire a webhook" test wording. Written during `/gsd-verify-work 61` to clear the
+  blocking gate — confirm the declaration.
+
+- ⚠️ [Phase 61] FIXES-11: the `treasury_spend_prints_one_row_per_currency` flake's cause was never
+  established; evidence is 20 local runs plus one green CI run of Build & Test (cli).
 
 **v0.11.1 close (2026-11-07):** nothing blocks the next milestone. What still stands, all owned:
 
@@ -1053,8 +1145,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-03T17:04:16.393Z
-Stopped at: Completed 59-12-PLAN.md
+Last session: 2026-12-09T01:30:42.764Z
+Stopped at: Completed 64-07-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

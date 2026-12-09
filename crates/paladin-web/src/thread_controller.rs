@@ -2509,6 +2509,17 @@ mod tests {
             Ok(())
         }
 
+        async fn transition_with_outcome(
+            &self,
+            _run_id: &RunId,
+            _from: RunStatus,
+            _to: RunStatus,
+            _at: DateTime<Utc>,
+            _outcome: paladin_ports::output::run_repository_port::RunOutcomeRecord,
+        ) -> Result<(), paladin_ports::output::run_repository_port::RunRepositoryError> {
+            Ok(())
+        }
+
         async fn list(
             &self,
             query: paladin_ports::output::run_repository_port::RunQuery,

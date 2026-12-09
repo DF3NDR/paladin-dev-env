@@ -35,3 +35,9 @@ k8s/secret.yaml
 scripts/sdk-smoke/node_modules/
 scripts/sdk-smoke/dist/
 scripts/sdk-smoke/__pycache__/
+
+# Committed sqlx 0.8.6 SQLite fixtures (Phase 63, D-07): the .db files stay tracked, but a WAL
+# sidecar left by opening one in place must never reach the index.
+crates/*/tests/fixtures/**/*.db-wal
+crates/*/tests/fixtures/**/*.db-shm
+crates/*/tests/fixtures/**/*.db-journal

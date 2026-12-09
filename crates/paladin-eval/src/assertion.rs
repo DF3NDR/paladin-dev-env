@@ -417,14 +417,15 @@ fn is_subsequence(needle: &[String], haystack: &[String]) -> bool {
 // run_status / total_tokens_max / supersteps_max
 // ---------------------------------------------------------------------------
 
-/// A `RunFinishStatus::Cancelled` matches no `RunStatusValue` until the next minor adds
-/// one (FIXES-04).
+/// Pairs each `RunFinishStatus` with the `RunStatusValue` that names it, so a scenario
+/// can assert every terminal status including `cancelled` (FIXES-04).
 fn run_status_matches(actual: &RunFinishStatus, expected: RunStatusValue) -> bool {
     matches!(
         (actual, expected),
         (RunFinishStatus::Completed, RunStatusValue::Completed)
             | (RunFinishStatus::Failed, RunStatusValue::Failed)
             | (RunFinishStatus::Halted, RunStatusValue::Halted)
+            | (RunFinishStatus::Cancelled, RunStatusValue::Cancelled)
             | (
                 RunFinishStatus::AwaitingInput,
                 RunStatusValue::AwaitingInput
@@ -1348,6 +1349,36 @@ mod tests {
 
         assert_failed(evaluate(
             &Assertion::RunStatus(RunStatusValue::Failed),
+            &ctx,
+        ));
+    }
+
+    #[test]
+    fn run_status_cancelled_passes_on_a_cancelled_run_and_fails_on_a_completed_one() {
+        let cancelled = vec![rec(
+            1,
+            TraceEvent::RunFinished {
+                status: RunFinishStatus::Cancelled,
+                total_supersteps: 2,
+                usage: TokenUsage::new(5, 0),
+                cost: None,
+                halt_reason: None,
+                duration_ms: 1,
+                trace_dropped_total: 0,
+            },
+        )];
+        let bf = empty_battlefield();
+        let outcome = outcome_for(&bf);
+        let ctx = AssertionContext::new(&cancelled, &bf, &outcome);
+        assert_passed(evaluate(
+            &Assertion::RunStatus(RunStatusValue::Cancelled),
+            &ctx,
+        ));
+
+        let completed = run_finished_records();
+        let ctx = AssertionContext::new(&completed, &bf, &outcome);
+        assert_failed(evaluate(
+            &Assertion::RunStatus(RunStatusValue::Cancelled),
             &ctx,
         ));
     }

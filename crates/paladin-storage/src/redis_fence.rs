@@ -60,10 +60,12 @@ pub(crate) const FENCE_MARKER_CEILING: Duration =
 ///
 /// # Trade-off
 ///
-/// For an entry TTL above 15 minutes the marker can expire before the entry it guards. A late
-/// holder's write of the same node result is then accepted after at most 30 minutes. ADR-0058 (g)
-/// already treats a late write of the deterministic result as acceptable (last-write-wins under
-/// the in-process Cadence), so the cost is a duplicate write, not a wrong one.
+/// For an entry TTL above 15 minutes the marker is capped at 30 minutes, less than twice the
+/// entry's life, and for an entry TTL above 30 minutes it can expire before the entry it guards.
+/// A late holder's write is then accepted after at most 30 minutes; it carries the same cache key
+/// as the entry it replaces, so it is a different result for the same inputs, never a result for
+/// different inputs (for a Paladin node, a different but equally valid completion), as ADR-0058
+/// (g) records (Phase 61).
 ///
 /// # Residual
 ///

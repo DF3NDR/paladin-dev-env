@@ -21,11 +21,15 @@
 //!   notice is delivered or given back on every path but two (41-REVIEW WR-01): a failed
 //!   operator enqueue gives the notice back, so the next admission in the window wins it again;
 //!   `confirm` and `abandon` run in a detached task, so a dropped caller does not cancel them;
-//!   and a dropped run submission settles its admission through a drop guard (`confirm` when
-//!   the run row exists, otherwise give back). Only a process crash between claim and
-//!   settlement, or a drop inside `admit` itself before it returns the `Admission`, can still
-//!   lose a window's notice; a guard whose run-row read fails gives the notice back, so that
-//!   window can notify twice rather than never. Mid-run guard notices (`notify_operator`,
+//!   and a dropped run submission still settles, because the row write, the enqueue and the
+//!   settlement run in one detached task the caller's drop does not cancel, so a dropped caller
+//!   no longer strands an admission. That task confirms when both writes succeed and gives the
+//!   admission back when either fails; an enqueue error after a committed insert therefore
+//!   gives the notice back while a `Queued` row with no queue message remains (a window that
+//!   predates the task). A guard gives the admission back (and logs at error level)
+//!   only if that task never ran. Only a process crash between claim and settlement, or a drop
+//!   inside `admit` itself before it returns the `Admission`, can still lose a window's notice.
+//!   Mid-run guard notices (`notify_operator`,
 //!   called by `TreasurerSpendGuard`) keep log-and-swallow: the warning is also the run's trace
 //!   event and herald line, and giving it back would re-emit it in another run.
 //! - **The operator webhook rides the durable queue** (ALLOW-04, D-17): when an

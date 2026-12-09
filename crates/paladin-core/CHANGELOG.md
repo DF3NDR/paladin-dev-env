@@ -7,6 +7,27 @@ and this project follows lockstep workspace versioning.
 
 ## [Unreleased]
 
+### Changed
+
+- `FieldVersionService::create_field_version` takes `(field_id, entity_id, &value, change_type,
+  created_by, change_summary)` instead of a `Field<T>`, and `restore_field_version` no longer builds
+  a field value (ADR-0067 (c), D-01). `node_id` is `entity_id` on `FieldVersion`,
+  `FieldVersionHistory` and `FieldVersionComparison`, and `get_node_field_versions` is
+  `get_entity_field_versions` on `FieldVersionRepository` and `FieldVersionService` (ADR-0067, D-06).
+  `FieldVersion` JSON written with `node_id` still loads, a document carrying both keys is rejected,
+  new writes emit only `entity_id`, and a v0.11.x reader cannot read the new key (ADR-0067, D-07).
+  `CollectionType` / `Item`, `FieldVersionService` and `CollectionVersionService` are documented as
+  kept under Option C, in-memory only, replacing the "retained pending review" wording (ADR-0067,
+  D-02). Breaking; see MIGRATION 12.2 (ENTITY-07)
+
+### Removed
+
+- `Field<T>` (`base::entity::field`) and the comment-only `base::component::element` module
+  (ADR-0067). There is no replacement type: a consumer models the value in its own `Entity<T>`
+  payload. `Battlefield`'s `FieldName` / `FieldSpec` are where named, typed fields live now, on graph
+  state; they are a successor concept and not a drop-in replacement for `Field<T>` (D-04). Breaking;
+  see MIGRATION 12.2 (ENTITY-07)
+
 ## [0.11.1] - 2026-11-06
 
 ### Added

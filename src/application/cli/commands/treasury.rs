@@ -306,8 +306,9 @@ mod tests {
     use super::*;
     use paladin_core::platform::container::cost::{Cost, CurrencyCode};
     use paladin_core::platform::container::treasury_ledger::{
-        LedgerScope, SettleRequest, SettlementKey,
+        LedgerScope, ReservationId, ReserveRequest, SettleOutcome, SettleRequest, SettlementKey,
     };
+    use paladin_ports::output::treasury_ledger_port::TreasuryLedgerError;
     use std::collections::BTreeMap;
     use std::path::PathBuf;
 
@@ -355,12 +356,62 @@ mod tests {
         }
     }
 
+    /// An explicit exclusive upper bound for the report window: the ledger's `store_now()` plus
+    /// one second.
+    ///
+    /// Call it ONCE, after the last settle, so no settlement can sit on or after the window's
+    /// exclusive upper bound however the store clock ties (a same-millisecond `attributed_at`) or
+    /// steps backwards (61-RESEARCH R2, F-58-03). The ledger's half-open `[since, until)` contract
+    /// (`spend_window_is_half_open`) is deliberately unchanged; only what these tests pass as
+    /// `until` is.
+    async fn until_after_settlements(ledger: &dyn TreasuryLedgerPort) -> DateTime<Utc> {
+        ledger.store_now().await.unwrap() + Duration::seconds(1)
+    }
+
+    /// A [`TreasuryLedgerPort`] over a real ledger whose `store_now()` reads `lag` behind the
+    /// inner store clock -- a store clock that has not reached the settlements already written
+    /// (a same-millisecond tie or a backward clock step, up to the margin).
+    struct LaggingClockLedger<'a> {
+        inner: &'a paladin_storage::treasury::sqlite::SqliteTreasuryLedger,
+        lag: Duration,
+    }
+
+    #[async_trait::async_trait]
+    impl TreasuryLedgerPort for LaggingClockLedger<'_> {
+        async fn reserve(
+            &self,
+            request: ReserveRequest,
+        ) -> Result<ReservationId, TreasuryLedgerError> {
+            self.inner.reserve(request).await
+        }
+
+        async fn release(&self, reservation: ReservationId) -> Result<(), TreasuryLedgerError> {
+            self.inner.release(reservation).await
+        }
+
+        async fn settle(
+            &self,
+            request: SettleRequest,
+        ) -> Result<SettleOutcome, TreasuryLedgerError> {
+            self.inner.settle(request).await
+        }
+
+        async fn spend(&self, query: SpendQuery) -> Result<Vec<SpendRow>, TreasuryLedgerError> {
+            self.inner.spend(query).await
+        }
+
+        async fn store_now(&self) -> Result<DateTime<Utc>, TreasuryLedgerError> {
+            Ok(self.inner.store_now().await? - self.lag)
+        }
+    }
+
     #[tokio::test]
-    async fn treasury_spend_tracer_reads_settlements_from_sqlite_ledger() {
+    async fn explicit_until_includes_settlements_a_lagging_store_clock_has_not_reached() {
         let ledger = fresh_ledger().await;
         let run_id = RunId::new_v7();
+        let eur = CurrencyCode::new("EUR").unwrap();
 
-        ledger
+        let first = ledger
             .store
             .settle(SettleRequest::unreserved(
                 LedgerScope::unattributed(),
@@ -370,7 +421,66 @@ mod tests {
             ))
             .await
             .unwrap();
-        ledger
+        assert_eq!(
+            first,
+            SettleOutcome::Settled,
+            "the USD settlement must land"
+        );
+        let second = ledger
+            .store
+            .settle(SettleRequest::unreserved(
+                LedgerScope::unattributed(),
+                SettlementKey::new(run_id, 2, 1),
+                Cost::new(10_000_000, eur),
+                BTreeMap::from([("gpt-4".to_string(), 10_000_000_i64)]),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(
+            second,
+            SettleOutcome::Settled,
+            "the EUR settlement must land"
+        );
+
+        let lagging = LaggingClockLedger {
+            inner: &ledger.store,
+            lag: Duration::milliseconds(500),
+        };
+        let mut args = base_args();
+        args.group_by = SpendGroupByArg::Run;
+        args.until = Some(until_after_settlements(&lagging).await);
+        let rendered = render_treasury_spend(&args, &lagging).await.unwrap();
+        assert!(
+            rendered.contains("USD"),
+            "USD missing from the rendered table: {rendered}"
+        );
+        assert!(
+            rendered.contains("EUR"),
+            "EUR missing from the rendered table: {rendered}"
+        );
+    }
+
+    #[tokio::test]
+    async fn treasury_spend_tracer_reads_settlements_from_sqlite_ledger() {
+        let ledger = fresh_ledger().await;
+        let run_id = RunId::new_v7();
+
+        let first = ledger
+            .store
+            .settle(SettleRequest::unreserved(
+                LedgerScope::unattributed(),
+                SettlementKey::new(run_id.clone(), 1, 1),
+                Cost::new(45_000_000, usd()),
+                BTreeMap::from([("gpt-4".to_string(), 45_000_000_i64)]),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(
+            first,
+            SettleOutcome::Settled,
+            "the gpt-4 settlement must land"
+        );
+        let second = ledger
             .store
             .settle(SettleRequest::unreserved(
                 LedgerScope::unattributed(),
@@ -380,27 +490,59 @@ mod tests {
             ))
             .await
             .unwrap();
+        assert_eq!(
+            second,
+            SettleOutcome::Settled,
+            "the gpt-4o-mini settlement must land"
+        );
+
+        // One explicit window, taken after the last settle, shared by every render below.
+        let until = until_after_settlements(&ledger.store).await;
 
         let mut by_model = base_args();
         by_model.group_by = SpendGroupByArg::Model;
+        by_model.until = Some(until);
         let rendered = render_treasury_spend(&by_model, &ledger.store)
             .await
             .unwrap();
-        assert!(rendered.contains("gpt-4"));
-        assert!(rendered.contains("0.0450 USD"));
-        assert!(rendered.contains("gpt-4o-mini"));
-        assert!(rendered.contains("0.0015 USD"));
+        assert!(
+            rendered.contains("gpt-4"),
+            "gpt-4 missing from the rendered table: {rendered}"
+        );
+        assert!(
+            rendered.contains("0.0450 USD"),
+            "0.0450 USD missing from the rendered table: {rendered}"
+        );
+        assert!(
+            rendered.contains("gpt-4o-mini"),
+            "gpt-4o-mini missing from the rendered table: {rendered}"
+        );
+        assert!(
+            rendered.contains("0.0015 USD"),
+            "0.0015 USD missing from the rendered table: {rendered}"
+        );
 
         let mut by_run = base_args();
         by_run.group_by = SpendGroupByArg::Run;
+        by_run.until = Some(until);
         let rendered = render_treasury_spend(&by_run, &ledger.store).await.unwrap();
-        assert!(rendered.contains(run_id.as_str()));
-        assert!(rendered.contains("0.0465 USD"));
-        assert!(rendered.contains('2'));
+        assert!(
+            rendered.contains(run_id.as_str()),
+            "run id missing from the rendered table: {rendered}"
+        );
+        assert!(
+            rendered.contains("0.0465 USD"),
+            "0.0465 USD missing from the rendered table: {rendered}"
+        );
+        assert!(
+            rendered.contains('2'),
+            "the settlement count 2 missing from the rendered table: {rendered}"
+        );
 
         let mut json_args = base_args();
         json_args.group_by = SpendGroupByArg::Model;
         json_args.format = SpendFormat::Json;
+        json_args.until = Some(until);
         let rendered = render_treasury_spend(&json_args, &ledger.store)
             .await
             .unwrap();
@@ -468,7 +610,7 @@ mod tests {
         let run_id = RunId::new_v7();
         let eur = CurrencyCode::new("EUR").unwrap();
 
-        ledger
+        let first = ledger
             .store
             .settle(SettleRequest::unreserved(
                 LedgerScope::unattributed(),
@@ -478,7 +620,12 @@ mod tests {
             ))
             .await
             .unwrap();
-        ledger
+        assert_eq!(
+            first,
+            SettleOutcome::Settled,
+            "the USD settlement must land"
+        );
+        let second = ledger
             .store
             .settle(SettleRequest::unreserved(
                 LedgerScope::unattributed(),
@@ -488,12 +635,24 @@ mod tests {
             ))
             .await
             .unwrap();
+        assert_eq!(
+            second,
+            SettleOutcome::Settled,
+            "the EUR settlement must land"
+        );
 
         let mut args = base_args();
         args.group_by = SpendGroupByArg::Run;
+        args.until = Some(until_after_settlements(&ledger.store).await);
         let rendered = render_treasury_spend(&args, &ledger.store).await.unwrap();
-        assert!(rendered.contains("USD"));
-        assert!(rendered.contains("EUR"));
+        assert!(
+            rendered.contains("USD"),
+            "USD missing from the rendered table: {rendered}"
+        );
+        assert!(
+            rendered.contains("EUR"),
+            "EUR missing from the rendered table: {rendered}"
+        );
         assert!(
             !rendered.contains("55_000_000") && !rendered.contains("0.0550"),
             "spend must never combine two currencies into one figure: {rendered}"

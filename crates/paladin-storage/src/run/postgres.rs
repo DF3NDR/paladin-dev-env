@@ -366,7 +366,7 @@ impl PostgresRunRepository {
 /// is a predicate INSIDE this one statement, never a Rust post-filter over a
 /// fetched page, so a scoped page is exactly as full as an unscoped one and
 /// `next_cursor` keeps a correct keyset walk (T-40-09).
-fn list_query(query: &RunQuery, fetch_limit: i64) -> sqlx::QueryBuilder<'_, sqlx::Postgres> {
+fn list_query(query: &RunQuery, fetch_limit: i64) -> sqlx::QueryBuilder<sqlx::Postgres> {
     let mut builder: sqlx::QueryBuilder<sqlx::Postgres> =
         sqlx::QueryBuilder::new(LIST_SELECT_PREFIX);
     if let Some(thread_id) = &query.thread_id {
@@ -577,6 +577,78 @@ impl RunRepositoryPort for PostgresRunRepository {
             return Err(RunRepositoryError::NotFound {
                 run_id: run_id.clone(),
             });
+        }
+        Ok(())
+    }
+
+    async fn transition_with_outcome(
+        &self,
+        run_id: &RunId,
+        from: RunStatus,
+        to: RunStatus,
+        at: DateTime<Utc>,
+        outcome: RunOutcomeRecord,
+    ) -> Result<(), RunRepositoryError> {
+        // Legality first -- see `update_status` for why this precedes the CAS predicate.
+        RunStatus::try_transition(from, to)
+            .map_err(|_| RunRepositoryError::IllegalTransition { from, to })?;
+
+        // Encode every outcome field BEFORE building the statement, so an encoding failure
+        // writes nothing.
+        let output = outcome
+            .output
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| RunRepositoryError::Serialization {
+                message: e.to_string(),
+            })?;
+        let halt_reason = halt_reason_to_json(outcome.halt_reason.as_ref())?;
+
+        // Normalised once (D-01), as in `update_status`.
+        let at = storage_timestamp(at);
+
+        // ONE UPDATE statement sets the status, its timestamp and all four outcome columns,
+        // guarded by `status = from`: a single statement is atomic by itself, so no reader
+        // sees the status without its outcome and of two racing callers exactly one matches
+        // the row. Every value goes through `push_bind`; only column names are literal.
+        let mut builder: sqlx::QueryBuilder<sqlx::Postgres> =
+            sqlx::QueryBuilder::new("UPDATE runs SET status = ");
+        builder.push_bind(to.as_str().to_string());
+        if to == RunStatus::Running {
+            builder.push(", started_at = ");
+            builder.push_bind(at);
+        }
+        if to.is_terminal() {
+            builder.push(", finished_at = ");
+            builder.push_bind(at);
+        }
+        builder.push(", error = ");
+        builder.push_bind(outcome.error);
+        builder.push(", output = ");
+        builder.push_bind(output);
+        builder.push("::jsonb, final_waypoint_id = ");
+        builder.push_bind(outcome.final_waypoint_id);
+        builder.push(", halt_reason = ");
+        builder.push_bind(halt_reason);
+        builder.push("::jsonb WHERE run_id = ");
+        builder.push_bind(run_id.as_str().to_string());
+        builder.push(" AND status = ");
+        builder.push_bind(from.as_str().to_string());
+
+        let result = builder
+            .build()
+            .execute(&self.pool)
+            .await
+            .map_err(|e| self.wrap_error(e))?;
+
+        if result.rows_affected() == 0 {
+            return match self.current_status(run_id).await? {
+                None => Err(RunRepositoryError::NotFound {
+                    run_id: run_id.clone(),
+                }),
+                Some(_) => Err(RunRepositoryError::IllegalTransition { from, to }),
+            };
         }
         Ok(())
     }
@@ -1073,6 +1145,65 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn transition_with_outcome_writes_status_and_outcome_together() {
+        let Some(store) = store_or_skip().await else {
+            return;
+        };
+        contract_tests::transition_with_outcome_writes_status_and_outcome_together(&store).await;
+    }
+
+    #[tokio::test]
+    async fn transition_with_outcome_on_status_mismatch_changes_nothing() {
+        let Some(store) = store_or_skip().await else {
+            return;
+        };
+        contract_tests::transition_with_outcome_on_status_mismatch_changes_nothing(&store).await;
+    }
+
+    #[tokio::test]
+    async fn transition_with_outcome_rejects_an_illegal_edge() {
+        let Some(store) = store_or_skip().await else {
+            return;
+        };
+        contract_tests::transition_with_outcome_rejects_an_illegal_edge(&store).await;
+    }
+
+    #[tokio::test]
+    async fn transition_with_outcome_on_an_unknown_run_is_not_found() {
+        let Some(store) = store_or_skip().await else {
+            return;
+        };
+        contract_tests::transition_with_outcome_on_an_unknown_run_is_not_found(&store).await;
+    }
+
+    #[tokio::test]
+    async fn transition_with_outcome_from_a_terminal_status_keeps_the_first_outcome() {
+        let Some(store) = store_or_skip().await else {
+            return;
+        };
+        contract_tests::transition_with_outcome_from_a_terminal_status_keeps_the_first_outcome(
+            &store,
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn concurrent_terminal_transitions_have_exactly_one_winner() {
+        let Some(store) = store_or_skip().await else {
+            return;
+        };
+        contract_tests::concurrent_terminal_transitions_have_exactly_one_winner(&store).await;
+    }
+
+    #[tokio::test]
+    async fn legacy_terminal_row_without_an_outcome_reads_back() {
+        let Some(store) = store_or_skip().await else {
+            return;
+        };
+        contract_tests::legacy_terminal_row_without_an_outcome_reads_back(&store).await;
+    }
+
+    #[tokio::test]
     async fn get_on_unsupported_schema_version_fails() {
         let Some(store) = store_or_skip().await else {
             return;
@@ -1329,7 +1460,7 @@ mod tests {
             scope: RunReadScope::Tenant(tenant),
             ..Default::default()
         };
-        let sql = list_query(&scoped, 3).sql().to_string();
+        let sql = list_query(&scoped, 3).sql().as_str().to_string();
         let tenant_at = sql
             .find(" AND tenant_id = $")
             .expect("Tenant scope pushes a bound tenant_id predicate");
@@ -1351,7 +1482,7 @@ mod tests {
             scope: RunReadScope::All,
             ..Default::default()
         };
-        let sql = list_query(&unscoped, 3).sql().to_string();
+        let sql = list_query(&unscoped, 3).sql().as_str().to_string();
         assert!(
             !sql.contains("tenant_id ="),
             "All must add no tenant predicate: {sql}"

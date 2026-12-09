@@ -13,7 +13,7 @@ Two configuration files mirror this register mechanically, and neither is itself
 governance:
 
 - **`.cargo/audit.toml`** is the authoritative *suppression* surface for `cargo audit`. Its
-  `[advisories] ignore` array holds exactly the fourteen `vulnerability`-class rows below, and nothing
+  `[advisories] ignore` array holds exactly the four `vulnerability`-class rows below, and nothing
   else.
 - **`deny.toml`** mirrors `.cargo/audit.toml`'s vulnerability class exactly, and adds one
   clearly-labelled `unmaintained` class of its own. `cargo audit` does not fail a build on an
@@ -45,9 +45,9 @@ and security-advisory UI, aimed at a security researcher disclosing a *new* find
 developer auditing an *existing* suppression — is a separate deliverable for a different audience,
 and is deliberately not addressed by this file.
 
-## The twenty-three live suppressions
+## The thirteen live suppressions
 
-Fourteen vulnerability-class advisories (mirrored exactly between `.cargo/audit.toml` and `deny.toml`)
+Four vulnerability-class advisories (mirrored exactly between `.cargo/audit.toml` and `deny.toml`)
 and nine unmaintained-class advisories (`deny.toml` only). This is the tree-verified live set, not
 the fifteen the corpus's own record remembers — see the note immediately below the payload for why
 four advisories that appear in `deny.toml`'s history are absent from this register on purpose.
@@ -102,23 +102,40 @@ that fails this way is deleted in the commit that moves the lock. The two keys a
 register, not in `deny.toml` or `.cargo/audit.toml`. A new row must carry both keys; leaving one out
 fails clause 2. 23 rows, 23 `deny.toml` entries, 14 `.cargo/audit.toml` entries.)*
 
+*(Rows retired 2026-12-04 at Phase 60 (SEC-07, ADR-0066): the two rmcp rows, `RUSTSEC-2026-0457` and
+`RUSTSEC-2026-0462`, were deleted from this register, `deny.toml` and `.cargo/audit.toml` in the same
+commit that moved rmcp from the exact `2.1.0` pin to the caret `3.12` requirement (lock `3.12.x`), as
+GATE-06's clause 4 requires. 21 rows, 21 `deny.toml` entries, 12 `.cargo/audit.toml` entries.)*
+
+*(Rows retired 2026-12-08 at Phase 63 (SEC-11, ADR-0064, D-00c): `RUSTSEC-2026-0459` (`libsqlite3-sys`)
+and `RUSTSEC-2023-0071` (`rsa`) were deleted from this register, `deny.toml` and `.cargo/audit.toml`
+in the same commit that moved `sqlx` 0.8.6 to 0.9.1 with `libsqlite3-sys` floored at 0.39.0 (lock
+`0.40.0`) and took `rsa` out of `Cargo.lock`, as GATE-06's clauses 3 and 4 require. 19 rows, 19
+`deny.toml` entries, 10 `.cargo/audit.toml` entries.)*
+
+*(Rows retired 2026-12-08 at Phase 64 (SEC-14, D-05): the six `zip` rows, `RUSTSEC-2026-0367`, `-0368`, `-0369`,
+`-0429`, `-0545` and `-0548`, were deleted from this register, `deny.toml` and `.cargo/audit.toml` in the same
+commit that moved `utoipa-swagger-ui` 9.0.2 to 10.0.2 (with `utoipa` 6.0.0 and `utoipa-axum` 0.3.0) and `zip` 3.0.0
+to 9.4.1, as GATE-06's clause 4 requires. The `paste` row's provenance was corrected in the same commit (D-19):
+`utoipa-axum` 0.3 uses `pastey`, and `paste` stays locked through `tokenizers` and `fastembed` under `paladin-llm`'s
+optional `local-embeddings` feature. 13 rows, 13 `deny.toml` entries, 4 `.cargo/audit.toml` entries.)*
+
+*(Row rewritten 2026-12-09 at Phase 64 (SEC-16, D-09, D-11): `RUSTSEC-2026-0555` (`chrono-tz`) is now a long-term governed
+exception with a stale-tzdata note (bundled IANA tzdata 2025b), `review_date` 2027-06-30; the `croner` 5 + `jiff`
+replacement was not taken because the D-09 gate could not be shown to hold (the `Hexagon/croner-rust` tracker was
+unreachable from the executing session, so issue #70 and the open timezone/DST scan were not measured). No manifest or
+lockfile changed. 13 rows, 13 `deny.toml` entries, 4 `.cargo/audit.toml` entries.)*
+
+*(Interim rows closed 2026-12-09 at Phase 64 (SEC-20, D-18): of the seven rows added 2026-11-20,
+`RUSTSEC-2026-0457` and `-0462` (`rmcp`) were deleted at Phase 60, `-0459` (`libsqlite3-sys`) at
+Phase 63, and `-0545` and `-0548` (`zip`) at Phase 64; `-0543` (`chrono`) is a long-term governed
+exception under ADR-0065 with three event triggers and review date 2027-06-30; `-0555` (`chrono-tz`)
+is a long-term governed exception with a stale-tzdata note, review date 2027-06-30 (64-SPIKE.md).
+None remains interim. No row field changed. 13 rows, 13 `deny.toml` entries, 4 `.cargo/audit.toml`
+entries.)*
+
 <!-- BEGIN MACHINE-READABLE REGISTER -->
 ```toml
-[[exception]]
-id = "RUSTSEC-2023-0071"
-class = "vulnerability"
-crate = "rsa"
-path = "rsa 0.9.10 -> sqlx-mysql 0.8.6 -> sqlx 0.8.6 (`mysql` feature) -> paladin-storage (optional `mysql` feature; facade `storage-mysql`)"
-why_present = "Transitive dependency of sqlx-mysql, compiled only when paladin-storage optional `mysql` feature (facade `storage-mysql`, part of `storage` and `full`) enables the sqlx mysql backend. Measured 2026-12-02 with `cargo tree --locked --workspace --all-features -e normal,build,dev -i rsa@0.9.10`; the same command without `--all-features` prints nothing."
-why_not_fixable = "Corrected 2026-12-02 (Phase 59, SEC-18): the earlier text said no fixed rsa exists. The advisory database lists patched `>= 0.10.0` (read 2026-12-02) and rsa 0.10.0 stable is published (crates.io sparse index, 2026-12-02). The 0.8.6 lock cannot reach it: it resolves rsa 0.9.10 through sqlx-mysql 0.8.6. sqlx-mysql 0.9.0 and 0.9.1 require `rsa ^0.10.0-rc.18`, a prerelease floor that admits 0.10.0, as an optional (feature-gated) dependency (sparse index, 2026-12-02), so the lift is the sqlx 0.8 -> 0.9 migration, not a lockfile bump. Phase 63 (sqlx 0.9, MSRV 1.94, ADR-0064) deletes this row in the commit that moves the lock; a slipped Phase 63 turns the guard red after 2027-02-15."
-owner = "DF3NDR"
-review_date = "2027-02-15"
-scope = "optional `mysql` feature path only (paladin-storage `mysql`, facade `storage-mysql`); absent from a default-feature build and from a build without that feature"
-compensating_control = "sqlx-mysql 0.8.6 uses rsa only to encrypt the login password with the server public key (`RsaPublicKey` and `Oaep` in src/connection/auth.rs, read 2026-12-02); it performs no private-key operation, which is the operation the Marvin timing side channel leaks. The path is also off unless the operator enables the optional MySQL feature."
-revisit_condition = "Phase 63 moves sqlx to 0.9 so the lock resolves rsa >= 0.10.0, which deletes this row; reviewed again at the first planning day of the next milestone if still present"
-patched = [">= 0.10.0"]
-unaffected = []
-
 [[exception]]
 id = "RUSTSEC-2025-0111"
 class = "vulnerability"
@@ -177,141 +194,6 @@ scope = "optional s3 feature path only, via rust-s3/aws-creds in paladin-storage
 compensating_control = "The namespace-allocation path only processes XML returned by a configured S3-compatible endpoint at a project-controlled hostname, never an attacker-supplied document."
 revisit_condition = "paladin-storage moves rust-s3 to 0.38 or later in the manifest so the lock drops quick-xml 0.32.0 (measured 2026-12-02 with cargo tree -i quick-xml@0.32.0: parents are aws-creds 0.37.0 and rust-s3 0.35.1); otherwise reviewed again on the review date"
 patched = [">= 0.41.0"]
-unaffected = []
-
-[[exception]]
-id = "RUSTSEC-2026-0367"
-class = "vulnerability"
-crate = "zip"
-path = "zip 3.0.0 -> utoipa-swagger-ui 9.0.2 [build-dependencies] -> paladin-web (Swagger UI bundle, `vendored` feature)"
-why_present = "utoipa-swagger-ui's build script unpacks the Swagger UI dist bundle with zip at build time so paladin-web can serve the OpenAPI UI; zip is a build-dependency only (insecure preservation of SUID/SGID bits during extraction)."
-why_not_fixable = "Upstream condition met 2026-11-04 but not taken in v0.11.1: utoipa-swagger-ui 10.0.2 depends on zip ^9.0 (build) and utoipa ^6.0.0 (crates.io, checked 2026-11-04); the tree is on utoipa 5.5.0 / utoipa-axum 0.2 / utoipa-swagger-ui 9.0.2, so the lift is a utoipa 6 migration (derive macros, utoipa-axum 0.3, the committed crates/paladin-web/openapi.json snapshot) deferred to the next minor release, not a build-dependency bump; a [patch] override cannot bridge the zip 3 -> 9 API gap. Re-dated 2026-12-02 (Phase 59, SEC-18): Phase 64 (utoipa 6, utoipa-axum 0.3, utoipa-swagger-ui 10) deletes the six zip rows in the commit that moves the lock to zip >= 9.0.5; a slipped Phase 64 turns the guard red after 2027-03-01."
-owner = "DF3NDR"
-review_date = "2027-03-01"
-scope = "build time only: zip runs inside utoipa-swagger-ui's build script and is linked into no shipped binary; with the `vendored` feature the archive it opens is the fixed bundle compiled into utoipa-swagger-ui-vendored, never a download or user-supplied file"
-compensating_control = "The build script never calls ZipArchive::extract or ZipStreamReader::extract, the APIs all four advisories concern; it walks entries with by_index + enclosed_name() and writes each file itself, and its only input is the crate's own embedded bundle, so no attacker-controlled archive, symlink or mode bit reaches the vulnerable code."
-revisit_condition = "Phase 64 lands the utoipa 6 migration (utoipa, utoipa-axum, utoipa-swagger-ui 10.x), which deletes this row; reviewed again at the first planning day of the next milestone if still present"
-patched = [">= 9.0.0"]
-unaffected = []
-
-[[exception]]
-id = "RUSTSEC-2026-0368"
-class = "vulnerability"
-crate = "zip"
-path = "zip 3.0.0 -> utoipa-swagger-ui 9.0.2 [build-dependencies] -> paladin-web (Swagger UI bundle, `vendored` feature)"
-why_present = "utoipa-swagger-ui's build script unpacks the Swagger UI dist bundle with zip at build time so paladin-web can serve the OpenAPI UI; zip is a build-dependency only (ZipArchive::extract creates symlinks whose targets point outside the destination directory)."
-why_not_fixable = "Upstream condition met 2026-11-04 but not taken in v0.11.1: utoipa-swagger-ui 10.0.2 depends on zip ^9.0 (build) and utoipa ^6.0.0 (crates.io, checked 2026-11-04); the tree is on utoipa 5.5.0 / utoipa-axum 0.2 / utoipa-swagger-ui 9.0.2, so the lift is a utoipa 6 migration (derive macros, utoipa-axum 0.3, the committed crates/paladin-web/openapi.json snapshot) deferred to the next minor release, not a build-dependency bump; a [patch] override cannot bridge the zip 3 -> 9 API gap. Re-dated 2026-12-02 (Phase 59, SEC-18): Phase 64 (utoipa 6, utoipa-axum 0.3, utoipa-swagger-ui 10) deletes the six zip rows in the commit that moves the lock to zip >= 9.0.5; a slipped Phase 64 turns the guard red after 2027-03-01."
-owner = "DF3NDR"
-review_date = "2027-03-01"
-scope = "build time only: zip runs inside utoipa-swagger-ui's build script and is linked into no shipped binary; with the `vendored` feature the archive it opens is the fixed bundle compiled into utoipa-swagger-ui-vendored, never a download or user-supplied file"
-compensating_control = "The build script never calls ZipArchive::extract or ZipStreamReader::extract, the APIs all four advisories concern; it walks entries with by_index + enclosed_name() and writes each file itself, and its only input is the crate's own embedded bundle, so no attacker-controlled archive, symlink or mode bit reaches the vulnerable code."
-revisit_condition = "Phase 64 lands the utoipa 6 migration (utoipa, utoipa-axum, utoipa-swagger-ui 10.x), which deletes this row; reviewed again at the first planning day of the next milestone if still present"
-patched = [">= 9.0.0"]
-unaffected = []
-
-[[exception]]
-id = "RUSTSEC-2026-0369"
-class = "vulnerability"
-crate = "zip"
-path = "zip 3.0.0 -> utoipa-swagger-ui 9.0.2 [build-dependencies] -> paladin-web (Swagger UI bundle, `vendored` feature)"
-why_present = "utoipa-swagger-ui's build script unpacks the Swagger UI dist bundle with zip at build time so paladin-web can serve the OpenAPI UI; zip is a build-dependency only (extract applies Unix permissions through symlinks without confining the target)."
-why_not_fixable = "Upstream condition met 2026-11-04 but not taken in v0.11.1: utoipa-swagger-ui 10.0.2 depends on zip ^9.0 (build) and utoipa ^6.0.0 (crates.io, checked 2026-11-04); the tree is on utoipa 5.5.0 / utoipa-axum 0.2 / utoipa-swagger-ui 9.0.2, so the lift is a utoipa 6 migration (derive macros, utoipa-axum 0.3, the committed crates/paladin-web/openapi.json snapshot) deferred to the next minor release, not a build-dependency bump; a [patch] override cannot bridge the zip 3 -> 9 API gap. Re-dated 2026-12-02 (Phase 59, SEC-18): Phase 64 (utoipa 6, utoipa-axum 0.3, utoipa-swagger-ui 10) deletes the six zip rows in the commit that moves the lock to zip >= 9.0.5; a slipped Phase 64 turns the guard red after 2027-03-01."
-owner = "DF3NDR"
-review_date = "2027-03-01"
-scope = "build time only: zip runs inside utoipa-swagger-ui's build script and is linked into no shipped binary; with the `vendored` feature the archive it opens is the fixed bundle compiled into utoipa-swagger-ui-vendored, never a download or user-supplied file"
-compensating_control = "The build script never calls ZipArchive::extract or ZipStreamReader::extract, the APIs all four advisories concern; it walks entries with by_index + enclosed_name() and writes each file itself, and its only input is the crate's own embedded bundle, so no attacker-controlled archive, symlink or mode bit reaches the vulnerable code."
-revisit_condition = "Phase 64 lands the utoipa 6 migration (utoipa, utoipa-axum, utoipa-swagger-ui 10.x), which deletes this row; reviewed again at the first planning day of the next milestone if still present"
-patched = [">= 9.0.0"]
-unaffected = []
-
-[[exception]]
-id = "RUSTSEC-2026-0429"
-class = "vulnerability"
-crate = "zip"
-path = "zip 3.0.0 -> utoipa-swagger-ui 9.0.2 [build-dependencies] -> paladin-web (Swagger UI bundle, `vendored` feature)"
-why_present = "utoipa-swagger-ui's build script unpacks the Swagger UI dist bundle with zip at build time so paladin-web can serve the OpenAPI UI; zip is a build-dependency only (the zip extraction API sizes a symlink-target buffer from the entry's declared size before reading it, so a crafted archive aborts the process)."
-why_not_fixable = "Upstream condition met 2026-11-04 but not taken in v0.11.1: utoipa-swagger-ui 10.0.2 depends on zip ^9.0 (build) and utoipa ^6.0.0 (crates.io, checked 2026-11-04); the tree is on utoipa 5.5.0 / utoipa-axum 0.2 / utoipa-swagger-ui 9.0.2, so the lift is a utoipa 6 migration (derive macros, utoipa-axum 0.3, the committed crates/paladin-web/openapi.json snapshot) deferred to the next minor release, not a build-dependency bump; a [patch] override cannot bridge the zip 3 -> 9 API gap. Re-dated 2026-12-02 (Phase 59, SEC-18): Phase 64 (utoipa 6, utoipa-axum 0.3, utoipa-swagger-ui 10) deletes the six zip rows in the commit that moves the lock to zip >= 9.0.5; a slipped Phase 64 turns the guard red after 2027-03-01."
-owner = "DF3NDR"
-review_date = "2027-03-01"
-scope = "build time only: zip runs inside utoipa-swagger-ui's build script and is linked into no shipped binary; with the `vendored` feature the archive it opens is the fixed bundle compiled into utoipa-swagger-ui-vendored, never a download or user-supplied file"
-compensating_control = "The build script never calls ZipArchive::extract or ZipStreamReader::extract, the APIs all four advisories concern; it walks entries with by_index + enclosed_name() and writes each file itself, and its only input is the crate's own embedded bundle, so no attacker-controlled archive, symlink or mode bit reaches the vulnerable code."
-revisit_condition = "Phase 64 lands the utoipa 6 migration (utoipa, utoipa-axum, utoipa-swagger-ui 10.x), which deletes this row; reviewed again at the first planning day of the next milestone if still present"
-patched = [">= 9.0.0"]
-unaffected = []
-
-[[exception]]
-id = "RUSTSEC-2026-0457"
-class = "vulnerability"
-crate = "rmcp"
-path = "rmcp 2.1.0 (exact pin) -> paladin-ai (Arsenal MCP client engine; also a dev-dependency for the test MCP server)"
-why_present = "rmcp is the official Model Context Protocol SDK behind the Arsenal MCP client (stdio and Streamable HTTP transports). The advisory is in rmcp's OAuth client, which decides whether an authorization-server metadata URL is internal by its host string without resolving it."
-why_not_fixable = "The fix is rmcp >= 3.7.0. The workspace pins rmcp to exactly 2.1.0, and 2.x to 3.x is a major-version migration of the Arsenal MCP client and its test server, not a lockfile bump; it is scheduled as the first security item of the v0.12.0 milestone (.planning/todos/pending/2026-11-18-security-advisory-upgrade.md). Re-dated 2026-12-02 (Phase 59, SEC-18): the v0.12.0 planning review this row asked for took place; Phase 60 deletes this row in the commit that moves rmcp to the caret 3.12 requirement (ADR-0066); a slipped Phase 60 turns the guard red after 2027-01-15."
-owner = "DF3NDR"
-review_date = "2027-01-15"
-scope = "not compiled: the workspace enables rmcp features client, server, transport-child-process, transport-streamable-http-client, transport-streamable-http-client-reqwest, reqwest and transport-streamable-http-server only; the `auth` feature that builds the OAuth client is off in every feature combination"
-compensating_control = "rmcp's `auth` feature is not enabled anywhere in the workspace and its `oauth2` dependency is absent from Cargo.lock (measured 2026-11-20 with `cargo tree -e features -i rmcp --all-features`), so the OAuth discovery code the advisory concerns is not in any Paladin build; remote MCP servers authenticate with operator-supplied bearer or custom headers instead."
-revisit_condition = "Phase 60 moves rmcp to the caret 3.12 requirement (ADR-0066), which deletes this row; reviewed again at the first planning day of the next milestone if still present; or the `auth` feature is enabled before that upgrade (which makes this exception invalid and must block the change)"
-patched = [">= 3.7.0"]
-unaffected = ["< 2.0.0"]
-
-[[exception]]
-id = "RUSTSEC-2026-0462"
-class = "vulnerability"
-crate = "rmcp"
-path = "rmcp 2.1.0 (exact pin) -> paladin-ai (Arsenal MCP client engine, Streamable HTTP reqwest transport)"
-why_present = "The Arsenal MCP client reaches hosted MCP servers through rmcp's Streamable HTTP reqwest client, which reads non-streaming `application/json` and non-2xx response bodies into memory with no size limit."
-why_not_fixable = "The fix is rmcp >= 3.9.0. The workspace pins rmcp to exactly 2.1.0, and 2.x to 3.x is a major-version migration of the Arsenal MCP client and its test server, not a lockfile bump; it is scheduled as the first security item of the v0.12.0 milestone (.planning/todos/pending/2026-11-18-security-advisory-upgrade.md). Re-dated 2026-12-02 (Phase 59, SEC-18): the v0.12.0 planning review this row asked for took place; Phase 60 deletes this row in the commit that moves rmcp to the caret 3.12 requirement (ADR-0066); a slipped Phase 60 turns the guard red after 2027-01-15."
-owner = "DF3NDR"
-review_date = "2027-01-15"
-scope = "any process that connects the Arsenal to a remote (Streamable HTTP) MCP server; stdio MCP servers and builds that configure no remote MCP server are not affected. The affected transport is compiled in and used, so this is a live exposure, not a dormant one"
-compensating_control = "Partial only. Paladin connects solely to MCP server endpoints the operator names in configuration (`arsenal.mcp_servers`), on the CLI or in embedding code; no paladin-web route and no model output selects an MCP server URL (checked 2026-11-20), so the unbounded read needs an operator-configured server that is itself malicious or compromised. The impact is memory exhaustion of the Paladin process (denial of service), not data exposure. No size cap is applied on Paladin's side; the upgrade is the fix."
-revisit_condition = "Phase 60 moves rmcp to the caret 3.12 requirement (ADR-0066), which deletes this row; reviewed again at the first planning day of the next milestone if still present; if that migration slips past the review date, a response-size guard on the MCP HTTP client is added instead of extending this exception"
-patched = [">= 3.9.0"]
-unaffected = ["< 0.2.0"]
-
-[[exception]]
-id = "RUSTSEC-2026-0459"
-class = "vulnerability"
-crate = "libsqlite3-sys"
-path = "libsqlite3-sys 0.30.1 (bundled SQLite) -> sqlx-sqlite 0.8.6 -> sqlx 0.8 -> paladin-memory, paladin-storage, paladin-ai"
-why_present = "sqlx's sqlite backend is the persistence engine for the Garrison (paladin-memory) and the repositories (paladin-storage); it builds SQLite from libsqlite3-sys's bundled source, which is older than the patched SQLite 3.54.0."
-why_not_fixable = "The fix is libsqlite3-sys >= 0.39.0. sqlx-sqlite 0.8.x requires libsqlite3-sys ^0.30.1, so no 0.8 release reaches it; sqlx-sqlite 0.9.1 accepts < 0.41.0 (crates.io index, checked 2026-11-18), making the lift a sqlx 0.8 -> 0.9 minor-version migration across paladin-memory and paladin-storage, scheduled for the v0.12.0 milestone. Re-dated 2026-12-02 (Phase 59, SEC-18): Phase 63 (sqlx 0.9, MSRV 1.94, ADR-0064) deletes this row in the commit that moves the lock to sqlx 0.9.x with libsqlite3-sys floored at 0.39.0; a slipped Phase 63 turns the guard red after 2027-02-15."
-owner = "DF3NDR"
-review_date = "2027-02-15"
-scope = "processes that open a SQLite database file whose sibling `-wal` file a less trusted local party could have written; the advisory's vector is local and needs the victim process to open the crafted pair"
-compensating_control = "Paladin opens only SQLite files at operator-configured paths (for example `garrison.path`) that Paladin itself creates and writes; no API, upload or model-driven path lets a caller supply a database or `-wal` file, so a crafted pair requires local write access to the operator's data directory, which already exposes the data directly."
-revisit_condition = "Phase 63 moves sqlx to 0.9.x with libsqlite3-sys >= 0.39.0, which deletes this row; reviewed again at the first planning day of the next milestone if still present"
-patched = [">= 0.39.0"]
-unaffected = ["< 0.6.0"]
-
-[[exception]]
-id = "RUSTSEC-2026-0545"
-class = "vulnerability"
-crate = "zip"
-path = "zip 3.0.0 -> utoipa-swagger-ui 9.0.2 [build-dependencies] -> paladin-web (Swagger UI bundle, `vendored` feature)"
-why_present = "utoipa-swagger-ui's build script unpacks the Swagger UI dist bundle with zip at build time so paladin-web can serve the OpenAPI UI; zip is a build-dependency only (the advisory is that WinZip AES entries can be returned without their authentication code being checked)."
-why_not_fixable = "Same lift as RUSTSEC-2026-0367/-0368/-0369/-0429: utoipa-swagger-ui 10.0.2 depends on zip ^9.0 (build) and utoipa ^6.0.0, so reaching zip >= 9.0.0 is the utoipa 6 migration, scheduled for the v0.12.0 milestone, not a build-dependency bump. Re-dated 2026-12-02 (Phase 59, SEC-18): Phase 64 (utoipa 6, utoipa-axum 0.3, utoipa-swagger-ui 10) deletes the six zip rows in the commit that moves the lock to zip >= 9.0.5; a slipped Phase 64 turns the guard red after 2027-03-01."
-owner = "DF3NDR"
-review_date = "2027-03-01"
-scope = "build time only, and not compiled: zip runs inside utoipa-swagger-ui's build script and is linked into no shipped binary, and its `aes-crypto` feature is off"
-compensating_control = "zip's `aes-crypto` feature is not enabled (resolved features are the deflate family only, measured 2026-11-20 with `cargo tree -e features -i zip@3.0.0 --all-features`), so the AES decryption path the advisory concerns is not built; the build script opens only the crate's own embedded, unencrypted bundle."
-revisit_condition = "Phase 64 lands the utoipa 6 migration (utoipa, utoipa-axum, utoipa-swagger-ui 10.x), which deletes this row; reviewed again at the first planning day of the next milestone if still present"
-patched = [">= 9.0.0"]
-unaffected = ["< 0.6.0"]
-
-[[exception]]
-id = "RUSTSEC-2026-0548"
-class = "vulnerability"
-crate = "zip"
-path = "zip 3.0.0 -> utoipa-swagger-ui 9.0.2 [build-dependencies] -> paladin-web (Swagger UI bundle, `vendored` feature)"
-why_present = "utoipa-swagger-ui's build script unpacks the Swagger UI dist bundle with zip at build time so paladin-web can serve the OpenAPI UI; zip is a build-dependency only (the advisory is that ZipStreamReader extracts entries under local-header names that can differ from the central directory)."
-why_not_fixable = "Same lift as RUSTSEC-2026-0367/-0368/-0369/-0429: utoipa-swagger-ui 10.0.2 depends on zip ^9.0 (build) and utoipa ^6.0.0, so reaching zip >= 9.0.5 is the utoipa 6 migration, scheduled for the v0.12.0 milestone, not a build-dependency bump. Re-dated 2026-12-02 (Phase 59, SEC-18): Phase 64 (utoipa 6, utoipa-axum 0.3, utoipa-swagger-ui 10) deletes the six zip rows in the commit that moves the lock to zip >= 9.0.5; a slipped Phase 64 turns the guard red after 2027-03-01."
-owner = "DF3NDR"
-review_date = "2027-03-01"
-scope = "build time only: zip runs inside utoipa-swagger-ui's build script and is linked into no shipped binary; with the `vendored` feature the archive it opens is the fixed bundle compiled into utoipa-swagger-ui-vendored, never a download or user-supplied file"
-compensating_control = "The 9.0.2 build script never uses ZipStreamReader or read_zipfile_from_stream, the APIs the advisory concerns (re-read 2026-11-20): it opens the bundle with ZipArchive and walks entries with by_index + enclosed_name(), which uses central-directory names, and its only input is the crate's own embedded bundle."
-revisit_condition = "Phase 64 lands the utoipa 6 migration (utoipa, utoipa-axum, utoipa-swagger-ui 10.x), which deletes this row; reviewed again at the first planning day of the next milestone if still present"
-patched = [">= 9.0.5"]
 unaffected = []
 
 [[exception]]
@@ -393,14 +275,14 @@ unaffected = []
 id = "RUSTSEC-2024-0436"
 class = "unmaintained"
 crate = "paste"
-path = "paste 1.0.15 (proc-macro) -> utoipa-axum 0.2.0 -> paladin-web (OpenAPI route registration)"
-why_present = "Transitive proc-macro dependency of utoipa-axum 0.2.0 in paladin-web OpenAPI generation. Measured 2026-12-02 with `cargo tree --locked --workspace --all-features -e normal,build,dev -i paste`: utoipa-axum is its only parent."
-why_not_fixable = "Corrected 2026-12-02 (Phase 59, SEC-18): utoipa-axum 0.3.0 depends on pastey ^0.2 instead of paste and on utoipa ^6.0.0 (crates.io sparse index, 2026-12-02), so the replacement arrives with the utoipa 6 migration, not as a bump. Phase 64 deletes this row in the commit that moves the lock; a slipped Phase 64 turns the guard red after 2027-03-01."
+path = "paste 1.0.15 (proc-macro) -> tokenizers 0.23.2 -> fastembed 7.1.0 -> paladin-llm (optional `local-embeddings` feature)"
+why_present = "Transitive proc-macro dependency of tokenizers, reached through fastembed 7.1.0 under paladin-llm's optional `local-embeddings` feature, which deny.toml's all-features evaluation includes. Measured 2026-12-08 (Phase 64, D-19) with `cargo tree --locked --workspace --all-features -e normal,build,dev -i paste` on the utoipa 6 tree: paladin-llm is the only workspace parent; utoipa-axum is not."
+why_not_fixable = "Corrected 2026-12-08 (Phase 64, D-19): utoipa-axum 0.3.0 replaced paste with pastey, but tokenizers (pinned through fastembed =7.1.0, owned by Phase 68) still depends on paste, which has no maintained release. The review date is kept from the Phase 59 re-dating, and Phase 68 re-examines this row when it lands fastembed (ROADMAP Phase 68 criterion 5)."
 owner = "DF3NDR"
 review_date = "2027-03-01"
-scope = "paladin-web's compile-time OpenAPI schema generation via utoipa's derive macros"
+scope = "compile-time macro expansion inside tokenizers in builds that enable paladin-llm's `local-embeddings` feature"
 compensating_control = "paste is a compile-time proc-macro token-pasting helper with no runtime behaviour whatsoever; it cannot process any request-time or attacker-supplied input."
-revisit_condition = "Phase 64 moves utoipa-axum to 0.3 (paste replaced by pastey), which deletes this row; reviewed again at the first planning day of the next milestone if still present"
+revisit_condition = "tokenizers drops paste, or fastembed changes its tokenizers requirement (Phase 68), or the advisory is upgraded to a vulnerability class; otherwise reviewed on the review date"
 patched = []
 unaffected = []
 
@@ -438,14 +320,14 @@ unaffected = []
 id = "RUSTSEC-2026-0555"
 class = "unmaintained"
 crate = "chrono-tz"
-path = "chrono-tz 0.10 -> paladin-storage -> paladin-ai, paladin-eval"
-why_present = "paladin-storage uses chrono-tz for IANA time-zone handling alongside chrono."
-why_not_fixable = "Re-dated 2026-12-02 (Phase 59, SEC-18): the advisory marks every chrono-tz version unmaintained and lists no patched release. ADR-0065 schedules one timeboxed spike in Phase 64 (SEC-16) that replaces chrono-tz in crates/paladin-storage/src/cron.rs with croner 5 and jiff; Phase 64 deletes this row if the spike lands, or writes the fallback exception with its own date."
+path = "chrono-tz 0.10.4 -> paladin-storage (crates/paladin-storage/src/cron.rs) -> paladin-ai, paladin-eval, paladin-doc-examples"
+why_present = "Re-measured 2026-12-09 (cargo tree --locked --workspace --all-features -e normal,build,dev -i chrono-tz): paladin-storage is the only parent, and crates/paladin-storage/src/cron.rs (run-schedule parsing, D-38) is its only consumer; it resolves the IANA zone name stored with a run schedule."
+why_not_fixable = "Rewritten 2026-12-09 (Phase 64, SEC-16, D-09, D-11): no patched chrono-tz release exists (the advisory marks every version unmaintained). The ADR-0065 replacement (croner 5 + jiff in cron.rs) was not taken because the D-09 gate check could not show it holds: the newest croner is 5.0.1 (locked 2.2.0), but the Hexagon/croner-rust issue tracker was unreachable from the executing session (HTTP 403), so issue #70 (opt-in 2.x DST behaviour for interval jobs; Phase 64 research saw it open on 2026-12-08 with its fix targeted at the unreleased 5.0.2) and the open timezone/DST issue scan could not be measured, and an unreachable source counts as FAIL; ADR-0065 decision 3 allows no second attempt in v0.12.0. Stale-tzdata note: chrono-tz 0.10.4 is the newest release and compiles in IANA tzdata release 2025b of 2025-03-22 (first Release line of tz/NEWS in the 0.10.4 crate source); with no maintainer to refresh it that bundled database ages, so a zone whose DST rules change after that release is mis-timed by the size of the change until the dependency is replaced. review_date 2027-06-30 is ADR-0065 decision 1's about-six-months review for the chrono family, the same date as the RUSTSEC-2026-0543 row."
 owner = "DF3NDR"
-review_date = "2027-03-01"
-scope = "builds that include paladin-storage"
-compensating_control = "This advisory is an unmaintained notice, not a known vulnerability, so there is no exploitable condition to compensate for today; time-zone names reach chrono-tz from operator configuration and stored records, not from an unauthenticated request path."
-revisit_condition = "the ADR-0065 spike in Phase 64 lands (row deleted) or writes the fallback exception with its own date; or the advisory is upgraded from unmaintained to a vulnerability class; reviewed again at the first planning day of the next milestone if still present"
+review_date = "2027-06-30"
+scope = "builds that include paladin-storage (schedule timing only)"
+compensating_control = "This advisory is an unmaintained notice, not a known vulnerability, so there is no exploitable condition to compensate for today; time-zone names reach chrono-tz from operator configuration and stored records, not from an unauthenticated request path. Stale rules mis-time a scheduled trigger by the size of a DST rule change in an affected zone, a schedule-correctness effect rather than a security effect, and the D-07 dst_pin_ tests in cron.rs make any behaviour change visible."
+revisit_condition = "croner >= 5.0.2 is published with FixedTimeRule::All and Hexagon/croner-rust issue #70 is closed (a later milestone then re-runs the ADR-0065 spike against the D-07 pins, decision 4 as amended by D-08); or the advisory is upgraded from unmaintained to a vulnerability class; or a zone the project's schedules use changes its DST rules after the bundled tzdata release; otherwise reviewed again on the review date"
 patched = []
 unaffected = []
 ```

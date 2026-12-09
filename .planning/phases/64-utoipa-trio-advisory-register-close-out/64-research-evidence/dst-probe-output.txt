@@ -1,0 +1,135 @@
+   HEAD(FixedTimeRule::All+sloppy) MATCHES old: Berlin gap 02:30 daily
+SAME Berlin gap 02:30 daily [30 2 * * * | Europe/Berlin]
+   ["2026-03-28T01:30:00+00:00", "2026-03-29T01:00:00+00:00", "2026-03-30T00:30:00+00:00", "2026-03-31T00:30:00+00:00"]
+   HEAD(FixedTimeRule::All+sloppy) MATCHES old: Berlin overlap 02:30 daily
+SAME Berlin overlap 02:30 daily [30 2 * * * | Europe/Berlin]
+   ["2026-10-24T00:30:00+00:00", "2026-10-25T00:30:00+00:00", "2026-10-26T01:30:00+00:00", "2026-10-27T01:30:00+00:00"]
+   HEAD(FixedTimeRule::All+sloppy) MATCHES old: Berlin overlap hourly :00
+   variant sloppy_ranges(true): differs  | sloppy+NoWildcard: differs
+DIFF Berlin overlap hourly :00 [0 * * * * | Europe/Berlin]
+   old: ["2026-10-25T00:00:00+00:00", "2026-10-25T02:00:00+00:00", "2026-10-25T03:00:00+00:00", "2026-10-25T04:00:00+00:00", "2026-10-25T05:00:00+00:00", "2026-10-25T06:00:00+00:00"]
+   new: ["2026-10-25T00:00:00+00:00", "2026-10-25T01:00:00+00:00", "2026-10-25T02:00:00+00:00", "2026-10-25T03:00:00+00:00", "2026-10-25T04:00:00+00:00", "2026-10-25T05:00:00+00:00"]
+   HEAD(FixedTimeRule::All+sloppy) MATCHES old: Berlin gap hourly :00
+SAME Berlin gap hourly :00 [0 * * * * | Europe/Berlin]
+   ["2026-03-29T01:00:00+00:00", "2026-03-29T02:00:00+00:00", "2026-03-29T03:00:00+00:00", "2026-03-29T04:00:00+00:00"]
+   HEAD(FixedTimeRule::All+sloppy) MATCHES old: Berlin overlap */15
+   variant sloppy_ranges(true): differs  | sloppy+NoWildcard: differs
+DIFF Berlin overlap */15 [*/15 * * * * | Europe/Berlin]
+   old: ["2026-10-25T00:15:00+00:00", "2026-10-25T00:30:00+00:00", "2026-10-25T00:45:00+00:00", "2026-10-25T02:00:00+00:00", "2026-10-25T02:15:00+00:00", "2026-10-25T02:30:00+00:00", "2026-10-25T02:45:00+00:00", "2026-10-25T03:00:00+00:00"]
+   new: ["2026-10-25T00:15:00+00:00", "2026-10-25T00:30:00+00:00", "2026-10-25T00:45:00+00:00", "2026-10-25T01:00:00+00:00", "2026-10-25T01:15:00+00:00", "2026-10-25T01:30:00+00:00", "2026-10-25T01:45:00+00:00", "2026-10-25T02:00:00+00:00"]
+   HEAD(FixedTimeRule::All+sloppy) MATCHES old: Berlin overlap list 1,13
+   variant sloppy_ranges(true): differs  | sloppy+NoWildcard: MATCHES old
+DIFF Berlin overlap list 1,13 [0 1,2 * * * | Europe/Berlin]
+   old: ["2026-10-24T23:00:00+00:00", "2026-10-25T00:00:00+00:00", "2026-10-26T00:00:00+00:00", "2026-10-26T01:00:00+00:00", "2026-10-27T00:00:00+00:00"]
+   new: ["2026-10-24T23:00:00+00:00", "2026-10-25T00:00:00+00:00", "2026-10-25T01:00:00+00:00", "2026-10-26T00:00:00+00:00", "2026-10-26T01:00:00+00:00"]
+   HEAD(FixedTimeRule::All+sloppy) MATCHES old: NY gap 02:30 daily
+SAME NY gap 02:30 daily [30 2 * * * | America/New_York]
+   ["2026-03-07T07:30:00+00:00", "2026-03-08T07:00:00+00:00", "2026-03-09T06:30:00+00:00", "2026-03-10T06:30:00+00:00"]
+   HEAD(FixedTimeRule::All+sloppy) MATCHES old: NY overlap 01:30 daily
+SAME NY overlap 01:30 daily [30 1 * * * | America/New_York]
+   ["2026-10-31T05:30:00+00:00", "2026-11-01T05:30:00+00:00", "2026-11-02T06:30:00+00:00", "2026-11-03T06:30:00+00:00"]
+   HEAD(FixedTimeRule::All+sloppy) MATCHES old: NY gap 6-field sec
+SAME NY gap 6-field sec [0 30 2 * * * | America/New_York]
+   ["2026-03-08T07:00:00+00:00", "2026-03-09T06:30:00+00:00", "2026-03-10T06:30:00+00:00"]
+   HEAD(FixedTimeRule::All+sloppy) MATCHES old: LordHowe gap 02:15 (30m shift)
+SAME LordHowe gap 02:15 (30m shift) [15 2 * * * | Australia/Lord_Howe]
+   ["2026-10-02T15:45:00+00:00", "2026-10-03T15:30:00+00:00", "2026-10-04T15:15:00+00:00", "2026-10-05T15:15:00+00:00"]
+   HEAD(FixedTimeRule::All+sloppy) MATCHES old: LordHowe overlap 01:45
+SAME LordHowe overlap 01:45 [45 1 * * * | Australia/Lord_Howe]
+   ["2027-04-02T14:45:00+00:00", "2027-04-03T14:45:00+00:00", "2027-04-04T15:15:00+00:00", "2027-04-05T15:15:00+00:00"]
+   HEAD(FixedTimeRule::All+sloppy) differs from old: Apia skipped day noon
+   variant sloppy_ranges(true): differs  | sloppy+NoWildcard: differs
+DIFF Apia skipped day noon [0 12 * * * | Pacific/Apia]
+   old: ["2011-12-28T22:00:00+00:00", "2011-12-29T22:00:00+00:00", "INVALID(CronScheduler encountered an invalid time.)"]
+   new: ["2011-12-28T22:00:00+00:00", "2011-12-29T22:00:00+00:00", "2011-12-30T10:00:00+00:00", "2011-12-30T22:00:00+00:00"]
+   HEAD(FixedTimeRule::All+sloppy) differs from old: Apia day 30 noon monthly
+   variant sloppy_ranges(true): differs  | sloppy+NoWildcard: differs
+DIFF Apia day 30 noon monthly [0 12 30 * * | Pacific/Apia]
+   old: ["2011-11-30T22:00:00+00:00", "INVALID(CronScheduler encountered an invalid time.)"]
+   new: ["2011-11-30T22:00:00+00:00", "2012-01-29T22:00:00+00:00", "2012-03-29T22:00:00+00:00"]
+   HEAD(FixedTimeRule::All+sloppy) differs from old: Berlin gap midnight-ish Nuuk
+   variant sloppy_ranges(true): differs  | sloppy+NoWildcard: differs
+DIFF Berlin gap midnight-ish Nuuk [30 23 30 * * | America/Nuuk]
+   old: ["2024-01-31T01:30:00+00:00", "2024-03-31T01:00:00+00:00", "2024-05-01T00:30:00+00:00", "2024-05-31T00:30:00+00:00"]
+   new: ["2024-01-31T01:30:00+00:00", "2024-05-01T00:30:00+00:00", "2024-05-31T00:30:00+00:00", "2024-07-01T00:30:00+00:00"]
+   HEAD(FixedTimeRule::All+sloppy) MATCHES old: UTC every 5
+SAME UTC every 5 [*/5 * * * * | UTC]
+   ["2026-01-01T12:05:00+00:00", "2026-01-01T12:10:00+00:00", "2026-01-01T12:15:00+00:00"]
+   HEAD(FixedTimeRule::All+sloppy) MATCHES old: Feb 31 unsatisfiable
+SAME Feb 31 unsatisfiable [0 0 31 2 * | UTC]
+   ["NO_NEXT"]
+   HEAD(FixedTimeRule::All+sloppy) MATCHES old: Feb 30 unsat tz
+SAME Feb 30 unsat tz [0 0 30 2 * | Europe/Berlin]
+   ["NO_NEXT"]
+   HEAD(FixedTimeRule::All+sloppy) MATCHES old: Feb 29 leap
+SAME Feb 29 leap [0 0 29 2 * | UTC]
+   ["2028-02-29T00:00:00+00:00", "2032-02-29T00:00:00+00:00"]
+   HEAD(FixedTimeRule::All+sloppy) MATCHES old: dom31 + dow
+SAME dom31 + dow [0 0 31 * 1 | UTC]
+   ["2026-01-05T00:00:00+00:00", "2026-01-12T00:00:00+00:00", "2026-01-19T00:00:00+00:00"]
+   HEAD(FixedTimeRule::All+sloppy) differs from old: name in wrong field jan
+   variant sloppy_ranges(true): differs  | sloppy+NoWildcard: differs
+DIFF name in wrong field jan [0 0 * * jan | UTC]
+   old: ["2026-01-05T00:00:00+00:00"]
+   new: ["INVALID(Pattern contains illegal characters: CronPattern contains illegal character 'J' in part 'JAN')"]
+   HEAD(FixedTimeRule::All+sloppy) differs from old: name in wrong field mon
+   variant sloppy_ranges(true): differs  | sloppy+NoWildcard: differs
+DIFF name in wrong field mon [0 0 * mon * | UTC]
+   old: ["2026-01-02T00:00:00+00:00"]
+   new: ["INVALID(Pattern contains illegal characters: CronPattern contains illegal character 'M' in part 'MON')"]
+   HEAD(FixedTimeRule::All+sloppy) differs from old: dow L bare
+   variant sloppy_ranges(true): differs  | sloppy+NoWildcard: differs
+DIFF dow L bare [0 0 * * L | UTC]
+   old: ["NO_NEXT"]
+   new: ["INVALID(Component error: L in the day-of-week field must follow a weekday, like 5L or 5#L.)"]
+   HEAD(FixedTimeRule::All+sloppy) MATCHES old: dow MON-FRI
+SAME dow MON-FRI [0 9 * * MON-FRI | UTC]
+   ["2026-01-01T09:00:00+00:00", "2026-01-02T09:00:00+00:00", "2026-01-05T09:00:00+00:00"]
+   HEAD(FixedTimeRule::All+sloppy) differs from old: dow SUN-SUN
+   variant sloppy_ranges(true): differs  | sloppy+NoWildcard: differs
+DIFF dow SUN-SUN [0 0 * * SUN-SUN | UTC]
+   old: ["2026-01-02T00:00:00+00:00", "2026-01-03T00:00:00+00:00", "2026-01-04T00:00:00+00:00"]
+   new: ["2026-01-04T00:00:00+00:00", "2026-01-11T00:00:00+00:00", "2026-01-18T00:00:00+00:00"]
+   HEAD(FixedTimeRule::All+sloppy) MATCHES old: dow 7 = sun
+SAME dow 7 = sun [0 0 * * 7 | UTC]
+   ["2026-01-04T00:00:00+00:00", "2026-01-11T00:00:00+00:00"]
+   HEAD(FixedTimeRule::All+sloppy) MATCHES old: nth weekday 5#2
+SAME nth weekday 5#2 [0 0 * * 5#2 | UTC]
+   ["2026-01-09T00:00:00+00:00", "2026-02-13T00:00:00+00:00", "2026-03-13T00:00:00+00:00"]
+   HEAD(FixedTimeRule::All+sloppy) MATCHES old: L dom
+SAME L dom [0 0 L * * | UTC]
+   ["2026-01-31T00:00:00+00:00", "2026-02-28T00:00:00+00:00", "2026-03-31T00:00:00+00:00"]
+   HEAD(FixedTimeRule::All+sloppy) MATCHES old: @daily nickname
+SAME @daily nickname [@daily | UTC]
+   ["2026-01-02T00:00:00+00:00", "2026-01-03T00:00:00+00:00"]
+   HEAD(FixedTimeRule::All+sloppy) MATCHES old: out of range 61
+SAME out of range 61 [61 * * * * | UTC]
+   ["INVALID(Component error: Number out of bounds.)"]
+   HEAD(FixedTimeRule::All+sloppy) MATCHES old: sloppy step 5/10
+   variant sloppy_ranges(true): MATCHES old  | sloppy+NoWildcard: MATCHES old
+DIFF sloppy step 5/10 [5/10 * * * * | UTC]
+   old: ["2026-01-01T00:05:00+00:00"]
+   new: ["INVALID(Component error: Invalid step syntax: single number steps like \"5/10\" are not allowed. Use \"*/10\" for wildcard steps or \"X-Y/10\" for range steps.)"]
+   HEAD(FixedTimeRule::All+sloppy) differs from old: far future year
+   variant sloppy_ranges(true): differs  | sloppy+NoWildcard: differs
+DIFF far future year [0 0 1 1 * 2099 | UTC]
+   old: ["INVALID(Component error: Invalid number.)"]
+   new: ["INVALID(Component error: Number out of bounds.)"]
+   HEAD(FixedTimeRule::All+sloppy) MATCHES old: dom+dow OR
+SAME dom+dow OR [0 0 1 * 1 | UTC]
+   ["2026-01-05T00:00:00+00:00", "2026-01-12T00:00:00+00:00", "2026-01-19T00:00:00+00:00", "2026-01-26T00:00:00+00:00"]
+   HEAD(FixedTimeRule::All+sloppy) MATCHES old: question mark
+SAME question mark [0 0 ? * 1 | UTC]
+   ["2026-01-05T00:00:00+00:00"]
+   HEAD(FixedTimeRule::All+sloppy) MATCHES old: subsecond after
+SAME subsecond after [*/5 * * * * | UTC]
+   ["2026-01-01T12:05:00+00:00", "2026-01-01T12:10:00+00:00"]
+diff cases: 12
+--- tz name acceptance (chrono-tz 0.10.4 vs jiff-tzdb)
+MISMATCH "utc": chrono-tz=false jiff=true
+MISMATCH "Utc": chrono-tz=false jiff=true
+MISMATCH "europe/berlin": chrono-tz=false jiff=true
+MISMATCH "EUROPE/BERLIN": chrono-tz=false jiff=true
+MISMATCH "Factory": chrono-tz=false jiff=true
+chrono-tz names: 597; rejected by jiff: 0 []
+jiff names: 598; rejected by chrono-tz: 1 ["Factory"]

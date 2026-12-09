@@ -154,6 +154,17 @@ impl RunRepositoryPort for FailingRunRepository {
         Ok(())
     }
 
+    async fn transition_with_outcome(
+        &self,
+        _run_id: &RunId,
+        _from: RunStatus,
+        _to: RunStatus,
+        _at: DateTime<Utc>,
+        _outcome: RunOutcomeRecord,
+    ) -> Result<(), RunRepositoryError> {
+        Ok(())
+    }
+
     async fn list(&self, _query: RunQuery) -> Result<RunPage, RunRepositoryError> {
         Ok(RunPage {
             items: vec![],
@@ -227,6 +238,17 @@ impl RunRepositoryPort for MissingRunRepository {
     async fn record_outcome(
         &self,
         _run_id: &RunId,
+        _outcome: RunOutcomeRecord,
+    ) -> Result<(), RunRepositoryError> {
+        Ok(())
+    }
+
+    async fn transition_with_outcome(
+        &self,
+        _run_id: &RunId,
+        _from: RunStatus,
+        _to: RunStatus,
+        _at: DateTime<Utc>,
         _outcome: RunOutcomeRecord,
     ) -> Result<(), RunRepositoryError> {
         Ok(())
@@ -308,6 +330,17 @@ impl RunRepositoryPort for NoLookupRunRepository {
     async fn record_outcome(
         &self,
         _run_id: &RunId,
+        _outcome: RunOutcomeRecord,
+    ) -> Result<(), RunRepositoryError> {
+        Ok(())
+    }
+
+    async fn transition_with_outcome(
+        &self,
+        _run_id: &RunId,
+        _from: RunStatus,
+        _to: RunStatus,
+        _at: DateTime<Utc>,
         _outcome: RunOutcomeRecord,
     ) -> Result<(), RunRepositoryError> {
         Ok(())

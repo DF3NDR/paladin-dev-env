@@ -1,15 +1,17 @@
-//! Phase 48 entity-rename guard (ENTITY-01, ENTITY-02, ENTITY-03, ENTITY-05, ADR-0060): the base
-//! wrapper stays `Entity<T>`, the old wrapper and version-family names stay gone, and the graph
-//! vocabulary stays frozen.
+//! Entity-rename guard: Phase 48 (ENTITY-01, ENTITY-02, ENTITY-03, ENTITY-05, ADR-0060) and Phase 62
+//! (ENTITY-08, ADR-0067). The base wrapper stays `Entity<T>`, the old wrapper and version-family
+//! names stay gone, the graph vocabulary stays frozen, and the base items Phase 62 retired stay
+//! retired.
 //!
 //! Phase 48 renamed the base-layer wrapper to `Entity<T>` (payload field `data`), renamed the
-//! version family to `EntityVersion*`, unified the citadel module's placeholder `PaladinData` /
-//! `PaladinStatus` / `Paladin` with the real Paladin types, and kept the five unused base items
-//! (`Field`, `Collection`, `Element` and their two version services) pending review. "Node" now
-//! means only a WarGraph/Campaign vertex (ADR-0060). This test is the check that a later change
+//! version family to `EntityVersion*`, and unified the citadel module's placeholder `PaladinData` /
+//! `PaladinStatus` / `Paladin` with the real Paladin types. "Node" now means only a
+//! WarGraph/Campaign vertex (ADR-0060). Phase 62 then retired the unused `Field` and `Element` base
+//! items, renamed the entity-sense `node_id` / `nid` residuals and the per-entity field-version
+//! method, and removed the content surface (ADR-0067). This test is the check that a later change
 //! cannot quietly bring an old name back or move a graph definition.
 //!
-//! Five rules run over the repository tree (std only, no new dependency):
+//! Eight rules run over the repository tree (std only, no new dependency):
 //!
 //! 1. **Old paths.** The old wrapper module path and the old version-module path, each ending at
 //!    an identifier boundary, and their slash forms (`entity/<old wrapper>.rs`,
@@ -42,11 +44,22 @@
 //!    property and the `LimitsDoc.max_node_visits` property of `wargraph-doc.schema.json` are
 //!    looked up in the parsed document, not searched for as text. A moved or renamed definition
 //!    fails.
+//! 6. **Retired names.** The two module paths of the retired `Field` and `Element` base items
+//!    (each ending at an identifier boundary) and the old per-entity field-version method name (a
+//!    whole identifier), in every scanned file type outside the history set (ADR-0067, D-09).
+//! 7. **Base-layer identifiers.** In code only (comments, string literals and character literals
+//!    blanked first) of every `.rs` file under `crates/paladin-core/src/base/`, neither `node_id`
+//!    nor `nid` as an identifier. The serde read-alias string `"node_id"` of the v0.10 records,
+//!    comments, look-alikes such as `node_ids` or `unid`, and graph-sense `node_id` outside that
+//!    directory are not matched. A `base/` directory that is missing or holds no `.rs` file is a
+//!    named failure, never a silent pass.
+//! 8. **Retired files.** `crates/paladin-core/src/base/entity/field.rs` and
+//!    `crates/paladin-core/src/base/component/element.rs` stay absent (a symlink counts as
+//!    present).
 //!
-//! The five retained base items are NOT banned (D-07 (d)): the paths of `base::entity::field`,
-//! `base::entity::collection`, `base::component::element` and the two retained services, and the
-//! entity-sense residuals inside them that ADR-0060 lists as the bounded exception (`Field.nid`,
-//! the field-version `node_id` fields and `get_node_field_versions`), are never matched.
+//! ADR-0067 closed the bounded exception that ADR-0060 (g) kept for the old base items: it is a
+//! ban now, not a carve-out. The paths of the items Phase 62 kept (`collection` and the two
+//! versioning services) are still not banned. The content-crate removals are not guarded.
 //!
 //! Scanned files end in `.rs`, `.md`, `.toml`, `.yaml` or `.yml`. The only things skipped are the
 //! declared history set: `target`, `node_modules` and the dot-directories `.git`, `.planning` and
@@ -60,12 +73,14 @@
 //! The forbidden strings are assembled at run time with `concat`, so this file never contains one
 //! whole. A guard that cannot fail proves nothing, so the positive controls run the same scanner
 //! over temporary trees: one with a planted violation per rule variant (each must be reported,
-//! naming its rule), one with each file-scoped target removed in turn (each removal must be
-//! reported, never skipped), one full of look-alikes, retained-item paths and history files
-//! (nothing may be reported) and one with none of the directories `.dockerignore` excludes
-//! (`docs/`, `notes/`, `k8s/`, `.github/`), the shape of the Docker test image's build context (the
-//! graph schema is not demanded there, and the skip prints a notice; nothing may be reported). A
-//! tree that lacks only `docs/` is not that image, and its missing schema is reported.
+//! naming its rule, including the two retired files, the retired names and the base-layer
+//! identifiers), one with each file-scoped target removed in turn (each removal must be reported,
+//! never skipped), one with a base layer that has no Rust source (a named rule 7 failure), one
+//! full of look-alikes, kept base-item paths and history files (nothing may be reported) and one
+//! with none of the directories `.dockerignore` excludes (`docs/`, `notes/`, `k8s/`, `.github/`),
+//! the shape of the Docker test image's build context (the graph schema is not demanded there, and
+//! the skip prints a notice; nothing may be reported). A tree that lacks only `docs/` is not that
+//! image, and its missing schema is reported.
 //!
 //! ```bash
 //! cargo test --test entity_rename_guard
@@ -95,6 +110,18 @@ const ENTITY_FIELD_FILES: [&str; 9] = [
 
 /// The renamed version module: rule 3 (old identifiers and fields) applies to its production code.
 const VERSION_SERVICE_FILE: &str = "crates/paladin-core/src/base/service/entity_version_service.rs";
+
+/// The two base files Phase 62 deleted (ADR-0067): rule 8 requires them to stay absent.
+const RETIRED_FILES: [&str; 2] = [
+    "crates/paladin-core/src/base/entity/field.rs",
+    "crates/paladin-core/src/base/component/element.rs",
+];
+
+/// The base layer directory: rule 7 reads every `.rs` file under it.
+const BASE_DIR: &str = "crates/paladin-core/src/base";
+
+/// The entity-sense identifiers rule 7 bans in base-layer code (ADR-0067, D-09).
+const BASE_IDENTIFIERS: [&str; 2] = ["node_id", "nid"];
 
 /// Where `Paladin`, `PaladinData` and `PaladinStatus` are declared (rule 4).
 const PALADIN_FILE: &str = "crates/paladin-core/src/platform/container/paladin.rs";
@@ -264,6 +291,20 @@ fn old_paths() -> [String; 2] {
     ]
 }
 
+/// The two module paths Phase 62 retired (rule 6), each checked up to an identifier boundary. They
+/// are assembled at run time so this file never holds one whole.
+fn retired_paths() -> [String; 2] {
+    [
+        ["base::entity::", "fi", "eld"].concat(),
+        ["base::component::", "ele", "ment"].concat(),
+    ]
+}
+
+/// The old per-entity field-version method name (rule 6), matched as a whole identifier.
+fn retired_method() -> String {
+    ["get_", &old_lower(), "_field_versions"].concat()
+}
+
 /// The slash forms of the two old module files (rule 1), each checked from an identifier boundary.
 fn old_slash_paths() -> [String; 2] {
     [
@@ -339,6 +380,22 @@ fn generic_hits(line: &str) -> Vec<(u8, String)> {
     let cap = old_version_cap();
     if occurs(line, &cap, true, true) {
         hits.push((2, cap));
+    }
+    hits
+}
+
+/// Rule 6 for one line: the two retired module paths (each up to an identifier boundary) and the
+/// old per-entity field-version method name (a whole identifier), in every scanned file type.
+fn retired_name_hits(line: &str) -> Vec<(u8, String)> {
+    let mut hits = Vec::new();
+    for path in retired_paths() {
+        if occurs(line, &path, false, true) {
+            hits.push((6, path));
+        }
+    }
+    let method = retired_method();
+    if occurs(line, &method, true, true) {
+        hits.push((6, method));
     }
     hits
 }
@@ -661,6 +718,73 @@ fn report_declaration_counts(found: &[Vec<(String, usize)>], violations: &mut Ve
     }
 }
 
+/// Rule 8: each file in `RETIRED_FILES` must stay absent. `symlink_metadata` does not follow a
+/// link, so a symlink standing in for a retired file counts as present too.
+fn scan_retired_files(root: &Path, violations: &mut Vec<String>) {
+    for relative in RETIRED_FILES {
+        if fs::symlink_metadata(root.join(relative)).is_ok() {
+            violations.push(format!(
+                "{relative}: rule 8: retired file is present (ADR-0067); it must stay deleted"
+            ));
+        }
+    }
+}
+
+/// Rule 7: no `node_id` or `nid` identifier in the code of any `.rs` file under `BASE_DIR`. Each
+/// file is passed through `blank_non_code` first, so the serde read-alias string, comments and
+/// string literals are exempt. A directory that is missing or holds no `.rs` file is itself a
+/// violation: a rule that finds nothing to read proves nothing.
+fn scan_base_identifiers(root: &Path, violations: &mut Vec<String>) {
+    let mut files = Vec::new();
+    let mut pending = vec![root.join(BASE_DIR)];
+    while let Some(directory) = pending.pop() {
+        let Ok(entries) = fs::read_dir(&directory) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            // `DirEntry::file_type` does not follow symlinks, as in `scan`.
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            let path = entry.path();
+            if file_type.is_dir() {
+                pending.push(path);
+            } else if file_type.is_file() && path.extension().is_some_and(|ext| ext == "rs") {
+                files.push(path);
+            }
+        }
+    }
+    if files.is_empty() {
+        violations.push(format!(
+            "{BASE_DIR}: rule 7: directory is missing or holds no .rs file, so the rule proves nothing"
+        ));
+        return;
+    }
+    for path in files {
+        let Ok(content) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(relative) = path.strip_prefix(root) else {
+            continue;
+        };
+        let relative = relative
+            .components()
+            .map(|part| part.as_os_str().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join("/");
+        for (index, line) in blank_non_code(&content).lines().enumerate() {
+            for ident in BASE_IDENTIFIERS {
+                if occurs(line, ident, true, true) {
+                    violations.push(format!(
+                        "{relative}:{}: rule 7: entity-sense identifier `{ident}` in base-layer code",
+                        index + 1
+                    ));
+                }
+            }
+        }
+    }
+}
+
 /// `true` for a directory the walk must not enter: build output, vendored packages and the named
 /// dot-directories (version control, `.planning`, `.project`).
 fn skip_directory(name: &str) -> bool {
@@ -735,6 +859,11 @@ fn scan(root: &Path) -> Vec<String> {
                         "{relative}:{number}: rule {rule}: removed Phase 48 name `{matched}`"
                     ));
                 }
+                for (rule, matched) in retired_name_hits(line) {
+                    violations.push(format!(
+                        "{relative}:{number}: rule {rule}: retired Phase 62 name `{matched}`"
+                    ));
+                }
                 if is_rust {
                     let normalized = normalize_declaration(code_line);
                     for (declaration, locations) in SINGLE_DECLARATIONS.iter().zip(&mut found) {
@@ -762,6 +891,8 @@ fn scan(root: &Path) -> Vec<String> {
     report_declaration_counts(&found, &mut violations);
     scan_declared(root, &mut violations);
     scan_schema(root, &mut violations);
+    scan_retired_files(root, &mut violations);
+    scan_base_identifiers(root, &mut violations);
 
     violations.sort();
     violations
@@ -861,7 +992,8 @@ fn entity_source(declared: &str, extra: &str) -> String {
 }
 
 /// Clean content for the renamed version module: the serde read-aliases for the old keys are
-/// allowed, and so is the old vocabulary inside the test module.
+/// allowed, and so is the old not-found variant and `node_data` inside the test module. `node_id`
+/// is rule 7's everywhere in base code, so the test module holds it only as a string.
 fn version_source(extra: &str) -> String {
     let not_found = old_not_found();
     format!(
@@ -877,8 +1009,8 @@ fn version_source(extra: &str) -> String {
          mod tests {{\n\
          \x20   fn fixture() {{\n\
          \x20       let _ = {not_found};\n\
-         \x20       let _ = v.node_id;\n\
-         \x20       let _ = Old {{ node_id: 1, node_data: 2 }};\n\
+         \x20       let _ = v.get(\"node_id\");\n\
+         \x20       let _ = Old {{ node_data: 2 }};\n\
          \x20   }}\n\
          }}\n"
     )
@@ -947,6 +1079,8 @@ fn every_old_name() -> String {
     let mut names = Vec::new();
     names.extend(old_paths());
     names.extend(old_slash_paths());
+    names.extend(retired_paths());
+    names.push(retired_method());
     names.extend(old_generic_forms().map(|form| format!("let _ = {form}(1);")));
     names.push(["let _ = ", &old_family_prefix(), "Service;"].concat());
     names.push(old_version_cap());
@@ -960,11 +1094,14 @@ fn every_old_name() -> String {
 }
 
 /// Look-alikes the rules must not match: graph-sense and neighbouring names that share a prefix
-/// or a spelling with an old name, plus the allowed `Entity` paths.
+/// or a spelling with an old name, plus the allowed `Entity` paths and the kept base-item paths.
 fn look_alikes() -> String {
     [
         "use paladin_core::base::entity::Entity;",
         "use paladin_core::base::entity::message::Message;",
+        "// base::entity::fields, base::component::elements and get_entity_field_versions are not retired names.",
+        "use paladin_core::base::entity::collection::Collection;",
+        "use paladin_core::base::service::collection_versioning_service::CollectionVersionService;",
         "use paladin_core::platform::container::node_error::NodeError;",
         "let _ = StateNode::new(spec);",
         "let _ = NodeId::new(\"a\");",
@@ -990,25 +1127,28 @@ fn look_alikes() -> String {
         + "\n"
 }
 
-/// The retained base items: their paths and the entity-sense residuals inside them are not banned
-/// (D-07 (d), ADR-0060 (g)).
-fn retained_item_uses() -> String {
+/// A base-layer source file that holds everything Phase 62 kept and nothing it banned: the kept
+/// item paths (`collection` and the two versioning services), the serde read-alias for the v0.10
+/// key beside its renamed field, the old key inside comments and a string literal, look-alikes of
+/// the base identifiers, and the renamed field-version method. No rule may report it (D-08, D-09).
+fn kept_base_source() -> String {
     [
-        "use paladin_core::base::entity::field::Field;",
-        "use paladin_core::base::entity::collection::Collection;",
-        "use paladin_core::base::component::element::Element;",
+        "use crate::base::entity::collection::{CollectionType, Item};",
+        "use crate::base::service::collection_versioning_service::CollectionVersionService;",
         "use paladin_core::base::service::field_version_service::FieldVersionService;",
-        "use paladin_core::base::service::collection_versioning_service::CollectionVersionService;",
-        "let _ = FieldVersionService::get_node_field_versions(&service, nid);",
-        "pub struct Field { pub nid: String }",
-        "let version = FieldVersion { node_id: id, value };",
-        "let id = version.node_id;",
+        "#[serde(alias = \"node_id\")]",
+        "pub entity_id: u8,",
+        "// node_id and nid in a comment",
+        "/// Docs may say node_id and nid.",
+        "let ids = (node_ids, nids, unid, nid_x, x_node_id);",
+        "let _ = record.contains_key(\"node_id\");",
+        "pub fn get_entity_field_versions() {}",
     ]
     .join("\n")
         + "\n"
 }
 
-/// A tree of look-alikes, retained-item uses and history files: no violation anywhere. Every
+/// A tree of look-alikes, kept base-layer source and history files: no violation anywhere. Every
 /// scoped target is present with clean content.
 fn clean_tree(label: &str) -> io::Result<ScratchTree> {
     let tree = ScratchTree::new(label)?;
@@ -1018,12 +1158,8 @@ fn clean_tree(label: &str) -> io::Result<ScratchTree> {
     tree.write("src/look_alikes.rs", &look_alikes())?;
     tree.write("docs/look_alikes.md", &look_alikes())?;
     tree.write(
-        "crates/paladin-core/src/base/entity/field.rs",
-        &retained_item_uses(),
-    )?;
-    tree.write(
         "crates/paladin-core/src/base/service/field_version_service.rs",
-        &retained_item_uses(),
+        &kept_base_source(),
     )?;
     // Dot-directories other than the skipped ones are scanned, so they must be clean too.
     tree.write(".github/copilot-instructions.md", &look_alikes())?;
@@ -1138,6 +1274,40 @@ fn plant_one_violation_per_rule() -> Vec<(String, String, u8)> {
             5,
         ),
     ];
+    // Rule 6: each retired path and the old method name, across file types.
+    let [field_path, element_path] = retired_paths();
+    let method = retired_method();
+    planted.extend([
+        (
+            "docs/q.md".into(),
+            format!("see `{field_path}::Field`\n"),
+            6,
+        ),
+        ("config/r.toml".into(), format!("# was {element_path}\n"), 6),
+        (
+            "src/s.rs".into(),
+            format!("let _ = service.{method}(id);\n"),
+            6,
+        ),
+        ("ops/t.yml".into(), format!("# {method}\n"), 6),
+    ]);
+    // Rule 7: an entity-sense identifier in base-layer code, in two base directories.
+    planted.extend([
+        (
+            "crates/paladin-core/src/base/entity/planted.rs".into(),
+            "pub struct Kept { pub nid: Uuid }\n".into(),
+            7,
+        ),
+        (
+            "crates/paladin-core/src/base/service/planted.rs".into(),
+            "let id = version.node_id;\n".into(),
+            7,
+        ),
+    ]);
+    // Rule 8: each retired base file reintroduced.
+    for retired in RETIRED_FILES {
+        planted.push((retired.into(), "pub struct Kept;\n".into(), 8));
+    }
     // Rule 4: a second declaration of each single-declaration item, one per file.
     for (index, declaration) in SINGLE_DECLARATIONS.iter().enumerate() {
         planted.push((
@@ -1175,14 +1345,59 @@ fn assert_scoped_variants_are_caught() -> io::Result<()> {
                 let tree = clean_tree("scoped_variant")?;
                 tree.write(relative, &clean_content(relative, plant))?;
                 let violations = scan(&tree.root);
-                assert_eq!(violations.len(), 1, "plant `{plant}`: {violations:#?}");
+                // `node_id` in base code is also rule 7's, so a version-module plant holding it
+                // is reported twice: once by rule 3 and once by rule 7.
+                let also_rule_7 = *relative == VERSION_SERVICE_FILE && plant.contains("node_id");
+                assert_eq!(
+                    violations.len(),
+                    1 + usize::from(also_rule_7),
+                    "plant `{plant}`: {violations:#?}"
+                );
                 assert!(
-                    violations[0].starts_with(&format!("{relative}:"))
-                        && violations[0].contains(": rule 3:"),
+                    violations
+                        .iter()
+                        .all(|line| line.starts_with(&format!("{relative}:"))),
+                    "plant `{plant}` in {relative}: {violations:#?}"
+                );
+                assert!(
+                    violations.iter().any(|line| line.contains(": rule 3:")),
+                    "plant `{plant}` in {relative}: {violations:#?}"
+                );
+                assert_eq!(
+                    violations
+                        .iter()
+                        .filter(|line| line.contains(": rule 7:"))
+                        .count(),
+                    usize::from(also_rule_7),
                     "plant `{plant}` in {relative}: {violations:#?}"
                 );
             }
         }
+    }
+    Ok(())
+}
+
+/// Every spelling of an entity-sense base identifier that rule 7 must catch: a field declaration,
+/// a read, a struct literal, and a function parameter, for both `node_id` and `nid`. Each is
+/// written alone into a fresh clean tree and must produce exactly one rule 7 violation.
+fn assert_base_identifier_variants_are_caught() -> io::Result<()> {
+    let path = "crates/paladin-core/src/base/entity/variant.rs";
+    for plant in [
+        "pub node_id: Uuid,",
+        "let id = version.node_id;",
+        "FieldVersion { node_id: id }",
+        "pub nid: Uuid,",
+        "let n = field.nid;",
+        "fn f(nid: Uuid) {}",
+    ] {
+        let tree = clean_tree("base_identifier_variant")?;
+        tree.write(path, &format!("{plant}\n"))?;
+        let violations = scan(&tree.root);
+        assert_eq!(violations.len(), 1, "plant `{plant}`: {violations:#?}");
+        assert!(
+            violations[0].starts_with(path) && violations[0].contains(": rule 7:"),
+            "plant `{plant}`: {violations:#?}"
+        );
     }
     Ok(())
 }
@@ -1314,6 +1529,7 @@ fn scanner_reports_planted_entity_rename_violations() -> io::Result<()> {
     }
 
     assert_scoped_variants_are_caught()?;
+    assert_base_identifier_variants_are_caught()?;
     assert_declaration_counts_are_exact()
 }
 
@@ -1418,6 +1634,36 @@ fn scanner_reports_graph_declarations_that_only_appear_elsewhere() -> io::Result
     Ok(())
 }
 
+/// Positive control: a base layer with no Rust source is a named rule 7 failure, never a silent
+/// pass. The first tree has no `base/` directory at all; the second has one holding only prose.
+/// Removing `base/` also removes the wrapper and the version module, which their own rules report.
+#[test]
+fn scanner_reports_a_base_layer_without_rust_source() -> io::Result<()> {
+    let base = "crates/paladin-core/src/base";
+    let expected = expected_reports_for_removal(WRAPPER_FILE)
+        + expected_reports_for_removal(VERSION_SERVICE_FILE)
+        + 1;
+    for with_prose in [false, true] {
+        let tree = clean_tree("base_without_rust")?;
+        fs::remove_dir_all(tree.root.join(base))?;
+        if with_prose {
+            tree.write(&format!("{base}/README.md"), "no Rust source here\n")?;
+        }
+        let violations = scan(&tree.root);
+        assert_eq!(
+            violations.len(),
+            expected,
+            "prose only: {with_prose}: {violations:#?}"
+        );
+        let rule_7: Vec<&String> = violations
+            .iter()
+            .filter(|line| line.starts_with(&format!("{base}: rule 7:")))
+            .collect();
+        assert_eq!(rule_7.len(), 1, "prose only: {with_prose}: {violations:#?}");
+    }
+    Ok(())
+}
+
 /// Negative control: the look-alikes, the retained base items, the history files and the skipped
 /// directories are not violations.
 #[test]
@@ -1515,7 +1761,8 @@ fn entity_surfaces_are_renamed_in_the_tree() -> io::Result<()> {
     assert!(
         violations.is_empty(),
         "Phase 48 renamed the base entity wrapper and froze the graph vocabulary \
-         (ENTITY-01..05, ADR-0060); fix these at their source:\n{}",
+         (ENTITY-01..05, ADR-0060); Phase 62 retired the base Field and Element items and the \
+         entity-sense residuals (ENTITY-08, ADR-0067); fix these at their source:\n{}",
         violations.join("\n")
     );
     Ok(())

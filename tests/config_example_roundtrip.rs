@@ -740,6 +740,55 @@ fn unquoted_credible_prices_keep_their_decimal_value() {
     );
 }
 
+/// Writes `yaml` to a temp `.yml` file and returns the `Settings::load_from_file` error text.
+///
+/// Panics when the load succeeds: a refusal test that silently passes on a successful load
+/// would assert nothing.
+fn load_refusal_text(yaml: &str) -> String {
+    let file = tempfile::Builder::new()
+        .suffix(".yml")
+        .tempfile()
+        .expect("temp file");
+    std::fs::write(file.path(), yaml).expect("write temp config");
+    let name = file.path().to_str().expect("temp path is UTF-8");
+    match Settings::load_from_file(name) {
+        Ok(_) => panic!("Settings::load_from_file accepted a config that must be refused:\n{yaml}"),
+        Err(e) => e.to_string(),
+    }
+}
+
+#[test]
+fn unquoted_nineteen_digit_price_is_refused_at_load() {
+    let text = load_refusal_text(&probe_config(
+        "      prompt: 1234567890.123456789\n      completion: \"1.00\"\n",
+    ));
+    assert!(
+        text.contains("prompt"),
+        "the refusal must name the key path; got: {text}"
+    );
+    assert!(
+        text.contains("quoted string"),
+        "the refusal must tell the operator to quote the value; got: {text}"
+    );
+}
+
+#[test]
+fn unquoted_nineteen_digit_allowance_amount_is_refused_at_load() {
+    let yaml = "llm_type: \"openai\"\nllm_url: \"https://api.openai.com/v1\"\nllm_api_key: \"\"\n\
+                max_file_size: 10485760\nsources: []\nserver:\n  host: \"0.0.0.0\"\n  port: 8080\n\
+                treasurer:\n  allowance:\n    tenants:\n      acme:\n        period: \"1d\"\n        \
+                amount: 1234567890.123456789\n";
+    let text = load_refusal_text(yaml);
+    assert!(
+        text.contains("amount"),
+        "the refusal must name the key path; got: {text}"
+    );
+    assert!(
+        text.contains("quoted string"),
+        "the refusal must tell the operator to quote the value; got: {text}"
+    );
+}
+
 #[test]
 fn normalise_decimal_trims_only_the_fractional_tail() {
     assert_eq!(normalise_decimal("2.50"), "2.5");

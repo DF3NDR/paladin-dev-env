@@ -1551,16 +1551,31 @@ while the code ships):
   a runnable `examples/http_service_host.rs`, and the deployment-topology docs updated to the
   shipped API — every pre-M12 disclaimer ("ships no agent-execution", "yours to compose") returns
   zero grep matches (Epic 7)
+- ✓ `rmcp` 3 migration — the Arsenal MCP client resolves `rmcp` 3.12.1 on caret `"3.12"` with OAuth
+  (`auth`) off, RUSTSEC-2026-0457 and -0462 exception rows deleted (SEC-07); Streamable HTTP
+  responses bounded by pinned 16 MiB JSON / 64 KiB error / 16 MiB SSE-event constants (SEC-08);
+  redirects never followed and remote error text redacted-then-bounded to 512 characters with
+  credentials held in zeroized `RemoteSecrets` (SEC-09) — Phase 60
+- ✓ Durable-runtime correctness — a terminal status and its outcome are written in one atomic
+  `RunRepositoryPort::transition_with_outcome` step in all three adapters, and a landed terminal
+  commit is never re-executed or re-settled (FIXES-07, under the D-18 reading: a terminal write
+  refused before it applies re-executes once under the next attempt, so an agent-kind run can
+  spend twice in that case); a dropped admission cannot give back a committed run's allowance
+  (FIXES-08); the fence-marker TTL cap is accepted in ADR-0058 (FIXES-09); the two cancel tests
+  and `treasury_spend_prints_one_row_per_currency` are fixed by construction (FIXES-10,
+  FIXES-11, flake cause not established); an unquoted Treasurer money value with more than 15
+  significant digits is refused at load (FIXES-12); `RunStatusValue::Cancelled` exists with its
+  MIGRATION 12.2 row (FIXES-04) — Phase 61
 
 ### Active
 
 **Milestone v0.12.0 "Hardening, Provider Completion and Local Embeddings" (started 2026-12-02).**
 Requirement IDs are minted in `.planning/REQUIREMENTS.md`; the scope is *Current Milestone* above.
 
-- [ ] Security upgrade: `rmcp`, `sqlx`, `utoipa` / `utoipa-swagger-ui`, the `chrono` disposition,
-      OSV alerts 23-25; interim exceptions removed.
-- [ ] Correctness defects from the Phase 57 review and the test races (CR-01, IN-03, IN-05,
-      `cancel_tests`, F-58-03, FIXES-04).
+- [ ] Security upgrade: ~~`rmcp`~~ (done, Phase 60), `sqlx`, `utoipa` / `utoipa-swagger-ui`, the
+      `chrono` disposition, OSV alerts 23-25; interim exceptions removed.
+- [x] Correctness defects from the Phase 57 review and the test races (CR-01, IN-03, IN-05,
+      `cancel_tests`, F-58-03, FIXES-04) — done, Phase 61.
 - [ ] The remaining Phase 58 re-home register items (hygiene, gate scripts, semver re-pin,
       base-layer retirement, model-id sweep, docs).
 - [ ] Provider completion: PROV-05 OpenAI Responses API, z.ai full config integration, the
@@ -1833,7 +1848,7 @@ measurement establishing it, not restated here.)
 2026-07-30) plus `.planning/intel/code-verification.md` are authoritative on current state, and
 both are *ahead of* the ingested documents in several places:
 
-- MCP is implemented on the official `rmcp` 2.1.0 SDK with STDIO and **Streamable-HTTP**
+- MCP is implemented on the official `rmcp` SDK (2.1.0 until Phase 60, 3.12.x since) with STDIO and **Streamable-HTTP**
   transports — the Milestone-1 PRD specified a hand-rolled client with an **SSE** transport.
 - Herald is already wired into `PaladinExecutionService` (`with_herald`, used in the execution
   path) and `chain_of_command_service.rs` exists — both were listed as incomplete in the
@@ -2351,6 +2366,7 @@ corpus:
 | [Per-model parameter support: refuse an explicit value the target cannot honour, omit an auto-selected one visibly](.planning/decisions/0061-per-model-parameter-support-policy.md) (ADR-0061) | Amends ADR-0004 (supersedes its amendment A2 only). An explicit sampling parameter (temperature, `top_p`, penalties, stop sequences) that the target model cannot honour is refused at build time by name; an auto-selected value is omitted with a `warn!` and the `paladin.params_omitted` response-metadata key, never silently and never clamped. The shape is an additive `#[non_exhaustive]` `ModelProfile` returned by `LlmPort::model_profile` (default `None`), leaving `ProviderCapabilities` untouched; the Pricing, Cadence and Fallback decorators forward it (a fallback chain's profile is the intersection of its hops'). Owner readings R-1 (run-metadata reach: option-b, `PaladinResult.run_metadata` and the stream's terminal chunk) and R-2 (usage-cap evidence: all five compat presets accepted unverified) were answered 2026-10-16. | ✅ Implemented — Phase 50 (2026-10-16): `crates/paladin-ports/src/output/model_profile.rs`, `paladin-llm/src/{sampling,registry/mod,registry/seeded,response_guards,window,fallback}.rs`, `paladin-llm/src/config/{llm,layers,bridge}.rs`, `paladin-llm/src/provider_factory.rs`, `src/application/services/paladin/paladin_builder.rs`, `tests/provider_swap_matrix.rs`, `docs/src/user-guides/switching-providers.md` (drift test `switching_providers_page_lists_every_seeded_model`); Code Conformance `conforms` |
 | [Reasoning effort: one provider-neutral setting, honoured exactly or refused before HTTP](.planning/decisions/0062-reasoning-effort-fail-loud-policy.md) (ADR-0062) | Amends ADR-0004 and extends ADR-0061 to a parameter whose silent failure is expensive: at least four vendors answer HTTP 200 while ignoring or coercing the requested effort, and an unconfigured `kimi-k3` reasons at `max` and returns nothing. An explicit effort is sent in the vendor's exact native form or refused with `LlmError::UnsupportedParameter` before the call; substitution only under an explicit `reasoning_fallback`, with requested and effective values on the response and trace; per-model levels and budget bounds come only from the dated probe transcript (unprobed stays `Unmeasured`). | Accepted 2026-10-22 (Phase 51 plan 13). Shipped across plans 51-01..20; owner decisions at UAT 2026-10-23: Anthropic `Budget(n)` operator-override-only, Gemini 2.5 `Unmeasured`. Conformance across all nine adapters and a 54-combination host grid pin build, load and pre-flight verdicts equal to send time. |
 | [Threads and jobs are tenant-visible through the run-read rule](.planning/decisions/0063-thread-and-job-tenant-visibility.md) (ADR-0063) | Amends ADR-0054, which scoped the run routes and deferred the thread routes (Phase 40 D-14, WINDOWS row 58). A thread belongs to the tenant of its latest run (`RunReadScope::permits_thread`), a zero-run thread is Admin-only to read but open to birth, a job belongs to its enqueuing agent id and tenant, a hidden object answers exactly as a missing one, and one role-aware rule (`redact_store_error_for_scope`) hides an unreadable row from a tenant and redacts it for an Admin. No stored thread owner, so `GET /v1/threads` is a bounded over-fetch walk. | Accepted 2026-10-31 (Phase 53 plan 07), shipped across plans 53-01..06; residuals listed in the ADR (submit-on-unused-id oracle, timing, `UnknownSchemaVersion` stays 500, no-op factory). Owner UAT 2026-10-31: WR-01…03 carried as WINDOWS rows 85-87 (⚠️ Revisit before the `v0.11.1` tag). |
+| [The unfinished base layer is retired under Option C](.planning/decisions/0067-base-layer-retirement.md) (ADR-0067) | Supersedes corpus rule X-03 for Phase 62 only (decision (a)): ADR-0051, ADR-0059 and ADR-0060 are copied as a shape, never inherited, and no shim is kept apart from one serde read-alias. `Battlefield`'s `FieldName` / `FieldSpec` are the successor concept, not a drop-in replacement, for the base-layer `Field` and `element` (decision (b)); `Field` and `element` are removed, `CollectionType` / `Item` and both versioning services are kept with the review closed, `node_id` becomes `entity_id` with a one-way read-alias, and `ContentListRepository` and `ContentIngestionPort::ingest_content` are deleted with their impls (decisions (c) to (f)). | Accepted -- Phase 62 plan 62-01 (2026-12-07); applied by plans 62-02 to 62-08, Code Conformance measured at plan 62-08 |
 
 **v0.9.0 (Phases 18-21) minted no new ADRs.** Its decisions were recorded as per-phase locked
 decisions (`D-xx`) in each phase's `CONTEXT.md`/`DISCUSSION-LOG.md`, now archived under
@@ -2615,6 +2631,40 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
+*Last updated: 2026-12-08 after **Phase 63: sqlx 0.9 & MSRV 1.94** completed and verified — 6 plans;
+SEC-10, SEC-11 and SEC-12 validated (VERIFICATION 7/7 `passed`, SC2 floor wording accepted by override
+per D-16). One atomic commit (`5484bfc`) moved the workspace to sqlx 0.9.1 and MSRV 1.94, floored
+`libsqlite3-sys` at >= 0.39.0 behind a `cargo-deny` ban, dropped `rsa` and retired RUSTSEC-2026-0459 and
+RUSTSEC-2023-0071. Genuine sqlx 0.8.6 fixtures for every SQLite migrator open unchanged under 0.9; the
+D-02 writer contract and every guard were seen red (`63-NEGATIVE-RUNS.md`). Docker builds, Postgres on
+`postgres:16-alpine` and the `mysql:8.0` TLS matrix were owner-measured at `c0551e8`. Code review
+advisory: 0 critical / 4 warnings (WR-01: TLS guidance names `ssl-mode=required`, which does not verify
+the server certificate). Carried over: the stale `check-migration-allowlist_test.sh` (2/51, Phase 62).
+Next: Phase 64 utoipa trio & advisory register close-out.*
+
+*Last updated: 2026-12-07 after **Phase 62: Base-Layer Retirement** completed and verified — 8 plans;
+ENTITY-06, ENTITY-07 and ENTITY-08 validated (VERIFICATION 13/13 `passed`). ADR-0067 records Option C
+and supersedes X-03 for this phase's listed removals only: `Field<T>` and `element` retired from
+`paladin-ai-core`, `CollectionType` / `Item` and both versioning services kept with the review
+closed, `node_id` renamed to `entity_id` on the `FieldVersion*` types (serde read-alias), and
+`ContentListRepository` plus `ContentIngestionPort::ingest_content` deleted with their impls. MIGRATION
+12.2 register (9 Y / 3 N rows) and allowlist measured with `cargo-semver-checks` 0.50.0; rename guard
+extended with rules 6-8. Code review advisory: 0 critical / 3 warnings (crate-wide semver allows until
+the 0.12.0 re-pin; guard bypass shapes; rule 7 silent skips). Coverage floor and CI Semver Checks are
+CI-only. Next: Phase 63 sqlx 0.9 & MSRV 1.94.*
+
+*Last updated: 2026-12-07 after **Phase 61: Durable-Runtime Correctness** completed and verified —
+9 plans; FIXES-04, FIXES-07 to FIXES-12 validated; UAT 3/3 (owner accepted the D-18 reading of
+criterion 1 as a recorded override; Build & Test (cli), Semver Checks, Postgres contract suite and
+Coverage green on CI); SECURITY.md 40/40 register rows closed (9 accepted). `serde_json` moved to
+1.0.157 in the lockfile for RUSTSEC-2026-0649 and -0650, published during verification. Next:
+Phase 62 Base-Layer Retirement.*
+
+*Last updated: 2026-12-04 after **Phase 60: rmcp 3 Migration** completed and verified — 4 plans;
+SEC-07, SEC-08, SEC-09 validated; UAT 1/1 (CI MSRV 1.88 job green), SECURITY.md 17/17 threats
+closed (3 accepted, 1 transferred: `MCPStreamableHttpAdapter` derived `Debug` follow-up). Next:
+Phase 61 Durable-Runtime Correctness.*
+
 *Last updated: 2026-11-07 after the **v0.11.1 "Dogfood Cleanup" milestone close** (Phases 52-58,
 84 plans, 172 tasks, 52/53 requirements — FIXES-04 re-homed to the next minor; audit **`passed`**,
 0 gaps, `tech_debt: []`; one tag `v0.11.1` on `251303bcd`, 12/12 crates at `0.11.1`, coverage

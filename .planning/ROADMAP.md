@@ -280,10 +280,10 @@ Phase artifacts: `milestones/v0.11.0-phases/`
 *Goal: clear everything v0.11.1 deferred and ship `v0.12.0`. Close the RustSec register through three dependency majors (`rmcp`, `sqlx` with an MSRV raise to 1.94, `utoipa`) behind gates that can finally fail, fix the durable-runtime outcome-loss and refund defects, retire the unfinished base layer, finish z.ai as a full provider and add the OpenAI Responses wire for the pro tier, land the offline local embedder from PR #68 on the settled lockfile, and publish all twelve crates after an rc rehearsal. No new crates and no provider SDKs. The deliberate semver breaks are `LlmConfig.zai`, `RunStatusValue::Cancelled` and the base-layer removals; each is registered in `MIGRATION.md` §12.2 and the mirrored allowlist before it lands.*
 
 - [x] **Phase 59: Owner Decisions & Gate Repair** - Record the MSRV, `chrono` / `chrono-tz` and `rmcp` pin decisions as ADRs, stand up `MIGRATION.md` §12.2, repair every gate script that passes silently (migration allowlist, findings log, crate-wide-allow mirror, release-body writes, advisory register, MSRV literal, semver baseline re-pin, key-shape and credential probes), and re-date or retire the twelve exception rows that lapse on 2026-12-31 (completed 2026-12-03)
-- [ ] **Phase 60: rmcp 3 Migration** - Move the Arsenal MCP client to `rmcp` 3.12.x, cut off an endless response body, stop a credential header following a redirect, and delete the two `rmcp` exception rows (the one live advisory exposure)
-- [ ] **Phase 61: Durable-Runtime Correctness** - Keep a run's outcome across a redelivery with at most one execution and one settlement, stop a dropped admission refunding a run that commits, settle the fence-marker TTL cap, de-flake the cancel and treasury tests, and add `RunStatusValue::Cancelled`
-- [ ] **Phase 62: Base-Layer Retirement** - Retire `Field` and `element` and the fenced content repositories (Option C), keep `CollectionType` / `Item` and the two versioning services, rename the entity-sense identifiers, and guard the retired names against return
-- [ ] **Phase 63: sqlx 0.9 & MSRV 1.94** - Raise the MSRV to 1.94 everywhere it is written and move `sqlx` to 0.9 with `libsqlite3-sys` floored, proving a SQLite database created on 0.8.6 still opens and migrates
+- [x] **Phase 60: rmcp 3 Migration** - Move the Arsenal MCP client to `rmcp` 3.12.x, cut off an endless response body, stop a credential header following a redirect, and delete the two `rmcp` exception rows (the one live advisory exposure) (completed 2026-12-04)
+- [x] **Phase 61: Durable-Runtime Correctness** - Keep a run's outcome across a redelivery with at most one execution and one settlement, stop a dropped admission refunding a run that commits, settle the fence-marker TTL cap, de-flake the cancel and treasury tests, and add `RunStatusValue::Cancelled` (completed 2026-12-07)
+- [x] **Phase 62: Base-Layer Retirement** - Retire `Field` and `element` and the fenced content repositories (Option C), keep `CollectionType` / `Item` and the two versioning services, rename the entity-sense identifiers, and guard the retired names against return (completed 2026-12-07)
+- [x] **Phase 63: sqlx 0.9 & MSRV 1.94** - Raise the MSRV to 1.94 everywhere it is written and move `sqlx` to 0.9 with `libsqlite3-sys` floored, proving a SQLite database created on 0.8.6 still opens and migrates (completed 2026-12-08)
 - [ ] **Phase 64: utoipa Trio & Advisory Register Close-Out** - Land `utoipa` 6 / `utoipa-axum` 0.3 / `utoipa-swagger-ui` 10 with a reviewed spec diff, retire the `zip` rows, dispose of `chrono` and `chrono-tz`, clear the unsound-crate warnings and OSV alerts, and reach `make security` green with no interim exception
 - [ ] **Phase 65: z.ai Full Provider** - Configure z.ai through `llm.zai`, put it in the swap matrix, map its finish reasons and quota 429s, document it as a full provider, and seed its model table from a dated live probe (operator-gated)
 - [ ] **Phase 66: OpenAI Responses Wire** - Serve OpenAI pro-tier models through the existing adapter over the Responses wire (`generate` and `generate_stream`), charged exactly once and never retried after a timeout, with existing chat requests byte-identical and pro rows seeded from a dated live probe (operator-gated)
@@ -378,11 +378,29 @@ progress — are detailed below.*
 **Requirements**: SEC-07, SEC-08, SEC-09
 **Success Criteria** (what must be TRUE):
 
-  1. `rmcp` resolves at 3.12.x with a 3.9.0 floor, the Arsenal MCP client compiles under `cargo clippy -D warnings`, `cargo check --workspace --all-features --all-targets` is green, and the RUSTSEC-2026-0457 and -0462 exception rows are deleted from all three mirrored files in the same change with `make security` and the register guard passing.
+  1. `rmcp` resolves at 3.12.x with a 3.12.0 floor (caret requirement `"3.12"`, ADR-0066), the Arsenal MCP client compiles under `cargo clippy -D warnings`, `cargo check --workspace --all-features --all-targets` is green, and the RUSTSEC-2026-0457 and -0462 exception rows are deleted from all three mirrored files in the same change with `make security` and the register guard passing.
   2. An MCP server that returns an endless response body is cut off at a bounded size, shown by a test against a scripted server, and no custom Streamable HTTP client and no `rmcp` `auth` feature exists in the tree to bypass the library's cap.
   3. An MCP client carrying a credential header does not forward it across a redirect to another origin, shown by a test, and `rmcp` error text is redacted before it is bounded, shown by a test that plants a credential in the error body.
 
-**Plans**: TBD
+**Plans**: 4 plans
+
+Plans:
+**Wave 1**
+
+- [x] 60-01-PLAN.md — Tracer: atomic rmcp 3.12 lock move with the RUSTSEC-2026-0457/-0462 rows deleted, the guard harness retargeted, and an endless-body MCP server cut off at 16 MiB (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [x] 60-02-PLAN.md — Response limits pinned and proven at every SEC-08 edge; two-origin redirect tests and the Paladin-built no-redirect client (D-06) (wave 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [x] 60-03-PLAN.md — `MCPClient` carries zeroized secrets; rmcp error text redacted (exact, then pattern) before it is bounded to 512 characters (D-07) (wave 3)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+
+- [x] 60-04-PLAN.md — MIGRATION section 12 and CHANGELOG entries, the 3.12.0 floor wording, stale-comment sweep and the phase gate (wave 4)
+
 **Scope notes**:
 
 - First among the dependency migrations because it is the only live exposure and it is MSRV-neutral. The research compile trial found three real edits (rename `ClientInfo` to `ClientConfig`, since the deprecated alias fails `clippy -D warnings`; `MCPClient::server_capabilities()` returning `Option<Arc<ServerPeerInfo>>`; the test fixture's `call_tool` returning `CallToolResponse`); that list may be incomplete for tests and examples.
@@ -403,7 +421,33 @@ progress — are detailed below.*
   4. An unquoted Treasurer price with 19 significant digits loads without losing digits, or is refused at load.
   5. `paladin-eval`'s `RunStatusValue` has a `Cancelled` value, an eval scenario can assert `run_status: cancelled`, and the deliberate break has its MIGRATION 12.2 row and allowlist entry.
 
-**Plans**: TBD
+**Plans**: 9 plans
+
+Plans:
+**Wave 1**
+
+- [x] 61-01-PLAN.md — Tracer: required `RunRepositoryPort::transition_with_outcome`, contract clauses first, atomic in-memory/SQLite/Postgres adapters, every implementor forwarding, the 12.2 break registered in the same commit (FIXES-07) (wave 1)
+- [x] 61-02-PLAN.md — Lossless-or-refuse money deserializer on all seven Treasurer money fields; a 19-digit unquoted price refused at load (FIXES-12) (wave 1)
+- [x] 61-03-PLAN.md — Cancel tests gated instead of racing; treasury spend tests over an explicit window after the last settlement (FIXES-10, FIXES-11) (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [x] 61-04-PLAN.md — Every worker terminal transition on the atomic write; CR-01 regression and the two-mode fault harness on agent completion (FIXES-07) (wave 2)
+- [x] 61-05-PLAN.md — Persist, enqueue and settle a submission in a detached task; drop-at-every-poll proof for submit and fork (FIXES-08) (wave 2)
+- [x] 61-06-PLAN.md — `RunStatusValue::Cancelled` with schema golden, 12.2 row, allowlist entry and crate-wide allow in one commit (FIXES-04) (wave 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [x] 61-07-PLAN.md — Fault matrix over every remaining graph and agent terminal route, both fault modes (FIXES-07) (wave 3)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+
+- [x] 61-09-PLAN.md — Gap closure: fix the two defects the 61-07 fault matrix found (a failed park write failing a parked run; a failed pending-answers clear failing a completed run), both cells back under the general D-18 invariants, WINDOWS 109 and 110 closed (FIXES-07) (wave 4)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+
+- [x] 61-08-PLAN.md — ADR-0058 fence-cap note (FIXES-09), MIGRATION 12.1/12.5/12.8 and the root, paladin-ports and paladin-storage CHANGELOGs, then the 20-run bar, the cancel stress variant and the phase gate on the final tree (wave 5)
+
 **Scope notes**:
 
 - **Discuss-phase flag (FIXES-07 mechanism): not decided here.** The research disagreed: reorder the two writes so the outcome is recorded before the terminal status, or add an atomic status-plus-outcome operation on `RunRepositoryPort`. The success criterion is mechanism-neutral on purpose: whichever is chosen must pass fault injection at every write, including the case where the later write fails and the run is redelivered, and must show at most one execution and one settlement. A port addition would also carry a contract-suite clause and a §12.2 row; a pure reorder would not. Either way the fix lands before Phase 63.
@@ -422,7 +466,35 @@ progress — are detailed below.*
   2. `Field` and `element` are removed, `CollectionType` / `Item` and the two versioning services remain, the fenced `ContentListRepository` impls and `ingest_content` are deleted in the same break, `cargo check --workspace --all-features --all-targets` is green, and every removal has a `MIGRATION.md` 12.2 row and a mirrored allowlist entry that the allowlist gate reconciles.
   3. The entity-sense identifiers on what remains (`node_id` fields, `get_node_field_versions`) are renamed, and a repository-scan guard rule fails when a retired name returns, shown red on a planted reintroduction.
 
-**Plans**: TBD
+**Plans**: 8 plans
+
+Plans:
+**Wave 1**
+
+- [x] 62-01-PLAN.md — Tracer: ADR-0067 (Option C, `FieldName` / `FieldSpec` as successor concept, Phase-62-only X-03 supersession), PROMOTION row, ADR-0060 (g) pointer; Rust-free commit before any removal (ENTITY-06) (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [x] 62-02-PLAN.md — Retire `Field` and `element` from `paladin-ai-core`, `FieldVersionService` on plain parameters with a restore test, kept items relabelled "kept under Option C" (ENTITY-07) (wave 2)
+- [x] 62-04-PLAN.md — Delete `ingest_content` (port + `FileContentFetcher`) and the `ContentListRepository` trait with both storage impls and refusals; schema and `from_pool` untouched (ENTITY-07) (wave 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [x] 62-03-PLAN.md — Pre-rename `FieldVersion` fixture first, then `node_id` → `entity_id` with a `node_id` read-alias and `get_entity_field_versions`; compat tests (ENTITY-08) (wave 3)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+
+- [x] 62-05-PLAN.md — Docs pages and five CHANGELOGs for the Phase 62 breaks (ENTITY-07, ENTITY-08) (wave 4)
+- [x] 62-06-PLAN.md — Semver lints measured on the final tree, then MIGRATION 12.2 rows, allowlist entries and crate-wide allows in one commit; legitimacy checkpoint before the tool install (ENTITY-07, ENTITY-08) (wave 4, checkpoint)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+
+- [x] 62-07-PLAN.md — Guard rules 6-8 in `tests/entity_rename_guard.rs` (retired names, base-scoped `node_id` / `nid`, retired files absent), each red before green; carve-out flipped (ENTITY-08) (wave 5)
+
+**Wave 6** *(blocked on Wave 5 completion)*
+
+- [x] 62-08-PLAN.md — Closeout: phase gates on the final tree, D-05 / register-last / fixture-first provenance, ADR-0067 Code Conformance, 62-VALIDATION Wave 0 / Nyquist flags (ENTITY-06, ENTITY-07, ENTITY-08) (wave 6)
+
 **Scope notes**:
 
 - Option C of `55-BASE-LAYER-REVIEW.md` was chosen by the owner at scoping; finishing the content system (Option A) is a feature milestone and out of scope. The removals span four crates.
@@ -440,7 +512,27 @@ progress — are detailed below.*
   2. `sqlx` locks at 0.9.x with `runtime-tokio` and `tls-rustls-ring-webpki` and without `mysql-rsa`, `cargo tree -i libsqlite3-sys` shows 0.39.0 or newer with a manifest floor whose removal turns a check red, and the RUSTSEC-2026-0459 row (and the `rsa` row if it leaves the lockfile) is deleted from the three mirrored files with `make security` passing.
   3. A SQLite database created by Paladin on `sqlx` 0.8.6 opens and migrates cleanly under 0.9 for every migrator, proven by a test that starts from a 0.8-era database.
 
-**Plans**: TBD
+**Plans**: 6 plans
+
+Plans:
+**Wave 1** *(on the sqlx 0.8.6 tree, before the lock moves)*
+
+- [x] 63-01-PLAN.md — Tracer: genuine sqlx 0.8.6 Garrison/Vault fixture with provenance and constructor-level upgrade tests; D-02 concurrent-writer contract (WAL and shared-cache memory); `.gitattributes`, sidecar ignores, memory package exclude (SEC-11, SEC-12) (wave 1)
+- [x] 63-02-PLAN.md — Genuine sqlx 0.8.6 storage fixtures (shared migrator, inline-DDL stores) opened through all ten SQLite constructors, 009-gap and fresh-file cases, storage package exclude (SEC-12) (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [x] 63-03-PLAN.md — Tracer: one atomic commit (D-13) moving MSRV literals to 1.94, sqlx to 0.9 (`sqlite-bundled` + `sqlite-unlock-notify`), `libsqlite3-sys` floor and ban, five Rust edits, both register rows retired, harness re-pointed; 0.8.6 fixtures proven under 0.9 (SEC-10, SEC-11, SEC-12) (wave 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [x] 63-04-PLAN.md — MIGRATION.md section 12 (M-B-60 MySQL TLS, `from_pool` rows, MSRV/sqlx/floor bullets, 0.8 database compatibility), CHANGELOGs, storage README and docs coherence, ADR-0064 D-19 note, devcontainer `sqlx-cli` 0.9.1 pins (SEC-10, SEC-11, SEC-12) (wave 3)
+- [x] 63-05-PLAN.md — Recorded scratch-tree negative runs: floor/ban (D-05, D-16), GATE-09 reverted literal and floor boundary, edited migration, unlock-notify removal, busy timeout (SEC-10, SEC-11, SEC-12) (wave 3)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+
+- [x] 63-06-PLAN.md — Docker builds of all three Dockerfiles, live Postgres contract suites and the mysql:8.0 TLS matrix, with a blocking human-verify checkpoint for what this environment cannot run (SEC-10, SEC-11) (wave 4)
+
 **Scope notes**:
 
 - The `sqlx` bump is an MSRV bump: `sqlx` 0.9.1 declares `rust-version = 1.94.0` and cannot compile at 1.88, which is why SEC-10 and SEC-11 are one step. Three Dockerfiles use `rust:1.93` and `cargo install --locked sqlx-cli` fails there; about 25 docs name 1.88.
@@ -454,6 +546,7 @@ progress — are detailed below.*
 **Goal**: The last dependency majors land and the advisory register closes: the OpenAPI stack is on `utoipa` 6 with its measured spec diff reviewed, `zip` leaves the exception list, `chrono` and `chrono-tz` have recorded dispositions, and `make security` passes with none of the interim exceptions.
 **Depends on**: Phase 63 (`utoipa` follows `sqlx` and the MSRV raise, and the register can only close on the settled lockfile)
 **Requirements**: SEC-13, SEC-14, SEC-15, SEC-16, SEC-17, SEC-19, SEC-20
+**UI hint**: no
 **Success Criteria** (what must be TRUE):
 
   1. `utoipa` 6, `utoipa-axum` 0.3 and `utoipa-swagger-ui` 10 land in one change, the `openapi.json` diff is measured, classified hunk by hunk and committed reviewed, and the frozen v0.9 golden is untouched.
@@ -462,7 +555,31 @@ progress — are detailed below.*
   4. The unsound-crate warnings (`event-listener`, `rustix`, `scc`) are cleared by lockfile bumps or governed, and each of OSV-Scanner alerts 23-25 has a fix or a governing exception.
   5. `make security` and `scripts/check-advisory-register.sh` pass with none of the seven interim exceptions added 2026-11-20 remaining, and every dependency major that appears in a public signature (`from_pool` pools, `OpenApiRouter`, `utoipa::openapi::OpenApi`, the `rmcp` types on `MCPClient`) has a manual `MIGRATION.md` row.
 
-**Plans**: TBD
+**Plans**: 7 plans
+
+Plans:
+**Wave 1** *(disjoint files; no croner, chrono-tz or jiff move yet)*
+
+- [x] 64-01-PLAN.md — Tracer: D-07 DST, gap and timezone-name pin tests on croner 2.2 + chrono-tz (`dst_pin_*` / `pin_*`), and the dated D-08 amendment of ADR-0065 decision 4 (SEC-16) (wave 1)
+- [x] 64-02-PLAN.md — Tracer: measure and classify the utoipa 6 `openapi.json` diff (D-01, D-03, D-04, D-06), blocking D-02 owner stop on any wire-visible hunk, then one D-05 commit: trio + `zip` 9.x + regenerated spec + six `zip` rows deleted + `paste` provenance corrected (D-19) (SEC-13, SEC-14) (wave 1)
+- [x] 64-03-PLAN.md — Tracer: map OSV alerts 23-25 to crates offline (D-14), with a human-action checkpoint if alert 23 cannot be mapped here (SEC-17) (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [x] 64-04-PLAN.md — Tracer: clear the `event-listener`, `rustix`, `scc` unsound warnings by lockfile bump (D-12), then the unsound gate in `.cargo/audit.toml` and `deny.toml` proven red before green (D-13), then fix or govern OSV alert 23 (D-16) (SEC-17) (wave 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [x] 64-05-PLAN.md — Tracer: D-09 gate re-check, then the one-plan `croner` 5 + `jiff` spike or the D-11 governed `chrono-tz` fallback with a stale-tzdata note; D-08 owner checkpoint on any DST difference (SEC-16) (wave 3)
+
+**Wave 4** *(blocked on Wave 3 completion; settled lock)*
+
+- [x] 64-06-PLAN.md — Tracer: SEC-19 `MIGRATION.md` 12.2 rows for `OpenApiRouter` and `utoipa::openapi::OpenApi`, 12.3/12.8 and CHANGELOG entries, and the D-17 completeness table with a multi-line sweep (SEC-19) (wave 4)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+
+- [x] 64-07-PLAN.md — Tracer: D-18 per-row table of the seven interim exceptions, SEC-15 evidence, SEC-20 gates on the final tree (idempotency, no red intermediate commit), D-15 owner OSV alert checklist (SEC-15, SEC-17, SEC-20) (wave 5)
+
 **Scope notes**:
 
 - The research trial moved the three `utoipa` crates with zero Rust source edits and a 72-line `openapi.json` drift (`{"type":"null"}` moves last in nullable `oneOf`). That is a prediction; the measured diff in this tree is the evidence, and the todo omitted `utoipa-axum` and `utoipa-swagger-ui`, which must move with it. `zip` must lock at 9.0.5 or newer for the six rows to go.
@@ -637,11 +754,11 @@ progress — are detailed below.*
 | 38-51 | v0.11.0 | 174/174 | ✅ Shipped | 2026-10-27 |
 | 52-58 | v0.11.1 | 84/84 | ✅ Shipped | 2026-11-06 |
 | 59. Owner Decisions & Gate Repair | v0.12.0 | 12/12 | Complete    | 2026-12-03 |
-| 60. rmcp 3 Migration | v0.12.0 | 0/TBD | Not started | - |
-| 61. Durable-Runtime Correctness | v0.12.0 | 0/TBD | Not started | - |
-| 62. Base-Layer Retirement | v0.12.0 | 0/TBD | Not started | - |
-| 63. sqlx 0.9 & MSRV 1.94 | v0.12.0 | 0/TBD | Not started | - |
-| 64. utoipa Trio & Advisory Register Close-Out | v0.12.0 | 0/TBD | Not started | - |
+| 60. rmcp 3 Migration | v0.12.0 | 4/4 | Complete    | 2026-12-04 |
+| 61. Durable-Runtime Correctness | v0.12.0 | 9/9 | Complete    | 2026-12-07 |
+| 62. Base-Layer Retirement | v0.12.0 | 8/8 | Complete    | 2026-12-07 |
+| 63. sqlx 0.9 & MSRV 1.94 | v0.12.0 | 6/6 | Complete    | 2026-12-08 |
+| 64. utoipa Trio & Advisory Register Close-Out | v0.12.0 | 0/7 | Not started | - |
 | 65. z.ai Full Provider | v0.12.0 | 0/TBD | Not started | - |
 | 66. OpenAI Responses Wire | v0.12.0 | 0/TBD | Not started | - |
 | 67. Model Registry, Pricing & Reasoning Budget | v0.12.0 | 0/TBD | Not started | - |

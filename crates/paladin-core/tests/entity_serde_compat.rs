@@ -6,16 +6,22 @@
 //! changed: `node` becomes `data`, `ContentItem` / `PromptItem` write `entity`, and the
 //! version record writes `entity_id` / `entity_data` in place of `node_id` / `node_data`.
 //! It also pins the alias edge cases (both spellings present, neither present) and that new
-//! writes never emit an old key. A failure here means the persisted wire shape changed, which
+//! writes never emit an old key. The `field_version.json` fixture holds the bytes v0.11 wrote
+//! for a `FieldVersion`, which now writes `entity_id` in place of `node_id`. A failure here means the persisted wire shape changed, which
 //! is a regression to report, not an assertion to relax.
 
 use paladin_core::base::entity::Entity;
 use paladin_core::base::service::entity_version_service::{ChangeType, EntityVersion};
+use paladin_core::base::service::field_version_service::{
+    FieldVersion, FieldVersionService, InMemoryFieldVersionRepository,
+};
 use paladin_core::platform::container::citadel::PaladinState;
 use paladin_core::platform::container::content::{ContentData, ContentItem, ContentType};
 use paladin_core::platform::container::paladin::Paladin;
 use paladin_core::platform::container::paladin::PaladinStatus;
 use paladin_core::platform::container::prompt::{PromptItem, PromptType};
+
+use std::sync::Arc;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -392,5 +398,97 @@ fn new_writes_never_emit_the_old_keys() -> TestResult {
         &["node_id", "node_data", "data"],
     )?;
     assert_no_old_spelling(&text);
+    Ok(())
+}
+
+/// ENTITY-08 / D-07: the `FieldVersion` bytes v0.11 wrote (key `node_id`) still load, and
+/// re-serialize to the same document with only that key renamed to `entity_id`.
+#[test]
+fn pre_rename_field_version_json_still_loads() -> TestResult {
+    let captured = fixture_value("field_version")?;
+    let mut expected = captured.clone();
+    rename_key(&mut expected, "", "node_id", "entity_id")?;
+    let loaded: FieldVersion<String> = serde_json::from_str(&fixture("field_version")?)?;
+
+    assert_eq!(loaded.version_number, 1);
+    assert_eq!(loaded.field_value, "fixture");
+    assert_eq!(loaded.created_by.as_deref(), Some("fixture"));
+    assert_eq!(loaded.metadata.change_type, ChangeType::Created);
+    let parent = captured
+        .pointer("/node_id")
+        .and_then(serde_json::Value::as_str)
+        .ok_or("fixture field_version.json has no string at /node_id")?;
+    assert_eq!(loaded.entity_id.to_string(), parent);
+    assert_eq!(reserialized(&loaded)?, expected);
+    Ok(())
+}
+
+/// A `FieldVersion` document spelling the parent key both ways is ambiguous and is rejected
+/// as a duplicate field, never merged (T-62-07).
+#[test]
+fn field_version_carrying_both_entity_keys_is_rejected() -> TestResult {
+    let mut both = fixture_value("field_version")?;
+    copy_key(&mut both, "", "node_id", "entity_id")?;
+
+    let message = rejection::<FieldVersion<String>>(&both)?;
+
+    assert!(
+        message.contains("duplicate field"),
+        "expected a duplicate-field error, got: {message}"
+    );
+    Ok(())
+}
+
+/// A `FieldVersion` document with no parent key at all is not defaulted.
+#[test]
+fn field_version_without_an_entity_key_is_rejected() -> TestResult {
+    let mut neither = fixture_value("field_version")?;
+    neither
+        .as_object_mut()
+        .ok_or("fixture field_version.json is not an object")?
+        .remove("node_id")
+        .ok_or("fixture field_version.json has no node_id key")?;
+
+    let message = rejection::<FieldVersion<String>>(&neither)?;
+
+    assert!(
+        message.contains("missing field"),
+        "expected a missing-field error, got: {message}"
+    );
+    Ok(())
+}
+
+/// New writes carry `entity_id` and never `node_id`; the alias match is exact and
+/// case-sensitive, so `Node_id` and `node_ID` do not count as the parent key.
+#[test]
+fn new_field_version_writes_only_entity_id() -> TestResult {
+    let service =
+        FieldVersionService::<String>::new(Arc::new(InMemoryFieldVersionRepository::new()), None);
+    let created = service.create_field_version(
+        uuid::Uuid::new_v4(),
+        uuid::Uuid::new_v4(),
+        &"fresh".to_string(),
+        ChangeType::Created,
+        None,
+        None,
+    )?;
+
+    let written = reserialized(&created)?;
+    let object = written
+        .as_object()
+        .ok_or("a FieldVersion is not an object")?;
+    assert!(object.contains_key("entity_id"));
+    assert!(!object.contains_key("node_id"));
+    assert!(!serde_json::to_string(&created)?.contains("\"node_id\":"));
+
+    for spelling in ["Node_id", "node_ID"] {
+        let mut miscased = fixture_value("field_version")?;
+        rename_key(&mut miscased, "", "node_id", spelling)?;
+        let message = rejection::<FieldVersion<String>>(&miscased)?;
+        assert!(
+            message.contains("missing field"),
+            "{spelling}: expected a missing-field error, got: {message}"
+        );
+    }
     Ok(())
 }

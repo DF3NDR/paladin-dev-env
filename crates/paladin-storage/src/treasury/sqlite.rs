@@ -167,7 +167,7 @@ const BALANCE_SUM_PREFIX: &str = "\
 
 /// Push the optional key and half-open window predicates `balance` shares between its two
 /// statements, binding every value.
-fn push_balance_scope(builder: &mut QueryBuilder<'_, Sqlite>, query: &BalanceQuery) {
+fn push_balance_scope(builder: &mut QueryBuilder<Sqlite>, query: &BalanceQuery) {
     if let Some(api_key_id) = &query.api_key_id {
         builder.push(" AND api_key_id = ");
         builder.push_bind(api_key_id.clone());

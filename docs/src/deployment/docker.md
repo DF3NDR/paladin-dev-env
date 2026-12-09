@@ -121,8 +121,8 @@ The `paladin` binary carries `required-features = ["cli"]` (ADR-0023, `.planning
 ```dockerfile
 # Standard Dockerfile — two stages
 
-# Stage 1: Builder (rust:1.93-slim-bookworm)
-FROM rust:1.93-slim-bookworm AS builder
+# Stage 1: Builder (rust:1.97.1-slim-bookworm)
+FROM rust:1.97.1-slim-bookworm AS builder
 WORKDIR /app
 
 RUN apt-get update && apt-get install -y \

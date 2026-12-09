@@ -11,13 +11,16 @@ repository = "https://github.com/DF3NDR/paladin-dev-env"
 keywords = ["ai", "memory", "vector", "garrison", "sanctum"]
 categories = ["development-tools", "asynchronous", "api-bindings"]
 documentation = "https://docs.rs/paladin-memory"
+# D-17: the published crate carries neither the binary sqlx 0.8.6 fixtures nor the upgrade test
+# that reads them.
+exclude = ["tests/fixtures/", "tests/sqlx_08_upgrade.rs"]
 
 [lib]
 doctest = false
 
 [features]
 default = []
-sqlite = ["dep:sqlx"]
+sqlite = ["dep:sqlx", "dep:libsqlite3-sys"]
 qdrant = ["dep:qdrant-client"]
 content-processing = ["dep:tiktoken-rs"]
 
@@ -42,6 +45,9 @@ tokio = { workspace = true }
 futures = { workspace = true }
 log = { workspace = true }
 sqlx = { workspace = true, optional = true }
+# RUSTSEC-2026-0459 floor wherever sqlx-sqlite is built; code never uses it directly (D-15).
+# Declared once in [workspace.dependencies].
+libsqlite3-sys = { workspace = true, optional = true }
 qdrant-client = { workspace = true, optional = true }
 tiktoken-rs = { version = "0.6.0", optional = true }
 

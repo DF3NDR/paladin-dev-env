@@ -42,7 +42,14 @@ async fn test_stdio_server_capabilities_populated_after_handshake() {
     let capabilities = client
         .server_capabilities()
         .expect("server capabilities should be populated after a successful handshake");
-    assert_eq!(capabilities.server_info.name, "paladin-mcp-test-server");
+    assert_eq!(
+        capabilities
+            .server_info
+            .as_ref()
+            .expect("server identity populated after handshake")
+            .name,
+        "paladin-mcp-test-server"
+    );
 }
 
 #[tokio::test]

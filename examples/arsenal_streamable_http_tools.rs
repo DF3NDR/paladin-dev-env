@@ -81,11 +81,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         MCPClient::connect_streamable_http(&endpoint, bearer_token.as_deref(), None).await?;
     println!("  ✓ Connected (initialize -> notifications/initialized handshake complete)\n");
 
-    if let Some(caps) = client.server_capabilities() {
-        println!(
-            "Step 2: Server info: {} v{}\n",
-            caps.server_info.name, caps.server_info.version
-        );
+    if let Some(caps) = client.server_capabilities()
+        && let Some(info) = caps.server_info.as_ref()
+    {
+        println!("Step 2: Server info: {} v{}\n", info.name, info.version);
     }
 
     println!("Step 3: Discovering tools via tools/list...");

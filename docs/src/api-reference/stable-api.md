@@ -139,7 +139,7 @@ During pre-1.0 development (0.x.y):
 
 ### Minimum Supported Rust Version (MSRV)
 
-- **Current MSRV**: Rust 1.88 (stable)
+- **Current MSRV**: Rust 1.94 (stable)
 - **MSRV Policy**: Increasing MSRV requires a minor version bump
 - **Support Window**: We support the latest stable Rust release and the previous 2 minor releases
 
@@ -455,7 +455,7 @@ Breaking changes in 0.x versions will be clearly documented.
 
 **Q: When will you increase MSRV (Minimum Supported Rust Version)?**
 
-A: MSRV increases require a minor version bump. We target the latest stable Rust and the previous 2 minor releases. Current MSRV: **Rust 1.88**.
+A: MSRV increases require a minor version bump. We target the latest stable Rust and the previous 2 minor releases. Current MSRV: **Rust 1.94**.
 
 ### Migration
 
@@ -516,7 +516,7 @@ Input ports define use case interfaces for application entry points. Located in 
 
 | Type | Fully Qualified Path | Tier | Description | Documentation |
 |------|---------------------|------|-------------|---------------|
-| `ContentIngestionPort` | `paladin_ports::input::content_input_port::ContentIngestionPort` | 🟡 Unstable | Content ingestion use cases | [Docs](https://docs.rs/paladin/latest/paladin/application/ports/input/content_input_port/trait.ContentIngestionPort.html) |
+| `ContentIngestionPort` | `paladin_ports::input::content_input_port::ContentIngestionPort` | 🟡 Unstable | Fetches a content item from its source (`fetch_content`); fetch-only since v0.12.0 (ADR-0067) | [Docs](https://docs.rs/paladin/latest/paladin/application/ports/input/content_input_port/trait.ContentIngestionPort.html) |
 | `DocumentPort` | `paladin_ports::input::document_port::DocumentPort` | 🟢 Stable | Document processing use cases | [Docs](https://docs.rs/paladin/latest/paladin/application/ports/input/document_port/trait.DocumentPort.html) |
 | `MlPort` | `paladin_ports::input::ml_port::MlPort` | 🟡 Unstable | Machine learning use cases | [Docs](https://docs.rs/paladin/latest/paladin/application/ports/input/ml_port/trait.MlPort.html) |
 
@@ -612,8 +612,7 @@ Generic framework primitives and patterns. Located in `crates/paladin-core/src/b
 | Type | Fully Qualified Path | Tier | Description | Documentation |
 |------|---------------------|------|-------------|---------------|
 | `Entity<T>` | `paladin_core::base::entity::Entity` | 🟢 Stable | Generic base-layer wrapper: UUID, timestamps, optional name, payload `data`, `version` flag | [Docs](https://docs.rs/paladin-ai-core/latest/paladin_core/base/entity/struct.Entity.html) |
-| `CollectionType<T>` | `paladin_core::base::entity::collection::CollectionType` | 🟢 Stable | Generic collection type with metadata; retained pending review (ADR-0060) | [Docs](https://docs.rs/paladin-ai-core/latest/paladin_core/base/entity/collection/struct.CollectionType.html) |
-| `Field<T>` | `paladin_core::base::entity::field::Field` | 🟢 Stable | Field definition with type information; retained pending review (ADR-0060) | [Docs](https://docs.rs/paladin-ai-core/latest/paladin_core/base/entity/field/struct.Field.html) |
+| `CollectionType<T>` | `paladin_core::base::entity::collection::CollectionType` | 🟢 Stable | Generic collection type with metadata; kept under Option C (ADR-0067), in-memory only | [Docs](https://docs.rs/paladin-ai-core/latest/paladin_core/base/entity/collection/struct.CollectionType.html) |
 | `Message<T>` | `paladin_core::base::entity::message::Message` | 🟢 Stable | Generic message wrapper for events | [Docs](https://docs.rs/paladin-ai-core/latest/paladin_core/base/entity/message/struct.Message.html) |
 
 ### Resilience Types

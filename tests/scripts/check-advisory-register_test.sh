@@ -203,29 +203,29 @@ assert_silent() {
 # --- Failing cases first (CLAUSE5: review_date) -----------------------------
 
 fresh date-past
-set_field RUSTSEC-2026-0457 review_date '"2026-12-01"'
+set_field RUSTSEC-2026-0187 review_date '"2026-12-01"'
 assert_fire "${FX}" "${PINNED_TODAY}" "review_date one day before today is red" \
-    "CLAUSE5_REVIEW_DATE_PASSED" "RUSTSEC-2026-0457" "2026-12-01"
+    "CLAUSE5_REVIEW_DATE_PASSED" "RUSTSEC-2026-0187" "2026-12-01"
 
 fresh date-free-text
-set_field RUSTSEC-2026-0457 review_date '"2027-03-31 or later"'
+set_field RUSTSEC-2026-0187 review_date '"2027-03-31 or later"'
 assert_fire "${FX}" "${PINNED_TODAY}" "free-text review_date is red" \
-    "CLAUSE5_REVIEW_DATE_INVALID" "RUSTSEC-2026-0457"
+    "CLAUSE5_REVIEW_DATE_INVALID" "RUSTSEC-2026-0187"
 
 fresh date-not-a-date
-set_field RUSTSEC-2026-0457 review_date '"2026-02-30"'
+set_field RUSTSEC-2026-0187 review_date '"2026-02-30"'
 assert_fire "${FX}" "${PINNED_TODAY}" "2026-02-30 is not a real calendar date" \
-    "CLAUSE5_REVIEW_DATE_INVALID" "RUSTSEC-2026-0457"
+    "CLAUSE5_REVIEW_DATE_INVALID" "RUSTSEC-2026-0187"
 
 fresh date-empty
-set_field RUSTSEC-2026-0457 review_date '""'
+set_field RUSTSEC-2026-0187 review_date '""'
 assert_fire "${FX}" "${PINNED_TODAY}" "empty review_date is a named failure" \
-    "CLAUSE5_REVIEW_DATE_INVALID" "RUSTSEC-2026-0457"
+    "CLAUSE5_REVIEW_DATE_INVALID" "RUSTSEC-2026-0187"
 
 fresh date-day-after
-set_field RUSTSEC-2026-0457 review_date '"2026-12-31"'
+set_field RUSTSEC-2026-0187 review_date '"2026-12-31"'
 assert_fire "${FX}" "2027-01-01" "TODAY one day after the review date is red (adjacency)" \
-    "CLAUSE5_REVIEW_DATE_PASSED" "RUSTSEC-2026-0457" "2026-12-31"
+    "CLAUSE5_REVIEW_DATE_PASSED" "RUSTSEC-2026-0187" "2026-12-31"
 
 fresh today-bad
 assert_fire "${FX}" "not-a-date" "a non-ISO ADVISORY_REGISTER_TODAY is a named failure" \
@@ -233,10 +233,11 @@ assert_fire "${FX}" "not-a-date" "a non-ISO ADVISORY_REGISTER_TODAY is a named f
 
 # --- Failing cases (CLAUSE4: locked version inside patched / unaffected) ----
 
-fresh patched-rmcp
-set_lock rmcp 3.12.0
-assert_fire "${FX}" "${PINNED_TODAY}" "rmcp locked at 3.12.0 is inside the 0457 patched range" \
-    "CLAUSE4_PATCHED" "RUSTSEC-2026-0457" "rmcp" "3.12.0"
+fresh patched-lopdf
+set_lock lopdf 0.42.0
+assert_fire "${FX}" "${PINNED_TODAY}" \
+    "lopdf locked at 0.42.0, exactly the patched floor, is inside the 0187 patched range" \
+    "CLAUSE4_PATCHED" "RUSTSEC-2026-0187" "lopdf" "0.42.0"
 
 fresh patched-both-quick-xml
 set_lock quick-xml 0.41.0 0.41.1
@@ -249,56 +250,58 @@ assert_fire "${FX}" "${PINNED_TODAY}" "every locked quick-xml is patched, revers
     "CLAUSE4_PATCHED" "RUSTSEC-2026-0194"
 
 fresh patched-unaffected
-set_lock rmcp 1.9.0
-assert_fire "${FX}" "${PINNED_TODAY}" "rmcp locked inside unaffected (< 2.0.0) is red" \
-    "CLAUSE4_PATCHED" "RUSTSEC-2026-0457" "1.9.0"
+set_field RUSTSEC-2026-0187 unaffected '["< 0.30.0"]'
+set_lock lopdf 0.29.0
+assert_fire "${FX}" "${PINNED_TODAY}" "lopdf locked inside unaffected (< 0.30.0) is red" \
+    "CLAUSE4_PATCHED" "RUSTSEC-2026-0187" "0.29.0"
 
 fresh bad-requirement
-set_field RUSTSEC-2026-0457 patched '["=> 1.0"]'
+set_field RUSTSEC-2026-0187 patched '["=> 1.0"]'
 assert_fire "${FX}" "${PINNED_TODAY}" "an unparseable patched requirement is a named failure" \
-    "CLAUSE4_BAD_REQUIREMENT" "RUSTSEC-2026-0457" "=> 1.0"
+    "CLAUSE4_BAD_REQUIREMENT" "RUSTSEC-2026-0187" "=> 1.0"
 
 fresh bad-requirement-unaffected
-set_field RUSTSEC-2026-0457 unaffected '["~~ 1"]'
+set_field RUSTSEC-2026-0187 unaffected '["~~ 1"]'
 assert_fire "${FX}" "${PINNED_TODAY}" "an unparseable unaffected requirement is a named failure" \
-    "CLAUSE4_BAD_REQUIREMENT" "RUSTSEC-2026-0457"
+    "CLAUSE4_BAD_REQUIREMENT" "RUSTSEC-2026-0187"
 
 fresh bad-lock-version
-set_lock rmcp 3.x.0
+set_lock lopdf 3.x.0
 assert_fire "${FX}" "${PINNED_TODAY}" "an unparseable locked version is a named failure, never a skip" \
-    "CLAUSE4_BAD_REQUIREMENT" "RUSTSEC-2026-0457"
+    "CLAUSE4_BAD_REQUIREMENT" "RUSTSEC-2026-0187"
 
 fresh missing-patched
-set_field RUSTSEC-2026-0457 patched __DELETE__
+set_field RUSTSEC-2026-0187 patched __DELETE__
 assert_fire "${FX}" "${PINNED_TODAY}" "a row missing the patched key fails the completeness check" \
-    "CLAUSE2_INCOMPLETE_ROW" "RUSTSEC-2026-0457" "patched"
+    "CLAUSE2_INCOMPLETE_ROW" "RUSTSEC-2026-0187" "patched"
 
 fresh missing-unaffected
-set_field RUSTSEC-2026-0457 unaffected __DELETE__
+set_field RUSTSEC-2026-0187 unaffected __DELETE__
 assert_fire "${FX}" "${PINNED_TODAY}" "a row missing the unaffected key fails the completeness check" \
-    "CLAUSE2_INCOMPLETE_ROW" "RUSTSEC-2026-0457" "unaffected"
+    "CLAUSE2_INCOMPLETE_ROW" "RUSTSEC-2026-0187" "unaffected"
 
 fresh empty-date-and-missing-patched
-set_field RUSTSEC-2026-0457 review_date '""'
-set_field RUSTSEC-2026-0462 patched __DELETE__
+set_field RUSTSEC-2026-0187 review_date '""'
+set_field RUSTSEC-2026-0194 patched __DELETE__
 assert_fire "${FX}" "${PINNED_TODAY}" "an empty review_date and a missing patched key are each named" \
-    "CLAUSE5_REVIEW_DATE_INVALID" "RUSTSEC-2026-0457" "CLAUSE2_INCOMPLETE_ROW" "RUSTSEC-2026-0462"
+    "CLAUSE5_REVIEW_DATE_INVALID" "RUSTSEC-2026-0187" "CLAUSE2_INCOMPLETE_ROW" "RUSTSEC-2026-0194"
 
 fresh prerelease-release
-set_lock rsa 0.10.0
-assert_fire "${FX}" "${PINNED_TODAY}" "rsa 0.10.0 release is inside >= 0.10.0: red" \
-    "CLAUSE4_PATCHED" "RUSTSEC-2023-0071"
+set_field RUSTSEC-2026-0187 patched '[">= 0.10.0"]'
+set_lock lopdf 0.10.0
+assert_fire "${FX}" "${PINNED_TODAY}" "lopdf 0.10.0 release is inside an injected >= 0.10.0: red" \
+    "CLAUSE4_PATCHED" "RUSTSEC-2026-0187"
 
 # --- Passing cases (CLAUSE5) ------------------------------------------------
 
 fresh date-equal-today
-set_field RUSTSEC-2026-0457 review_date '"2026-12-02"'
+set_field RUSTSEC-2026-0187 review_date '"2026-12-02"'
 assert_silent "${FX}" "${PINNED_TODAY}" "review_date equal to today is green (adjacency)"
 
 fresh date-warn
-set_field RUSTSEC-2026-0457 review_date '"2026-12-12"'
+set_field RUSTSEC-2026-0187 review_date '"2026-12-12"'
 assert_silent "${FX}" "${PINNED_TODAY}" "review_date 10 days out is green and warns" \
-    "::warning" "Advisory review due" "RUSTSEC-2026-0457"
+    "::warning" "Advisory review due" "RUSTSEC-2026-0187"
 
 fresh date-far
 assert_silent "${FX}" "${PINNED_TODAY}" "every real review_date is far enough out: no warning"
@@ -320,9 +323,10 @@ assert_silent "${FX}" "${PINNED_TODAY}" \
     "quick-xml at 0.41.0 and 0.32.0 (reversed lock order): same verdict, green"
 
 fresh prerelease
-set_lock rsa 0.10.0-rc.18
+set_field RUSTSEC-2026-0187 patched '[">= 0.10.0"]'
+set_lock lopdf 0.10.0-rc.18
 assert_silent "${FX}" "${PINNED_TODAY}" \
-    "rsa 0.10.0-rc.18 sorts below >= 0.10.0: still vulnerable, green"
+    "lopdf 0.10.0-rc.18 sorts below an injected >= 0.10.0: still vulnerable, green"
 
 fresh empty-patched
 set_lock tokio-tar 99.0.0
@@ -331,7 +335,7 @@ assert_silent "${FX}" "${PINNED_TODAY}" "patched = [] on a vulnerability row is 
 # --- Idempotency: two runs on the same tree give the same result ------------
 
 fresh idempotent
-set_field RUSTSEC-2026-0457 review_date '"2026-12-12"'
+set_field RUSTSEC-2026-0187 review_date '"2026-12-12"'
 ASSERTIONS=$((ASSERTIONS + 1))
 BEFORE_FX="$(tree_sums "${FX}")"
 run_guard "${FX}" "${PINNED_TODAY}"

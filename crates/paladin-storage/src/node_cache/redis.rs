@@ -28,8 +28,10 @@ an error, so the D-29 best-effort contract is untouched. The fence key lives
 `clamp(2 * entry ttl, 5 min, 30 min)` (`crate::redis_fence::fence_marker_ttl_ms`), so it never
 outlives the Redis Cadence fencing counter that numbers its tokens (43-REVIEW WR-01): the counter
 lives `max(10 * lock ttl, 1 h)`, and 30 minutes is half its floor. The cost is that, for an entry
-TTL above 15 minutes, the marker can expire before the entry, so a late holder's duplicate write
-of the same deterministic result is accepted after at most 30 minutes (ADR-0058 (g)).
+TTL above 15 minutes, the marker is capped at 30 minutes (and for an entry TTL above 30 minutes
+it can expire before the entry), so a late holder's write is accepted after at most 30 minutes.
+It carries the same cache key as the entry it replaces: a different result for the same inputs,
+never a result for different inputs (ADR-0058 (g), Phase 61).
 
 `invalidate` removes the fence marker together with the entry (it matches both by prefix); the
 returned count then includes any fence markers removed, which only occur for entries written

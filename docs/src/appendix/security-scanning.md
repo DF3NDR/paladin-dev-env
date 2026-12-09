@@ -69,19 +69,17 @@ dev/test-only dependencies with no upstream fix). Exceptions are recorded in
 
 Each exception **must** include a comment stating:
 
-1. The advisory ID (e.g. `RUSTSEC-2023-0071`).
-2. The affected crate and why it is in the tree (e.g. transitive dev dependency
-   of `sqlx-mysql`).
+1. The advisory ID (e.g. `RUSTSEC-2026-0187`).
+2. The affected crate and why it is in the tree (e.g. transitive dependency of
+   `pdf-extract`).
 3. Why it is not yet fixable (no upstream patch available).
-4. A revisit condition (e.g. "revisit when sqlx upgrades rsa").
+4. A revisit condition (e.g. "revisit when `pdf-extract` >= 0.12 is adopted").
 
 When adding or removing an exception, update **both** files so the two scanners
 do not contradict each other.
 
 Current tracked exceptions (the full `.cargo/audit.toml` `[advisories].ignore` array):
 
-- `RUSTSEC-2023-0071` — RSA timing side-channel via `rsa 0.9.x` (transitive
-  dev/test dep of `sqlx-mysql`; no upstream fix).
 - `RUSTSEC-2025-0111` — `tokio-tar` path traversal (transitive dev/test dep of
   `testcontainers`; no upstream fix).
 - `RUSTSEC-2026-0187` — stack overflow in `lopdf` via deeply nested PDF objects

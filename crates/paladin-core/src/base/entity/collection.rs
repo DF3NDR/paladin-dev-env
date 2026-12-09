@@ -3,9 +3,8 @@ use uuid::Uuid;
 
 /// One member of a [`CollectionType`], wrapping a payload of type `T`.
 ///
-/// Unfinished scaffolding of the content / general-data orchestration system, retained
-/// pending the ADR-0060 (g) review; the decision is recorded in `55-BASE-LAYER-REVIEW.md`
-/// (keep).
+/// Kept under Option C (Phase 62, ADR-0067), in-memory only with no persistence; finishing the
+/// content system would be a feature milestone.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Item<T> {
     /// The payload of this item.
@@ -20,9 +19,8 @@ impl<T> Item<T> {
 
 /// A generic collection of [`Item`]s, identified by a `uuid`.
 ///
-/// Unfinished scaffolding of the content / general-data orchestration system, retained
-/// pending the ADR-0060 (g) review; the decision is recorded in `55-BASE-LAYER-REVIEW.md`
-/// (keep). The only user is
+/// Kept under Option C (Phase 62, ADR-0067), in-memory only with no persistence; finishing the
+/// content system would be a feature milestone. The only user is
 /// [`CollectionVersionService`](crate::base::service::collection_versioning_service::CollectionVersionService).
 #[derive(Debug, Clone, PartialEq)]
 pub struct CollectionType<T> {

@@ -12,7 +12,7 @@
 //! reaching for a crate-private one.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -384,14 +384,29 @@ async fn worker_pool_lease_expiry_exactly_once() {
     .expect("worker_pool_lease_expiry_exactly_once must finish within 30s");
 }
 
-// --- halting transitions write the outcome before the status (G14) ------
+// --- halting transitions write status and reason atomically (G14) -------
 
-/// A [`RunRepositoryPort`] double that delegates to an [`InMemoryRunRepository`] and logs the
-/// order of the two writes a terminal transition makes: `record_outcome` and `update_status`
-/// (with its target status). Every other method is a straight delegation.
+/// One mutating repository call, as [`OrderRecordingRepository`] logs it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum WriteEvent {
+    /// A bare `update_status` (the claim arms) with its target status.
+    StatusFlip { to: RunStatus },
+    /// A bare `record_outcome` -- no terminal transition may make one any more.
+    Outcome,
+    /// One atomic `transition_with_outcome`, with what its outcome record carried.
+    Terminal {
+        to: RunStatus,
+        reason_present: bool,
+        waypoint_present: bool,
+    },
+}
+
+/// A [`RunRepositoryPort`] double that delegates to an [`InMemoryRunRepository`] and logs every
+/// mutating terminal-path write as a [`WriteEvent`]: `update_status`, `record_outcome` and
+/// `transition_with_outcome`. Every other method is a straight delegation.
 struct OrderRecordingRepository {
     inner: InMemoryRunRepository,
-    log: std::sync::Mutex<Vec<String>>,
+    log: std::sync::Mutex<Vec<WriteEvent>>,
 }
 
 impl OrderRecordingRepository {
@@ -402,7 +417,7 @@ impl OrderRecordingRepository {
         }
     }
 
-    fn log(&self) -> Vec<String> {
+    fn log(&self) -> Vec<WriteEvent> {
         self.log.lock().unwrap().clone()
     }
 }
@@ -424,16 +439,7 @@ impl RunRepositoryPort for OrderRecordingRepository {
         to: RunStatus,
         at: chrono::DateTime<chrono::Utc>,
     ) -> Result<(), RunRepositoryError> {
-        // Record the row's halt reason as seen at the instant the status flips, so the test can
-        // prove a reader of the new status already finds the reason.
-        let reason_present = self
-            .inner
-            .get(run_id)
-            .await?
-            .is_some_and(|run| run.halt_reason.is_some());
-        self.log.lock().unwrap().push(format!(
-            "update_status:{to}:reason_present={reason_present}"
-        ));
+        self.log.lock().unwrap().push(WriteEvent::StatusFlip { to });
         self.inner.update_status(run_id, from, to, at).await
     }
 
@@ -442,8 +448,26 @@ impl RunRepositoryPort for OrderRecordingRepository {
         run_id: &RunId,
         outcome: RunOutcomeRecord,
     ) -> Result<(), RunRepositoryError> {
-        self.log.lock().unwrap().push("record_outcome".to_string());
+        self.log.lock().unwrap().push(WriteEvent::Outcome);
         self.inner.record_outcome(run_id, outcome).await
+    }
+
+    async fn transition_with_outcome(
+        &self,
+        run_id: &RunId,
+        from: RunStatus,
+        to: RunStatus,
+        at: chrono::DateTime<chrono::Utc>,
+        outcome: RunOutcomeRecord,
+    ) -> Result<(), RunRepositoryError> {
+        self.log.lock().unwrap().push(WriteEvent::Terminal {
+            to,
+            reason_present: outcome.halt_reason.is_some(),
+            waypoint_present: outcome.final_waypoint_id.is_some(),
+        });
+        self.inner
+            .transition_with_outcome(run_id, from, to, at, outcome)
+            .await
     }
 
     async fn list(&self, query: RunQuery) -> Result<RunPage, RunRepositoryError> {
@@ -492,14 +516,15 @@ impl SpendGuard for AlwaysHalts {
     }
 }
 
-/// G14 / PLAT-09 / T-42-13: a spend-halted run's worker write puts `record_outcome` (carrying
-/// the reason) BEFORE the `Running -> Halted` flip, so the status flip already finds the reason
-/// on the row; and a `Completed` transition keeps today's order (status first, outcome second).
+/// G14 / PLAT-09 / T-42-13 by atomicity (FIXES-07, D-02): a spend-halted run's worker makes ONE
+/// terminal write carrying the status and the reason together, so a single `get` shows `Halted`
+/// with its reason and fork-point Waypoint, and the repository saw no bare `record_outcome` and
+/// no bare terminal `update_status`; a `Completed` transition is the same single write.
 #[tokio::test]
-async fn halting_transition_records_the_outcome_before_the_status_flip() {
+async fn halting_transition_writes_status_and_reason_in_one_operation() {
     let reason = HaltReason::LedgerUnavailable;
 
-    // Halted: record_outcome first.
+    // Halted: one atomic terminal write.
     let repository = Arc::new(OrderRecordingRepository::new());
     let repo_port: Arc<dyn RunRepositoryPort> = repository.clone();
     let queue: Arc<dyn RunQueuePort> = Arc::new(InMemoryRunQueue::new());
@@ -535,14 +560,20 @@ async fn halting_transition_records_the_outcome_before_the_status_flip() {
     assert_eq!(
         repository.log(),
         vec![
-            "update_status:running:reason_present=false".to_string(),
-            "record_outcome".to_string(),
-            "update_status:halted:reason_present=true".to_string(),
+            WriteEvent::StatusFlip {
+                to: RunStatus::Running
+            },
+            WriteEvent::Terminal {
+                to: RunStatus::Halted,
+                reason_present: true,
+                waypoint_present: true,
+            },
         ],
-        "the reason must be on the row before the status flips to halted"
+        "one terminal write carries the reason and the Waypoint with the halted status; no \
+         record_outcome and no bare terminal update_status"
     );
 
-    // Completed: today's order is unchanged.
+    // Completed: the same single write, without a reason.
     let repository = Arc::new(OrderRecordingRepository::new());
     let repo_port: Arc<dyn RunRepositoryPort> = repository.clone();
     let queue: Arc<dyn RunQueuePort> = Arc::new(InMemoryRunQueue::new());
@@ -568,11 +599,16 @@ async fn halting_transition_records_the_outcome_before_the_status_flip() {
     assert_eq!(
         log,
         vec![
-            "update_status:running:reason_present=false".to_string(),
-            "update_status:completed:reason_present=false".to_string(),
-            "record_outcome".to_string(),
+            WriteEvent::StatusFlip {
+                to: RunStatus::Running
+            },
+            WriteEvent::Terminal {
+                to: RunStatus::Completed,
+                reason_present: false,
+                waypoint_present: run.final_waypoint_id.is_some(),
+            },
         ],
-        "completed keeps status-then-outcome order"
+        "completed is one atomic terminal write too"
     );
 }
 
@@ -671,6 +707,65 @@ async fn resume_dispatch_uses_pending_responses() {
     assert_eq!(run.status, RunStatus::Completed);
     assert!(run.pending_responses.is_empty());
     assert_eq!(run.attempt, 2);
+}
+
+// --- first_dispatch_on_a_thread_already_parked_is_still_refused ----------
+
+/// D-21 (plan 61-09): the redelivery fix applies to redeliveries only. A brand-new `Queued`
+/// run dispatched on a thread that is already parked at `AwaitingInput` is refused by the
+/// engine and recorded `Failed` with the engine's refusal as its error, exactly as before the
+/// fix: the thread's park Waypoint is untouched and no node executes.
+#[tokio::test]
+async fn first_dispatch_on_a_thread_already_parked_is_still_refused() {
+    let repository: Arc<dyn RunRepositoryPort> = Arc::new(InMemoryRunRepository::new());
+    let queue: Arc<dyn RunQueuePort> = Arc::new(InMemoryRunQueue::new());
+    let store = Arc::new(InMemoryWaypointStore::new());
+    let graph = build_gate_graph();
+    let resolver: Arc<dyn AssistantResolver> =
+        Arc::new(CodeWorkflowResolver::new().register("gate", graph.clone()));
+    let engine = Arc::new(WarEngine::new(Arc::new(UnusedPaladinPort), store.clone()));
+    let worker = RunWorkerPool::new(
+        engine.clone(),
+        store.clone(),
+        repository.clone(),
+        queue.clone(),
+        resolver,
+        Duration::from_secs(30),
+    );
+
+    let (run_id, thread_id) = submit(&repository, &queue, "gate").await;
+    // Park the thread without the worker, so the run's first dispatch meets a parked thread.
+    let parked_outcome = engine
+        .start(&graph, thread_id.clone(), StateDelta::new())
+        .await
+        .expect("the gate graph starts");
+    assert!(
+        matches!(
+            parked_outcome,
+            paladin_battalion::engine::RunOutcome::AwaitingInput { .. }
+        ),
+        "{parked_outcome:?}"
+    );
+    let park = store.latest(&thread_id).await.unwrap().unwrap();
+    assert!(matches!(park.status, WaypointStatus::AwaitingInput { .. }));
+
+    assert!(worker.run_once().await.unwrap());
+
+    let run = repository.get(&run_id).await.unwrap().unwrap();
+    assert_eq!(run.status, RunStatus::Failed, "{run:?}");
+    assert!(
+        run.error.as_deref().is_some_and(|error| {
+            error.contains("awaiting input and cannot be resumed with plain `resume`")
+        }),
+        "the engine's refusal is the run's error: {run:?}"
+    );
+    assert_eq!(run.final_waypoint_id, None, "{run:?}");
+    let latest = store.latest(&thread_id).await.unwrap().unwrap();
+    assert_eq!(latest, park, "the park Waypoint is unchanged");
+    assert!(
+        !worker.run_once().await.unwrap(),
+        "the refused message was acked"
+    );
 }
 
 // --- heartbeat_extends_at_lease_over_four --------------------------------
@@ -1406,11 +1501,9 @@ fn agent_pool_over(
 
 /// The one repository write a [`FailingWriteRepository`] refuses.
 enum FailAt {
-    /// `update_status` whose target status is this one; every other transition (the dispatch-time
-    /// `Queued -> Running` flip included) is delegated.
-    StatusTo(RunStatus),
-    /// Every `record_outcome` call.
-    Outcome,
+    /// `transition_with_outcome` whose target status is this one (the atomic terminal write,
+    /// FIXES-07, D-02); the dispatch-time claim flip is a plain `update_status` and is delegated.
+    Terminal(RunStatus),
 }
 
 /// A [`RunRepositoryPort`] double that delegates to an [`InMemoryRunRepository`] except for the
@@ -1453,9 +1546,6 @@ impl RunRepositoryPort for FailingWriteRepository {
         to: RunStatus,
         at: chrono::DateTime<chrono::Utc>,
     ) -> Result<(), RunRepositoryError> {
-        if matches!(&self.fail_at, FailAt::StatusTo(target) if *target == to) {
-            return Err(Self::injected());
-        }
         self.inner.update_status(run_id, from, to, at).await
     }
 
@@ -1464,10 +1554,24 @@ impl RunRepositoryPort for FailingWriteRepository {
         run_id: &RunId,
         outcome: RunOutcomeRecord,
     ) -> Result<(), RunRepositoryError> {
-        if matches!(self.fail_at, FailAt::Outcome) {
+        self.inner.record_outcome(run_id, outcome).await
+    }
+
+    async fn transition_with_outcome(
+        &self,
+        run_id: &RunId,
+        from: RunStatus,
+        to: RunStatus,
+        at: chrono::DateTime<chrono::Utc>,
+        outcome: RunOutcomeRecord,
+    ) -> Result<(), RunRepositoryError> {
+        let FailAt::Terminal(target) = &self.fail_at;
+        if *target == to {
             return Err(Self::injected());
         }
-        self.inner.record_outcome(run_id, outcome).await
+        self.inner
+            .transition_with_outcome(run_id, from, to, at, outcome)
+            .await
     }
 
     async fn list(&self, query: RunQuery) -> Result<RunPage, RunRepositoryError> {
@@ -1609,12 +1713,13 @@ async fn drive_agent_run_collecting_events(
     (result, run_id, events)
 }
 
-/// 45-REVIEW WR-04 (D-14, P-13-1): a completed agent run whose `Completed` status write fails
-/// publishes NO terminal event -- the row is still `running` and the message is redelivered --
-/// and the worker nacks instead of propagating the repository error.
+/// 45-REVIEW WR-04 (D-14, P-13-1), FIXES-07 (D-02): a completed agent run whose atomic terminal
+/// write (status and output together) fails publishes NO terminal event -- the row is still
+/// `running` and the message is redelivered -- and the worker nacks instead of propagating the
+/// repository error.
 #[tokio::test]
-async fn agent_completion_whose_status_write_fails_emits_no_terminal_event_and_nacks() {
-    let repository = Arc::new(FailingWriteRepository::new(FailAt::StatusTo(
+async fn agent_completion_whose_terminal_write_fails_emits_no_terminal_event_and_nacks() {
+    let repository = Arc::new(FailingWriteRepository::new(FailAt::Terminal(
         RunStatus::Completed,
     )));
     let repo_port: Arc<dyn RunRepositoryPort> = repository.clone();
@@ -1631,36 +1736,12 @@ async fn agent_completion_whose_status_write_fails_emits_no_terminal_event_and_n
 
     assert!(
         matches!(result, Ok(true)),
-        "a failed status write nacks and returns Ok(true), got {result:?}"
+        "a failed terminal write nacks and returns Ok(true), got {result:?}"
     );
     assert_eq!(terminal_count(&events), 0, "got {events:?}");
     assert_eq!((queue.acks(), queue.nacks()), (0, 1), "nack, never ack");
     let run = repo_port.get(&run_id).await.unwrap().unwrap();
     assert_eq!(run.status, RunStatus::Running, "the row never committed");
-}
-
-/// 45-REVIEW WR-04 (D-14, P-13-1): the same for a completed run whose outcome write fails.
-#[tokio::test]
-async fn agent_completion_whose_outcome_write_fails_emits_no_terminal_event_and_nacks() {
-    let repository = Arc::new(FailingWriteRepository::new(FailAt::Outcome));
-    let repo_port: Arc<dyn RunRepositoryPort> = repository.clone();
-    let queue = Arc::new(AckNackQueue::new(false));
-    let queue_port: Arc<dyn RunQueuePort> = queue.clone();
-    let (pool, bus) = agent_pool_over(
-        Arc::new(AlwaysSucceedsPaladinPort),
-        repo_port.clone(),
-        queue_port.clone(),
-    );
-
-    let (result, _run_id, events) =
-        drive_agent_run_collecting_events(&pool, &bus, &repo_port, &queue_port).await;
-
-    assert!(
-        matches!(result, Ok(true)),
-        "a failed outcome write nacks and returns Ok(true), got {result:?}"
-    );
-    assert_eq!(terminal_count(&events), 0, "got {events:?}");
-    assert_eq!((queue.acks(), queue.nacks()), (0, 1), "nack, never ack");
 }
 
 /// 45-REVIEW WR-04 (D-14, P-13-1): a completed run whose `ack` fails publishes no terminal
@@ -1692,7 +1773,7 @@ async fn agent_completion_whose_ack_fails_emits_no_terminal_event() {
 /// publishes no `Failed` terminal event (no `error`), and the message is nacked.
 #[tokio::test]
 async fn agent_failure_whose_persist_fails_emits_no_terminal_event_and_nacks() {
-    let repository = Arc::new(FailingWriteRepository::new(FailAt::StatusTo(
+    let repository = Arc::new(FailingWriteRepository::new(FailAt::Terminal(
         RunStatus::Failed,
     )));
     let repo_port: Arc<dyn RunRepositoryPort> = repository.clone();
@@ -3474,13 +3555,14 @@ pub(super) mod agent_budget {
         ));
     }
 
-    /// 45-REVIEW WR-04 (D-14, PD-13-2): a dispatch-time halt whose outcome write fails publishes
+    /// 45-REVIEW WR-04 (D-14, PD-13-2): a dispatch-time halt whose terminal write fails publishes
     /// NO terminal event (the row never reached `halted`), makes no LLM call, and surfaces the
     /// repository error exactly as before.
     #[tokio::test]
-    async fn agent_kind_halt_whose_outcome_write_fails_emits_no_terminal_event() {
-        let repository: Arc<dyn RunRepositoryPort> =
-            Arc::new(FailingWriteRepository::new(FailAt::Outcome));
+    async fn agent_kind_halt_whose_terminal_write_fails_emits_no_terminal_event() {
+        let repository: Arc<dyn RunRepositoryPort> = Arc::new(FailingWriteRepository::new(
+            FailAt::Terminal(RunStatus::Halted),
+        ));
         let h = harness_over("gpt-4", "gpt-4", Some(CEILING_NANOS), repository);
         let (_run_id, mut rx) = submit_agent_run(&h, true).await;
         spend(&h, CEILING_NANOS).await;
@@ -3598,5 +3680,2494 @@ pub(super) mod agent_budget {
             h.repository.get(&run_id).await.unwrap().unwrap().status,
             RunStatus::Completed
         );
+    }
+}
+
+// --- Phase 61 (FIXES-07, D-04, D-18): the two-mode fault-injection matrix ---------------------
+
+/// The reusable fault-injection harness for the terminal write routes (plan 61-04 proves the
+/// agent completion route; plan 61-07 reuses it for the rest).
+///
+/// For every mutating repository write N on a route, in both modes (the write fails *before* it
+/// applies, or it applies and then reports an error), the harness drives the pool to quiescence
+/// and checks the D-18 invariants: no reader ever sees a terminal row without its outcome, a
+/// terminal commit that landed is never followed by a re-execution, and no `(run_id, attempt)`
+/// pair executes twice. There are no sleeps: requeues are zero-delay and the driver is a bounded
+/// loop over `run_once`.
+mod fault_matrix {
+    use super::*;
+
+    use std::sync::Mutex;
+
+    use paladin_core::platform::container::cost::{Cost, CurrencyCode};
+    use paladin_core::platform::container::heartbeat::HeartbeatHandle;
+    use paladin_core::platform::container::run_scope::RunScope;
+    use paladin_core::platform::container::treasury_ledger::{
+        ReservationId, ReserveRequest, SettleOutcome, SettleRequest, SettlementKey, SpendQuery,
+        SpendRow,
+    };
+    use paladin_ports::output::run_queue_port::{LeaseToken, LeasedRun, QueueError};
+    use paladin_ports::output::treasury_ledger_port::{TreasuryLedgerError, TreasuryLedgerPort};
+    use paladin_storage::treasury::in_memory::InMemoryTreasuryLedger;
+
+    /// How the Nth counted write fails.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum FaultMode {
+        /// The write is refused without being applied: the row is unchanged.
+        BeforeApply,
+        /// The write is applied and then reports an error: the row has changed.
+        AfterApply,
+    }
+
+    /// A [`RunRepositoryPort`] double that counts the mutating calls the worker makes while
+    /// `armed` and fails the `fail_nth` one exactly once, in the chosen [`FaultMode`].
+    struct FaultInjectingRepository {
+        inner: Arc<InMemoryRunRepository>,
+        armed: AtomicBool,
+        writes: AtomicUsize,
+        /// The name of every counted call, in order (the dry run reads the terminal write's
+        /// index from it).
+        write_log: Mutex<Vec<&'static str>>,
+        fail_nth: Option<usize>,
+        mode: FaultMode,
+    }
+
+    impl FaultInjectingRepository {
+        fn new(fail_nth: Option<usize>, mode: FaultMode) -> Self {
+            Self {
+                inner: Arc::new(InMemoryRunRepository::new()),
+                armed: AtomicBool::new(false),
+                writes: AtomicUsize::new(0),
+                write_log: Mutex::new(Vec::new()),
+                fail_nth,
+                mode,
+            }
+        }
+
+        /// Start counting. Called after the harness's own setup writes, so setup is never counted.
+        fn arm(&self) {
+            self.armed.store(true, Ordering::SeqCst);
+        }
+
+        /// How many mutating calls were counted while armed.
+        fn writes(&self) -> usize {
+            self.writes.load(Ordering::SeqCst)
+        }
+
+        /// The name of every counted call, in call order.
+        fn write_log(&self) -> Vec<&'static str> {
+            self.write_log.lock().expect("mutex poisoned").clone()
+        }
+
+        /// The wrapped repository, for reads that bypass the fault.
+        fn inner(&self) -> Arc<InMemoryRunRepository> {
+            self.inner.clone()
+        }
+
+        /// Count one mutating call named `kind`; `true` when this is the one to fail.
+        fn should_fail(&self, kind: &'static str) -> bool {
+            if !self.armed.load(Ordering::SeqCst) {
+                return false;
+            }
+            self.write_log.lock().expect("mutex poisoned").push(kind);
+            let count = self.writes.fetch_add(1, Ordering::SeqCst) + 1;
+            self.fail_nth == Some(count)
+        }
+
+        fn injected() -> RunRepositoryError {
+            RunRepositoryError::Backend {
+                source: "injected write failure".into(),
+            }
+        }
+
+        /// Apply `write` against the delegate under the fault policy for this call.
+        async fn faulted<F>(&self, fail: bool, write: F) -> Result<(), RunRepositoryError>
+        where
+            F: std::future::Future<Output = Result<(), RunRepositoryError>>,
+        {
+            if !fail {
+                return write.await;
+            }
+            match self.mode {
+                FaultMode::BeforeApply => Err(Self::injected()),
+                FaultMode::AfterApply => {
+                    write.await?;
+                    Err(Self::injected())
+                }
+            }
+        }
+    }
+
+    #[async_trait]
+    impl RunRepositoryPort for FaultInjectingRepository {
+        async fn insert(&self, run: &Run) -> Result<(), RunRepositoryError> {
+            self.inner.insert(run).await
+        }
+
+        async fn get(&self, run_id: &RunId) -> Result<Option<Run>, RunRepositoryError> {
+            self.inner.get(run_id).await
+        }
+
+        async fn update_status(
+            &self,
+            run_id: &RunId,
+            from: RunStatus,
+            to: RunStatus,
+            at: chrono::DateTime<chrono::Utc>,
+        ) -> Result<(), RunRepositoryError> {
+            let fail = self.should_fail("update_status");
+            self.faulted(fail, self.inner.update_status(run_id, from, to, at))
+                .await
+        }
+
+        async fn record_outcome(
+            &self,
+            run_id: &RunId,
+            outcome: RunOutcomeRecord,
+        ) -> Result<(), RunRepositoryError> {
+            let fail = self.should_fail("record_outcome");
+            self.faulted(fail, self.inner.record_outcome(run_id, outcome))
+                .await
+        }
+
+        async fn transition_with_outcome(
+            &self,
+            run_id: &RunId,
+            from: RunStatus,
+            to: RunStatus,
+            at: chrono::DateTime<chrono::Utc>,
+            outcome: RunOutcomeRecord,
+        ) -> Result<(), RunRepositoryError> {
+            let fail = self.should_fail("transition_with_outcome");
+            self.faulted(
+                fail,
+                self.inner
+                    .transition_with_outcome(run_id, from, to, at, outcome),
+            )
+            .await
+        }
+
+        async fn list(&self, query: RunQuery) -> Result<RunPage, RunRepositoryError> {
+            self.inner.list(query).await
+        }
+
+        async fn active_run_for_thread(
+            &self,
+            thread_id: &ThreadId,
+        ) -> Result<Option<Run>, RunRepositoryError> {
+            self.inner.active_run_for_thread(thread_id).await
+        }
+
+        async fn request_cancel(&self, run_id: &RunId) -> Result<RunStatus, RunRepositoryError> {
+            self.inner.request_cancel(run_id).await
+        }
+
+        async fn is_cancel_requested(
+            &self,
+            thread_id: &ThreadId,
+        ) -> Result<bool, RunRepositoryError> {
+            self.inner.is_cancel_requested(thread_id).await
+        }
+
+        async fn bump_attempt(&self, run_id: &RunId) -> Result<u32, RunRepositoryError> {
+            let fail = self.should_fail("bump_attempt");
+            match (fail, self.mode) {
+                (true, FaultMode::BeforeApply) => Err(Self::injected()),
+                (true, FaultMode::AfterApply) => {
+                    self.inner.bump_attempt(run_id).await?;
+                    Err(Self::injected())
+                }
+                (false, _) => self.inner.bump_attempt(run_id).await,
+            }
+        }
+
+        async fn record_resume(
+            &self,
+            run_id: &RunId,
+            responses: Vec<ParleyResponse>,
+        ) -> Result<u32, RunRepositoryError> {
+            self.inner.record_resume(run_id, responses).await
+        }
+
+        async fn clear_pending_responses(&self, run_id: &RunId) -> Result<(), RunRepositoryError> {
+            let fail = self.should_fail("clear_pending_responses");
+            self.faulted(fail, self.inner.clear_pending_responses(run_id))
+                .await
+        }
+    }
+
+    /// A [`RunQueuePort`] double over an [`InMemoryRunQueue`] that requeues with ZERO delay
+    /// whatever delay the worker asks for (the in-memory queue schedules with `std::time::Instant`,
+    /// which tokio's paused time does not advance), counts acks and nacks, and remembers the last
+    /// leased token so the harness can nack a lease a failed `run_once` left behind.
+    struct ZeroDelayRequeueQueue {
+        inner: InMemoryRunQueue,
+        last_lease: Mutex<Option<LeaseToken>>,
+        acks: AtomicUsize,
+        nacks: AtomicUsize,
+        /// When set, the next `ack` fails once (counted, lease untouched) and clears the flag.
+        fail_next_ack: AtomicBool,
+    }
+
+    impl ZeroDelayRequeueQueue {
+        fn new() -> Self {
+            Self {
+                inner: InMemoryRunQueue::new(),
+                last_lease: Mutex::new(None),
+                acks: AtomicUsize::new(0),
+                nacks: AtomicUsize::new(0),
+                fail_next_ack: AtomicBool::new(false),
+            }
+        }
+
+        /// Make the next `ack` fail with a backend error, once.
+        fn fail_next_ack(&self) {
+            self.fail_next_ack.store(true, Ordering::SeqCst);
+        }
+
+        fn acks(&self) -> usize {
+            self.acks.load(Ordering::SeqCst)
+        }
+
+        fn nacks(&self) -> usize {
+            self.nacks.load(Ordering::SeqCst)
+        }
+
+        /// Zero the ack and nack counters and forget the last lease: a cell's setup dispatches
+        /// are not part of the measured route.
+        fn reset_counters(&self) {
+            self.acks.store(0, Ordering::SeqCst);
+            self.nacks.store(0, Ordering::SeqCst);
+            *self.last_lease.lock().expect("mutex poisoned") = None;
+        }
+
+        /// Nack the most recently leased message (the graph path and a failed claim write return
+        /// `Err` from `run_once` without acking or nacking their lease).
+        async fn nack_last_lease(&self) {
+            let token = self.last_lease.lock().expect("mutex poisoned").take();
+            if let Some(token) = token {
+                self.nack(&token, Duration::ZERO)
+                    .await
+                    .expect("the harness nacks a live lease");
+            }
+        }
+    }
+
+    #[async_trait]
+    impl RunQueuePort for ZeroDelayRequeueQueue {
+        async fn enqueue(&self, run: QueuedRun) -> Result<(), QueueError> {
+            self.inner.enqueue(run).await
+        }
+
+        async fn dequeue(&self, lease: Duration) -> Result<Option<LeasedRun>, QueueError> {
+            let leased = self.inner.dequeue(lease).await?;
+            if let Some(leased) = &leased {
+                *self.last_lease.lock().expect("mutex poisoned") = Some(leased.token.clone());
+            }
+            Ok(leased)
+        }
+
+        async fn extend_lease(
+            &self,
+            token: &LeaseToken,
+            lease: Duration,
+        ) -> Result<(), QueueError> {
+            self.inner.extend_lease(token, lease).await
+        }
+
+        async fn ack(&self, token: &LeaseToken) -> Result<(), QueueError> {
+            self.acks.fetch_add(1, Ordering::SeqCst);
+            if self.fail_next_ack.swap(false, Ordering::SeqCst) {
+                return Err(QueueError::Backend {
+                    message: "injected ack failure".to_string(),
+                });
+            }
+            self.inner.ack(token).await
+        }
+
+        async fn nack(
+            &self,
+            token: &LeaseToken,
+            _requeue_delay: Duration,
+        ) -> Result<(), QueueError> {
+            self.nacks.fetch_add(1, Ordering::SeqCst);
+            self.inner.nack(token, Duration::ZERO).await
+        }
+
+        async fn depth(&self) -> Result<u64, QueueError> {
+            self.inner.depth().await
+        }
+    }
+
+    /// Every `(run_id, attempt)` an execution instrument saw, in order.
+    type ExecLog = Arc<Mutex<Vec<(RunId, u32)>>>;
+
+    /// Read the attempt the run row persists right now (what the Treasurer settles under,
+    /// 39-07), `0` when the row cannot be read.
+    async fn persisted_attempt(repository: &InMemoryRunRepository, run_id: &RunId) -> u32 {
+        repository
+            .get(run_id)
+            .await
+            .ok()
+            .flatten()
+            .map_or(0, |run| run.attempt)
+    }
+
+    /// A [`PaladinPort`] that records every `(run_id, attempt)` it is asked to execute and
+    /// succeeds. The run scope carries the run id; the attempt is the run row's persisted counter
+    /// at the moment of execution (what the Treasurer settles under, 39-07), read from the same
+    /// repository the worker writes. So this list is the execution and settlement record.
+    struct RecordingAgentPort {
+        repository: Arc<InMemoryRunRepository>,
+        executions: ExecLog,
+        /// When set, every execution is recorded and then fails (an LLM outage).
+        fails: bool,
+    }
+
+    impl RecordingAgentPort {
+        fn new(repository: Arc<InMemoryRunRepository>, executions: ExecLog) -> Self {
+            Self {
+                repository,
+                executions,
+                fails: false,
+            }
+        }
+
+        /// A port whose every execution is recorded and then fails.
+        fn failing(repository: Arc<InMemoryRunRepository>, executions: ExecLog) -> Self {
+            Self {
+                fails: true,
+                ..Self::new(repository, executions)
+            }
+        }
+    }
+
+    #[async_trait]
+    impl PaladinPort for RecordingAgentPort {
+        async fn execute(
+            &self,
+            _paladin: &Paladin,
+            _input: &str,
+        ) -> Result<PaladinResult, PaladinError> {
+            if self.fails {
+                return Err(PaladinError::ExecutionError(AGENT_FAILURE_TEXT.to_string()));
+            }
+            Ok(PaladinResult {
+                output: "agent completed".to_string(),
+                ..Default::default()
+            })
+        }
+
+        async fn execute_scoped(
+            &self,
+            paladin: &Paladin,
+            input: &str,
+            _heartbeat: &HeartbeatHandle,
+            scope: &RunScope,
+        ) -> Result<PaladinResult, PaladinError> {
+            if let Some(run_id) = &scope.run_id {
+                let attempt = persisted_attempt(&self.repository, run_id).await;
+                self.executions
+                    .lock()
+                    .expect("mutex poisoned")
+                    .push((run_id.clone(), attempt));
+            }
+            self.execute(paladin, input).await
+        }
+
+        async fn execute_stream(
+            &self,
+            _paladin: &Paladin,
+            _input: &str,
+        ) -> Result<PaladinStream, PaladinError> {
+            unreachable!("this test never streams")
+        }
+
+        fn validate(&self, _paladin: &Paladin) -> Result<(), PaladinError> {
+            Ok(())
+        }
+    }
+
+    /// A [`TreasuryLedgerPort`] that records every `settle` call's key, delegating everything
+    /// else to a real `InMemoryTreasuryLedger` -- mirrors `worker.rs`'s own
+    /// `RecordingTreasuryLedger` (39-07), which is private to that file's test module. It records
+    /// the CALL, not the ledger's idempotent outcome, so an attempted second settlement of a key
+    /// is visible even though the real ledger would deduplicate it.
+    #[derive(Default)]
+    struct RecordingTreasuryLedger {
+        inner: InMemoryTreasuryLedger,
+        keys: Mutex<Vec<SettlementKey>>,
+    }
+
+    impl RecordingTreasuryLedger {
+        fn keys(&self) -> Vec<SettlementKey> {
+            self.keys.lock().expect("mutex poisoned").clone()
+        }
+    }
+
+    #[async_trait]
+    impl TreasuryLedgerPort for RecordingTreasuryLedger {
+        async fn reserve(
+            &self,
+            request: ReserveRequest,
+        ) -> Result<ReservationId, TreasuryLedgerError> {
+            self.inner.reserve(request).await
+        }
+
+        async fn release(&self, reservation: ReservationId) -> Result<(), TreasuryLedgerError> {
+            self.inner.release(reservation).await
+        }
+
+        async fn settle(
+            &self,
+            request: SettleRequest,
+        ) -> Result<SettleOutcome, TreasuryLedgerError> {
+            self.keys
+                .lock()
+                .expect("mutex poisoned")
+                .push(request.key.clone());
+            self.inner.settle(request).await
+        }
+
+        async fn spend(&self, query: SpendQuery) -> Result<Vec<SpendRow>, TreasuryLedgerError> {
+            self.inner.spend(query).await
+        }
+
+        async fn store_now(&self) -> Result<chrono::DateTime<chrono::Utc>, TreasuryLedgerError> {
+            self.inner.store_now().await
+        }
+    }
+
+    /// A [`PaladinPort`] for a graph run's Paladin node: returns a priced result (45,000,000 nanos
+    /// USD) and records `(run_id, attempt)` for the one run in the cell -- the attempt read from
+    /// the run row at execution time, exactly as the engine's settlement context carries it.
+    /// Mirrors `worker.rs`'s `PricedPaladinPort`, which is private to that file's test module.
+    struct PricedGraphPort {
+        repository: Arc<InMemoryRunRepository>,
+        run_id: RunId,
+        executions: ExecLog,
+    }
+
+    #[async_trait]
+    impl PaladinPort for PricedGraphPort {
+        async fn execute(
+            &self,
+            _paladin: &Paladin,
+            input: &str,
+        ) -> Result<PaladinResult, PaladinError> {
+            let attempt = persisted_attempt(&self.repository, &self.run_id).await;
+            self.executions
+                .lock()
+                .expect("mutex poisoned")
+                .push((self.run_id.clone(), attempt));
+            Ok(PaladinResult {
+                output: input.to_string(),
+                cost: Some(Cost::new(45_000_000, CurrencyCode::new("USD").unwrap())),
+                ..Default::default()
+            })
+        }
+
+        async fn execute_stream(
+            &self,
+            _paladin: &Paladin,
+            _input: &str,
+        ) -> Result<PaladinStream, PaladinError> {
+            unreachable!("this test never streams")
+        }
+
+        fn validate(&self, _paladin: &Paladin) -> Result<(), PaladinError> {
+            Ok(())
+        }
+    }
+
+    /// A single-node, single-superstep workflow with one Paladin node, modeled `"gpt-4"`.
+    /// Mirrors `worker.rs`'s `priced_paladin_graph`.
+    fn priced_paladin_graph() -> Arc<WarGraph> {
+        use paladin_battalion::engine::InputMapping;
+        use paladin_core::base::entity::Entity;
+        use paladin_core::platform::container::battlefield::{DispatchRule, FieldName, FieldSpec};
+        use paladin_core::platform::container::paladin::PaladinData;
+
+        let field = FieldName::new("summary").unwrap();
+        let schema = BattlefieldSchema::new(vec![FieldSpec::new(
+            field.clone(),
+            DispatchRule::LastWrite,
+            None,
+            false,
+        )]);
+        let mut graph = WarGraph::new(schema, EngineLimits::default());
+        let node_id = NodeId::new("summarizer");
+        let paladin: Paladin = Entity::new(
+            PaladinData {
+                name: "summarizer".to_string(),
+                model: "gpt-4".to_string(),
+                ..Default::default()
+            },
+            Some("summarizer".to_string()),
+        );
+        graph.add_node(
+            node_id.clone(),
+            NodeSpec::paladin(paladin, InputMapping::new("summarize this"), field),
+        );
+        graph.add_entry(node_id);
+        Arc::new(graph)
+    }
+
+    /// What distinguishes one terminal route in the matrix (D-04): the status its run must end
+    /// in, the outcome fields that status must carry on the row, and what a fail-before-apply
+    /// terminal write costs in extra executions.
+    #[derive(Clone, Copy)]
+    struct Route {
+        name: &'static str,
+        /// The one terminal status the route ends in; every other terminal status is a violation.
+        expected_status: RunStatus,
+        /// The fields `map_outcome` (graph) or the agent path writes for `expected_status`.
+        outcome_present: fn(&Run) -> bool,
+        /// How many times the route executes (LLM calls) fault-free, asserted against the dry run.
+        executions_without_fault: usize,
+        /// Executions a terminal write that changed nothing adds on redelivery (D-18 (c)): an
+        /// agent run has no Waypoint, so the redelivery re-runs it (1); a graph run whose
+        /// Waypoint is already durable resumes it without running a node (0).
+        before_apply_extra_executions: usize,
+        /// LLM calls one execution makes, checked against the scripted LLM's call count on the
+        /// routes that have one (the money measure of the agent budget routes).
+        llm_calls_per_execution: usize,
+    }
+
+    /// Agent completion: the output rides the row.
+    const AGENT_COMPLETION: Route = Route {
+        name: "agent completion",
+        expected_status: RunStatus::Completed,
+        outcome_present: |run| run.output.is_some(),
+        executions_without_fault: 1,
+        before_apply_extra_executions: 1,
+        llm_calls_per_execution: 0,
+    };
+
+    /// Graph completion: the final Waypoint id rides the row (a graph run has no `output`).
+    const GRAPH_COMPLETION: Route = Route {
+        name: "graph completion",
+        expected_status: RunStatus::Completed,
+        outcome_present: |run| run.final_waypoint_id.is_some(),
+        executions_without_fault: 1,
+        before_apply_extra_executions: 0,
+        llm_calls_per_execution: 0,
+    };
+
+    /// What a fault-free dry run of a [`Route`] measured.
+    #[derive(Debug, Clone)]
+    struct Measured {
+        /// Counted writes the route makes (K).
+        k: usize,
+        /// The 1-based index of the terminal `transition_with_outcome` among those writes.
+        terminal_index: usize,
+        /// The attempts the dry run executed under, in order.
+        attempts: Vec<u32>,
+        /// The run row's attempt counter after the dry run.
+        attempt: u32,
+        /// The name of every counted write of the dry run, in order.
+        write_log: Vec<&'static str>,
+    }
+
+    /// Everything one drive to quiescence observed.
+    #[derive(Debug)]
+    struct DriveReport {
+        /// The run row after the last step.
+        run: Run,
+        /// Every D-18 (a) violation seen after any step.
+        violations: Vec<String>,
+        /// `run_once` calls made before the queue emptied.
+        steps: usize,
+        acks: usize,
+        nacks: usize,
+        /// Every `(run_id, attempt)` the route executed, in order.
+        executions: Vec<(RunId, u32)>,
+        /// Every `SettlementKey` the Treasurer ledger was asked to settle, in order; `None` for a
+        /// route with no ledger attached.
+        settlements: Option<Vec<SettlementKey>>,
+        /// LLM calls the scripted LLM saw, for the routes that have one.
+        llm_calls: Option<usize>,
+        /// Counted repository writes (while armed).
+        writes: usize,
+        /// The name of every counted write, in order.
+        write_log: Vec<&'static str>,
+    }
+
+    /// The pieces one matrix cell runs over.
+    struct Cell {
+        pool: RunWorkerPool<InMemoryWaypointStore>,
+        /// The agent routes bind an event bus; the graph routes run without one.
+        bus: Option<Arc<super::super::events::RunEventBus>>,
+        repository: Arc<FaultInjectingRepository>,
+        queue: Arc<ZeroDelayRequeueQueue>,
+        executions: ExecLog,
+        ledger: Option<Arc<RecordingTreasuryLedger>>,
+        /// The graph routes' Waypoint store, for evidence about the durable thread state.
+        waypoints: Option<Arc<InMemoryWaypointStore>>,
+        /// The agent budget routes' scripted LLM, whose call count is the money measure.
+        llm: Option<Arc<paladin_llm::mock::MockLlmAdapter>>,
+        /// The webhook delivery repository of a webhook-wired graph cell (D-20), for counting
+        /// the `awaiting_input` deliveries a park produced.
+        deliveries: Option<Arc<InMemoryWebhookDeliveryRepository>>,
+        route: Route,
+        run_id: RunId,
+        events: Option<
+            tokio::sync::broadcast::Receiver<
+                paladin_core::platform::container::run::RunStreamEvent,
+            >,
+        >,
+    }
+
+    /// Build a fresh pool, repository, queue and port, submit one agent run, and arm the fault.
+    async fn cell(fail_nth: Option<usize>, mode: FaultMode) -> Cell {
+        agent_cell(AGENT_COMPLETION, false, fail_nth, mode).await
+    }
+
+    /// [`cell`] for any route over the plain recording agent port: `fails` makes every
+    /// execution fail after it is recorded.
+    async fn agent_cell(
+        route: Route,
+        fails: bool,
+        fail_nth: Option<usize>,
+        mode: FaultMode,
+    ) -> Cell {
+        let repository = Arc::new(FaultInjectingRepository::new(fail_nth, mode));
+        let queue = Arc::new(ZeroDelayRequeueQueue::new());
+        let executions: ExecLog = Arc::default();
+        let port = Arc::new(if fails {
+            RecordingAgentPort::failing(repository.inner(), executions.clone())
+        } else {
+            RecordingAgentPort::new(repository.inner(), executions.clone())
+        });
+        let repo_port: Arc<dyn RunRepositoryPort> = repository.clone();
+        let queue_port: Arc<dyn RunQueuePort> = queue.clone();
+        let (pool, bus) = agent_pool_over(port, repo_port.clone(), queue_port.clone());
+        let (run_id, thread_id) = submit(&repo_port, &queue_port, "code-agent").await;
+        bus.bind(thread_id, run_id.clone()).await;
+        let events = bus.subscribe(&run_id).await.expect("bound");
+        repository.arm();
+        Cell {
+            pool,
+            bus: Some(bus),
+            repository,
+            queue,
+            executions,
+            ledger: None,
+            waypoints: None,
+            llm: None,
+            deliveries: None,
+            route,
+            run_id,
+            events: Some(events),
+        }
+    }
+
+    /// Build a fresh graph-route pool over a priced Paladin node, a recording Treasurer ledger
+    /// and a per-run engine factory (the worker attaches a ledger only to a factory-built
+    /// engine), submit one run against it, and arm the fault.
+    async fn graph_completion_cell(fail_nth: Option<usize>, mode: FaultMode) -> Cell {
+        use tokio_util::sync::CancellationToken;
+
+        let repository = Arc::new(FaultInjectingRepository::new(fail_nth, mode));
+        let queue = Arc::new(ZeroDelayRequeueQueue::new());
+        let repo_port: Arc<dyn RunRepositoryPort> = repository.clone();
+        let queue_port: Arc<dyn RunQueuePort> = queue.clone();
+        let (run_id, _thread_id) = submit(&repo_port, &queue_port, "priced").await;
+
+        let executions: ExecLog = Arc::default();
+        let port = Arc::new(PricedGraphPort {
+            repository: repository.inner(),
+            run_id: run_id.clone(),
+            executions: executions.clone(),
+        });
+        let ledger = Arc::new(RecordingTreasuryLedger::default());
+        let ledger_port: Arc<dyn TreasuryLedgerPort> = ledger.clone();
+
+        let store = Arc::new(InMemoryWaypointStore::new());
+        let resolver: Arc<dyn AssistantResolver> =
+            Arc::new(CodeWorkflowResolver::new().register("priced", priced_paladin_graph()));
+        let base_engine = Arc::new(WarEngine::new(port.clone(), store.clone()));
+        let factory_store = store.clone();
+        let factory_port = port;
+        let engine_factory: Arc<
+            dyn Fn(CancellationToken) -> WarEngine<InMemoryWaypointStore> + Send + Sync,
+        > = Arc::new(move |_token| WarEngine::new(factory_port.clone(), factory_store.clone()));
+        let pool = RunWorkerPool::new(
+            base_engine,
+            store,
+            repo_port,
+            queue_port,
+            resolver,
+            Duration::from_secs(30),
+        )
+        .with_engine_factory(engine_factory)
+        .with_treasury_ledger(ledger_port)
+        .with_trace_config(crate::config::trace::TraceConfig {
+            log_sink: false,
+            ..crate::config::trace::TraceConfig::default()
+        });
+        repository.arm();
+        Cell {
+            pool,
+            bus: None,
+            repository,
+            queue,
+            executions,
+            ledger: Some(ledger),
+            waypoints: None,
+            llm: None,
+            deliveries: None,
+            route: GRAPH_COMPLETION,
+            run_id,
+            events: None,
+        }
+    }
+
+    // --- the other graph routes (plan 61-07 Task 2) ------------------------------------------
+
+    /// What a graph builder needs once the run exists: the repository to read the persisted
+    /// attempt from, the run's id, and the shared execution log.
+    struct NodeEnv {
+        repository: Arc<InMemoryRunRepository>,
+        run_id: RunId,
+        executions: ExecLog,
+    }
+
+    /// A [`StateNode`] that records `(run_id, persisted attempt)` for each execution and writes
+    /// nothing to the Battlefield: the execution instrument of every graph route that has no
+    /// priced Paladin node.
+    struct RecordingNode {
+        env_repository: Arc<InMemoryRunRepository>,
+        run_id: RunId,
+        executions: ExecLog,
+    }
+
+    impl RecordingNode {
+        fn new(env: &NodeEnv) -> Arc<Self> {
+            Arc::new(Self {
+                env_repository: env.repository.clone(),
+                run_id: env.run_id.clone(),
+                executions: env.executions.clone(),
+            })
+        }
+    }
+
+    #[async_trait]
+    impl StateNode for RecordingNode {
+        async fn run(
+            &self,
+            _state: &Battlefield,
+            _ctx: &NodeContext,
+        ) -> Result<Directive, StateNodeError> {
+            let attempt = persisted_attempt(&self.env_repository, &self.run_id).await;
+            self.executions
+                .lock()
+                .expect("mutex poisoned")
+                .push((self.run_id.clone(), attempt));
+            Ok(StateDelta::new().into())
+        }
+    }
+
+    /// `n0 -> n1`, both recording: the graph under the cancel and spend-halt routes.
+    fn two_node_chain(env: &NodeEnv) -> Arc<WarGraph> {
+        let mut graph = WarGraph::new(BattlefieldSchema::new(vec![]), EngineLimits::default());
+        let (first, second) = (NodeId::new("n0"), NodeId::new("n1"));
+        graph.add_node(first.clone(), NodeSpec::Function(RecordingNode::new(env)));
+        graph.add_node(second.clone(), NodeSpec::Function(RecordingNode::new(env)));
+        graph.add_edge(EdgeSpec {
+            from: first.clone(),
+            to: second,
+            condition: None,
+        });
+        graph.add_entry(first);
+        Arc::new(graph)
+    }
+
+    /// `n0 -> gate`: the run executes `n0` once, then parks on an approval Parley.
+    fn parking_graph(env: &NodeEnv) -> Arc<WarGraph> {
+        gate_chain(env, false)
+    }
+
+    /// `n0 -> gate -> n1`: parks on the gate; once answered, `n1` runs and the run completes.
+    fn parking_then_completing_graph(env: &NodeEnv) -> Arc<WarGraph> {
+        gate_chain(env, true)
+    }
+
+    /// `n0 -> gate -> n1 -> gate2`: parks on the first gate; once answered, `n1` runs and the
+    /// run parks AGAIN on a second gate that writes its own schema field. The resume that
+    /// consumes the first answers therefore ends `AwaitingInput`, not `Completed`.
+    fn parking_twice_graph(env: &NodeEnv) -> Arc<WarGraph> {
+        use paladin_battalion::engine::InputMapping;
+        use paladin_battalion::engine::graph::GateRequestTemplate;
+        use paladin_core::platform::container::battlefield::{DispatchRule, FieldName, FieldSpec};
+        use paladin_core::platform::container::parley::ParleyKind;
+
+        let first_field = FieldName::new("approved").unwrap();
+        let second_field = FieldName::new("approved_again").unwrap();
+        let schema = BattlefieldSchema::new(vec![
+            FieldSpec::new(
+                first_field.clone(),
+                DispatchRule::LastWrite,
+                Some(serde_json::json!(false)),
+                false,
+            ),
+            FieldSpec::new(
+                second_field.clone(),
+                DispatchRule::LastWrite,
+                Some(serde_json::json!(false)),
+                false,
+            ),
+        ]);
+        let mut graph = WarGraph::new(schema, EngineLimits::default());
+        let (head, gate, tail, gate2) = (
+            NodeId::new("n0"),
+            NodeId::new("gate"),
+            NodeId::new("n1"),
+            NodeId::new("gate2"),
+        );
+        graph.add_node(head.clone(), NodeSpec::Function(RecordingNode::new(env)));
+        graph.add_node(
+            gate.clone(),
+            NodeSpec::gate(
+                GateRequestTemplate::new(ParleyKind::Approval, InputMapping::new("Proceed?")),
+                Some(first_field),
+            ),
+        );
+        graph.add_node(tail.clone(), NodeSpec::Function(RecordingNode::new(env)));
+        graph.add_node(
+            gate2.clone(),
+            NodeSpec::gate(
+                GateRequestTemplate::new(ParleyKind::Approval, InputMapping::new("Proceed again?")),
+                Some(second_field),
+            ),
+        );
+        for (from, to) in [
+            (head.clone(), gate.clone()),
+            (gate, tail.clone()),
+            (tail, gate2),
+        ] {
+            graph.add_edge(EdgeSpec {
+                from,
+                to,
+                condition: None,
+            });
+        }
+        graph.add_entry(head);
+        Arc::new(graph)
+    }
+
+    fn gate_chain(env: &NodeEnv, with_tail: bool) -> Arc<WarGraph> {
+        use paladin_battalion::engine::InputMapping;
+        use paladin_battalion::engine::graph::GateRequestTemplate;
+        use paladin_core::platform::container::battlefield::{DispatchRule, FieldName, FieldSpec};
+        use paladin_core::platform::container::parley::ParleyKind;
+
+        let field = FieldName::new("approved").unwrap();
+        let schema = BattlefieldSchema::new(vec![FieldSpec::new(
+            field.clone(),
+            DispatchRule::LastWrite,
+            Some(serde_json::json!(false)),
+            false,
+        )]);
+        let mut graph = WarGraph::new(schema, EngineLimits::default());
+        let (head, gate) = (NodeId::new("n0"), NodeId::new("gate"));
+        graph.add_node(head.clone(), NodeSpec::Function(RecordingNode::new(env)));
+        graph.add_node(
+            gate.clone(),
+            NodeSpec::gate(
+                GateRequestTemplate::new(ParleyKind::Approval, InputMapping::new("Proceed?")),
+                Some(field),
+            ),
+        );
+        graph.add_edge(EdgeSpec {
+            from: head.clone(),
+            to: gate.clone(),
+            condition: None,
+        });
+        if with_tail {
+            let tail = NodeId::new("n1");
+            graph.add_node(tail.clone(), NodeSpec::Function(RecordingNode::new(env)));
+            graph.add_edge(EdgeSpec {
+                from: gate,
+                to: tail,
+                condition: None,
+            });
+        }
+        graph.add_entry(head);
+        Arc::new(graph)
+    }
+
+    /// A graph with a node no edge or entry reaches: `WarEngine::start` rejects it
+    /// (`UnreachableNode`) before any Waypoint is written, so the run fails through
+    /// `record_engine_failure` and no node ever executes.
+    fn graph_the_engine_rejects(env: &NodeEnv) -> Arc<WarGraph> {
+        let mut graph = WarGraph::new(BattlefieldSchema::new(vec![]), EngineLimits::default());
+        let (entry, orphan) = (NodeId::new("n0"), NodeId::new("orphan"));
+        graph.add_node(entry.clone(), NodeSpec::Function(RecordingNode::new(env)));
+        graph.add_node(orphan, NodeSpec::Function(RecordingNode::new(env)));
+        graph.add_entry(entry);
+        Arc::new(graph)
+    }
+
+    /// How a graph cell prepares the run before the fault is armed.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Setup {
+        /// Nothing: the run is submitted `Queued`.
+        Plain,
+        /// Every factory-built engine carries a spend guard that halts at its first check.
+        SpendHalt,
+        /// The caller's durable cancel flag is set before dispatch, and the pool probes it.
+        CancelBeforeDispatch,
+        /// The run's stored `fork_from` waypoint id does not parse.
+        CorruptFork,
+        /// The run is dispatched once fault-free to park on the gate; answers are then recorded
+        /// and the run re-enqueued, and only then is the fault armed.
+        ParkThenAnswer,
+    }
+
+    /// One graph route: its [`Route`], the assistant id, the graph builder and the [`Setup`].
+    #[derive(Clone, Copy)]
+    struct GraphSpec {
+        route: Route,
+        graph: fn(&NodeEnv) -> Arc<WarGraph>,
+        setup: Setup,
+    }
+
+    /// Insert a `Queued` run whose stored fork point is not a parseable waypoint id, and enqueue
+    /// it.
+    async fn submit_corrupt_fork(
+        repository: &Arc<dyn RunRepositoryPort>,
+        queue: &Arc<dyn RunQueuePort>,
+        assistant_id: &str,
+    ) -> (RunId, ThreadId) {
+        use paladin_core::platform::container::run::ForkSpec;
+
+        let run_id = RunId::new_v7();
+        let thread_id = ThreadId::new(format!("thread-{run_id}")).unwrap();
+        let run = Run::new(
+            run_id.clone(),
+            thread_id.clone(),
+            AssistantRef {
+                assistant_id: assistant_id.to_string(),
+                version: 1,
+            },
+            serde_json::json!({}),
+        )
+        .with_fork_from(ForkSpec {
+            from_waypoint_id: "not-a-waypoint-id".to_string(),
+            edit: None,
+        });
+        repository.insert(&run).await.unwrap();
+        queue
+            .enqueue(QueuedRun {
+                run_id: run_id.clone(),
+                thread_id: thread_id.clone(),
+                attempt: 1,
+                enqueued_at: chrono::Utc::now(),
+            })
+            .await
+            .unwrap();
+        (run_id, thread_id)
+    }
+
+    /// Answer the one parley a parked run's thread awaits with an approval, record the answer
+    /// on the run row, and enqueue the run again: the caller's side of a resume (D-19). Returns
+    /// the attempt `record_resume` assigned. Shared by `Setup::ParkThenAnswer` and the park
+    /// regression test, so both answer a park the way a caller does.
+    async fn answer_parked_run(
+        repository: &InMemoryRunRepository,
+        store: &InMemoryWaypointStore,
+        queue: &ZeroDelayRequeueQueue,
+        run_id: &RunId,
+        thread_id: &ThreadId,
+    ) -> u32 {
+        let parked = repository.get(run_id).await.unwrap().unwrap();
+        assert_eq!(
+            parked.status,
+            RunStatus::AwaitingInput,
+            "only a parked run can be answered"
+        );
+        let latest = store.latest(thread_id).await.unwrap().unwrap();
+        let WaypointStatus::AwaitingInput { parleys, .. } = latest.status else {
+            panic!("the parked thread's latest Waypoint awaits input");
+        };
+        let parley = parleys.first().expect("the gate raised one parley");
+        let response = ParleyResponse {
+            parley_id: parley.parley_id,
+            kind: parley.kind.clone(),
+            prompt: parley.prompt.clone(),
+            value: serde_json::json!(true),
+            responded_by: Some("matrix".to_string()),
+            responded_at: chrono::Utc::now(),
+            defaulted: false,
+        };
+        let attempt = repository
+            .record_resume(run_id, vec![response])
+            .await
+            .expect("a parked run accepts an answer");
+        queue
+            .enqueue(QueuedRun {
+                run_id: run_id.clone(),
+                thread_id: thread_id.clone(),
+                attempt,
+                enqueued_at: chrono::Utc::now(),
+            })
+            .await
+            .unwrap();
+        attempt
+    }
+
+    /// Build a fresh graph-route pool for `spec` over a per-run engine factory, run its setup
+    /// fault-free, then arm the fault. Setup never counts: the repository is armed last, and
+    /// the execution log and queue counters are cleared first.
+    async fn graph_cell(spec: GraphSpec, fail_nth: Option<usize>, mode: FaultMode) -> Cell {
+        graph_cell_with(spec, fail_nth, mode, false).await
+    }
+
+    /// [`graph_cell`] with the run optionally subscribed to `awaiting_input` webhook deliveries
+    /// (D-20): `webhook` attaches an in-memory delivery repository, exposed on [`Cell`].
+    async fn graph_cell_with(
+        spec: GraphSpec,
+        fail_nth: Option<usize>,
+        mode: FaultMode,
+        webhook: bool,
+    ) -> Cell {
+        use tokio_util::sync::CancellationToken;
+
+        const ASSISTANT: &str = "matrix-graph";
+        let repository = Arc::new(FaultInjectingRepository::new(fail_nth, mode));
+        let queue = Arc::new(ZeroDelayRequeueQueue::new());
+        let repo_port: Arc<dyn RunRepositoryPort> = repository.clone();
+        let queue_port: Arc<dyn RunQueuePort> = queue.clone();
+        let (run_id, thread_id) = if spec.setup == Setup::CorruptFork {
+            submit_corrupt_fork(&repo_port, &queue_port, ASSISTANT).await
+        } else if webhook {
+            let subscription = WebhookSpec {
+                url: "https://example.com/hook".to_string(),
+                secret: None,
+                events: vec![RunEventKind::AwaitingInput],
+            };
+            super::submit_with_webhook(&repo_port, &queue_port, ASSISTANT, subscription).await
+        } else {
+            submit(&repo_port, &queue_port, ASSISTANT).await
+        };
+
+        let executions: ExecLog = Arc::default();
+        let env = NodeEnv {
+            repository: repository.inner(),
+            run_id: run_id.clone(),
+            executions: executions.clone(),
+        };
+        let store = Arc::new(InMemoryWaypointStore::new());
+        let resolver: Arc<dyn AssistantResolver> =
+            Arc::new(CodeWorkflowResolver::new().register(ASSISTANT, (spec.graph)(&env)));
+        let base_engine = Arc::new(WarEngine::new(Arc::new(UnusedPaladinPort), store.clone()));
+        let factory_store = store.clone();
+        let spend_halt = spec.setup == Setup::SpendHalt;
+        let engine_factory: Arc<
+            dyn Fn(CancellationToken) -> WarEngine<InMemoryWaypointStore> + Send + Sync,
+        > = Arc::new(move |token| {
+            let engine = WarEngine::new(Arc::new(UnusedPaladinPort), factory_store.clone())
+                .with_cancellation_token(token);
+            if spend_halt {
+                engine.with_spend_guard(Arc::new(AlwaysHalts(HaltReason::LedgerUnavailable)))
+            } else {
+                engine
+            }
+        });
+        let mut pool = RunWorkerPool::new(
+            base_engine,
+            store.clone(),
+            repo_port.clone(),
+            queue_port.clone(),
+            resolver,
+            Duration::from_secs(30),
+        )
+        .with_engine_factory(engine_factory)
+        .with_trace_config(crate::config::trace::TraceConfig {
+            log_sink: false,
+            ..crate::config::trace::TraceConfig::default()
+        });
+        let deliveries = webhook.then(|| Arc::new(InMemoryWebhookDeliveryRepository::new()));
+        if let Some(deliveries) = &deliveries {
+            let delivery_port: Arc<dyn WebhookDeliveryRepositoryPort> = deliveries.clone();
+            pool = pool.with_webhook_deliveries(delivery_port);
+        }
+
+        match spec.setup {
+            Setup::CancelBeforeDispatch => {
+                pool = pool.with_cancellation_probing(Duration::ZERO);
+                repository
+                    .inner()
+                    .request_cancel(&run_id)
+                    .await
+                    .expect("the queued run accepts a cancel request");
+            }
+            Setup::ParkThenAnswer => {
+                assert!(
+                    pool.run_once().await.expect("the fault-free park dispatch"),
+                    "the setup dispatch processed the run"
+                );
+                answer_parked_run(&repository.inner(), &store, &queue, &run_id, &thread_id).await;
+                executions.lock().expect("mutex poisoned").clear();
+                queue.reset_counters();
+            }
+            Setup::Plain | Setup::SpendHalt | Setup::CorruptFork => {}
+        }
+
+        repository.arm();
+        Cell {
+            pool,
+            bus: None,
+            repository,
+            queue,
+            executions,
+            ledger: None,
+            waypoints: Some(store),
+            llm: None,
+            deliveries,
+            route: spec.route,
+            run_id,
+            events: None,
+        }
+    }
+
+    /// Graph AwaitingInput park: the run executes `n0`, then parks; the row carries the park
+    /// Waypoint id.
+    const GRAPH_AWAITING_INPUT: GraphSpec = GraphSpec {
+        route: Route {
+            name: "graph awaiting input",
+            expected_status: RunStatus::AwaitingInput,
+            outcome_present: |run| run.final_waypoint_id.is_some(),
+            executions_without_fault: 1,
+            before_apply_extra_executions: 0,
+            llm_calls_per_execution: 0,
+        },
+        graph: parking_graph,
+        setup: Setup::Plain,
+    };
+
+    /// Graph resume-with-answers: a parked run with recorded answers resumes to completion; `n1`
+    /// runs once after the gate.
+    const GRAPH_RESUME_WITH_ANSWERS: GraphSpec = GraphSpec {
+        route: Route {
+            name: "graph resume with answers",
+            expected_status: RunStatus::Completed,
+            outcome_present: |run| run.final_waypoint_id.is_some(),
+            executions_without_fault: 1,
+            before_apply_extra_executions: 0,
+            llm_calls_per_execution: 0,
+        },
+        graph: parking_then_completing_graph,
+        setup: Setup::ParkThenAnswer,
+    };
+
+    /// Graph resume into a second park: a parked run with recorded answers resumes, executes `n1`
+    /// once, and parks again on a second gate; the row carries the second park's Waypoint id and
+    /// its `pending_responses` are cleared. Same three counted writes as the resume route.
+    const GRAPH_RESUME_INTO_SECOND_PARK: GraphSpec = GraphSpec {
+        route: Route {
+            name: "graph resume into a second park",
+            expected_status: RunStatus::AwaitingInput,
+            outcome_present: |run| run.final_waypoint_id.is_some(),
+            executions_without_fault: 1,
+            before_apply_extra_executions: 0,
+            llm_calls_per_execution: 0,
+        },
+        graph: parking_twice_graph,
+        setup: Setup::ParkThenAnswer,
+    };
+
+    /// Graph cancelled: the durable cancel flag is set before dispatch, the engine halts at its
+    /// first boundary and the halting arm records `Cancelled` with the halt Waypoint.
+    const GRAPH_CANCELLED: GraphSpec = GraphSpec {
+        route: Route {
+            name: "graph cancelled",
+            expected_status: RunStatus::Cancelled,
+            outcome_present: |run| run.final_waypoint_id.is_some(),
+            executions_without_fault: 0,
+            before_apply_extra_executions: 0,
+            llm_calls_per_execution: 0,
+        },
+        graph: two_node_chain,
+        setup: Setup::CancelBeforeDispatch,
+    };
+
+    /// Graph spend halt: the engine's spend guard halts at its first check; the halting arm
+    /// records `Halted` with the typed reason.
+    const GRAPH_SPEND_HALT: GraphSpec = GraphSpec {
+        route: Route {
+            name: "graph spend halt",
+            expected_status: RunStatus::Halted,
+            outcome_present: |run| run.halt_reason.is_some() && run.final_waypoint_id.is_some(),
+            executions_without_fault: 0,
+            before_apply_extra_executions: 0,
+            llm_calls_per_execution: 0,
+        },
+        graph: two_node_chain,
+        setup: Setup::SpendHalt,
+    };
+
+    /// Graph engine failure: `start` returns an error before any Waypoint is written, so
+    /// `record_engine_failure` -> `persist_failure` records `Failed` with the error text.
+    const GRAPH_ENGINE_FAILURE: GraphSpec = GraphSpec {
+        route: Route {
+            name: "graph engine failure",
+            expected_status: RunStatus::Failed,
+            outcome_present: |run| run.error.is_some(),
+            executions_without_fault: 0,
+            before_apply_extra_executions: 0,
+            llm_calls_per_execution: 0,
+        },
+        graph: graph_the_engine_rejects,
+        setup: Setup::Plain,
+    };
+
+    /// Corrupt fork: the stored fork point does not parse, so the engine never executes and
+    /// `record_engine_failure` records `Failed` with a "corrupt fork_from" error.
+    const CORRUPT_FORK: GraphSpec = GraphSpec {
+        route: Route {
+            name: "corrupt fork",
+            expected_status: RunStatus::Failed,
+            outcome_present: |run| {
+                run.error
+                    .as_deref()
+                    .is_some_and(|error| error.contains("corrupt fork_from"))
+            },
+            executions_without_fault: 0,
+            before_apply_extra_executions: 0,
+            llm_calls_per_execution: 0,
+        },
+        graph: two_node_chain,
+        setup: Setup::CorruptFork,
+    };
+
+    // --- the agent routes (plan 61-07 Task 3) --------------------------------------------------
+
+    /// Agent failure: every execution fails after it is recorded, `persist_failure` writes
+    /// `Failed` with the redacted error. An agent run has no Waypoint, so a redelivery after a
+    /// terminal write that changed nothing runs the agent again.
+    const AGENT_FAILURE: Route = Route {
+        name: "agent failure",
+        expected_status: RunStatus::Failed,
+        outcome_present: |run| run.error.is_some(),
+        executions_without_fault: 1,
+        before_apply_extra_executions: 1,
+        llm_calls_per_execution: 0,
+    };
+
+    /// Agent budget halt at dispatch: the allowance was spent while the run sat in the queue,
+    /// the worker re-derives, finds it exhausted and halts BEFORE any LLM call.
+    const AGENT_BUDGET_HALT_AT_DISPATCH: Route = Route {
+        name: "agent budget halt at dispatch",
+        expected_status: RunStatus::Halted,
+        outcome_present: |run| run.halt_reason.is_some() && run.output.is_none(),
+        executions_without_fault: 0,
+        before_apply_extra_executions: 0,
+        llm_calls_per_execution: 0,
+    };
+
+    /// Agent derived-budget halt after a call: the second scripted response crosses the derived
+    /// token budget; the partial output is kept with the typed reason. One execution makes two
+    /// LLM calls, and a redelivery after a terminal write that changed nothing makes two more.
+    const AGENT_BUDGET_HALT_AFTER_CALL: Route = Route {
+        name: "agent budget halt after a call",
+        expected_status: RunStatus::Halted,
+        outcome_present: |run| run.halt_reason.is_some() && run.output.is_some(),
+        executions_without_fault: 1,
+        before_apply_extra_executions: 1,
+        llm_calls_per_execution: 2,
+    };
+
+    /// A [`PaladinPort`] that records `(run_id, persisted attempt)` for every scoped execution and
+    /// delegates to the real shared agent port, so the derived budget the worker puts on the
+    /// `RunScope` still cuts the loop.
+    struct RecordingDelegatingPort {
+        inner: Arc<dyn PaladinPort>,
+        repository: Arc<InMemoryRunRepository>,
+        executions: ExecLog,
+    }
+
+    #[async_trait]
+    impl PaladinPort for RecordingDelegatingPort {
+        async fn execute(
+            &self,
+            paladin: &Paladin,
+            input: &str,
+        ) -> Result<PaladinResult, PaladinError> {
+            self.inner.execute(paladin, input).await
+        }
+
+        async fn execute_scoped(
+            &self,
+            paladin: &Paladin,
+            input: &str,
+            heartbeat: &HeartbeatHandle,
+            scope: &RunScope,
+        ) -> Result<PaladinResult, PaladinError> {
+            if let Some(run_id) = &scope.run_id {
+                let attempt = persisted_attempt(&self.repository, run_id).await;
+                self.executions
+                    .lock()
+                    .expect("mutex poisoned")
+                    .push((run_id.clone(), attempt));
+            }
+            self.inner
+                .execute_scoped(paladin, input, heartbeat, scope)
+                .await
+        }
+
+        async fn execute_stream(
+            &self,
+            _paladin: &Paladin,
+            _input: &str,
+        ) -> Result<PaladinStream, PaladinError> {
+            unreachable!("this test never streams")
+        }
+
+        fn validate(&self, paladin: &Paladin) -> Result<(), PaladinError> {
+            self.inner.validate(paladin)
+        }
+    }
+
+    /// Build a fresh agent pool over a real `PaladinExecutionService` (a scripted LLM answering
+    /// 100 tokens per response), a Treasurer with a lifetime ceiling of 1_500_000 nanos for
+    /// `acme` / `svc-a` (150 tokens at 10_000 nanos each), and a run submitted by that principal.
+    /// `spent_to_ceiling` settles the whole ceiling on the ledger before dispatch, so the worker
+    /// halts at dispatch without calling the LLM; otherwise the second response crosses the
+    /// derived budget. Mirrors `agent_budget::harness_over`, which is private to that module.
+    /// No event bus is wired: a bus only adds a fixed drain wait to every agent exit.
+    async fn agent_budget_cell(
+        route: Route,
+        spent_to_ceiling: bool,
+        fail_nth: Option<usize>,
+        mode: FaultMode,
+    ) -> Cell {
+        use crate::application::services::paladin::paladin_execution_service::PaladinExecutionService;
+        use crate::application::services::treasurer::{AllowancePolicy, ScopeAllowance, Treasurer};
+        use crate::infrastructure::resilience::circuit_breaker::CircuitBreaker;
+        use paladin_core::platform::container::cost::{PriceRow, PriceTable};
+        use paladin_core::platform::container::principal::{RunAttribution, TenantId};
+        use paladin_core::platform::container::treasury_ledger::LedgerScope;
+        use paladin_llm::mock::MockLlmAdapter;
+
+        const PRICE_PER_MILLION: i64 = 10_000_000_000;
+        const CEILING_NANOS: i64 = 1_500_000;
+        let usd = || CurrencyCode::new("USD").expect("USD is valid");
+
+        let repository = Arc::new(FaultInjectingRepository::new(fail_nth, mode));
+        let queue = Arc::new(ZeroDelayRequeueQueue::new());
+        let repo_port: Arc<dyn RunRepositoryPort> = repository.clone();
+        let queue_port: Arc<dyn RunQueuePort> = queue.clone();
+
+        let ledger = Arc::new(InMemoryTreasuryLedger::default());
+        let ledger_port: Arc<dyn TreasuryLedgerPort> = ledger.clone();
+        let policy = AllowancePolicy::new(usd(), 80).with_api_key(
+            "svc-a",
+            ScopeAllowance::new(86_400, i64::MAX).with_lifetime(CEILING_NANOS),
+        );
+        let prices = Arc::new(PriceTable::new(usd()).with_row(
+            "gpt-4",
+            PriceRow::new(PRICE_PER_MILLION, PRICE_PER_MILLION).unwrap(),
+        ));
+        let treasurer = Arc::new(Treasurer::new(policy, ledger_port.clone()).with_pricing(prices));
+        if spent_to_ceiling {
+            ledger_port
+                .settle(SettleRequest::unreserved(
+                    LedgerScope::new("acme", "svc-a"),
+                    SettlementKey::new(RunId::new_v7(), 1, 1),
+                    Cost::new(CEILING_NANOS, usd()),
+                    std::collections::BTreeMap::from([("gpt-4".to_string(), CEILING_NANOS)]),
+                ))
+                .await
+                .expect("the pre-spend settlement is accepted");
+        }
+
+        let llm = Arc::new(
+            MockLlmAdapter::new()
+                .with_response("chunk")
+                .with_token_usage(0, 100, 100),
+        );
+        let service = PaladinExecutionService::new(
+            llm.clone(),
+            Arc::new(CircuitBreaker::new(5, 2, Duration::from_secs(30))),
+            None,
+            None,
+        );
+        let executions: ExecLog = Arc::default();
+        let port = Arc::new(RecordingDelegatingPort {
+            inner: shared_agent_port(service),
+            repository: repository.inner(),
+            executions: executions.clone(),
+        });
+
+        let run_id = RunId::new_v7();
+        let thread_id = ThreadId::new(format!("thread-{run_id}")).unwrap();
+        let run = Run::new(
+            run_id.clone(),
+            thread_id.clone(),
+            AssistantRef {
+                assistant_id: "code-agent".to_string(),
+                version: 1,
+            },
+            serde_json::json!({ "input": "hi" }),
+        )
+        .with_submitted_by(RunAttribution::new(TenantId::new("acme").unwrap(), "svc-a"));
+        repo_port.insert(&run).await.unwrap();
+        queue_port
+            .enqueue(QueuedRun {
+                run_id: run_id.clone(),
+                thread_id,
+                attempt: 1,
+                enqueued_at: chrono::Utc::now(),
+            })
+            .await
+            .unwrap();
+
+        let store = Arc::new(InMemoryWaypointStore::new());
+        let resolver: Arc<dyn AssistantResolver> = Arc::new(agent_budget::LoopingAgentResolver {
+            model: "gpt-4".to_string(),
+        });
+        let engine = Arc::new(WarEngine::new(Arc::new(UnusedPaladinPort), store.clone()));
+        let pool = RunWorkerPool::new(
+            engine,
+            store,
+            repo_port,
+            queue_port,
+            resolver,
+            Duration::from_secs(30),
+        )
+        .with_paladin_port(port)
+        .with_treasurer(treasurer)
+        .with_trace_config(crate::config::trace::TraceConfig {
+            log_sink: false,
+            ..crate::config::trace::TraceConfig::default()
+        });
+        repository.arm();
+        Cell {
+            pool,
+            bus: None,
+            repository,
+            queue,
+            executions,
+            ledger: None,
+            waypoints: None,
+            llm: Some(llm),
+            deliveries: None,
+            route,
+            run_id,
+            events: None,
+        }
+    }
+
+    /// The D-18 (a) violation in `run`, if any: the row shows the route's terminal status
+    /// without that status's outcome fields, or shows any other terminal status at all.
+    fn row_violation(route: &Route, run: &Run) -> Option<String> {
+        if run.status == route.expected_status {
+            return (!(route.outcome_present)(run))
+                .then(|| format!("{} without its outcome", run.status));
+        }
+        matches!(
+            run.status,
+            RunStatus::Completed | RunStatus::Failed | RunStatus::Halted | RunStatus::Cancelled
+        )
+        .then(|| {
+            format!(
+                "unexpected terminal status {} (route ends in {})",
+                run.status, route.expected_status
+            )
+        })
+    }
+
+    /// Record a D-18 (a) violation when the row shows a terminal status without its outcome.
+    async fn check_row(cell: &Cell, after_step: usize, violations: &mut Vec<String>) -> Run {
+        let run = cell
+            .repository
+            .inner()
+            .get(&cell.run_id)
+            .await
+            .expect("read")
+            .expect("the run exists");
+        if let Some(what) = row_violation(&cell.route, &run) {
+            violations.push(format!("after step {after_step}: {what}: {run:?}"));
+        }
+        run
+    }
+
+    /// Drive `run_once` until the queue is empty (at most 8 steps), nacking the lease a failed
+    /// step left behind, and checking the row after every step.
+    async fn drive_to_quiescence(cell: &Cell) -> DriveReport {
+        const MAX_STEPS: usize = 8;
+        let mut violations = Vec::new();
+        let mut steps = 0;
+        let mut quiescent = false;
+        while steps < MAX_STEPS {
+            let outcome = cell.pool.run_once().await;
+            steps += 1;
+            check_row(cell, steps, &mut violations).await;
+            match outcome {
+                Ok(true) => {}
+                Ok(false) => {
+                    quiescent = true;
+                    break;
+                }
+                Err(_) => cell.queue.nack_last_lease().await,
+            }
+        }
+        assert!(
+            quiescent,
+            "the queue did not empty within {MAX_STEPS} steps: {violations:?}"
+        );
+        let run = check_row(cell, steps, &mut violations).await;
+        DriveReport {
+            run,
+            violations,
+            steps,
+            acks: cell.queue.acks(),
+            nacks: cell.queue.nacks(),
+            executions: cell.executions.lock().expect("mutex poisoned").clone(),
+            settlements: cell.ledger.as_ref().map(|ledger| ledger.keys()),
+            llm_calls: cell.llm.as_ref().map(|llm| llm.call_count()),
+            writes: cell.repository.writes(),
+            write_log: cell.repository.write_log(),
+        }
+    }
+
+    /// The D-04 and D-18 invariants for `route` with the fault at write `n` of `m.k` in `mode`.
+    ///
+    /// * (a) no reader-visible row shows a terminal status without its outcome;
+    /// * (b) a terminal write that applied but reported an error is followed by no re-execution
+    ///   and no second settlement, and the redelivery is acked: by the stale-message arm for a
+    ///   terminal route, or, on the AwaitingInput route, after the redelivery is claimed and the
+    ///   durable park is restated (plan 61-09; the park is not terminal, so the stale-message arm
+    ///   never sees it). The `acks` assertion below holds for both;
+    /// * (c) a terminal write that changed nothing leaves the row `Running`, and redelivery
+    ///   bumps the attempt and adds exactly the route's documented extra executions;
+    /// * no `(run_id, attempt)` executes twice, no settlement key is settled twice, and every
+    ///   settlement carries the attempt of an execution that happened.
+    fn assert_route_invariants(
+        report: &DriveReport,
+        route: &Route,
+        m: &Measured,
+        n: usize,
+        mode: FaultMode,
+    ) {
+        let ctx = format!(
+            "route={} n={n} of k={} (terminal write at {}), mode={mode:?}, report={report:?}",
+            route.name, m.k, m.terminal_index
+        );
+        assert!(report.violations.is_empty(), "D-18 (a): {ctx}");
+        assert_eq!(report.run.status, route.expected_status, "{ctx}");
+        assert!(
+            (route.outcome_present)(&report.run),
+            "the outcome is on the row: {ctx}"
+        );
+
+        let mut seen = std::collections::HashSet::new();
+        for pair in &report.executions {
+            assert!(
+                seen.insert(pair.clone()),
+                "no (run_id, attempt) executes twice: {ctx}"
+            );
+        }
+        let attempts: Vec<u32> = report.executions.iter().map(|(_, a)| *a).collect();
+        if let Some(calls) = report.llm_calls {
+            assert_eq!(
+                calls,
+                report.executions.len() * route.llm_calls_per_execution,
+                "every LLM call belongs to a recorded execution, none is spent twice: {ctx}"
+            );
+        }
+        if route.executions_without_fault == 0 {
+            assert!(
+                report.executions.is_empty()
+                    && report.settlements.as_ref().is_none_or(Vec::is_empty),
+                "a route that never executes shows zero executions and zero settlements in \
+                 every row: {ctx}"
+            );
+        }
+
+        if let Some(keys) = &report.settlements {
+            let mut settled = std::collections::HashSet::new();
+            for key in keys {
+                assert!(
+                    settled.insert(key.clone()),
+                    "no SettlementKey is settled twice ({key:?}): {ctx}"
+                );
+                assert!(
+                    attempts.contains(&key.attempt),
+                    "a settlement carries the attempt of an execution that made it ({key:?}): {ctx}"
+                );
+            }
+            assert_eq!(
+                keys.len(),
+                report.executions.len(),
+                "one settlement per execution, none without one: {ctx}"
+            );
+        }
+
+        let at_terminal = n == m.terminal_index;
+        if at_terminal {
+            assert!(
+                report.nacks >= 1,
+                "a failed terminal write is nacked for redelivery, never swallowed: {ctx}"
+            );
+        }
+        match (at_terminal, mode) {
+            (true, FaultMode::AfterApply) => {
+                assert_eq!(
+                    report.executions.len(),
+                    route.executions_without_fault,
+                    "a landed terminal commit is never re-executed: {ctx}"
+                );
+                assert!(
+                    report.acks >= 1,
+                    "the stale-message arm acked the redelivery: {ctx}"
+                );
+                assert_eq!(
+                    report.run.attempt, m.attempt,
+                    "a stale redelivery does not bump the attempt: {ctx}"
+                );
+            }
+            (true, FaultMode::BeforeApply) => {
+                assert_eq!(
+                    report.executions.len(),
+                    route.executions_without_fault + route.before_apply_extra_executions,
+                    "a terminal write that changed nothing re-executes exactly as documented: {ctx}"
+                );
+                assert_eq!(
+                    report.run.attempt,
+                    m.attempt + 1,
+                    "the redelivery of the still-Running row bumped the attempt: {ctx}"
+                );
+                if route.before_apply_extra_executions == 1 {
+                    let mut expected = m.attempts.clone();
+                    expected.push(m.attempt + 1);
+                    assert_eq!(
+                        attempts, expected,
+                        "the extra execution runs under the bumped attempt: {ctx}"
+                    );
+                }
+            }
+            (false, _) => {}
+        }
+        if n == 1 {
+            assert_eq!(
+                report.executions.len(),
+                route.executions_without_fault,
+                "a failed claim write executes the run once in total: {ctx}"
+            );
+        }
+    }
+
+    /// A fault-free dry run of the route: measures K, the terminal write's index and the
+    /// attempts the route executes under, and checks the baseline itself is clean.
+    async fn measure<F, Fut>(route: &Route, build: &F) -> Measured
+    where
+        F: Fn(Option<usize>, FaultMode) -> Fut,
+        Fut: std::future::Future<Output = Cell>,
+    {
+        let dry = build(None, FaultMode::BeforeApply).await;
+        let baseline = drive_to_quiescence(&dry).await;
+        let ctx = format!("route={} dry run: {baseline:?}", route.name);
+        assert!(baseline.violations.is_empty(), "{ctx}");
+        assert_eq!(baseline.run.status, route.expected_status, "{ctx}");
+        assert!((route.outcome_present)(&baseline.run), "{ctx}");
+        assert_eq!(
+            baseline.executions.len(),
+            route.executions_without_fault,
+            "{ctx}"
+        );
+        assert_eq!(baseline.nacks, 0, "a fault-free run never nacks: {ctx}");
+        assert_eq!(
+            baseline.steps, 2,
+            "one dispatch, then the empty queue: {ctx}"
+        );
+        let terminal_index = baseline
+            .write_log
+            .iter()
+            .rposition(|kind| *kind == "transition_with_outcome")
+            .map(|index| index + 1)
+            .unwrap_or_else(|| panic!("the route makes a terminal write: {ctx}"));
+        let measured = Measured {
+            k: baseline.writes,
+            terminal_index,
+            attempts: baseline.executions.iter().map(|(_, a)| *a).collect(),
+            attempt: baseline.run.attempt,
+            write_log: baseline.write_log.clone(),
+        };
+        assert!(measured.k >= measured.terminal_index, "{ctx}");
+        measured
+    }
+
+    /// Sweep a fault over every counted write of a route, in both modes. K and the terminal
+    /// write's index are MEASURED by a fault-free dry run of the same scenario, never assumed.
+    async fn run_matrix<F, Fut>(route: Route, build: F) -> Measured
+    where
+        F: Fn(Option<usize>, FaultMode) -> Fut,
+        Fut: std::future::Future<Output = Cell>,
+    {
+        let measured = measure(&route, &build).await;
+        for n in 1..=measured.k {
+            for mode in [FaultMode::BeforeApply, FaultMode::AfterApply] {
+                let cell = build(Some(n), mode).await;
+                let report = drive_to_quiescence(&cell).await;
+                assert_route_invariants(&report, &route, &measured, n, mode);
+            }
+        }
+        measured
+    }
+
+    /// CR-01 (57-REVIEW, D-18 (b)): an agent completion whose terminal write COMMITS but reports
+    /// an error emits no terminal event and is nacked; after redelivery the row is `Completed`
+    /// with its output, the run executed exactly once, and the redelivery was acked by
+    /// `run_once`'s stale-message arm without re-execution.
+    #[tokio::test]
+    async fn agent_completion_whose_terminal_write_commits_but_errors_keeps_its_outcome_after_redelivery()
+     {
+        // The dry run's write count: the claim flip is write 1, the terminal write is write 2.
+        let mut cell = cell(Some(2), FaultMode::AfterApply).await;
+
+        let first = cell.pool.run_once().await;
+        assert!(
+            matches!(first, Ok(true)),
+            "a failed terminal write nacks and returns Ok(true), got {first:?}"
+        );
+        let events = drain_events(cell.events.as_mut().expect("the agent cell binds a bus"));
+        assert_eq!(terminal_count(&events), 0, "no terminal event: {events:?}");
+        assert_eq!(
+            (cell.queue.acks(), cell.queue.nacks()),
+            (0, 1),
+            "nack, never ack"
+        );
+
+        let report = drive_to_quiescence(&cell).await;
+        assert_eq!(report.run.status, RunStatus::Completed, "{report:?}");
+        assert_eq!(
+            report.run.output,
+            Some(serde_json::Value::String("agent completed".to_string())),
+            "the outcome survived the redelivery: {report:?}"
+        );
+        assert_eq!(
+            report.executions.len(),
+            1,
+            "executed exactly once: {report:?}"
+        );
+        assert!(
+            report.acks >= 1,
+            "the stale redelivery was acked: {report:?}"
+        );
+        assert!(report.violations.is_empty(), "{report:?}");
+        drop(cell.bus);
+    }
+
+    /// D-18 (a), (b), (c): a fault at EVERY counted write N on the agent completion route, in
+    /// BOTH modes, holds every invariant. K is measured by a fault-free dry run, not assumed.
+    #[tokio::test]
+    async fn agent_completion_fault_matrix_holds_the_d18_invariants() {
+        let measured = run_matrix(AGENT_COMPLETION, cell).await;
+        assert!(
+            measured.k >= 2,
+            "the route writes at least claim and terminal: {measured:?}"
+        );
+    }
+
+    /// T-61-25, D-18 (a), (b), (c): the graph completion route with a priced Paladin node and a
+    /// recording Treasurer ledger. A fault at EVERY counted write, in BOTH modes, never settles
+    /// a `SettlementKey` twice, never settles under an attempt that did not execute, and (a
+    /// graph run's Waypoint being durable) never re-runs the node after a terminal write that
+    /// landed OR one that changed nothing: the redelivery resumes the `Completed` Waypoint.
+    #[tokio::test]
+    async fn graph_completion_fault_matrix_never_settles_a_key_twice() {
+        let measured = run_matrix(GRAPH_COMPLETION, graph_completion_cell).await;
+        assert!(
+            measured.k >= 2,
+            "the route writes at least claim and terminal: {measured:?}"
+        );
+    }
+
+    // --- the other graph routes: matrix tests -------------------------------------------------
+
+    /// The park regression test's spec: the AwaitingInput route over a graph with a node after
+    /// the gate (`n0 -> gate -> n1`), so a node that wrongly ran again after the answer, or
+    /// before it, would show in the execution log.
+    const GRAPH_AWAITING_INPUT_WITH_TAIL: GraphSpec = GraphSpec {
+        graph: parking_then_completing_graph,
+        ..GRAPH_AWAITING_INPUT
+    };
+
+    /// D-04, D-18: graph AwaitingInput park. Every cell holds the D-18 invariants, the park
+    /// write's two included: a redelivery restates the durable park Waypoint instead of making
+    /// the engine call it would refuse (plan 61-09, D-18 (b) and (c)).
+    #[tokio::test]
+    async fn graph_awaiting_input_fault_matrix_holds_the_d18_invariants() {
+        let measured = run_matrix(GRAPH_AWAITING_INPUT.route, |n, mode| {
+            graph_cell(GRAPH_AWAITING_INPUT, n, mode)
+        })
+        .await;
+        assert_eq!(
+            measured.write_log,
+            ["update_status", "transition_with_outcome"],
+            "{measured:?}"
+        );
+    }
+
+    /// WINDOWS 109 (plan 61-07 finding 1): a park write that fails, in either mode, keeps the
+    /// run parked and answerable. Phase A: after redelivery the row is `AwaitingInput` on the
+    /// thread's own park Waypoint (still awaiting its one unanswered parley), no node ran twice
+    /// and exactly one `awaiting_input` webhook delivery was enqueued (D-20). Phase B: an answer
+    /// is accepted by `record_resume`, and the re-enqueued run completes, the node after the
+    /// gate having executed exactly once under the attempt `record_resume` returned.
+    #[tokio::test]
+    async fn graph_awaiting_input_park_write_fault_keeps_the_run_parked_and_answerable() {
+        let spec = GRAPH_AWAITING_INPUT_WITH_TAIL;
+        let build = |n, mode| graph_cell_with(spec, n, mode, true);
+        let measured = measure(&spec.route, &build).await;
+        let park = measured.terminal_index;
+        assert_eq!(
+            measured.write_log[park - 1],
+            "transition_with_outcome",
+            "{measured:?}"
+        );
+
+        for mode in [FaultMode::BeforeApply, FaultMode::AfterApply] {
+            let cell = build(Some(park), mode).await;
+            let thread_id = ThreadId::new(format!("thread-{}", cell.run_id)).unwrap();
+            let store = cell.waypoints.clone().expect("a graph cell has a store");
+            let inner = cell.repository.inner();
+            let deliveries = cell.deliveries.clone().expect("the cell is webhook-wired");
+
+            // Phase A: the parked run survives its failed park write.
+            let report = drive_to_quiescence(&cell).await;
+            let ctx = format!("mode={mode:?}, measured={measured:?}, report={report:?}");
+            assert!(report.violations.is_empty(), "no read showed Failed: {ctx}");
+            assert_eq!(report.run.status, RunStatus::AwaitingInput, "{ctx}");
+            let latest = store.latest(&thread_id).await.unwrap().unwrap();
+            assert_eq!(
+                report.run.final_waypoint_id.as_deref(),
+                Some(latest.waypoint_id.to_string().as_str()),
+                "the row names the thread's own park Waypoint: {ctx}"
+            );
+            let WaypointStatus::AwaitingInput { parleys, responses } = &latest.status else {
+                panic!("the park Waypoint still awaits input: {ctx}");
+            };
+            assert_eq!(parleys.len(), 1, "{ctx}");
+            assert!(responses.is_empty(), "the parley is unanswered: {ctx}");
+            assert_eq!(report.executions.len(), 1, "n0 ran exactly once: {ctx}");
+            assert!(report.acks >= 1 && report.nacks >= 1, "{ctx}");
+            let expected_attempt = match mode {
+                FaultMode::BeforeApply => measured.attempt + 1,
+                FaultMode::AfterApply => measured.attempt,
+            };
+            assert_eq!(report.run.attempt, expected_attempt, "{ctx}");
+
+            let parley_id = parleys[0].parley_id.to_string();
+            let page = deliveries
+                .list_for_run(&cell.run_id, 10, None)
+                .await
+                .unwrap();
+            assert_eq!(
+                page.items.len(),
+                1,
+                "exactly one awaiting_input delivery: {ctx}"
+            );
+            assert!(
+                matches!(page.items[0].event, RunEventKind::AwaitingInput),
+                "{ctx}"
+            );
+            assert!(
+                page.items[0].payload.contains(&parley_id),
+                "the delivery carries the unanswered parley: {ctx}"
+            );
+
+            // Phase B: the parked run can still be answered, and completes.
+            let attempt =
+                answer_parked_run(&inner, &store, &cell.queue, &cell.run_id, &thread_id).await;
+            let mut calls = 0;
+            loop {
+                calls += 1;
+                assert!(calls <= 4, "the resumed run did not settle: {ctx}");
+                match cell.pool.run_once().await {
+                    Ok(false) => break,
+                    Ok(true) => {}
+                    Err(error) => panic!("the fault is spent, yet run_once failed: {error}: {ctx}"),
+                }
+            }
+            let run = inner.get(&cell.run_id).await.unwrap().unwrap();
+            assert_eq!(run.status, RunStatus::Completed, "{ctx} / {run:?}");
+            assert!(run.final_waypoint_id.is_some(), "{ctx} / {run:?}");
+            assert!(run.pending_responses.is_empty(), "{ctx} / {run:?}");
+            let executions = cell.executions.lock().expect("mutex poisoned").clone();
+            assert_eq!(executions.len(), 2, "n0 once, then n1 once: {ctx}");
+            assert_eq!(executions[0], report.executions[0], "{ctx}");
+            assert_eq!(
+                executions[1],
+                (cell.run_id.clone(), attempt),
+                "the tail node ran once, under the answers' attempt: {ctx}"
+            );
+            let page = deliveries
+                .list_for_run(&cell.run_id, 10, None)
+                .await
+                .unwrap();
+            assert_eq!(page.items.len(), 1, "still one delivery: {ctx}");
+        }
+    }
+
+    /// D-20, D-22: a message delivered a second time for an already parked run restates the
+    /// park and enqueues a second `awaiting_input` delivery (deliveries are not de-duplicated,
+    /// so it is a real second POST). Nothing else moves: same park Waypoint, same attempt, no
+    /// node, and the only writes of the second dispatch are the claim flip to `Running` and the
+    /// park write back to `AwaitingInput`.
+    #[tokio::test]
+    async fn graph_awaiting_input_message_delivered_twice_restates_the_park_and_notifies_again() {
+        let cell = graph_cell_with(
+            GRAPH_AWAITING_INPUT_WITH_TAIL,
+            None,
+            FaultMode::BeforeApply,
+            true,
+        )
+        .await;
+        let thread_id = ThreadId::new(format!("thread-{}", cell.run_id)).unwrap();
+        let store = cell.waypoints.clone().expect("a graph cell has a store");
+        let inner = cell.repository.inner();
+        let deliveries = cell.deliveries.clone().expect("the cell is webhook-wired");
+
+        assert!(cell.pool.run_once().await.unwrap());
+        let parked = inner.get(&cell.run_id).await.unwrap().unwrap();
+        assert_eq!(parked.status, RunStatus::AwaitingInput, "{parked:?}");
+        let park_waypoint = store.latest(&thread_id).await.unwrap().unwrap();
+        assert_eq!(
+            deliveries
+                .list_for_run(&cell.run_id, 10, None)
+                .await
+                .unwrap()
+                .items
+                .len(),
+            1,
+            "the first park notified once"
+        );
+        assert_eq!(
+            cell.repository.write_log(),
+            ["update_status", "transition_with_outcome"]
+        );
+
+        // The duplicate delivery of the run's message, with no answer recorded.
+        cell.queue
+            .enqueue(QueuedRun {
+                run_id: cell.run_id.clone(),
+                thread_id: thread_id.clone(),
+                attempt: parked.attempt,
+                enqueued_at: chrono::Utc::now(),
+            })
+            .await
+            .unwrap();
+        assert!(cell.pool.run_once().await.unwrap());
+
+        let again = inner.get(&cell.run_id).await.unwrap().unwrap();
+        assert_eq!(again.status, RunStatus::AwaitingInput, "{again:?}");
+        assert_eq!(again.final_waypoint_id, parked.final_waypoint_id);
+        assert_eq!(again.attempt, parked.attempt, "no attempt bump: {again:?}");
+        let latest = store.latest(&thread_id).await.unwrap().unwrap();
+        assert_eq!(latest, park_waypoint, "no new Waypoint was written");
+        assert!(matches!(
+            latest.status,
+            WaypointStatus::AwaitingInput { .. }
+        ));
+        assert_eq!(
+            cell.executions.lock().expect("mutex poisoned").len(),
+            1,
+            "no node ran on the restated park"
+        );
+
+        let page = deliveries
+            .list_for_run(&cell.run_id, 10, None)
+            .await
+            .unwrap();
+        assert_eq!(page.items.len(), 2, "D-20: the park is notified again");
+        let WaypointStatus::AwaitingInput { parleys, .. } = &latest.status else {
+            unreachable!("asserted above");
+        };
+        let parley_id = parleys[0].parley_id.to_string();
+        for delivery in &page.items {
+            assert!(matches!(delivery.event, RunEventKind::AwaitingInput));
+            assert!(delivery.payload.contains(&parley_id), "{delivery:?}");
+        }
+
+        // D-22: the second dispatch wrote exactly the claim flip and the park write.
+        assert_eq!(
+            cell.repository.write_log(),
+            [
+                "update_status",
+                "transition_with_outcome",
+                "update_status",
+                "transition_with_outcome"
+            ]
+        );
+        assert!(!cell.pool.run_once().await.unwrap(), "the queue is empty");
+    }
+
+    /// Insert `run` and enqueue its pointer, on whatever thread `run` carries.
+    async fn submit_run_on_its_thread(
+        repository: &Arc<dyn RunRepositoryPort>,
+        queue: &Arc<dyn RunQueuePort>,
+        run: Run,
+    ) {
+        repository.insert(&run).await.unwrap();
+        queue
+            .enqueue(QueuedRun {
+                run_id: run.run_id.clone(),
+                thread_id: run.thread_id.clone(),
+                attempt: 1,
+                enqueued_at: chrono::Utc::now(),
+            })
+            .await
+            .unwrap();
+    }
+
+    /// WR-01 (phase 61 review), D-21: a redelivery restates a park only when the park is this
+    /// run's own. Run A parks on a thread and is then cancelled, so the thread still holds A's
+    /// park Waypoint (a Waypoint carries no run id). Run B is submitted on that thread; its
+    /// first dispatch is refused by the engine, and a write fault keeps B from being recorded
+    /// `Failed` (the terminal write is refused, or the claim write applies and reports an
+    /// error), so B is redelivered as `Running`. Before the fix the redelivery read A's park
+    /// as B's own and wrote B `AwaitingInput` on A's Waypoint with a webhook carrying A's
+    /// parley. After it, B is refused and recorded `Failed` exactly as it would be without the
+    /// fault, and A's park is untouched.
+    #[tokio::test]
+    async fn graph_second_run_on_a_parked_thread_is_not_parked_on_the_first_runs_waypoint() {
+        for (fail_nth, mode) in [
+            (2, FaultMode::BeforeApply),
+            (1, FaultMode::AfterApply),
+            (1, FaultMode::BeforeApply),
+        ] {
+            let ctx = format!("fail_nth={fail_nth}, mode={mode:?}");
+            const ASSISTANT: &str = "matrix-graph";
+            let repository = Arc::new(FaultInjectingRepository::new(Some(fail_nth), mode));
+            let queue = Arc::new(ZeroDelayRequeueQueue::new());
+            let repo_port: Arc<dyn RunRepositoryPort> = repository.clone();
+            let queue_port: Arc<dyn RunQueuePort> = queue.clone();
+            let inner = repository.inner();
+            let thread_id = ThreadId::new("thread-shared-by-two-runs").unwrap();
+            let assistant = AssistantRef {
+                assistant_id: ASSISTANT.to_string(),
+                version: 1,
+            };
+
+            let run_a = RunId::new_v7();
+            let executions: ExecLog = Arc::default();
+            let env = NodeEnv {
+                repository: inner.clone(),
+                run_id: run_a.clone(),
+                executions: executions.clone(),
+            };
+            let store = Arc::new(InMemoryWaypointStore::new());
+            let resolver: Arc<dyn AssistantResolver> =
+                Arc::new(CodeWorkflowResolver::new().register(ASSISTANT, parking_graph(&env)));
+            let engine = Arc::new(WarEngine::new(Arc::new(UnusedPaladinPort), store.clone()));
+            let deliveries = Arc::new(InMemoryWebhookDeliveryRepository::new());
+            let delivery_port: Arc<dyn WebhookDeliveryRepositoryPort> = deliveries.clone();
+            let pool = RunWorkerPool::new(
+                engine,
+                store.clone(),
+                repo_port.clone(),
+                queue_port.clone(),
+                resolver,
+                Duration::from_secs(30),
+            )
+            .with_webhook_deliveries(delivery_port);
+
+            // Run A parks, then is cancelled: terminal, but the thread keeps A's park Waypoint.
+            submit_run_on_its_thread(
+                &repo_port,
+                &queue_port,
+                Run::new(
+                    run_a.clone(),
+                    thread_id.clone(),
+                    assistant.clone(),
+                    serde_json::json!({}),
+                ),
+            )
+            .await;
+            assert!(pool.run_once().await.unwrap(), "{ctx}");
+            let parked = inner.get(&run_a).await.unwrap().unwrap();
+            assert_eq!(
+                parked.status,
+                RunStatus::AwaitingInput,
+                "{ctx} / {parked:?}"
+            );
+            inner
+                .update_status(
+                    &run_a,
+                    RunStatus::AwaitingInput,
+                    RunStatus::Cancelled,
+                    chrono::Utc::now(),
+                )
+                .await
+                .unwrap();
+            let park_of_a = store.latest(&thread_id).await.unwrap().unwrap();
+            assert!(
+                matches!(park_of_a.status, WaypointStatus::AwaitingInput { .. }),
+                "{ctx}"
+            );
+
+            // Run B on the same thread, subscribed to `awaiting_input`.
+            let run_b = RunId::new_v7();
+            submit_run_on_its_thread(
+                &repo_port,
+                &queue_port,
+                Run::new(
+                    run_b.clone(),
+                    thread_id.clone(),
+                    assistant,
+                    serde_json::json!({}),
+                )
+                .with_webhook(WebhookSpec {
+                    url: "https://example.com/hook".to_string(),
+                    secret: None,
+                    events: vec![RunEventKind::AwaitingInput],
+                }),
+            )
+            .await;
+
+            // Drive B (and only B) to quiescence under the fault, nacking a lease a failed
+            // `run_once` leaves behind, as the queue's own expiry would.
+            repository.arm();
+            let mut calls = 0;
+            loop {
+                calls += 1;
+                assert!(calls <= 6, "B did not settle: {ctx}");
+                match pool.run_once().await {
+                    Ok(false) => break,
+                    Ok(true) => {}
+                    Err(_) => queue.nack_last_lease().await,
+                }
+            }
+
+            let b = inner.get(&run_b).await.unwrap().unwrap();
+            assert_eq!(
+                b.status,
+                RunStatus::Failed,
+                "B is refused on A's parked thread, not parked on A's Waypoint: {ctx} / {b:?}"
+            );
+            assert!(
+                b.error.as_deref().is_some_and(|error| {
+                    error.contains("awaiting input and cannot be resumed with plain `resume`")
+                }),
+                "the engine's refusal is B's error: {ctx} / {b:?}"
+            );
+            assert_eq!(b.final_waypoint_id, None, "{ctx} / {b:?}");
+            assert_eq!(
+                store.latest(&thread_id).await.unwrap().unwrap(),
+                park_of_a,
+                "A's park Waypoint is unchanged: {ctx}"
+            );
+            let a = inner.get(&run_a).await.unwrap().unwrap();
+            assert_eq!(a.status, RunStatus::Cancelled, "{ctx} / {a:?}");
+            assert_eq!(
+                executions.lock().expect("mutex poisoned").len(),
+                1,
+                "only A's n0 ever ran: {ctx}"
+            );
+            let page = deliveries.list_for_run(&run_b, 10, None).await.unwrap();
+            assert!(
+                page.items.is_empty(),
+                "no awaiting_input delivery for B: {ctx} / {:?}",
+                page.items
+            );
+        }
+    }
+
+    /// D-04, D-18: graph resume-with-answers. Every cell holds the D-18 invariants, the clear
+    /// write failing before it applies included: the redelivery finds the answers already
+    /// consumed by the completed thread and completes the run from its durable Waypoint (plan
+    /// 61-09). The clear write failing AFTER it applied is asserted as observed: the run
+    /// completes, the node `n1` executes exactly once (under attempt 2), and the redelivery runs
+    /// under attempt 3 and acks as a `Completed` resume with no further execution.
+    #[tokio::test]
+    async fn graph_resume_with_answers_fault_matrix_holds_the_d18_invariants() {
+        let measured = run_matrix(GRAPH_RESUME_WITH_ANSWERS.route, |n, mode| {
+            graph_cell(GRAPH_RESUME_WITH_ANSWERS, n, mode)
+        })
+        .await;
+        assert_eq!(
+            measured.write_log,
+            [
+                "update_status",
+                "clear_pending_responses",
+                "transition_with_outcome"
+            ],
+            "{measured:?}"
+        );
+        assert_eq!(measured.attempts, [2], "{measured:?}");
+
+        // The AfterApply clear cell, as observed.
+        let n = 2;
+        let cell = graph_cell(GRAPH_RESUME_WITH_ANSWERS, Some(n), FaultMode::AfterApply).await;
+        let report = drive_to_quiescence(&cell).await;
+        assert_eq!(
+            report.write_log[n - 1],
+            "clear_pending_responses",
+            "{report:?}"
+        );
+        assert_eq!(report.run.status, RunStatus::Completed, "{report:?}");
+        assert!(report.run.pending_responses.is_empty(), "{report:?}");
+        assert_eq!(
+            report
+                .executions
+                .iter()
+                .map(|(_, a)| *a)
+                .collect::<Vec<_>>(),
+            [2],
+            "the tail node ran exactly once, under the answers' attempt: {report:?}"
+        );
+        assert_eq!(
+            report.run.attempt, 3,
+            "the redelivery bumped once: {report:?}"
+        );
+    }
+
+    /// WINDOWS 110 (plan 61-07 finding 2): a `clear_pending_responses` write that changed
+    /// nothing, after the resume already completed the thread, no longer fails the run. The
+    /// redelivery sees the answers were consumed and completes the run from the thread's
+    /// `Completed` Waypoint, running no node: the row ends `Completed` with its Waypoint id and
+    /// no pending answers, the node after the gate ran once (under attempt 2), and the row's
+    /// attempt is 3.
+    #[tokio::test]
+    async fn graph_resume_clear_write_fault_before_apply_completes_the_run() {
+        let spec = GRAPH_RESUME_WITH_ANSWERS;
+        let build = |n, mode| graph_cell(spec, n, mode);
+        let measured = measure(&spec.route, &build).await;
+        let clear = measured
+            .write_log
+            .iter()
+            .position(|write| *write == "clear_pending_responses")
+            .map(|index| index + 1)
+            .expect("the resume route makes the clear write");
+        let cell = build(Some(clear), FaultMode::BeforeApply).await;
+        let thread_id = ThreadId::new(format!("thread-{}", cell.run_id)).unwrap();
+        let store = cell.waypoints.clone().expect("a graph cell has a store");
+
+        let report = drive_to_quiescence(&cell).await;
+        let ctx = format!("measured={measured:?}, report={report:?}");
+        assert_eq!(
+            report.write_log[clear - 1],
+            "clear_pending_responses",
+            "{ctx}"
+        );
+        assert!(report.violations.is_empty(), "no read showed Failed: {ctx}");
+        assert_eq!(report.run.status, RunStatus::Completed, "{ctx}");
+        let latest = store.latest(&thread_id).await.unwrap().unwrap();
+        assert!(
+            matches!(latest.status, WaypointStatus::Completed),
+            "the thread's latest Waypoint is Completed: {ctx}"
+        );
+        assert_eq!(
+            report.run.final_waypoint_id.as_deref(),
+            Some(latest.waypoint_id.to_string().as_str()),
+            "the row names the thread's own Completed Waypoint: {ctx}"
+        );
+        assert!(report.run.pending_responses.is_empty(), "{ctx}");
+        assert_eq!(
+            report
+                .executions
+                .iter()
+                .map(|(_, a)| *a)
+                .collect::<Vec<_>>(),
+            [2],
+            "the node after the gate ran once, under the answers' attempt: {ctx}"
+        );
+        assert_eq!(report.run.attempt, 3, "{ctx}");
+        assert!(report.acks >= 1 && report.nacks >= 1, "{ctx}");
+    }
+
+    /// Plan 61-09, same class as WINDOWS 110, proven and not argued: a resume that consumes its
+    /// answers and then parks on a SECOND gate holds the D-18 invariants at every counted write
+    /// (claim, clear, park) in both fault modes. The clear write failing before it applies is
+    /// the cell where the redelivery's pending answers belong to the FIRST park while the
+    /// thread's latest Waypoint awaits input on the second: handing the engine those answers
+    /// again would be refused as an unknown parley, so the answers' parley ids, not the
+    /// Waypoint's status, decide that they were consumed.
+    #[tokio::test]
+    async fn graph_resume_into_a_second_park_fault_matrix_holds_the_d18_invariants() {
+        let spec = GRAPH_RESUME_INTO_SECOND_PARK;
+        let measured = run_matrix(spec.route, |n, mode| graph_cell(spec, n, mode)).await;
+        assert_eq!(
+            measured.write_log,
+            [
+                "update_status",
+                "clear_pending_responses",
+                "transition_with_outcome"
+            ],
+            "{measured:?}"
+        );
+        assert_eq!(measured.attempts, [2], "{measured:?}");
+
+        // The clear write failing before it applies, as observed: the row ends parked on the
+        // SECOND park's Waypoint, with its answers cleared and one execution.
+        let clear = 2;
+        let cell = graph_cell(spec, Some(clear), FaultMode::BeforeApply).await;
+        let thread_id = ThreadId::new(format!("thread-{}", cell.run_id)).unwrap();
+        let store = cell.waypoints.clone().expect("a graph cell has a store");
+        let report = drive_to_quiescence(&cell).await;
+        let ctx = format!("measured={measured:?}, report={report:?}");
+        assert_eq!(
+            report.write_log[clear - 1],
+            "clear_pending_responses",
+            "{ctx}"
+        );
+        assert_eq!(report.run.status, RunStatus::AwaitingInput, "{ctx}");
+        let latest = store.latest(&thread_id).await.unwrap().unwrap();
+        let WaypointStatus::AwaitingInput { parleys, responses } = &latest.status else {
+            panic!("the second park's Waypoint awaits input: {ctx}");
+        };
+        assert_eq!(parleys.len(), 1, "{ctx}");
+        assert!(
+            responses.is_empty(),
+            "the second parley is unanswered: {ctx}"
+        );
+        assert_eq!(
+            report.run.final_waypoint_id.as_deref(),
+            Some(latest.waypoint_id.to_string().as_str()),
+            "the row names the second park's Waypoint: {ctx}"
+        );
+        assert!(report.run.pending_responses.is_empty(), "{ctx}");
+        assert_eq!(report.executions.len(), 1, "{ctx}");
+    }
+
+    /// D-04, D-18: graph cancelled. The halting arm's one atomic write; zero executions in every
+    /// row (the engine halts at its first boundary); both modes at both writes.
+    #[tokio::test]
+    async fn graph_cancelled_fault_matrix_holds_the_d18_invariants() {
+        let measured = run_matrix(GRAPH_CANCELLED.route, |n, mode| {
+            graph_cell(GRAPH_CANCELLED, n, mode)
+        })
+        .await;
+        assert_eq!(measured.k, 2, "{measured:?}");
+    }
+
+    /// D-04, D-18: graph spend halt. The halting arm writes `Halted` and its typed reason in one
+    /// atomic write; zero executions and a reason on every row that shows `Halted`.
+    #[tokio::test]
+    async fn graph_spend_halt_fault_matrix_holds_the_d18_invariants() {
+        let measured = run_matrix(GRAPH_SPEND_HALT.route, |n, mode| {
+            graph_cell(GRAPH_SPEND_HALT, n, mode)
+        })
+        .await;
+        assert_eq!(measured.k, 2, "{measured:?}");
+    }
+
+    /// D-04, D-18: graph engine failure through `record_engine_failure` and `persist_failure`:
+    /// the engine rejects the graph before any Waypoint exists, so the redelivery fails the same
+    /// way and ends `Failed` with the error text; no node ever executes.
+    #[tokio::test]
+    async fn graph_engine_failure_fault_matrix_holds_the_d18_invariants() {
+        let measured = run_matrix(GRAPH_ENGINE_FAILURE.route, |n, mode| {
+            graph_cell(GRAPH_ENGINE_FAILURE, n, mode)
+        })
+        .await;
+        assert_eq!(measured.k, 2, "{measured:?}");
+    }
+
+    /// D-04, D-18: corrupt fork. The stored fork point does not parse, the engine is never
+    /// asked to run, and the run ends `Failed` with a "corrupt fork_from" error in every row.
+    #[tokio::test]
+    async fn corrupt_fork_fault_matrix_holds_the_d18_invariants() {
+        let measured = run_matrix(CORRUPT_FORK.route, |n, mode| {
+            graph_cell(CORRUPT_FORK, n, mode)
+        })
+        .await;
+        assert_eq!(measured.k, 2, "{measured:?}");
+    }
+
+    // --- the agent routes: matrix tests ---------------------------------------------------------
+
+    /// D-04, D-18: agent failure. A fault at every counted write in both modes; the redelivery
+    /// after a terminal write that changed nothing runs the agent once more under the bumped
+    /// attempt (an agent run has no Waypoint), and one after a write that landed does not.
+    #[tokio::test]
+    async fn agent_failure_fault_matrix_holds_the_d18_invariants() {
+        let measured = run_matrix(AGENT_FAILURE, |n, mode| {
+            agent_cell(AGENT_FAILURE, true, n, mode)
+        })
+        .await;
+        assert_eq!(measured.k, 2, "{measured:?}");
+    }
+
+    /// D-04, D-18: agent budget halt at dispatch. The allowance is already spent when the run
+    /// dispatches: zero executions and zero LLM calls in every row, `Halted` with its typed
+    /// reason in every final state.
+    #[tokio::test]
+    async fn agent_budget_halt_at_dispatch_fault_matrix_holds_the_d18_invariants() {
+        let measured = run_matrix(AGENT_BUDGET_HALT_AT_DISPATCH, |n, mode| {
+            agent_budget_cell(AGENT_BUDGET_HALT_AT_DISPATCH, true, n, mode)
+        })
+        .await;
+        assert_eq!(measured.k, 2, "{measured:?}");
+    }
+
+    /// D-04, D-18: agent derived-budget halt after a call. One execution makes two LLM calls and
+    /// is then cut; the halt keeps the partial output. A terminal write that landed never
+    /// re-calls the LLM (exactly 2 calls), and one that changed nothing re-runs the agent once
+    /// under the bumped attempt (exactly 4 calls), never more.
+    #[tokio::test]
+    async fn agent_budget_halt_after_a_call_fault_matrix_holds_the_d18_invariants() {
+        let measured = run_matrix(AGENT_BUDGET_HALT_AFTER_CALL, |n, mode| {
+            agent_budget_cell(AGENT_BUDGET_HALT_AFTER_CALL, false, n, mode)
+        })
+        .await;
+        assert_eq!(measured.k, 2, "{measured:?}");
+    }
+
+    /// D-18 (b): an agent completion whose terminal write COMMITS and whose `ack` then fails.
+    /// `run_once` returns the queue error (no nack after a failed ack, as today), the harness
+    /// nacks the leftover lease, and the redelivery is acked by the stale-message arm: exactly
+    /// one execution, the row `Completed` with its output.
+    #[tokio::test]
+    async fn agent_completion_whose_ack_fails_is_not_re_executed() {
+        let cell = cell(None, FaultMode::BeforeApply).await;
+        cell.queue.fail_next_ack();
+
+        let first = cell.pool.run_once().await;
+        assert!(
+            first.is_err(),
+            "the failed ack propagates and is not nacked by run_once, got {first:?}"
+        );
+        assert_eq!(cell.queue.nacks(), 0, "no nack after a failed ack");
+        let committed = cell
+            .repository
+            .inner()
+            .get(&cell.run_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            committed.status,
+            RunStatus::Completed,
+            "the write committed"
+        );
+        cell.queue.nack_last_lease().await;
+
+        let report = drive_to_quiescence(&cell).await;
+        assert_eq!(report.run.status, RunStatus::Completed, "{report:?}");
+        assert_eq!(
+            report.run.output,
+            Some(serde_json::Value::String("agent completed".to_string())),
+            "{report:?}"
+        );
+        assert_eq!(
+            report.executions.len(),
+            1,
+            "executed exactly once: {report:?}"
+        );
+        assert_eq!(
+            report.run.attempt, 1,
+            "a stale redelivery never bumps: {report:?}"
+        );
+        assert!(report.violations.is_empty(), "{report:?}");
+        assert_eq!(
+            report.acks, 2,
+            "the failed ack and the stale-message ack: {report:?}"
+        );
+        assert_eq!(report.nacks, 1, "only the harness's nack: {report:?}");
     }
 }

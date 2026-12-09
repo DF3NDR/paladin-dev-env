@@ -229,8 +229,16 @@ fn redact_jwt_triples(text: &str) -> String {
                 i = triple_end;
             }
             None => {
-                out.push(chars[i]);
-                i += 1;
+                // No triple starts at `i`. Every later start inside the same
+                // base64url run reaches the same run end and so fails the same
+                // way (a shorter first segment can only fail harder), so emit
+                // the whole run and resume at its end. Stepping one character
+                // at a time instead rescans the run from every position:
+                // quadratic on server-controlled text such as a 100 KiB body
+                // with no dots, which took minutes.
+                let run_end = seg1_end.max(i + 1);
+                out.extend(&chars[i..run_end]);
+                i = run_end;
             }
         }
     }
@@ -273,6 +281,35 @@ impl std::fmt::Debug for RedactedKey<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redact_secret_patterns_is_linear_on_one_long_base64url_run() {
+        // A single run of base64url characters with no dot used to be
+        // rescanned from every start position (quadratic): server-controlled
+        // text of this shape made redaction take minutes. 256 KiB would need
+        // billions of steps at quadratic cost and takes milliseconds linear.
+        let text = "a".repeat(256 * 1024);
+        let started = std::time::Instant::now();
+
+        let out = redact_secret_patterns(&text);
+
+        assert_eq!(out, text, "plain text must pass through unchanged");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "redaction of one long base64url run took {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn redact_secret_patterns_still_redacts_a_jwt_after_a_long_non_matching_run() {
+        let run = "b".repeat(5000);
+        let jwt = "aaaaaaaaaaaa.bbbbbbbbbbbb.cccccccccccc";
+        let out = redact_secret_patterns(&format!("{run} {jwt} {run}"));
+
+        assert!(!out.contains(jwt), "the JWT survived: {out}");
+        assert_eq!(out.matches(&run).count(), 2, "the long runs were altered");
+    }
 
     #[test]
     fn bounded_excerpt_returns_input_unchanged_when_shorter_than_budget() {

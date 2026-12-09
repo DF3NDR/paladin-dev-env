@@ -7,6 +7,25 @@ and this project follows lockstep workspace versioning.
 
 ## [Unreleased]
 
+### Added
+
+- The required trait method `RunRepositoryPort::transition_with_outcome(&self, run_id: &RunId,
+  from: RunStatus, to: RunStatus, at: DateTime<Utc>, outcome: RunOutcomeRecord) -> Result<(),
+  RunRepositoryError>`. It writes the status transition, its timestamp and all four outcome fields
+  (`error`, `output`, `final_waypoint_id`, `halt_reason`) in one compare-and-set step; on error
+  nothing is written. It has no default body on purpose: a provided body would fall back to the two
+  separate writes that lose a run's outcome when the second fails (57-REVIEW CR-01). Terminal rows
+  written by v0.11.x with no outcome read back as they are, with every outcome field empty.
+  Breaking for implementors of `RunRepositoryPort`; see MIGRATION 12.2 (FIXES-07).
+
+### Removed
+
+- The `ContentListRepository` trait (ADR-0067, D-10). The `ContentList` type in `paladin-ai-core`
+  stays; only the port is gone. Breaking; see MIGRATION 12.2 (ENTITY-08)
+- The required method `ContentIngestionPort::ingest_content` (ADR-0067, D-11). The port keeps its
+  name and `fetch_content`, so it is fetch-only; an implementor deletes its `ingest_content` method.
+  Breaking; see MIGRATION 12.2 (ENTITY-08)
+
 ## [0.11.1] - 2026-11-06
 
 ### Added

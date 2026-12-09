@@ -1,0 +1,3 @@
+# Committed sqlx 0.8.6 SQLite fixtures (Phase 63, D-07): treat as opaque binary, never diff or
+# normalise line endings.
+*.db binary

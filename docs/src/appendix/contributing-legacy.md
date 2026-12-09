@@ -27,7 +27,7 @@ We follow the [Rust Code of Conduct](https://www.rust-lang.org/policies/code-of-
 ### Prerequisites
 
 ```bash
-# Install Rust 1.88+
+# Install Rust 1.94+
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 
 # Install development tools

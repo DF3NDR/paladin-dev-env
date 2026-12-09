@@ -52,6 +52,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use serde::de::{self, Deserializer, Visitor};
 use serde::{Deserialize, Serialize};
 
 use crate::application::services::treasurer::{AllowancePolicy, ScopeAllowance};
@@ -417,10 +418,11 @@ pub struct AllowanceEntryConfig {
     /// The window period as `<integer><m|h|d>`, between `1m` and `366d` (e.g. `"1d"`).
     pub period: String,
     /// The window ceiling as a decimal string in whole currency units (e.g. `"2.50"`).
+    #[serde(deserialize_with = "money_string")]
     pub amount: String,
     /// An optional lifetime cap as a decimal string in whole currency units: the most the scope
     /// may ever spend, however many windows pass.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "money_string_opt")]
     pub lifetime: Option<String>,
     /// An optional per-entry warn threshold, an integer percent `0..=100`, overriding the global
     /// `treasurer.allowance.warn_at`.
@@ -652,6 +654,118 @@ impl AllowanceConfig {
     }
 }
 
+/// The most significant decimal digits an `f64` holds exactly (`f64::DIGITS`): every decimal of
+/// at most this many digits survives decimal -> `f64` -> shortest decimal unchanged.
+const MONEY_MAX_SIGNIFICANT_DIGITS: usize = f64::DIGITS as usize;
+
+/// The visitor behind [`money_string`]: it tells a quoted string from a number, which
+/// `deserialize_string` cannot (that path sees the already-stringified float).
+struct MoneyVisitor;
+
+impl MoneyVisitor {
+    /// The count of significant digits in the shortest round-trip decimal form of `v`.
+    ///
+    /// `format!("{v:e}")` renders the shortest decimal that parses back to `v` as
+    /// `<mantissa>e<exponent>`; the mantissa's digits (ignoring `-` and `.`) are the significant
+    /// digits. `split` always yields a first item, so `unwrap_or("")` never changes a result.
+    fn significant_digits(v: f64) -> usize {
+        let rendered = format!("{v:e}");
+        rendered
+            .split('e')
+            .next()
+            .unwrap_or("")
+            .chars()
+            .filter(char::is_ascii_digit)
+            .count()
+    }
+}
+
+impl Visitor<'_> for MoneyVisitor {
+    type Value = String;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a decimal string or a number")
+    }
+
+    fn visit_str<E: de::Error>(self, v: &str) -> Result<String, E> {
+        Ok(v.to_string())
+    }
+
+    fn visit_string<E: de::Error>(self, v: String) -> Result<String, E> {
+        Ok(v)
+    }
+
+    fn visit_i64<E: de::Error>(self, v: i64) -> Result<String, E> {
+        Ok(v.to_string())
+    }
+
+    fn visit_u64<E: de::Error>(self, v: u64) -> Result<String, E> {
+        Ok(v.to_string())
+    }
+
+    fn visit_i128<E: de::Error>(self, v: i128) -> Result<String, E> {
+        Ok(v.to_string())
+    }
+
+    fn visit_u128<E: de::Error>(self, v: u128) -> Result<String, E> {
+        Ok(v.to_string())
+    }
+
+    fn visit_f64<E: de::Error>(self, v: f64) -> Result<String, E> {
+        if Self::significant_digits(v) > MONEY_MAX_SIGNIFICANT_DIGITS {
+            return Err(E::custom(
+                "an unquoted number with more than 15 significant digits loses precision when \
+                 loaded; write this money value as a quoted string, for example \
+                 \"1234567890.123456789\"",
+            ));
+        }
+        Ok(v.to_string())
+    }
+}
+
+/// Deserializes a decimal-string money field, refusing an unquoted number that cannot be held
+/// exactly (D-12, D-13).
+///
+/// A quoted string reaches the field byte-for-byte (D-14). An unquoted number arrives from the
+/// `config` crate already parsed to `f64` (or to an integer); an integer loads exactly, and an
+/// `f64` loads as `f64::to_string` when its shortest round-trip decimal has at most 15
+/// significant digits (`f64::DIGITS`), so `2.50`, `10.00`, `0.075` and `15` keep their decimal
+/// value. A longer shortest form (for example `1234567890.123456789`, which would load as
+/// `1234567890.1234567`) is refused with a message telling the operator to quote it. The `config`
+/// crate prepends the key path, so the message carries none and never echoes the value.
+///
+/// The rule never refuses a value of at most 15 significant digits. A 16-digit value is
+/// sometimes refused although it would have survived: an accepted over-refusal, resolved by
+/// quoting it.
+///
+/// One residual is accepted and documented: a value typed with 18 or more digits that collapses
+/// to 15 or fewer (for example `0.1000000000000000055`, which loads as `0.1`) is accepted,
+/// because only the `f64` is visible here and closing it needs the loader change D-12 rejected.
+///
+/// Only `deserialize_any` can tell a string from a number; `deserialize_string` would see the
+/// already-stringified float and could refuse nothing.
+fn money_string<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    deserializer.deserialize_any(MoneyVisitor)
+}
+
+/// A newtype whose `Deserialize` applies [`money_string`], so `Option<MoneyString>` reuses it.
+struct MoneyString(String);
+
+impl<'de> Deserialize<'de> for MoneyString {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        money_string(deserializer).map(Self)
+    }
+}
+
+/// [`money_string`] for an optional field: an absent or `~` value is `None` (the `config` crate
+/// routes a nil value to `None` and everything else to `Some`); a present value follows the same
+/// rule.
+fn money_string_opt<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    Ok(Option::<MoneyString>::deserialize(deserializer)?.map(|m| m.0))
+}
+
 /// One model's per-1M-token price row, as operator-entered decimal strings (D-01, D-06).
 ///
 /// `prompt` and `completion` are required by serde -- a row missing either fails to load rather
@@ -664,17 +778,19 @@ impl AllowanceConfig {
 #[serde(deny_unknown_fields)]
 pub struct PriceRowConfig {
     /// Price per 1M prompt tokens, as a decimal string (e.g. `"2.50"`).
+    #[serde(deserialize_with = "money_string")]
     pub prompt: String,
     /// Price per 1M completion tokens, as a decimal string (e.g. `"10.00"`).
+    #[serde(deserialize_with = "money_string")]
     pub completion: String,
     /// Price per 1M cache-read tokens. Omitted, cache-read tokens bill at `prompt`.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "money_string_opt")]
     pub cache_read: Option<String>,
     /// Price per 1M cache-write tokens. Omitted, cache-write tokens bill at `prompt`.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "money_string_opt")]
     pub cache_write: Option<String>,
     /// Price per 1M reasoning tokens. Omitted, reasoning tokens bill at `completion`.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "money_string_opt")]
     pub reasoning: Option<String>,
 }
 
@@ -916,6 +1032,163 @@ mod tests {
             .expect("config should build from the inline yaml fixture")
             .try_deserialize()
             .expect("wrapper should deserialize")
+    }
+
+    /// One required money field, deserialized through the shared rule.
+    #[derive(Debug, Deserialize)]
+    struct MoneyProbe {
+        #[serde(deserialize_with = "money_string")]
+        v: String,
+    }
+
+    /// One optional money field, deserialized through the shared optional rule.
+    #[derive(Debug, Deserialize)]
+    struct MoneyOptProbe {
+        #[serde(default, deserialize_with = "money_string_opt")]
+        v: Option<String>,
+    }
+
+    /// Loads `yaml` through the same `config::Value` path production uses.
+    fn probe_from_yaml<T: serde::de::DeserializeOwned>(yaml: &str) -> Result<T, String> {
+        Config::builder()
+            .add_source(File::from_str(yaml, FileFormat::Yaml))
+            .build()
+            .map_err(|e| e.to_string())?
+            .try_deserialize()
+            .map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn money_string_refuses_only_lossy_unquoted_numbers() {
+        // (yaml value, expected Ok text or None for a refusal)
+        let cases: &[(&str, Option<&str>)] = &[
+            // 15 significant digits is the last width an f64 holds exactly.
+            ("123456789.012345", Some("123456789.012345")),
+            ("1234567890.123456", None),
+            ("1234567890.1234567", None),
+            ("1234567890.123456789", None),
+            // An integer within i64 arrives as an integer and loads exactly.
+            ("1234567890123456789", Some("1234567890123456789")),
+            ("12345678901234567890", None),
+            // Credible values keep their decimal value.
+            ("2.50", Some("2.5")),
+            ("10.00", Some("10")),
+            ("0.075", Some("0.075")),
+            ("15", Some("15")),
+            // A quoted string reaches the field byte-for-byte.
+            ("\"1234567890.123456789\"", Some("1234567890.123456789")),
+            ("\"2.50\"", Some("2.50")),
+        ];
+        for (value, expected) in cases {
+            let got = probe_from_yaml::<MoneyProbe>(&format!("v: {value}"));
+            match (expected, got) {
+                (Some(want), Ok(probe)) => assert_eq!(&probe.v, want, "value {value}"),
+                (Some(want), Err(e)) => panic!("value {value} should load as {want}: {e}"),
+                (None, Ok(probe)) => panic!("value {value} should be refused, loaded {}", probe.v),
+                (None, Err(e)) => {
+                    assert!(
+                        e.contains("quoted string"),
+                        "value {value}: refusal must say to quote it; got: {e}"
+                    );
+                    assert!(
+                        e.contains('v'),
+                        "value {value}: refusal must name the key; got: {e}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn money_string_names_the_expected_kind_for_a_boolean() {
+        let err = probe_from_yaml::<MoneyProbe>("v: true").expect_err("a boolean is not money");
+        assert!(
+            err.contains("a decimal string or a number"),
+            "type error must name the expected kinds; got: {err}"
+        );
+    }
+
+    #[test]
+    fn money_string_opt_keeps_none_and_applies_the_rule() {
+        let absent = probe_from_yaml::<MoneyOptProbe>("other: 1").expect("absent is None");
+        assert_eq!(absent.v, None);
+        let null = probe_from_yaml::<MoneyOptProbe>("v: ~").expect("null is None");
+        assert_eq!(null.v, None);
+
+        let quoted = probe_from_yaml::<MoneyOptProbe>("v: \"1234567890.123456789\"")
+            .expect("a quoted string is byte-identical");
+        assert_eq!(quoted.v.as_deref(), Some("1234567890.123456789"));
+        let credible = probe_from_yaml::<MoneyOptProbe>("v: 0.075").expect("credible loads");
+        assert_eq!(credible.v.as_deref(), Some("0.075"));
+        let boundary =
+            probe_from_yaml::<MoneyOptProbe>("v: 123456789.012345").expect("15 digits loads");
+        assert_eq!(boundary.v.as_deref(), Some("123456789.012345"));
+
+        let err = probe_from_yaml::<MoneyOptProbe>("v: 1234567890.123456789")
+            .expect_err("a lossy present value is refused");
+        assert!(err.contains("quoted string"), "got: {err}");
+    }
+
+    #[test]
+    fn every_money_field_refuses_an_unquoted_nineteen_digit_number() {
+        let lossy = "1234567890.123456789";
+        let price = |axis: &str| {
+            let axes = ["prompt", "completion"]
+                .iter()
+                .map(|a| {
+                    if *a == axis {
+                        format!("      {a}: {lossy}\n")
+                    } else {
+                        format!("      {a}: \"1.00\"\n")
+                    }
+                })
+                .collect::<String>();
+            let extra = if axis == "prompt" || axis == "completion" {
+                String::new()
+            } else {
+                format!("      {axis}: {lossy}\n")
+            };
+            format!("treasurer:\n  pricing:\n    probe:\n{axes}{extra}")
+        };
+        for axis in [
+            "prompt",
+            "completion",
+            "cache_read",
+            "cache_write",
+            "reasoning",
+        ] {
+            let result = Config::builder()
+                .add_source(File::from_str(&price(axis), FileFormat::Yaml))
+                .build()
+                .expect("builds")
+                .try_deserialize::<Wrapper>();
+            let err = result.expect_err(axis).to_string();
+            assert!(
+                err.contains(axis) && err.contains("quoted string"),
+                "{axis}: got {err}"
+            );
+        }
+        for field in ["amount", "lifetime"] {
+            let other = if field == "amount" {
+                String::new()
+            } else {
+                "        amount: \"1.00\"\n".to_string()
+            };
+            let yaml = format!(
+                "treasurer:\n  allowance:\n    tenants:\n      acme:\n        period: \"1d\"\n{other}        {field}: {lossy}\n"
+            );
+            let err = Config::builder()
+                .add_source(File::from_str(&yaml, FileFormat::Yaml))
+                .build()
+                .expect("builds")
+                .try_deserialize::<Wrapper>()
+                .expect_err(field)
+                .to_string();
+            assert!(
+                err.contains(field) && err.contains("quoted string"),
+                "{field}: got {err}"
+            );
+        }
     }
 
     #[test]

@@ -7,7 +7,7 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use paladin_core::platform::container::content::{ContentItem, ContentItemError};
-use paladin_core::platform::container::content_list::{ContentList, ContentListError};
+use paladin_core::platform::container::content_list::ContentListError;
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -38,7 +38,7 @@ pub enum RepositoryError {
     /// A [`ContentItem`] domain error was encountered during persistence.
     #[error("Content item error: {0}")]
     ContentItemError(#[from] ContentItemError),
-    /// A [`ContentList`] domain error was encountered during persistence.
+    /// A [`ContentList`](paladin_core::platform::container::content_list::ContentList) domain error was encountered during persistence.
     #[error("Content list error: {0}")]
     ContentListError(#[from] ContentListError),
 }
@@ -75,50 +75,6 @@ pub trait ContentRepository: Send + Sync {
 
     /// Return `true` if a content item with the given hash already exists.
     async fn exists_by_hash(&self, hash: &str) -> Result<bool, RepositoryError>;
-}
-
-/// Repository port for [`ContentList`] persistence.
-///
-/// NOTE: methods are currently synchronous. An async migration is tracked as a
-/// TODO in the original `sql_store.rs`.
-pub trait ContentListRepository {
-    /// Get a content list by UUID.
-    fn get_by_id(&self, id: Uuid) -> Result<Option<ContentList>, RepositoryError>;
-
-    /// Get a content list by name.
-    fn get_by_name(&self, name: &str) -> Result<Option<ContentList>, RepositoryError>;
-
-    /// Persist a content list.
-    fn save(&self, content_list: &ContentList) -> Result<(), RepositoryError>;
-
-    /// Overwrite an existing content list.
-    fn update(&self, content_list: &ContentList) -> Result<(), RepositoryError>;
-
-    /// Remove a content list by UUID.
-    fn delete(&self, id: Uuid) -> Result<(), RepositoryError>;
-
-    /// Return all content lists, with optional pagination.
-    fn find_all(
-        &self,
-        limit: Option<u32>,
-        offset: Option<u32>,
-    ) -> Result<Vec<ContentList>, RepositoryError>;
-
-    /// Find content lists created within a date range.
-    fn find_by_date_range(
-        &self,
-        start: DateTime<Utc>,
-        end: DateTime<Utc>,
-    ) -> Result<Vec<ContentList>, RepositoryError>;
-
-    /// Return the total number of stored content lists.
-    fn count(&self) -> Result<u64, RepositoryError>;
-
-    /// Append an item to a content list.
-    fn add_item_to_list(&self, list_id: Uuid, item: &ContentItem) -> Result<(), RepositoryError>;
-
-    /// Remove an item from a content list.
-    fn remove_item_from_list(&self, list_id: Uuid, item_id: Uuid) -> Result<(), RepositoryError>;
 }
 
 /// Port for wrapping multiple repository operations in a single database transaction.
@@ -160,7 +116,7 @@ pub trait SqlStore: Send + Sync {
 pub struct RepositoryStats {
     /// Total number of stored [`ContentItem`]s.
     pub total_content_items: u64,
-    /// Total number of stored [`ContentList`]s.
+    /// Total number of stored [`ContentList`](paladin_core::platform::container::content_list::ContentList)s.
     pub total_content_lists: u64,
     /// Number of items that still need to be fetched.
     pub total_items_to_fetch: u64,

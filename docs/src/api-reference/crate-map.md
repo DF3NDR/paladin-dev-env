@@ -150,8 +150,8 @@ and `paladin-web` are **optional** dependencies enabled by feature flags
 
 | Feature flag | Enables | External dependency gated |
 |---|---|---|
-| `sqlite` | SQLite repository adapters | `sqlx` (`sqlx/sqlite`) |
-| `mysql` | MySQL repository adapters | `sqlx` (`sqlx/mysql`) |
+| `sqlite` | SQLite repository adapters | `sqlx` (workspace `sqlite-bundled` + `sqlite-unlock-notify`), `libsqlite3-sys` >= 0.39.0 (security floor) |
+| `mysql` | MySQL repository adapters | `sqlx` (`sqlx/mysql`, no `mysql-rsa`; TLS required for `caching_sha2_password` accounts), `libsqlite3-sys` >= 0.39.0 |
 
 ### `paladin-content`
 

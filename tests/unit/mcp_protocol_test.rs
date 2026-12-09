@@ -37,8 +37,12 @@ async fn connect_stdio_populates_server_capabilities() {
     let capabilities = client
         .server_capabilities()
         .expect("capabilities should be populated after a successful handshake");
-    assert_eq!(capabilities.server_info.name, "paladin-mcp-test-server");
-    assert_eq!(capabilities.server_info.version, "0.1.0");
+    let server_info = capabilities
+        .server_info
+        .as_ref()
+        .expect("server identity populated after handshake");
+    assert_eq!(server_info.name, "paladin-mcp-test-server");
+    assert_eq!(server_info.version, "0.1.0");
 }
 
 /// A missing launcher binary fails loud with `ArsenalError::TransportError`,

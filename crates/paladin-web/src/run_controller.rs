@@ -1677,6 +1677,17 @@ mod tests {
             Ok(())
         }
 
+        async fn transition_with_outcome(
+            &self,
+            _run_id: &RunId,
+            _from: RunStatus,
+            _to: RunStatus,
+            _at: DateTime<Utc>,
+            _outcome: RunOutcomeRecord,
+        ) -> Result<(), RunRepositoryError> {
+            Ok(())
+        }
+
         async fn list(&self, query: RunQuery) -> Result<RunPage, RunRepositoryError> {
             if let Some(err) = self.read_failure() {
                 return Err(err);
@@ -3767,6 +3778,33 @@ mod tests {
             );
             assert!(body["halt_reason"].is_null());
             assert!(body["final_waypoint_id"].is_null());
+        }
+
+        /// D-05: a v0.11.x run left terminal by `update_status` alone has no outcome fields.
+        /// No reader may panic on such a row, and the wire body carries no outcome values.
+        #[test]
+        fn run_response_for_a_legacy_terminal_row_without_an_outcome_serialises() {
+            for (status, label) in [
+                (RunStatus::Completed, "completed"),
+                (RunStatus::Failed, "failed"),
+            ] {
+                let mut run = sample_run("t-legacy").with_status(status);
+                run.finished_at = Some(Utc::now());
+                assert!(run.error.is_none());
+                assert!(run.output.is_none());
+                assert!(run.final_waypoint_id.is_none());
+                assert!(run.halt_reason.is_none());
+
+                let body = serde_json::to_value(RunResponse::from(&run)).expect("json");
+                assert_eq!(body["status"], label);
+                assert!(body["error"].is_null(), "no error text for {label}: {body}");
+                assert!(body["halt_reason"].is_null());
+                assert!(body["final_waypoint_id"].is_null());
+                assert!(
+                    body.get("output").is_none_or(serde_json::Value::is_null),
+                    "no output value for {label}: {body}"
+                );
+            }
         }
 
         #[test]

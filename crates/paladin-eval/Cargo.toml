@@ -90,3 +90,10 @@ insta = "1.34"
 # facade's own `llm-openai`/`llm-anthropic`/`llm-deepseek` naming and
 # forwarding shape (ADR-0046).
 live = ["paladin-llm/openai", "paladin-llm/anthropic", "paladin-llm/deepseek"]
+
+# FIXES-04 (Phase 61): `RunStatusValue::Cancelled` is a deliberate variant on an exhaustive public
+# enum (MIGRATION.md section 12.2, row `paladin-eval | RunStatusValue`, mirrored in
+# `.cargo/semver-checks-allowlist.toml`). The allow is crate-wide for paladin-eval until the
+# semver baseline re-pins at the 0.12.0 release.
+[package.metadata.cargo-semver-checks.lints]
+enum_variant_added = "allow"

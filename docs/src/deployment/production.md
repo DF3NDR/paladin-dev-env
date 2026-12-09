@@ -130,7 +130,7 @@ spec:
 
 ```dockerfile
 # Use specific versions (not latest) — matches the live Dockerfile's builder stage
-FROM rust:1.93-slim-bookworm AS builder
+FROM rust:1.97.1-slim-bookworm AS builder
 
 # Run as non-root user
 USER paladin:paladin

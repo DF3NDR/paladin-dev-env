@@ -208,8 +208,7 @@ Persistence](../operations/observability.md).
 |------|---------|
 | `Entity<T>` | Universal entity wrapper (uuid + timestamps + optional name + payload `data` + `version` flag) |
 | `EntityVersionService` | Revision history for entities whose caller opts in; only `ContentItem` today |
-| `CollectionType<T>` / `Item<T>` | Typed collection with pagination (`paladin_core::base::entity::collection`); retained pending review (ADR-0060) |
-| `Field<T>` | Dynamic field definition for content metadata (`paladin_core::base::entity::field`); retained pending review (ADR-0060) |
+| `CollectionType<T>` / `Item<T>` | Typed collection with pagination (`paladin_core::base::entity::collection`); kept under Option C (ADR-0067), in-memory only |
 | `Message` | Inter-agent message passing |
 | `Action` | Agent action descriptor |
 | `Event` | Domain event for cross-context communication |

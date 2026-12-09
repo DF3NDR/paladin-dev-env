@@ -46,12 +46,12 @@ These land before any of them.
 - [x] **SEC-12**: A SQLite database created by Paladin on sqlx 0.8.6 opens and migrates cleanly under 0.9 for every migrator, proven by a test
 - [x] **SEC-13**: `utoipa` 6, `utoipa-axum` 0.3 and `utoipa-swagger-ui` 10 land together; the `openapi.json` diff is measured, classified hunk by hunk and committed reviewed; the frozen v0.9 golden is untouched
 - [x] **SEC-14**: The locked `zip` is >= 9.0.5 and all six `zip` exception rows are deleted
-- [ ] **SEC-15**: `chrono` is carried under a governed unmaintained-crate exception (owner, review trigger, compensating control) mirrored in `deny.toml`
+- [x] **SEC-15**: `chrono` is carried under a governed unmaintained-crate exception (owner, review trigger, compensating control) mirrored in `deny.toml`
 - [x] **SEC-16**: `chrono-tz` is either replaced in `crates/paladin-storage/src/cron.rs` (timeboxed `croner` 5 + `jiff` spike) or, if the spike does not compile cleanly, carried under a governed exception with a stale-tzdata note
 - [x] **SEC-17**: The unsound-crate warnings (`event-listener`, `rustix`, `scc`) are cleared by lockfile bumps or governed, and OSV-Scanner alerts 23-25 each have a fix or a governing exception
 - [x] **SEC-18**: Each of the twelve exception rows lapsing on 2026-12-31 is retired or re-dated with a written reason
 - [x] **SEC-19**: Dependency major versions that appear in public signatures (`from_pool` pools, `OpenApiRouter`, `utoipa::openapi::OpenApi`, the rmcp types on `MCPClient`) each have a manual `MIGRATION.md` row
-- [ ] **SEC-20**: `make security` and `scripts/check-advisory-register.sh` pass with none of the seven interim exceptions added 2026-11-20 remaining
+- [x] **SEC-20**: `make security` and `scripts/check-advisory-register.sh` pass with none of the seven interim exceptions added 2026-11-20 remaining
 
 ### Durable-Runtime Correctness (FIXES)
 
@@ -220,12 +220,12 @@ Which phases cover which requirements. Updated during roadmap creation.
 | SEC-12 | Phase 63 | Complete |
 | SEC-13 | Phase 64 | Complete |
 | SEC-14 | Phase 64 | Complete |
-| SEC-15 | Phase 64 | Pending |
+| SEC-15 | Phase 64 | Complete |
 | SEC-16 | Phase 64 | Complete |
 | SEC-17 | Phase 64 | Complete |
 | SEC-18 | Phase 59 | Complete |
 | SEC-19 | Phase 64 | Complete |
-| SEC-20 | Phase 64 | Pending |
+| SEC-20 | Phase 64 | Complete |
 | FIXES-04 | Phase 61 | Complete |
 | FIXES-07 | Phase 61 | Complete |
 | FIXES-08 | Phase 61 | Complete |

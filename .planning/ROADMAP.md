@@ -578,7 +578,7 @@ Plans:
 
 **Wave 5** *(blocked on Wave 4 completion)*
 
-- [ ] 64-07-PLAN.md — Tracer: D-18 per-row table of the seven interim exceptions, SEC-15 evidence, SEC-20 gates on the final tree (idempotency, no red intermediate commit), D-15 owner OSV alert checklist (SEC-15, SEC-17, SEC-20) (wave 5)
+- [x] 64-07-PLAN.md — Tracer: D-18 per-row table of the seven interim exceptions, SEC-15 evidence, SEC-20 gates on the final tree (idempotency, no red intermediate commit), D-15 owner OSV alert checklist (SEC-15, SEC-17, SEC-20) (wave 5)
 
 **Scope notes**:
 

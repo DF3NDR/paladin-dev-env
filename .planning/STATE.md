@@ -4,16 +4,16 @@ milestone: v0.12.0
 milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-71) — in progress
 current_phase: 64
 current_phase_name: utoipa Trio & Advisory Register Close-Out
-status: executing
-stopped_at: Completed 64-06-PLAN.md
-last_updated: "2026-12-09T01:15:57.088Z"
+status: verifying
+stopped_at: Completed 64-07-PLAN.md
+last_updated: "2026-12-09T01:30:42.783Z"
 last_activity: 2026-12-08
 last_activity_desc: Phase 64 execution started
 progress:
   total_phases: 6
-  completed_phases: 5
+  completed_phases: 6
   total_plans: 46
-  completed_plans: 45
+  completed_plans: 46
 ---
 
 # Project State
@@ -55,10 +55,10 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 Phase: 64 (utoipa Trio & Advisory Register Close-Out) — EXECUTING
 Plan: 7 of 7
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-08 — Phase 64 execution started
 
-Progress: [████████████████████] 25/25 plans ([██████████] 98%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -497,6 +497,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 64 P04 | 2 sessions | 3 tasks | 5 files |
 | Phase 64 P05 | 20min | 2 tasks | 3 files |
 | Phase 64 P06 | about 1h | 3 tasks | 5 files |
+| Phase 64 P07 | 22min | 3 tasks | 2 files |
 
 ## Accumulated Context
 
@@ -618,6 +619,8 @@ kept here:
 - [Phase 64]: Plan 04: unsound class gated in both .cargo/audit.toml (output deny) and deny.toml (unsound = all); alerts 23-25 all fixed by lockfile bumps (serde_with 3.21.0 via --precise), no register row, no osv-scanner.toml
 - [Phase ?]: Phase 64-05: D-09 FAIL (croner-rust tracker unreachable); chrono-tz carried under governed exception, review_date 2027-06-30 (D-11)
 - [Phase 64]: 64-06: D-17 sweep found 47 paladin-web ToSchema derive impls (utoipa trait impls) not covered by signature rows; closed with a third MIGRATION 12.2 N row at line 51
+- [Phase ?]: 64-07: chrono and chrono-tz count as converted to long-term governed exceptions; the other five 2026-11-20 interim rows are deleted
+- [Phase ?]: 64-07: OSV alerts 23, 24, 25 recorded as open (owner replied pending-merge 2026-12-09); fixes 65d8252 and bae2cdb await merge to main and a later OSV-Scanner run
 
 ### Pending Todos
 
@@ -1142,8 +1145,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-09T01:15:57.069Z
-Stopped at: Completed 64-06-PLAN.md
+Last session: 2026-12-09T01:30:42.764Z
+Stopped at: Completed 64-07-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

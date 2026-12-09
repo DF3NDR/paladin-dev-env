@@ -247,6 +247,20 @@ mod tests {
         assert!(classify("ok", &FinishReason::Stop, Some("  ")).is_ok());
     }
 
+    /// A named-error finish (z.ai's `model_context_window_exceeded`) with no text is an empty
+    /// completion that does not advise a larger `max_tokens`: only `Length` earns that advice,
+    /// and a context-window failure is not cured by a bigger output budget.
+    #[test]
+    fn empty_text_on_a_named_error_finish_is_an_empty_completion_without_max_tokens_advice() {
+        let finish = FinishReason::Error("model_context_window_exceeded".into());
+        match classify("", &finish, None) {
+            Err(LlmError::EmptyCompletion { detail, .. }) => {
+                assert!(!detail.contains("max_tokens"), "{detail}");
+            }
+            other => panic!("expected EmptyCompletion, got {other:?}"),
+        }
+    }
+
     #[test]
     fn refusal_names_provider_and_model() {
         match classify("", &FinishReason::Stop, Some("no")) {

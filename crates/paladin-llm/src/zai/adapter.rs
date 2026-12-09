@@ -863,6 +863,83 @@ mod tests {
         mock.assert_async().await;
     }
 
+    /// `model_context_window_exceeded` with partial text is `Ok`: the text and usage stay on the
+    /// response (so the ledger settles the spend) and the finish is a named error, never
+    /// `Length`.
+    #[tokio::test]
+    async fn zai_context_window_exceeded_with_text_keeps_the_text_and_a_named_error_finish() {
+        let mut server = Server::new_async().await;
+        let mock = server
+            .mock("POST", "/chat/completions")
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body(
+                r#"{"id":"cmpl-zai-ctx","model":"glm-5.3","choices":[{"index":0,"message":{"role":"assistant","content":"partial answer"},"finish_reason":"model_context_window_exceeded"}],"usage":{"prompt_tokens":7,"completion_tokens":3,"total_tokens":10}}"#,
+            )
+            .expect(1)
+            .create_async()
+            .await;
+        let adapter = ZaiAdapter::new(
+            ZaiConfig::new("test-key".to_string(), ZAI_DEFAULT_MODEL.to_string())
+                .with_base_url(server.url()),
+        )
+        .unwrap();
+
+        let response = adapter
+            .generate(build_request(ZAI_DEFAULT_MODEL))
+            .await
+            .expect("a context-window finish with text is Ok");
+
+        assert_eq!(response.content, "partial answer");
+        match &response.finish_reason {
+            FinishReason::Error(text) => assert_eq!(text, "model_context_window_exceeded"),
+            other => panic!("expected a named Error finish, got {other:?}"),
+        }
+        assert_eq!(response.usage.prompt_tokens, 7);
+        assert_eq!(response.usage.completion_tokens, 3);
+        mock.assert_async().await;
+    }
+
+    /// With no text a context-window finish is an `EmptyCompletion` that still carries the
+    /// billed usage (T-65-06) and gives no `max_tokens` advice.
+    #[tokio::test]
+    async fn zai_context_window_exceeded_with_empty_text_is_a_billed_empty_completion_without_length_advice()
+     {
+        let mut server = Server::new_async().await;
+        let mock = server
+            .mock("POST", "/chat/completions")
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body(
+                r#"{"id":"cmpl-zai-ctx-empty","model":"glm-5.3","choices":[{"index":0,"message":{"role":"assistant","content":""},"finish_reason":"model_context_window_exceeded"}],"usage":{"prompt_tokens":9,"completion_tokens":0,"total_tokens":9}}"#,
+            )
+            .expect(1)
+            .create_async()
+            .await;
+        let adapter = ZaiAdapter::new(
+            ZaiConfig::new("test-key".to_string(), ZAI_DEFAULT_MODEL.to_string())
+                .with_base_url(server.url()),
+        )
+        .unwrap();
+
+        let error = adapter
+            .generate(build_request(ZAI_DEFAULT_MODEL))
+            .await
+            .expect_err("an empty context-window finish is an error");
+
+        match &error {
+            LlmError::EmptyCompletion { detail, .. } => {
+                assert!(!detail.contains("max_tokens"), "{detail}");
+            }
+            other => panic!("expected EmptyCompletion, got {other:?}"),
+        }
+        let billed = error
+            .billed_usage()
+            .expect("the response's usage rides on the error");
+        assert_eq!(billed.usage.prompt_tokens, 9);
+        mock.assert_async().await;
+    }
+
     // ── Streaming ──
 
     #[tokio::test]
@@ -951,6 +1028,100 @@ mod tests {
         assert_eq!(usage.prompt_tokens, 8);
         assert_eq!(usage.completion_tokens, 262);
         assert_eq!(usage.total_tokens, 270);
+    }
+
+    /// A terminal `sensitive` chunk completes the stream `Ok` with a content-filter finish,
+    /// whether or not any delta carried text.
+    #[tokio::test]
+    async fn generate_stream_maps_a_terminal_sensitive_finish_to_content_filter() {
+        use futures::StreamExt;
+
+        let with_text = concat!(
+            "data: {\"id\":\"1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"par\"},\"finish_reason\":null}]}\n\n",
+            "data: {\"id\":\"1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"finish_reason\":\"sensitive\"}]}\n\n",
+            "data: [DONE]\n\n",
+        );
+        let empty_only = concat!(
+            "data: {\"id\":\"1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"finish_reason\":null}]}\n\n",
+            "data: {\"id\":\"1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"finish_reason\":\"sensitive\"}]}\n\n",
+            "data: [DONE]\n\n",
+        );
+
+        for (label, sse_body) in [("non-empty delta", with_text), ("empty deltas", empty_only)] {
+            let mut server = Server::new_async().await;
+            server
+                .mock("POST", "/chat/completions")
+                .with_status(200)
+                .with_header("content-type", "text/event-stream")
+                .with_body(sse_body)
+                .create_async()
+                .await;
+            let adapter = ZaiAdapter::new(
+                ZaiConfig::new("test-key".to_string(), ZAI_DEFAULT_MODEL.to_string())
+                    .with_base_url(server.url()),
+            )
+            .unwrap();
+
+            let stream = adapter
+                .generate_stream(build_request(ZAI_DEFAULT_MODEL))
+                .await
+                .unwrap();
+            let mut stream = Box::into_pin(stream);
+            let mut last_finish_reason = None;
+            while let Some(item) = stream.next().await {
+                let chunk = item.unwrap_or_else(|e| panic!("{label}: stream item errored: {e:?}"));
+                if chunk.finish_reason.is_some() {
+                    last_finish_reason = chunk.finish_reason;
+                }
+            }
+            assert!(
+                matches!(last_finish_reason, Some(FinishReason::ContentFilter)),
+                "{label}: {last_finish_reason:?}"
+            );
+        }
+    }
+
+    /// A terminal `model_context_window_exceeded` chunk (with text delivered) yields a named
+    /// error finish, not `Length`.
+    #[tokio::test]
+    async fn generate_stream_maps_a_terminal_context_window_finish_to_a_named_error() {
+        use futures::StreamExt;
+
+        let sse_body = concat!(
+            "data: {\"id\":\"1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"partial\"},\"finish_reason\":null}]}\n\n",
+            "data: {\"id\":\"1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"finish_reason\":\"model_context_window_exceeded\"}]}\n\n",
+            "data: [DONE]\n\n",
+        );
+        let mut server = Server::new_async().await;
+        server
+            .mock("POST", "/chat/completions")
+            .with_status(200)
+            .with_header("content-type", "text/event-stream")
+            .with_body(sse_body)
+            .create_async()
+            .await;
+        let adapter = ZaiAdapter::new(
+            ZaiConfig::new("test-key".to_string(), ZAI_DEFAULT_MODEL.to_string())
+                .with_base_url(server.url()),
+        )
+        .unwrap();
+
+        let stream = adapter
+            .generate_stream(build_request(ZAI_DEFAULT_MODEL))
+            .await
+            .unwrap();
+        let mut stream = Box::into_pin(stream);
+        let mut last_finish_reason = None;
+        while let Some(item) = stream.next().await {
+            let chunk = item.expect("a context-window finish with text keeps the stream Ok");
+            if chunk.finish_reason.is_some() {
+                last_finish_reason = chunk.finish_reason;
+            }
+        }
+        match last_finish_reason {
+            Some(FinishReason::Error(text)) => assert_eq!(text, "model_context_window_exceeded"),
+            other => panic!("expected a named Error finish, got {other:?}"),
+        }
     }
 
     // ── Error mapping ──

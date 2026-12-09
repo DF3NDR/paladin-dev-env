@@ -1074,6 +1074,15 @@ impl CompatEngine {
             // reference, accessed 2026-12-09).
             Some("content_filter") | Some("sensitive") => FinishReason::ContentFilter,
             Some("function_call") => FinishReason::FunctionCall,
+            // z.ai's documented context-window and transport finishes (docs.z.ai chat-completion
+            // reference, accessed 2026-12-09). Deliberately NOT `Length`: `Length` with empty
+            // text advises a larger `max_tokens`, which is wrong advice for a context-window
+            // failure. They stay an `Error` finish on an `Ok` response so the partial text and
+            // the billed usage still settle through the ledger.
+            Some("model_context_window_exceeded") => {
+                FinishReason::Error("model_context_window_exceeded".to_string())
+            }
+            Some("network_error") => FinishReason::Error("network_error".to_string()),
             Some(other) => FinishReason::Error(format!("Unknown finish reason: {}", other)),
             None => FinishReason::Stop,
         }
@@ -1844,6 +1853,55 @@ mod tests {
     fn map_finish_reason_unknown_string_maps_to_error_never_silently_to_stop() {
         let result = CompatEngine::map_finish_reason(Some("bogus".to_string()));
         assert!(matches!(result, FinishReason::Error(_)));
+    }
+
+    /// z.ai's documented `sensitive` finish is a content-policy stop, the same class as
+    /// `content_filter` (docs.z.ai chat-completion reference, accessed 2026-12-09).
+    #[test]
+    fn map_finish_reason_maps_sensitive_to_content_filter() {
+        assert!(matches!(
+            CompatEngine::map_finish_reason(Some("sensitive".to_string())),
+            FinishReason::ContentFilter
+        ));
+    }
+
+    /// Context-window exhaustion is a named error, never `Length`: `Length` with empty text
+    /// advises a larger `max_tokens`, which is wrong advice for a context-window failure.
+    #[test]
+    fn map_finish_reason_maps_context_window_exhaustion_to_a_named_error_not_length() {
+        let result =
+            CompatEngine::map_finish_reason(Some("model_context_window_exceeded".to_string()));
+        assert!(
+            !matches!(result, FinishReason::Length),
+            "must never be Length: {result:?}"
+        );
+        match result {
+            FinishReason::Error(text) => assert_eq!(text, "model_context_window_exceeded"),
+            other => panic!("expected a named Error finish, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn map_finish_reason_maps_network_error_to_a_named_error() {
+        match CompatEngine::map_finish_reason(Some("network_error".to_string())) {
+            FinishReason::Error(text) => assert_eq!(text, "network_error"),
+            other => panic!("expected a named Error finish, got {other:?}"),
+        }
+    }
+
+    /// The arms match exact, case-sensitive wire strings: any other spelling stays on the
+    /// unknown-string arm (T-65-07).
+    #[test]
+    fn map_finish_reason_matches_exact_wire_strings_only() {
+        for spelling in ["Sensitive", "SENSITIVE", " sensitive", "sensitive "] {
+            match CompatEngine::map_finish_reason(Some(spelling.to_string())) {
+                FinishReason::Error(text) => assert!(
+                    text.starts_with("Unknown finish reason:"),
+                    "{spelling:?} -> {text:?}"
+                ),
+                other => panic!("{spelling:?} must be an unknown-finish Error, got {other:?}"),
+            }
+        }
     }
 
     #[test]

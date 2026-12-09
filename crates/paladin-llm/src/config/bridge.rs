@@ -541,8 +541,8 @@ impl From<&LlmProviderConfig> for QwenConfig {
 
 // ── Z.ai (Zhipu AI, GLM) ─────────────────────────────────────────────────────
 
-// Env-only in this release: there is no `llm.zai` block, so the layers see `None` for the block
-// from `create` / `create_from_config` and read these four variables (quick task 261117-t5c).
+// The layers see the `llm.zai` block when one is present, then these four variables per field,
+// then the compiled defaults (D-13; Phase 65, ZAI-01).
 #[cfg(feature = "zai")]
 const ZAI_ENV: ProviderEnv = ProviderEnv {
     provider: "zai",

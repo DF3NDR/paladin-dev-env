@@ -34,14 +34,22 @@ env-var-only credential posture — no API key is ever read from a config file.
 > self-hosted; its live exercise is the Docker Tier 2 suite (UAT test 3), which passed on
 > a GitHub Actions runner on 2026-08-19.
 >
-> **Z.ai (GLM) is not live-verified.** Its base URL, default model (`glm-5.3`), model list and
-> temperature range were read on docs.z.ai on 2026-11-17 and are vendor-documented, not
-> live-measured; no seed probe or effort probe has run, so every Z.ai model is unprofiled and an
-> explicit reasoning effort is refused. It is configured through the `llm.zai` block, with
+> **Z.ai (GLM) is partly live-verified.** Its base URL was read on docs.z.ai on 2026-11-17 and is
+> vendor-documented. Five models (`glm-5`, `glm-5.1`, `glm-5.2`, `glm-5.3`, `glm-5.4`) were measured
+> by an operator live probe on 2026-12-09 and are seeded from it, so they no longer carry
+> `paladin.unprofiled_model`. Two seeded values are conservative readings, not measurements: the
+> stop cap of 1 for `glm-5.3` and `glm-5.4` (a floor; `glm-5`, `glm-5.1` and `glm-5.2` measured 4)
+> and their temperature upper bound of 1.0 (the probe did not place it).
+> The default model is `glm-5.4`, the owner's choice after that probe. An explicit reasoning effort
+> is accepted for those five models (`glm-5.3` and `glm-5.4`: `low`, `high`, `max`, `auto`; the
+> other three also `minimal`, `medium`, `xhigh`); `off` and budgets are refused. Any other model id
+> is unprofiled and refuses an explicit effort; no context window or maximum output was measured.
+> It is configured through the `llm.zai` block, with
 > `ZAI_API_KEY`, `ZAI_BASE_URL`, `ZAI_MODEL` and `ZAI_TIMEOUT_SECONDS` as the per-field fallback
 > for any field the block leaves unset, and it is in the provider swap matrix. A documented
 > balance or plan 429 is a usage limit (`UsageLimitExceeded`), from vendor documentation and
-> unit-tested against scripted bodies, not live-captured. Z.ai documents a separate endpoint and
+> unit-tested against scripted bodies; it is owner-accepted unverified, because no 429 occurred in
+> the 2026-12-09 probe and so no quota body was captured. Z.ai documents a separate endpoint and
 > key family for its GLM Coding Plan; see the module docs of `src/zai/adapter.rs` before pointing
 > `base_url` or `ZAI_BASE_URL` at it.
 >

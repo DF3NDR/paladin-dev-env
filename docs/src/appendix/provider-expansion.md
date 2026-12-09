@@ -58,11 +58,14 @@ the struct's own rustdoc notes this explicitly.
 **Z.ai (GLM)** is a preset on the shared OpenAI-compatible engine (feature `zai`, facade feature
 `llm-zai`). It is configured through the `llm.zai` block, with `ZAI_API_KEY`, `ZAI_BASE_URL`,
 `ZAI_MODEL` and `ZAI_TIMEOUT_SECONDS` as the per-field fallback for any field the block leaves
-unset, and it is in the provider swap matrix. Its endpoint, default model and
-model list come from docs.z.ai (accessed 2026-11-17) and are vendor-documented, not live-measured.
-No seed or effort probe has run, so the "Max Context" cell is unset, every model is unprofiled and
-an explicit reasoning effort is refused. The crate carries no Z.ai prices; supply them through your
-`PriceTable`.
+unset, and it is in the provider swap matrix. Its endpoint comes from docs.z.ai (accessed
+2026-11-17) and is vendor-documented. An operator live probe on 2026-12-09 measured five models
+(`glm-5`, `glm-5.1`, `glm-5.2`, `glm-5.3`, `glm-5.4`) and seeded them; the default model is
+`glm-5.4` and an explicit reasoning effort is accepted for those five (`off` and budgets are
+refused). The probe observed no context window or maximum output, so the "Max Context" cell is
+unset, and any other model id is unprofiled and refuses an explicit effort. The quota-limit
+mapping stays owner-accepted unverified: no 429 occurred in the probe. The crate carries no Z.ai
+prices; supply them through your `PriceTable`.
 
 ### Detailed Feature Matrix
 
@@ -157,7 +160,10 @@ version caveat, not a known gap.
 **Z.ai's own cell** — docs.z.ai documents (accessed 2026-11-17) that a streamed response's `usage`
 "only appears in the last chunk", the same chunk that carries `finish_reason`, rather than in a
 separate trailing frame, and documents no `stream_options`. The shared engine reads usage from
-either shape, so the cell reads "yes (usage frame)"; it is vendor-documented, not live-measured.
+either shape, so the cell reads "yes (usage frame)"; the 2026-12-09 probe's `--usage` run measured
+usage on all five seeded models (reasoning tokens inside completion tokens, total equal to prompt
+plus completion), and the final-chunk streaming shape itself is vendor-documented, not
+live-measured.
 
 **"yes (event accumulation)"** — Anthropic and Gemini have no `stream_options`-style opt-in and no
 single trailing usage frame; each adapter accumulates usage across the event stream itself

@@ -142,7 +142,7 @@ llm:
   zai:
     api_key: "${ZAI_API_KEY}"
     base_url: "https://api.z.ai/api/paas/v4"
-    default_model: "glm-5.3"
+    default_model: "glm-5.4"
     timeout_seconds: 300
 ```
 
@@ -159,7 +159,7 @@ compiled default. An environment variable never overrides a value written in the
 |-------|-----------|----------------------|------------------|
 | API key | `api_key` | `ZAI_API_KEY` | none (required) |
 | Base URL | `base_url` | `ZAI_BASE_URL` | `https://api.z.ai/api/paas/v4` |
-| Model | `default_model` | `ZAI_MODEL` | `glm-5.3` |
+| Model | `default_model` | `ZAI_MODEL` | `glm-5.4` |
 | Timeout | `timeout_seconds` | `ZAI_TIMEOUT_SECONDS` | `300` (the vendor documents thinking as enabled by default) |
 
 The table is the fallback for fields the block leaves unset. A deployment that sets only
@@ -186,9 +186,15 @@ separately, with the key type deciding how calls are billed. Point
 `base_url` (or `ZAI_BASE_URL`) at the Coding Plan endpoint only with a Coding Plan key. A
 documented Coding Plan recipe is not part of this release.
 
-**What is not yet established.** Every z.ai model is unprofiled and an explicit reasoning effort
-is refused until the dated operator probe (ZAI-05) records evidence; see
-[Live verification status](#live-verification-status).
+**What is established and what is not.** An operator live probe on 2026-12-09 measured five models
+(`glm-5`, `glm-5.1`, `glm-5.2`, `glm-5.3`, `glm-5.4`) and seeded them; `glm-5.4` is the default model
+(it was `glm-5.3` before the probe; pin `default_model: "glm-5.3"` or `ZAI_MODEL=glm-5.3` to keep
+the old one). An explicit reasoning effort is accepted for those five: `glm-5.3` and `glm-5.4` take
+`low`, `high`, `max` and `auto`; `glm-5`, `glm-5.1` and `glm-5.2` also take `minimal`, `medium` and
+`xhigh`. `off` and token budgets are refused. Any other model id is unprofiled and refuses an
+explicit effort. The probe observed no context window or maximum output, so set `context_window`
+yourself where you need one, and it captured no 429 body, so the usage-limit mapping is
+owner-accepted unverified; see [Live verification status](#live-verification-status).
 
 ### Live verification status
 
@@ -201,7 +207,7 @@ above carry their own dated status:
 | Grok (xAI) | Live-verified 2026-08-22 (plan 17-18): model list + a `generate()` round trip against `api.x.ai`. |
 | Kimi (Moonshot) | Live-verified 2026-08-22 (plan 17-19): model list + a `generate()` round trip against `api.moonshot.ai`, including its measured fixed-temperature constraint. |
 | Qwen (DashScope) | Live-verified 2026-08-23 (plan 17-21 gap closure): a model-list fetch (162 models at the shipped Singapore endpoint) and a `generate()` round trip both succeeded. See the region-scoping note above `qwen:` for the mandatory override outside the Singapore region. |
-| Z.ai (GLM) | **Not live-verified.** The base URL, default model, model list and temperature range were read on docs.z.ai on 2026-11-17; no live call, seed probe or effort probe has been run, so every model is unprofiled and an explicit reasoning effort is refused. Configuration is through the `llm.zai` block, with the `ZAI_*` variables as the per-field fallback (see [Z.ai](#zai)). |
+| Z.ai (GLM) | **Partly live-verified 2026-12-09** (operator seed, usage and effort probes): five models (`glm-5` to `glm-5.4`) are seeded and the default is `glm-5.4`; an explicit reasoning effort is accepted for them (`off` and budgets refused). The base URL was read on docs.z.ai on 2026-11-17 and is vendor-documented; no context window or maximum output was observed; the quota (usage-limit) mapping is owner-accepted unverified because no 429 occurred. Any other model id is unprofiled. Configuration is through the `llm.zai` block, with the `ZAI_*` variables as the per-field fallback (see [Z.ai](#zai)). |
 | Ollama | Not applicable — self-hosted, no vendor endpoint to verify. Its live exercise is the Docker Tier 2 suite (UAT test 3), passed on a GitHub Actions runner 2026-08-19. |
 
 ### Running against a local Ollama server (RT-FR-22)

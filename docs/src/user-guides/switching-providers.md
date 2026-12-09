@@ -463,7 +463,7 @@ any other Qwen or OpenAI id in a live listing.
 ## Responses
 
 Every adapter maps the same outcomes to the same typed results, measured by one 19-case
-conformance suite over all nine adapters. The suite drives mock vendor bodies shaped like each
+conformance suite over all ten adapters. The suite drives mock vendor bodies shaped like each
 vendor's published response contract; the live probe did not capture a vendor refusal or a
 quota-exhaustion body.
 
@@ -475,7 +475,7 @@ quota-exhaustion body.
 - **A blocked answer with no refusal signal** is `Ok` with `FinishReason::ContentFilter`.
 - **Reasoning** text is on `LlmResponse.reasoning` (and `StreamingResponse.reasoning` while
   streaming) where the vendor returns it.
-- **Usage** is mapped the same way on all nine adapters.
+- **Usage** is mapped the same way on all ten adapters.
   - Reasoning and cache counts are on `TokenUsage`, and are `None` when the vendor did not report
     them.
   - `TokenUsage.total_tokens` is always `prompt_tokens + completion_tokens`.
@@ -507,7 +507,7 @@ quota-exhaustion body.
   - A call the vendor answered and billed but that ends as `EmptyCompletion` or `Refusal` carries
     its bill on the error. `LlmError::billed_usage()` returns the billed model, its `TokenUsage`
     and, behind `PricingLlmAdapter`, its `Cost`. It looks through `AllProvidersFailed` to the last
-    hop's error, and it is `None` when the vendor reported no usage object. All nine adapters fill
+    hop's error, and it is `None` when the vendor reported no usage object. All ten adapters fill
     it, buffered and streamed.
   - `PaladinExecutionService` folds a billed failure into the run's usage and cost and settles it
     to the treasury ledger under the call's ordinal. It also counts as its Battalion engine
@@ -614,7 +614,7 @@ To refresh a vendor, re-run the probe (`cargo run -p paladin-llm --example live_
 --features openai,anthropic,deepseek,kimi,qwen,grok,ollama,gemini,zai,openai-compatible -- --probe`;
 a provider with no credential in the environment prints `SKIPPED`), update the vendor's table in `registry/seeded.rs` with
 the new date, and update the matching rows above. The drift test fails until the page and the
-registry agree, so a row cannot be edited on one side only. The live smoke run over all nine
+registry agree, so a row cannot be edited on one side only. The live smoke run over all ten
 providers is credential-gated and is a manual check, not part of CI.
 
 See also: [Reasoning Effort](reasoning-effort.md), which sets how hard a model thinks and carries

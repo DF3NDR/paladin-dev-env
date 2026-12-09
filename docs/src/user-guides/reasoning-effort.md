@@ -362,6 +362,7 @@ an operator declares what it takes (D-02), and `unverified` means the provider s
 | gemini | (declared wire) | `thinkingLevel` | 2026-10-22 |
 | ollama | (declared wire) | unverified: no default wire; the 2026-10-22 probe skipped it (no daemon configured) and only the operator knows the field the endpoint parses, so declare it with `llm.ollama.reasoning_wire` | unverified |
 | openai-compatible | (declared wire) | unverified: no default wire; the 2026-10-22 probe skipped it (no endpoint configured) and only the operator knows the field the endpoint parses, so declare it with `llm.openai-compatible.reasoning_wire` | unverified |
+| zai | (declared wire) | unverified: no wire is declared, so every explicit effort (`off` included) is refused before any HTTP call; a wire is seeded only from a dated operator probe (ZAI-05, ADR-0061) | unverified |
 
 ### Effort per model
 
@@ -469,16 +470,17 @@ How to read the table, vendor by vendor:
   (`low`, not `LOW`; the probe accepted both). `off` is `thinkingBudget: 0` and `auto` sends
   nothing. `minimal` is listed per model (six of twelve probed models accepted it). No native `Budget`
   is seeded: the vendor documents no maximum for the models probed.
-- **Z.ai.** No wire, so no model row can be `exact` and every explicit effort is refused before
-  any HTTP call. docs.z.ai documents two reasoning controls (accessed
+- **Z.ai.** No wire, so no model row can be `exact` and every explicit effort (`off` included) is
+  refused before any HTTP call. docs.z.ai documents two reasoning controls (accessed
   2026-11-17): a `thinking: {type: enabled|disabled}` object and a top-level `reasoning_effort`
   (for `glm-5.3`, `low`, `high` or `max`). They are *candidates*, not a wire: a wire ships only
   after a dated live probe, and none has been run against Z.ai. The adapter sends neither field,
   so the vendor's own default applies (the docs state thinking is enabled by default, and that
   `glm-5.3` supports `enabled` only). Z.ai defaults to a 300 s timeout for every model for that
-  reason. Z.ai has no `llm.zai` block, so the YAML `reasoning_wire` and `models.<id>.effort` keys
-  are not available for it; the `--effort` mode of the live smoke harness
-  (`--models z.ai=<id>`) is the tool that produces the evidence a future wire would need.
+  reason. `llm.zai` accepts `reasoning_effort` and `reasoning_fallback`, but they are refused at
+  use while no wire is declared, and `reasoning_wire` is refused for a named vendor. The
+  `--effort` mode of the live smoke harness (`--models z.ai=<id>`) is the tool that produces the
+  evidence a future wire would need.
 - **Ollama and OpenAI-compatible.** No wire, so no model row can be `exact`: see
   [Self-hosted endpoints](#self-hosted-endpoints).
 

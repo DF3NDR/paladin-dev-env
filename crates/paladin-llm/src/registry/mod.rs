@@ -2929,7 +2929,7 @@ mod reasoning_page_tests {
     /// The page, relative to the workspace root.
     const PAGE: &str = "docs/src/user-guides/reasoning-effort.md";
     /// The providers the page lists, in the fixed order every table on it uses.
-    const PROVIDERS: [&str; 9] = [
+    const PROVIDERS: [&str; 10] = [
         "openai",
         "anthropic",
         "deepseek",
@@ -2939,6 +2939,7 @@ mod reasoning_page_tests {
         "gemini",
         "ollama",
         "openai-compatible",
+        "zai",
     ];
     const MAPPING_HEADING: &str = "## Mapping table";
     const WIRES_HEADING: &str = "### Declared wire per provider";
@@ -3004,6 +3005,7 @@ mod reasoning_page_tests {
             "grok" => seeded::GROK,
             "gemini" => seeded::GEMINI,
             "ollama" => seeded::OLLAMA,
+            "zai" => seeded::ZAI,
             // OpenAI-compatible has no table by design.
             _ => &[],
         }
@@ -3095,6 +3097,13 @@ mod reasoning_page_tests {
                     ),
                 )
             }
+            "zai" => boxed(
+                provider,
+                crate::zai::ZaiAdapter::new(crate::zai::ZaiConfig::new(
+                    key(),
+                    crate::zai::adapter::ZAI_DEFAULT_MODEL.to_string(),
+                )),
+            ),
             other => Err(format!("the test builds no adapter for '{other}'")),
         }
     }
@@ -3582,6 +3591,28 @@ mod reasoning_page_tests {
             error.contains("ollama") && error.contains("unverified:"),
             "{error}"
         );
+    }
+
+    /// Z.ai declares no wire until a dated operator probe (ZAI-05, ADR-0061): its row cannot
+    /// claim one, and cannot be removed.
+    #[test]
+    fn the_zai_declared_wire_row_cannot_claim_a_wire_or_be_removed() {
+        let Some(page) = real_page() else { return };
+        let claimed = edit_line(&page, "| zai | (declared wire) |", |_| {
+            "| zai | (declared wire) | `reasoning_effort` | unverified |".to_string()
+        });
+        let error = check_page_text(&claimed).expect_err("z.ai cannot name a wire");
+        assert!(
+            error.contains("zai") && error.contains("unverified:"),
+            "{error}"
+        );
+        let removed: String = page
+            .lines()
+            .filter(|line| !line.starts_with("| zai | (declared wire) |"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let error = check_page_text(&removed).expect_err("a missing z.ai wire row must fail");
+        assert!(error.contains("zai"), "{error}");
     }
 
     #[test]

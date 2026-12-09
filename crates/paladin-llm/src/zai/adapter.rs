@@ -28,8 +28,8 @@
 //! | F1 | General API base URL | `https://api.z.ai/api/paas/v4` | <https://docs.z.ai/api-reference/introduction> ("API Endpoint") |
 //! | F2 | Chat path and body | `POST {base}/chat/completions`, OpenAI chat body (`model`, `messages`, `stream`, ...) | <https://docs.z.ai/api-reference/introduction> (cURL example), <https://docs.z.ai/api-reference/llm/chat-completion> (`POST /paas/v4/chat/completions`) |
 //! | F3 | Authentication | `Authorization: Bearer <key>` | <https://docs.z.ai/api-reference/introduction> ("Authentication") |
-//! | F4 | Default model | `glm-5.3` | <https://docs.z.ai/api-reference/llm/chat-completion> (every request example and the text-model `default`), <https://docs.z.ai/guides/overview/overview> ("Latest Models", flagship), <https://docs.z.ai/guides/llm/glm-5.3> ("text-only inputs") |
-//! | F5 | Fallback models | `glm-5.3`, `glm-5.2`, `glm-5.1`, `glm-5` | <https://docs.z.ai/guides/overview/overview> (model tables, page order), <https://docs.z.ai/api-reference/llm/chat-completion> (text-model `enum`, same order) |
+//! | F4 | Default model | `glm-5.4`, chosen by the owner on the 2026-12-09 probe (the vendor's own examples and overview name `glm-5.3`) | `65-SEED-PROBE.md` (`## Owner rulings`, item 1; every probed model answered the default call), <https://docs.z.ai/api-reference/llm/chat-completion> (every request example and the text-model `default` name `glm-5.3`), <https://docs.z.ai/guides/overview/overview> ("Latest Models", flagship), <https://docs.z.ai/guides/llm/glm-5.3> ("text-only inputs") |
+//! | F5 | Fallback models | `glm-5.4`, `glm-5.3`, `glm-5.2`, `glm-5.1`, `glm-5` | <https://docs.z.ai/guides/overview/overview> (model tables, page order), <https://docs.z.ai/api-reference/llm/chat-completion> (text-model `enum`, same order); `glm-5.4` first by owner ruling 1, and every id on the list answered the 2026-12-09 probe |
 //! | F6 | Other official endpoint | Coding-plan endpoint `https://api.z.ai/api/coding/paas/v4` (see below) | <https://docs.z.ai/devpack/quick-start> ("Endpoint Guide"), <https://docs.z.ai/devpack/notice/api-key-management> |
 //! | F7 | Temperature range | inclusive `[0.0, 1.0]` | <https://docs.z.ai/api-reference/llm/chat-completion> (`temperature`: "within the range: `[0.0, 1.0]`") |
 //! | F8 | Request fields | `temperature`, `max_tokens`, `top_p` and `stop` are documented; `frequency_penalty` and `presence_penalty` are not | <https://docs.z.ai/api-reference/llm/chat-completion> (`ChatCompletionTextRequest`); the 2026-12-09 probe accepted both penalties at 0.5, but the request type carries neither field |
@@ -42,14 +42,16 @@
 //!
 //! - **F1-F3** are the engine's fixed shape: the default [`ZAI_DEFAULT_BASE_URL`], the
 //!   `/chat/completions` path the engine appends, and its bearer header.
-//! - **F4, F5** are [`ZAI_DEFAULT_MODEL`] and [`ZAI_FALLBACK_MODELS`]. The default is the model
-//!   the chat-completion reference's own request examples use, and the overview lists it as the
-//!   current flagship; its guide states it takes text-only input, so it is a text,
-//!   general-purpose model. The fallback list is that model first, then the next three current
-//!   text-only general-purpose ids in the overview's page order. Excluded as not text-only:
+//! - **F4, F5** are [`ZAI_DEFAULT_MODEL`] and [`ZAI_FALLBACK_MODELS`]. The default is `glm-5.4`,
+//!   which the owner chose on the 2026-12-09 probe (`65-SEED-PROBE.md`, owner ruling 1): the
+//!   vendor's own request examples and overview still name `glm-5.3` as the flagship, so the
+//!   shipped default deliberately differs from the vendor's documented one. Every probed model
+//!   answered the default call, and `glm-5.4` is a seeded, profiled model. The fallback list is
+//!   that model first, then the other current text-only general-purpose ids the probe saw
+//!   answer, in the overview's page order. Excluded as not text-only:
 //!   `glm-5.3-flash`, `glm-5.3-flashx` and `glm-5.3-flashx-legal` (the reference documents them
 //!   under its *Vision Model* request, and the overview calls the Flash tier multimodal). Also
-//!   not listed: `glm-4.7` and `glm-4.6`, which the page ranks after the cut of four.
+//!   not listed: `glm-4.7` and `glm-4.6`, which the page ranks after the five probed ids.
 //! - **F7** is the declared `temperature_range`. The docs state an inclusive range, used as
 //!   written. Vendor-documented, not live-measured.
 //! - **F8**: `temperature`, `max_tokens` and `top_p` are carried; the penalties are not
@@ -170,14 +172,15 @@ pub const ZAI_DEFAULT_BASE_URL: &str = "https://api.z.ai/api/paas/v4";
 
 /// Default Z.ai model requested when `ZAI_MODEL` is unset.
 ///
-/// `glm-5.3`: the model every request example on the chat-completion reference uses, listed by
-/// the model overview as the current flagship and documented as text-only (sources:
-/// <https://docs.z.ai/api-reference/llm/chat-completion>,
-/// <https://docs.z.ai/guides/overview/overview>, <https://docs.z.ai/guides/llm/glm-5.3>, all
-/// accessed 2026-11-17). It reasons by default (the vendor's thinking default is enabled), which
-/// is why the compiled timeout is the reasoning-model one. Vendor-documented, not live-measured;
-/// no seed probe exists, so it runs on the adapter-wide fallback profile like every other model.
-pub const ZAI_DEFAULT_MODEL: &str = "glm-5.3";
+/// `glm-5.4`: the owner's choice on the 2026-12-09 operator probe (`65-SEED-PROBE.md`,
+/// `## Owner rulings`, item 1; the probe's default call returned HTTP 200 for `glm-5.4`), not the
+/// vendor's documentation. The vendor's request examples and model overview still name
+/// `glm-5.3` (<https://docs.z.ai/api-reference/llm/chat-completion>,
+/// <https://docs.z.ai/guides/overview/overview>, accessed 2026-11-17), which stays a seeded model
+/// an operator can select with `ZAI_MODEL`. The model reasons by default (the vendor's thinking
+/// default is enabled), which is why the compiled timeout is the reasoning-model one. It is a
+/// seeded row, so its responses carry no `paladin.unprofiled_model` entry.
+pub const ZAI_DEFAULT_MODEL: &str = "glm-5.4";
 
 /// Curated fallback model list, returned when the live `/models` request fails, is unreachable,
 /// or returns an empty list (the vendor documents no listing endpoint at all, so this is the
@@ -185,10 +188,13 @@ pub const ZAI_DEFAULT_MODEL: &str = "glm-5.3";
 /// [`crate::compat::engine::CompatEngine::available_models`].
 ///
 /// Source: the model tables of <https://docs.z.ai/guides/overview/overview> and the text-model
-/// `enum` of <https://docs.z.ai/api-reference/llm/chat-completion>, accessed 2026-11-17: the
-/// first four current, text-only, general-purpose ids in page order. The first entry is
-/// [`ZAI_DEFAULT_MODEL`]. Vision, Flash-tier and legal variants are excluded as not text-only.
-pub const ZAI_FALLBACK_MODELS: &[&str] = &[ZAI_DEFAULT_MODEL, "glm-5.2", "glm-5.1", "glm-5"];
+/// `enum` of <https://docs.z.ai/api-reference/llm/chat-completion>, accessed 2026-11-17, in page
+/// order, plus `65-SEED-PROBE.md` (2026-12-09), where all five ids answered HTTP 200 and none
+/// failed, so none is removed. The first entry is [`ZAI_DEFAULT_MODEL`] (owner ruling 1); the
+/// previous vendor-documented default `glm-5.3` follows it. Vision, Flash-tier and legal variants
+/// are excluded as not text-only.
+pub const ZAI_FALLBACK_MODELS: &[&str] =
+    &[ZAI_DEFAULT_MODEL, "glm-5.3", "glm-5.2", "glm-5.1", "glm-5"];
 
 /// The default request timeout in seconds: the reasoning-model value, because the vendor
 /// documents thinking as enabled by default for [`ZAI_DEFAULT_MODEL`] (fact F10, source
@@ -754,25 +760,26 @@ mod tests {
         );
     }
 
-    /// Pins the shipped defaults to the literals read on docs.z.ai (fact F1 and F4). Asserted
-    /// against literals rather than the constants, so a drive-by edit of a constant fails here
-    /// instead of passing silently.
+    /// Pins the shipped defaults to literals: the endpoint read on docs.z.ai (fact F1) and the
+    /// default model the owner chose on the 2026-12-09 probe (`65-SEED-PROBE.md`, owner ruling 1).
+    /// Asserted against literals rather than the constants, so a drive-by edit of a constant
+    /// fails here instead of passing silently.
     #[test]
-    fn zai_config_defaults_to_the_documented_endpoint_and_model_by_literal() {
+    fn zai_config_defaults_to_the_probed_endpoint_and_model_by_literal() {
         let config = ZaiConfig::from_parts(Some("test-key".to_string()), None, None, None)
             .expect("key alone must be sufficient to build a valid config");
         assert_eq!(config.base_url, "https://api.z.ai/api/paas/v4");
-        assert_eq!(config.model, "glm-5.3");
+        assert_eq!(config.model, "glm-5.4");
         assert_eq!(
             ZAI_FALLBACK_MODELS,
-            ["glm-5.3", "glm-5.2", "glm-5.1", "glm-5"]
+            ["glm-5.4", "glm-5.3", "glm-5.2", "glm-5.1", "glm-5"]
         );
     }
 
     #[test]
     fn zai_fallback_list_leads_with_the_default_model() {
         assert_eq!(ZAI_FALLBACK_MODELS[0], ZAI_DEFAULT_MODEL);
-        assert!((1..=4).contains(&ZAI_FALLBACK_MODELS.len()));
+        assert!((1..=5).contains(&ZAI_FALLBACK_MODELS.len()));
     }
 
     #[test]

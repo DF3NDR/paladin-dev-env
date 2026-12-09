@@ -3877,7 +3877,7 @@ mod endpoint_builder_tests {
         }
         #[cfg(feature = "zai")]
         {
-            let config = crate::zai::ZaiConfig::new("k".to_string(), "glm-5.3".to_string())
+            let config = crate::zai::ZaiConfig::new("k".to_string(), "glm-5.4".to_string())
                 .with_base_url(URL)
                 .with_timeout_seconds(7);
             assert_eq!((config.base_url.as_str(), config.timeout_seconds), (URL, 7));
@@ -4023,7 +4023,7 @@ mod endpoint_builder_tests {
         #[cfg(feature = "zai")]
         probe!(
             "zai",
-            crate::zai::ZaiConfig::new(KEY.to_string(), "glm-5.3".to_string())
+            crate::zai::ZaiConfig::new(KEY.to_string(), "glm-5.4".to_string())
         );
         #[cfg(feature = "grok")]
         probe!(

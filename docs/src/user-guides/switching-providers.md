@@ -187,10 +187,12 @@ the operator's live probe of 2026-12-09; every other id is not:
   see the [Z.ai bullet of Reasoning Effort](reasoning-effort.md) (the levels, and `off`
   refused). The `live_vendor_smoke` example is the tool that produced the evidence and re-runs it.
 
-Its endpoint, default model (`glm-5.3`) and fallback model list were read on docs.z.ai on
-2026-11-17 and are vendor-documented, not live-measured; the sources are in the module docs of
-`crates/paladin-llm/src/zai/adapter.rs`. The probe settled the temperature range and the stop cap
-for the seeded models (the behaviour table below, and footnote [j] for the two values it left
+Its endpoint and fallback model list were read on docs.z.ai on 2026-11-17 and are
+vendor-documented, not live-measured; the sources are in the module docs of
+`crates/paladin-llm/src/zai/adapter.rs`. Its default model is `glm-5.4`, the owner's choice on the
+2026-12-09 probe (the vendor's own examples still name `glm-5.3`, which stays a seeded model you
+can select with `ZAI_MODEL` or `default_model`). The probe settled the temperature range and the
+stop cap for the seeded models (the behaviour table below, and footnote [j] for the two values it left
 open). Two behaviours are read from the vendor's documentation and unit-tested against scripted
 bodies, not live-captured:
 

@@ -107,13 +107,15 @@ llm:
   # general endpoint draws on the API balance (pay-as-you-go or usage bundles); a Coding Plan
   # key is billed against that plan only on the separate Coding Plan endpoint, whose recipe
   # is a later release.
-  # Every z.ai model runs on the adapter-wide fallback profile, and an explicit reasoning
-  # effort is refused until a dated operator probe is recorded (ADR-0061).
-  # NOT live-verified; the endpoint and model facts come from docs.z.ai, accessed 2026-11-17.
+  # default_model is glm-5.4, the owner's choice on the dated operator probe of 2026-12-09
+  # (ADR-0061); glm-5, glm-5.1, glm-5.2, glm-5.3 and glm-5.4 are profiled from that probe, and
+  # any other model id runs on the adapter-wide fallback profile and says so on every response.
+  # The endpoint is vendor-documented (docs.z.ai, accessed 2026-11-17); the quota mapping is
+  # owner-accepted unverified.
   zai:
     api_key: "${ZAI_API_KEY}"
     base_url: "https://api.z.ai/api/paas/v4"
-    default_model: "glm-5.3"
+    default_model: "glm-5.4"
     timeout_seconds: 300
 
   # Grok (xAI). Live-verified 2026-08-22 (plan 17-18, closing G-17-4a): a live GET

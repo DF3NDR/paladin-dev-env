@@ -246,7 +246,7 @@ fn verbatim_example_round_trips_through_load_from_file() {
         &unexplained_paths(&missing, &[EXEMPT, KNOWN_GAPS]),
     );
 
-    // Measured on HEAD: the eight provider keys plus `llm_api_key` (WR-09). `ollama` carries
+    // Measured on HEAD: the nine provider keys plus `llm_api_key` (WR-09). `ollama` carries
     // no `api_key` in the example.
     let mut want: BTreeSet<KeyPath> = [
         "openai",
@@ -256,6 +256,7 @@ fn verbatim_example_round_trips_through_load_from_file() {
         "qwen",
         "grok",
         "gemini",
+        "zai",
         "openai-compatible",
     ]
     .iter()
@@ -265,7 +266,7 @@ fn verbatim_example_round_trips_through_load_from_file() {
     assert_eq!(
         missing,
         want,
-        "the verbatim example must drop exactly the nine exempt secret paths, got:\n  {}",
+        "the verbatim example must drop exactly the ten exempt secret paths, got:\n  {}",
         render_sorted(&missing)
     );
 }

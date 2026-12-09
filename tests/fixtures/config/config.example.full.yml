@@ -141,6 +141,12 @@ llm:
     default_model: "gemini-3.5-flash-lite"
     timeout_seconds: 60
 
+  zai:
+    api_key: "${ZAI_API_KEY}"
+    base_url: "https://api.z.ai/api/paas/v4"
+    default_model: "glm-5.3"
+    timeout_seconds: 300
+
   # Generic operator-configured OpenAI-compatible provider — points Paladin at ANY
   # OpenAI-compatible endpoint not already named above (self-hosted vLLM/LiteLLM, Groq,
   # Together, Mistral, Fireworks, Bedrock's OpenAI-compat mode, ...). Unlike every other

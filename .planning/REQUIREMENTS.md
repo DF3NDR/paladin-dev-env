@@ -94,7 +94,7 @@ These land before any of them.
 - [x] **ZAI-01**: An operator can configure z.ai through an `llm.zai` YAML block (`${ZAI_API_KEY}` placeholder, env fallback); `LlmConfig.zai` ships registered in MIGRATION 12.2 for both `paladin-llm` (row and allowlist entry) and the facade (manual `N` row, no allowlist entry, because the facade's semver run reports no lint; owner decision 2026-12-09, plan 65-04)
 - [ ] **ZAI-02**: z.ai appears in `tests/provider_swap_matrix.rs` and the `config_example_roundtrip` fixtures, and the three `provider_factory` tests pass under `--no-default-features --features zai`
 - [x] **ZAI-03**: z.ai finish reasons map explicitly: `sensitive` to a content-filter result, and `model_context_window_exceeded` to something other than `Length`
-- [ ] **ZAI-04**: z.ai 429 responses distinguish transient rate limits from balance and plan limits, so Cadence does not pace on a quota failure
+- [x] **ZAI-04**: z.ai 429 responses distinguish transient rate limits from balance and plan limits, so Cadence does not pace on a quota failure
 - [ ] **ZAI-05**: A dated live probe with a real `ZAI_API_KEY` is recorded (stop-sequence cap, quota-body shapes, the right default model), and the z.ai model table and effort profile are seeded from it (operator-gated, ADR-0061)
 - [ ] **ZAI-06**: Docs, rustdoc, `config.example.yml` and the switching-providers and reasoning-effort tables describe z.ai as a full provider, and the test pinning the block as unread is removed
 
@@ -253,7 +253,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | ZAI-01 | Phase 65 | Complete |
 | ZAI-02 | Phase 65 | Pending |
 | ZAI-03 | Phase 65 | Complete |
-| ZAI-04 | Phase 65 | Pending |
+| ZAI-04 | Phase 65 | Complete |
 | ZAI-05 | Phase 65 | Pending |
 | ZAI-06 | Phase 65 | Pending |
 | PROV-05 | Phase 66 | Pending |

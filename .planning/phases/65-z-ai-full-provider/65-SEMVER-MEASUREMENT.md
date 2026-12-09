@@ -97,3 +97,29 @@ baseline re-pins at 0.12.0).
 - `./scripts/check-migration-allowlist.sh`: exit 0; printed pairs include `paladin-llm | LlmConfig`.
 - `make api-surface`: exit 0, 4331 items, "API surface unchanged" (the facade snapshot collapses `LlmConfig` to a single
   `pub use` line, so the semver run, not the snapshot, is the evidence).
+
+## Owner decision (A1)
+
+Asked at the plan 65-04 decision checkpoint after the `## paladin-ai (facade)` measurement above (0 failures, no lint
+naming `LlmConfig` or `zai`). Selected option id: `facade-n`, with the roadmap wording to be amended.
+
+Owner's answer, verbatim: "facade-n + amend, no lint fires so no allow is needed".
+
+- `facade-n`: a manual `N` row for `paladin-ai | LlmConfig` in `MIGRATION.md` section 12.2; no `.cargo/semver-checks-allowlist.toml`
+  entry for `paladin-ai`; no `[package.metadata.cargo-semver-checks.lints]` table in the root `Cargo.toml`.
+- `amend`: ROADMAP Phase 65 success criterion 1 and REQUIREMENTS ZAI-01 say "allowlist entries for both `paladin-llm` and the
+  facade". The owner chose to amend that wording rather than accept the `N` row as meeting it. Plan 65-04 edits neither file;
+  the orchestrator applies the wording change (and ticks ZAI-01) after this plan.
+- Reason (owner's words): "no lint fires so no allow is needed". This matches the plan's prohibition: no facade allow without a
+  measured facade lint.
+
+Register mapping after this decision:
+
+| Row key | Marker | Lint | Allowlist entry | Manifest allow |
+|---|---|---|---|---|
+| `paladin-llm \| LlmConfig` | `Y` | `constructible_struct_adds_field` | yes | `crates/paladin-llm/Cargo.toml` |
+| `paladin-ai \| LlmConfig` | `N` | none measured | no | none |
+
+Gates after the edit: `./scripts/check-migration-allowlist.sh` exit 0 (allowlist set-equal to the section 12.2 `Y` rows;
+every crate-wide allow mirrored); `make api-surface` exit 0, "API surface unchanged". No facade semver re-run was needed:
+the register edit adds a manual row only and changes no manifest, so the measured clean run stands.

@@ -9,7 +9,7 @@ and this project follows lockstep workspace versioning.
 
 ### Changed
 
-- `utoipa` 5.5.0 to 6.0.0, `utoipa-axum` 0.2.0 to 0.3.0 and `utoipa-swagger-ui` 9.0.2 to 10.0.2, with no Rust source edit. `agent_openapi_router`, `run_openapi_router` and `thread_openapi_router` return utoipa-axum 0.3's `OpenApiRouter`, and `build_openapi`, `openapi_spec` and `docs_router` carry utoipa 6's `utoipa::openapi::OpenApi`; a consumer that names either type moves its own `utoipa` and `utoipa-axum` to match. The regenerated `openapi.json` differs only in the member order of nine nullable `oneOf` lists (MIGRATION 12.2, 12.3, 12.8; SEC-13).
+- `utoipa` 5.5.0 to 6.0.0, `utoipa-axum` 0.2.0 to 0.3.0 and `utoipa-swagger-ui` 9.0.2 to 10.0.2, with no Rust source edit. `agent_openapi_router`, `run_openapi_router` and `thread_openapi_router` return utoipa-axum 0.3's `OpenApiRouter`, and `build_openapi`, `openapi_spec` and `docs_router` carry utoipa 6's `utoipa::openapi::OpenApi`, and the request and response types now implement utoipa 6's `ToSchema`; a consumer that names either type, or lists one of these types or handlers in its own utoipa spec, moves its own `utoipa` and `utoipa-axum` to match. The regenerated `openapi.json` differs only in the member order of nine nullable `oneOf` lists (MIGRATION 12.2, 12.3, 12.8; SEC-13).
 
 ### Security
 

@@ -9,15 +9,15 @@ measured to do. Every behaviour stated below is backed by the model registry
 
 ## What "switching providers" means
 
-The goal of Phase 50 is that **one agent definition runs on any of the nine providers, changed by
+The goal of Phase 50 is that **one agent definition runs on any of the ten providers, changed by
 configuration alone, and either behaves equivalently or fails with an error that names the
 provider, the model and the parameter**. It never silently runs with a different setting.
 
-The nine providers, in the order every table on this page uses: `openai`, `anthropic`,
-`deepseek`, `kimi`, `qwen`, `grok`, `gemini`, `ollama` and `openai-compatible`. A tenth, `zai`
-(Z.ai, GLM), was added later and is not one of the nine: it has no `llm.zai` config block, no
-seeded models and no row in the tables below. See [Z.ai (environment-only,
-unprofiled)](#zai-environment-only-unprofiled).
+The ten providers, in the order every table on this page uses: `openai`, `anthropic`,
+`deepseek`, `kimi`, `qwen`, `grok`, `gemini`, `ollama`, `openai-compatible` and `zai` (Z.ai, GLM),
+which was added after the first nine and so comes last. Z.ai is configured through `llm.zai` like
+the others, but no model of it is profiled yet: see [Z.ai (unprofiled until its dated
+probe)](#zai-unprofiled-until-its-dated-probe).
 
 Three mechanisms make that hold:
 
@@ -159,34 +159,45 @@ All ten adapters are re-exported from the `paladin` facade, each behind its own 
 feature set is `openai`, `anthropic` and `deepseek` (ADR-0046); the other seven compile in only
 when named.
 
-## Z.ai (environment-only, unprofiled)
+## Z.ai (unprofiled until its dated probe)
 
 Z.ai (Zhipu AI, GLM models; provider name `zai`, feature `zai`, facade feature `llm-zai`) is a
-preset on the shared OpenAI-compatible engine. It differs from the nine providers above in three
-ways, all of them deliberate for this release:
+preset on the shared OpenAI-compatible engine and one of the ten providers on this page. It is
+configured and swapped like the others; what differs is that no model of it is profiled yet:
 
-- **It is configured through the environment only.** `ZAI_API_KEY` (required), `ZAI_BASE_URL`,
-  `ZAI_MODEL` and `ZAI_TIMEOUT_SECONDS`. There is no `llm.zai` block: `LlmConfig` ignores keys it
-  does not know, so an `llm.zai:` section in `config.yml` loads without error and is **not read**.
-  An `llm.zai` block is planned for a later release. Every by-name path still works with those
-  variables set: `default_provider: "zai"`, `LlmProviderFactory::create("zai")`,
+- **It is configured through `llm.zai`.** The block takes the keys in the table above, with
+  `api_key: "${ZAI_API_KEY}"`. The `ZAI_*` environment variables (`ZAI_API_KEY`, `ZAI_BASE_URL`,
+  `ZAI_MODEL`, `ZAI_TIMEOUT_SECONDS`) fill any field the block leaves unset, and a value written in
+  the block wins over its variable (D-13). Every by-name path works from either source:
+  `default_provider: "zai"`, `LlmProviderFactory::create("zai")`,
   `create_from_config(&config, "zai", Some(model))` and a `model_fallback` hop to `zai`.
-- **It is not in the provider swap matrix.** The matrix builds every provider from its `llm.<name>`
-  block, which Z.ai does not have, so the equivalence claim in "What switching providers means"
-  does not cover it. Moving an agent to `zai` is a configuration change you check yourself.
-- **Every model is unprofiled.** No operator live seed probe has been run against Z.ai, so its
-  registry table is empty and every model runs on the adapter-wide fallback profile. Each response
-  carries the `paladin.unprofiled_model` metadata entry, and the build logs one `warn!`. A
-  window, a maximum output or a per-model override can be supplied through `ZaiConfig`
+- **It is in the provider swap matrix.** `tests/provider_swap_matrix.rs` builds z.ai from its
+  `llm.zai` block like every other provider, so the equivalence claim in "What switching providers
+  means" covers it.
+- **Every model is unprofiled.** No operator live seed probe has been run against Z.ai (ADR-0061,
+  ZAI-05), so its registry table is empty and every model runs on the adapter-wide fallback
+  profile in the behaviour table. Each response carries the `paladin.unprofiled_model` metadata
+  entry, and the build logs one `warn!`. A window, a maximum output or a per-model override can be
+  supplied through the `llm.zai` block (`context_window`, `models.<id>.*`) or through `ZaiConfig`
   (`with_context_window`, `with_model_overrides`). The `live_vendor_smoke` example is the tool that
-  produces the evidence a seeded row would need.
+  produces the evidence a seeded row would need. No Z.ai model row, stop cap or default model on
+  this page is live-verified, and none is seeded until that probe's dated transcript backs it.
 
 Its endpoint, default model (`glm-5.3`), fallback model list and temperature range
 (`0.0` to `1.0`) were read on docs.z.ai on 2026-11-17 and are vendor-documented, not live-measured;
-the sources are in the module docs of `crates/paladin-llm/src/zai/adapter.rs`. The documented
-`stop` field is described in prose as taking one stop word but its schema allows four; the
-adapter reads that fail-closed as one, so a request with a second stop sequence omits `stop` and
-records `paladin.params_omitted`.
+the sources are in the module docs of `crates/paladin-llm/src/zai/adapter.rs`. Two behaviours are
+read from the vendor's documentation and unit-tested against scripted bodies, not live-captured:
+
+- **Stop sequences.** The documented `stop` field is described in prose as taking one stop word but
+  its schema allows four; the adapter reads that fail-closed as one, so a request with a second
+  stop sequence omits `stop` and records `paladin.params_omitted`. The behaviour table says
+  `up to 1` for that reason.
+- **Responses.** The vendor's own `sensitive` finish is `ContentFilter`, an `Ok` result, never an
+  error. A `429` whose business code is one of the documented balance or plan codes is
+  `UsageLimitExceeded`: it is not retried, Cadence does not pace it and a fallback chain does not
+  hop on it. Any other `429` (the rate code, the capacity code, an unknown code, a body with
+  no readable code) stays a paced `RateLimitExceeded`. A context-window or network finish is a
+  named error finish, never `Length`.
 
 ## Parameter policy (ADR-0061)
 
@@ -350,6 +361,7 @@ list.
 | gemini | (adapter-wide fallback) | unverified | 1,048,576 | not set | 0.0 to 2.0 | 0.0 to 1.0 | not sent | yes | no | object, schema |
 | ollama | (adapter-wide fallback) | unverified | not set | not set | 0.0 to 2.0 | 0.0 to 1.0 | -2.0 to 2.0 | yes | no | object |
 | openai-compatible | (adapter-wide fallback) | unverified | not set | not set | 0.0 to 1.0 | 0.0 to 1.0 | -2.0 to 2.0 | yes | no | object |
+| zai | (adapter-wide fallback) | unverified | not set | not set | 0.0 to 1.0 | 0.0 to 1.0 | not sent | up to 1 | no | object |
 
 Reading the cells: `0.0 to 1.0` is an inclusive range, `only 1.0` accepts exactly that value, and
 `not sent` means the parameter is never put on the wire (the vendor's own default applies, and an
@@ -512,6 +524,7 @@ quota-exhaustion body.
 | gemini | `EmptyCompletion`, both (streamed: at the item that carries `finishReason`; a stream with no such frame is not classified) | no refusal signal on the wire; `SAFETY`, `RECITATION`, `BLOCKLIST`, `PROHIBITED_CONTENT` and `SPII` finishes are `Ok(ContentFilter)` | `ContentFilter` | no usage-cap mapping: a 429 is a rate limit (the free-tier body of 2026-10-15 was one) | read yes (`cachedContentTokenCount`); write not reported | tokens yes (`thoughtsTokenCount`), reported beside `candidatesTokenCount` and folded into `completion_tokens` (measured 2026-10-18: `gemini-3.5-flash`, `gemini-3.6-flash`; `gemini-3.5-flash-lite` reported none); text not mapped | `generationConfig.stopSequences`, no known maximum |
 | ollama | `EmptyCompletion`, both | typed, from `message.refusal` or the stream delta | `ContentFilter` | unverified -- owner accepted (2026-10-16) | read yes (`cached_tokens`); write mapped when reported, not observed | tokens yes, inside `completion_tokens` (not live-measured: the preset fronts whichever server you point it at); text yes (`reasoning_content`) | `stop`, no known maximum |
 | openai-compatible | `EmptyCompletion`, both | typed, from `message.refusal` or the stream delta | `ContentFilter` | unverified -- owner accepted (2026-10-16) | read yes (`cached_tokens`); write mapped when reported, not observed | tokens yes, inside `completion_tokens` (not live-measured: the preset fronts whichever server you point it at); text yes (`reasoning_content`) | `stop`, no known maximum |
+| zai | `EmptyCompletion`, both | typed, from `message.refusal` or the stream delta | `ContentFilter`: a `content_filter` finish, and z.ai's own `sensitive` finish (an `Ok` result, also when the text is empty; unit-tested against scripted bodies, not live-captured) | `UsageLimitExceeded` on a 429 whose business code is one of the documented balance and plan codes (not retried, not paced, not hopped by a fallback chain); a rate, capacity, unknown or unreadable-code 429 stays `RateLimitExceeded`. Inferred from the vendor's business-code page and unit-tested against scripted bodies, not live-captured; no quota body was captured | read yes (`cached_tokens`); write mapped when reported, not observed | tokens yes, inside `completion_tokens` (not live-measured: no usage probe has been run against z.ai); text yes (`reasoning_content`, not live-measured) | `stop`, at most one sent until the probe settles the documented one-versus-four conflict; a second stop sequence omits `stop` and is recorded as omitted |
 
 The usage-cap column follows owner reading R-2 (plan 50-17, 2026-10-16): no quota-exhaustion body
 was captured for any of the five compat presets, so none has a vendor-specific usage-cap mapping.

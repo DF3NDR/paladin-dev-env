@@ -2335,7 +2335,7 @@ mod knob_tests {
 /// table row per seeded model and one adapter-wide fallback row per provider, and this module
 /// fails when the page and `seeded.rs` disagree, so a row cannot be edited on one side only.
 ///
-/// Compiled only when all nine adapters are, because the page lists all nine providers and a
+/// Compiled only when all ten adapters are, because the page lists all ten providers and a
 /// partial build has no table for the others to compare against. The workspace phase gate
 /// (`--features llm-all`) and `cargo test -p paladin-llm --all-features` both compile it.
 ///
@@ -2361,8 +2361,9 @@ mod switching_page_tests {
 
     /// The page, relative to the workspace root.
     const PAGE: &str = "docs/src/user-guides/switching-providers.md";
-    /// The nine providers in the fixed order every table on the page uses.
-    const PROVIDERS: [&str; 9] = [
+    /// The ten providers in the fixed order every table on the page uses (`zai` last: it was added
+    /// after the nine, so appending it changes no existing row's place).
+    const PROVIDERS: [&str; 10] = [
         "openai",
         "anthropic",
         "deepseek",
@@ -2372,6 +2373,7 @@ mod switching_page_tests {
         "gemini",
         "ollama",
         "openai-compatible",
+        "zai",
     ];
     /// The model cell of an adapter-wide fallback row.
     const FALLBACK_LABEL: &str = "(adapter-wide fallback)";
@@ -2406,6 +2408,7 @@ mod switching_page_tests {
             "grok" => seeded::GROK,
             "gemini" => seeded::GEMINI,
             "ollama" => seeded::OLLAMA,
+            "zai" => seeded::ZAI,
             _ => &[],
         }
     }
@@ -2468,22 +2471,29 @@ mod switching_page_tests {
         if value { "yes" } else { "no" }.to_string()
     }
 
-    /// The cells one seeded entry must have on the page, footnote markers excluded.
-    fn expected_cells(provider: &str, entry: &SeededProfile) -> Vec<String> {
-        let profile = (entry.build)();
+    /// The eight value cells (context window to JSON mode) a profile must have on the page.
+    fn profile_cells(profile: &ModelProfile) -> Vec<String> {
         vec![
-            provider.to_string(),
-            format!("`{}`", entry.model),
-            entry.verified_on.to_string(),
             render_limit(profile.context_window),
             render_limit(profile.max_output_tokens),
             render_param(profile.temperature),
             render_param(profile.top_p),
-            render_penalties(&profile),
+            render_penalties(profile),
             render_stop(profile.stop_sequences),
             render_yes_no(profile.reasoning),
-            render_json(&profile),
+            render_json(profile),
         ]
+    }
+
+    /// The cells one seeded entry must have on the page, footnote markers excluded.
+    fn expected_cells(provider: &str, entry: &SeededProfile) -> Vec<String> {
+        let mut cells = vec![
+            provider.to_string(),
+            format!("`{}`", entry.model),
+            entry.verified_on.to_string(),
+        ];
+        cells.extend(profile_cells(&(entry.build)()));
+        cells
     }
 
     /// Remove footnote markers (a space, `[`, one lowercase letter, `]`) from a cell.
@@ -2631,7 +2641,7 @@ mod switching_page_tests {
         let responses = response_providers(page)?;
         if responses != PROVIDERS {
             return Err(format!(
-                "the response-mapping table must list the nine providers in the fixed order, \
+                "the response-mapping table must list the ten providers in the fixed order, \
                  found {responses:?}"
             ));
         }
@@ -2774,6 +2784,53 @@ mod switching_page_tests {
             .join("\n");
         let error = check_page_text(&mutated).expect_err("a missing fallback row must fail");
         assert!(error.contains("openai-compatible"), "{error}");
+    }
+
+    /// Compare the z.ai fallback row of `page` with the profile the built adapter reports for a
+    /// model it does not list. z.ai has no seeded model, so that row is the whole of what the page
+    /// says about it, and every value cell of it is held to the adapter so the row cannot drift
+    /// from it (T-65-24). The other providers' fallback rows keep the narrower check in
+    /// `check_page_text`.
+    fn check_zai_fallback_row(page: &str) -> Result<(), String> {
+        let adapter = crate::zai::ZaiAdapter::new(crate::zai::ZaiConfig::new(
+            "test-key".to_string(),
+            crate::zai::adapter::ZAI_DEFAULT_MODEL.to_string(),
+        ))
+        .map_err(|error| format!("the z.ai adapter must build: {error}"))?;
+        let profile = paladin_ports::output::llm_port::LlmPort::model_profile(
+            &adapter,
+            "a-model-the-registry-does-not-list",
+        )
+        .ok_or_else(|| "the z.ai adapter reports no fallback profile".to_string())?;
+        let rows = behaviour_rows(page)?;
+        let row = rows
+            .iter()
+            .find(|cells| cells[0] == "zai" && cells[1] == FALLBACK_LABEL)
+            .ok_or_else(|| "the page has no z.ai fallback row".to_string())?;
+        let want = profile_cells(&profile);
+        if row[3..] != want[..] {
+            return Err(format!(
+                "the z.ai fallback row reads {:?} but the adapter's fallback profile says {want:?}",
+                &row[3..]
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_zai_fallback_row_states_the_profile_the_adapter_reports() {
+        let Some(page) = real_page() else { return };
+        check_zai_fallback_row(&page).unwrap_or_else(|error| panic!("{error}"));
+    }
+
+    #[test]
+    fn a_zai_fallback_row_with_a_changed_value_fails_the_check() {
+        let Some(page) = real_page() else { return };
+        let mutated = edit_line(&page, "| zai | (adapter-wide fallback) |", |line| {
+            line.replace("up to 1", "up to 4")
+        });
+        let error = check_zai_fallback_row(&mutated).expect_err("a changed z.ai cell must fail");
+        assert!(error.contains("up to 4"), "{error}");
     }
 
     #[test]

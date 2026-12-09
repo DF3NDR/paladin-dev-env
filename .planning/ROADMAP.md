@@ -574,7 +574,7 @@ Plans:
 
 **Wave 4** *(blocked on Wave 3 completion; settled lock)*
 
-- [ ] 64-06-PLAN.md — Tracer: SEC-19 `MIGRATION.md` 12.2 rows for `OpenApiRouter` and `utoipa::openapi::OpenApi`, 12.3/12.8 and CHANGELOG entries, and the D-17 completeness table with a multi-line sweep (SEC-19) (wave 4)
+- [x] 64-06-PLAN.md — Tracer: SEC-19 `MIGRATION.md` 12.2 rows for `OpenApiRouter` and `utoipa::openapi::OpenApi`, 12.3/12.8 and CHANGELOG entries, and the D-17 completeness table with a multi-line sweep (SEC-19) (wave 4)
 
 **Wave 5** *(blocked on Wave 4 completion)*
 

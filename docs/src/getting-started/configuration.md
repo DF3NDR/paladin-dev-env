@@ -18,9 +18,9 @@ let settings = paladin_ai_core::config::ApplicationSettings::from_file("config.y
 
 Ten providers are supported: `openai`, `anthropic`, `deepseek`, `kimi`, `qwen`, `grok`,
 `ollama`, `gemini`, `zai`, and a generic operator-configured `openai-compatible` provider for any
-other OpenAI-compatible endpoint. Nine of them have an `llm.<provider>` block; `zai` is
-configured through its `ZAI_*` environment variables only (see [Z.ai](#zai-environment-only)
-below). Only the providers compiled in via the matching
+other OpenAI-compatible endpoint. Every one of them has an `llm.<provider>` block, including
+`zai` (see [Z.ai](#zai) below, where the `ZAI_*` environment variables fill any field the block
+leaves unset). Only the providers compiled in via the matching
 `llm-<provider>` Cargo feature are usable at runtime; the compiled default remains
 `openai` + `anthropic` + `deepseek` (see [Feature Flags](../api-reference/feature-flags.md)).
 
@@ -122,33 +122,73 @@ llm:
 | `XAI_API_KEY` | Grok |
 | — (none required) | Ollama — self-hosted, no vendor credential (D-12) |
 | `GEMINI_API_KEY` | Gemini |
-| `ZAI_API_KEY` | Z.ai (Zhipu AI, GLM) — environment only, see [Z.ai](#zai-environment-only) |
+| `ZAI_API_KEY` | Z.ai (Zhipu AI, GLM) — also the target of the `${ZAI_API_KEY}` placeholder in `llm.zai.api_key`, see [Z.ai](#zai) |
 | `OPENAI_COMPATIBLE_API_KEY` | Generic OpenAI-compatible provider — **not** the same variable as `OPENAI_API_KEY`, a different credential for a different provider; the two names are one word apart, read both character-by-character before exporting either |
 | `APP_LLM_DEFAULT_PROVIDER` | Override default provider at runtime |
 
 > **Security:** Never put API keys in `config.yml`. Use environment variables or
 > a secrets manager (AWS Secrets Manager, HashiCorp Vault, Kubernetes Secrets).
 
-### Z.ai (environment only)
+### Z.ai
 
-Z.ai (Zhipu AI, GLM models; provider name `zai`, Cargo feature `llm-zai`) has **no `llm.zai`
-block** in this release. `LlmConfig` ignores keys it does not know, so a `zai:` section under
-`llm:` loads without error and is silently **not read**. It is configured through these
-environment variables:
+Z.ai (Zhipu AI, GLM models) has provider name `zai` and Cargo feature `llm-zai`. It is configured
+through an `llm.zai` block like every other provider, with its `ZAI_*` environment variables as
+the per-field fallback:
 
-| Variable | Required | Default |
-|----------|----------|---------|
-| `ZAI_API_KEY` | yes | — |
-| `ZAI_BASE_URL` | no | `https://api.z.ai/api/paas/v4` |
-| `ZAI_MODEL` | no | `glm-5.3` |
-| `ZAI_TIMEOUT_SECONDS` | no | `300` (the vendor documents thinking as enabled by default) |
+```yaml
+llm:
+  default_provider: "zai"
 
-With those set, `default_provider: "zai"` (or `APP_LLM_DEFAULT_PROVIDER=zai`) selects it, and an
-agent or a `model_fallback` hop can name `zai`. `ZAI_BASE_URL` must start with `http://` or
-`https://`. Z.ai documents a second endpoint for its GLM Coding Plan
+  zai:
+    api_key: "${ZAI_API_KEY}"
+    base_url: "https://api.z.ai/api/paas/v4"
+    default_model: "glm-5.3"
+    timeout_seconds: 300
+```
+
+The block also accepts `default_temperature`, `max_retries`, `max_tokens`, `context_window`,
+per-model `models` overrides, `reasoning_effort` and `reasoning_fallback`, with the same meaning
+as in the other provider blocks. `reasoning_wire` is refused for z.ai, as for every named vendor:
+only the generic `openai-compatible` provider takes it.
+
+**Precedence, field by field.** Every input comes from the most specific statement that sets it:
+the per-agent model, then the `llm.zai` block, then the environment variable below, then the
+compiled default. An environment variable never overrides a value written in the block.
+
+| Field | Block key | Environment fallback | Compiled default |
+|-------|-----------|----------------------|------------------|
+| API key | `api_key` | `ZAI_API_KEY` | none (required) |
+| Base URL | `base_url` | `ZAI_BASE_URL` | `https://api.z.ai/api/paas/v4` |
+| Model | `default_model` | `ZAI_MODEL` | `glm-5.3` |
+| Timeout | `timeout_seconds` | `ZAI_TIMEOUT_SECONDS` | `300` (the vendor documents thinking as enabled by default) |
+
+The table is the fallback for fields the block leaves unset. A deployment that sets only
+`ZAI_API_KEY` (and optionally the other three) and has no `llm.zai` section keeps working as it
+did. If a `ZAI_BASE_URL` is set today and the block omits `base_url`, that variable keeps
+applying; a `base_url` written in the block wins over it. `ZAI_BASE_URL` and a block `base_url`
+must both start with `http://` or `https://`.
+
+**The `${NAME}` placeholder.** Only an exact `${NAME}`, with `NAME` made of upper-case letters,
+digits and `_`, is a placeholder: `api_key: "${ZAI_API_KEY}"` is replaced by the value of that
+variable. `abc${ZAI_API_KEY}`, `$ZAI_API_KEY` and `${zai_api_key}` are used literally, so a key
+that merely contains `${` is never rewritten. A placeholder whose variable is unset or blank is a
+startup error that names the variable; the placeholder text itself is never sent to the vendor as
+the key. Leave `api_key` out (or empty) to read `ZAI_API_KEY` directly.
+
+With the block or the variables in place, `default_provider: "zai"` (or
+`APP_LLM_DEFAULT_PROVIDER=zai`) selects z.ai, and an agent or a `model_fallback` hop can name
+`zai`. `default_provider: "zai"` validates in every build like any other provider name; a build
+without the `llm-zai` feature reports the missing provider when the adapter is constructed.
+
+**Billing follows the key type.** Z.ai documents a second endpoint for its GLM Coding Plan
 (`https://api.z.ai/api/coding/paas/v4`) and says Standard and Coding Plan keys are managed
-separately, with the key type deciding how calls are billed; point `ZAI_BASE_URL` there only with
-a Coding Plan key. An `llm.zai` block is planned for a later release.
+separately, with the key type deciding how calls are billed. Point
+`base_url` (or `ZAI_BASE_URL`) at the Coding Plan endpoint only with a Coding Plan key. A
+documented Coding Plan recipe is not part of this release.
+
+**What is not yet established.** Every z.ai model is unprofiled and an explicit reasoning effort
+is refused until the dated operator probe (ZAI-05) records evidence; see
+[Live verification status](#live-verification-status).
 
 ### Live verification status
 
@@ -161,7 +201,7 @@ above carry their own dated status:
 | Grok (xAI) | Live-verified 2026-08-22 (plan 17-18): model list + a `generate()` round trip against `api.x.ai`. |
 | Kimi (Moonshot) | Live-verified 2026-08-22 (plan 17-19): model list + a `generate()` round trip against `api.moonshot.ai`, including its measured fixed-temperature constraint. |
 | Qwen (DashScope) | Live-verified 2026-08-23 (plan 17-21 gap closure): a model-list fetch (162 models at the shipped Singapore endpoint) and a `generate()` round trip both succeeded. See the region-scoping note above `qwen:` for the mandatory override outside the Singapore region. |
-| Z.ai (GLM) | **Not live-verified.** The base URL, default model, model list and temperature range were read on docs.z.ai on 2026-11-17; no live call, seed probe or effort probe has been run, so every model is unprofiled and an explicit reasoning effort is refused. |
+| Z.ai (GLM) | **Not live-verified.** The base URL, default model, model list and temperature range were read on docs.z.ai on 2026-11-17; no live call, seed probe or effort probe has been run, so every model is unprofiled and an explicit reasoning effort is refused. Configuration is through the `llm.zai` block, with the `ZAI_*` variables as the per-field fallback (see [Z.ai](#zai)). |
 | Ollama | Not applicable — self-hosted, no vendor endpoint to verify. Its live exercise is the Docker Tier 2 suite (UAT test 3), passed on a GitHub Actions runner 2026-08-19. |
 
 ### Running against a local Ollama server (RT-FR-22)

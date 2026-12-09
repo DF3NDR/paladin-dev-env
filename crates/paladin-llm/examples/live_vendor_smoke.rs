@@ -1418,6 +1418,85 @@ struct Parsed {
     /// The numeric usage values (`--usage`); every field is an integer or absent.
     /// Boxed so the `Outcome::Accepted` variant stays small (`clippy::large_enum_variant`).
     usage: Box<UsageRow>,
+    /// Whether a vendor that accepted a two- or four-word stop array honoured it. Only the
+    /// classification is carried; the response text it was computed from is dropped (T-65-09).
+    stop_check: Option<StopCheck>,
+}
+
+/// Whether an accepted stop probe's response shows the stop words took effect.
+///
+/// The stop probes ask for "ping END pong" and put `END` LAST in the stop array, so a vendor that
+/// accepts the array but honours only its first word still lets `END` through: that is `Ignored`,
+/// not an accepted limit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StopCheck {
+    /// The text stopped before `END`: the last stop word cut the reply.
+    Honoured,
+    /// `END` reached the response: the stop array was accepted but not applied in full.
+    Ignored,
+    /// Neither: an empty reply, or one that did not follow the prompt.
+    Inconclusive,
+}
+
+/// Classify a stop probe's response text (see [`StopCheck`]). `Ignored` when it contains `END`;
+/// `Honoured` when it contains `ping` and neither `END` nor `pong`; `Inconclusive` otherwise.
+fn stop_check(text: &str) -> StopCheck {
+    if text.contains("END") {
+        StopCheck::Ignored
+    } else if text.contains("ping") && !text.contains("pong") {
+        StopCheck::Honoured
+    } else {
+        StopCheck::Inconclusive
+    }
+}
+
+/// The probe-table words for a [`StopCheck`]; fixed strings, never derived from response text.
+fn stop_check_cell(check: StopCheck) -> &'static str {
+    match check {
+        StopCheck::Honoured => "stop honoured",
+        StopCheck::Ignored => "stop ignored",
+        StopCheck::Inconclusive => "stop inconclusive",
+    }
+}
+
+/// The visible reply text of a successful response (reasoning parts excluded), used only to feed
+/// [`stop_check`] before it is dropped. A body that is not JSON yields an empty string.
+fn response_text(wire: Wire, body: &str) -> String {
+    let Ok(v) = serde_json::from_str::<Value>(body) else {
+        return String::new();
+    };
+    let join_texts = |parts: &[Value], keep: &dyn Fn(&Value) -> bool| -> String {
+        parts
+            .iter()
+            .filter(|p| keep(p))
+            .filter_map(|p| p.get("text").and_then(Value::as_str))
+            .collect::<Vec<_>>()
+            .concat()
+    };
+    match wire {
+        Wire::OpenAiChat => match v.pointer("/choices/0/message/content") {
+            Some(Value::String(s)) => s.clone(),
+            Some(Value::Array(parts)) => join_texts(parts, &|_| true),
+            _ => String::new(),
+        },
+        Wire::AnthropicMessages => {
+            v.get("content")
+                .and_then(Value::as_array)
+                .map_or_else(String::new, |blocks| {
+                    join_texts(blocks, &|b| {
+                        b.get("type").and_then(Value::as_str) == Some("text")
+                    })
+                })
+        }
+        Wire::GeminiGenerate => v
+            .pointer("/candidates/0/content/parts")
+            .and_then(Value::as_array)
+            .map_or_else(String::new, |parts| {
+                join_texts(parts, &|p| {
+                    p.get("thought").and_then(Value::as_bool) != Some(true)
+                })
+            }),
+    }
 }
 
 enum Outcome {
@@ -1514,6 +1593,7 @@ fn parse_success(wire: Wire, body: &str, api_key: &str) -> Parsed {
                 }),
                 note: None,
                 usage: Box::new(usage),
+                stop_check: None,
             }
         }
         Wire::AnthropicMessages => {
@@ -1537,6 +1617,7 @@ fn parse_success(wire: Wire, body: &str, api_key: &str) -> Parsed {
                 }),
                 note: None,
                 usage: Box::new(usage),
+                stop_check: None,
             }
         }
         Wire::GeminiGenerate => {
@@ -1556,6 +1637,7 @@ fn parse_success(wire: Wire, body: &str, api_key: &str) -> Parsed {
                     .any(|p| is_thought(p) && p.get("text").is_some_and(non_blank_text)),
                 note: None,
                 usage: Box::new(usage),
+                stop_check: None,
             }
         }
     }
@@ -1698,16 +1780,23 @@ struct ErrorShape {
 fn error_shape(status: u16, body: &str) -> ErrorShape {
     let parsed = serde_json::from_str::<Value>(body).ok();
     let error = parsed.as_ref().and_then(|v| v.get("error"));
-    let field = |name: &str| {
-        error.and_then(|e| e.get(name)).and_then(|v| match v {
-            Value::String(s) => Some(s.clone()),
-            Value::Number(n) => Some(n.to_string()),
-            _ => None,
-        })
+    let scalar = |v: &Value| match v {
+        Value::String(s) => Some(s.clone()),
+        Value::Number(n) => Some(n.to_string()),
+        _ => None,
     };
+    let field = |name: &str| error.and_then(|e| e.get(name)).and_then(scalar);
     // `error.type` (OpenAI-chat, Anthropic), else `error.status` (Gemini's `RESOURCE_EXHAUSTED`).
     let kind = field("type").or_else(|| field("status"));
-    let code = field("code");
+    // z.ai documents two error shapes: nested (`{"error":{"code":"1113",..}}`) and flat
+    // (`{"code":1113,..}`). The nested code wins; a top-level one is read only when the body has no
+    // `error` object at all.
+    let code = field("code").or_else(|| {
+        if error.is_some() {
+            return None;
+        }
+        parsed.as_ref().and_then(|v| v.get("code")).and_then(scalar)
+    });
     let quota_shaped = status == 429
         || [kind.as_deref(), code.as_deref()]
             .into_iter()
@@ -1783,7 +1872,11 @@ async fn run_probe_call(
     match exchange(request, &built.api_key).await {
         Err(e) => (Outcome::Unreachable(e), None),
         Ok(reply) if (200..300).contains(&reply.status) => {
-            let parsed = parse_success(spec.wire, &reply.body, &built.api_key);
+            let mut parsed = parse_success(spec.wire, &reply.body, &built.api_key);
+            if matches!(kind, ProbeKind::StopTwo | ProbeKind::StopFour) {
+                // Computed here, from the text, then the text is dropped: only the enum survives.
+                parsed.stop_check = Some(stop_check(&response_text(spec.wire, &reply.body)));
+            }
             (
                 Outcome::Accepted {
                     status: reply.status,
@@ -1804,7 +1897,7 @@ async fn run_probe_call(
             }
             let quota = shape.quota_shaped.then(|| {
                 format!(
-                    "status {}, error.type/status `{}`, error.code `{}`: {}",
+                    "status {}, error.type/status `{}`, error.code (or top-level code) `{}`: {}",
                     reply.status,
                     excerpt(shape.kind.as_deref().unwrap_or("-"), &built.api_key),
                     excerpt(shape.code.as_deref().unwrap_or("-"), &built.api_key),
@@ -1825,9 +1918,15 @@ async fn run_probe_call(
 fn render_outcome_cells(outcome: &Outcome) -> [String; 5] {
     match outcome {
         Outcome::Accepted { status, parsed } => [
-            match &parsed.note {
-                Some(note) => format!("ACCEPTED ({status}); {note}"),
-                None => format!("ACCEPTED ({status})"),
+            {
+                let mut accepted = format!("ACCEPTED ({status})");
+                if let Some(note) = &parsed.note {
+                    accepted = format!("{accepted}; {note}");
+                }
+                if let Some(check) = parsed.stop_check {
+                    accepted = format!("{accepted}; {}", stop_check_cell(check));
+                }
+                accepted
             },
             parsed
                 .finish
@@ -4201,6 +4300,87 @@ mod tests {
         assert!(error_shape(403, r#"{"error":{"code":"insufficient_balance"}}"#).quota_shaped);
         assert!(!error_shape(400, r#"{"error":{"type":"invalid_request_error"}}"#).quota_shaped);
         assert!(!error_shape(500, "not json").quota_shaped);
+    }
+
+    #[test]
+    fn stop_check_classifies_honoured_ignored_and_inconclusive() {
+        assert_eq!(stop_check("ping "), StopCheck::Honoured);
+        assert_eq!(stop_check("ping END pong"), StopCheck::Ignored);
+        assert_eq!(stop_check("ping END"), StopCheck::Ignored);
+        // No `END`, but the text after it is present: the stop word cut nothing and nothing says
+        // the model followed the prompt, so the call proves neither way.
+        assert_eq!(stop_check("pong ping"), StopCheck::Inconclusive);
+        assert_eq!(stop_check(""), StopCheck::Inconclusive);
+        assert_eq!(stop_check("hello"), StopCheck::Inconclusive);
+    }
+
+    #[test]
+    fn stop_check_cell_never_echoes_response_text() {
+        let check = stop_check("ping END pong-secret-marker");
+        let cell = stop_check_cell(check);
+        for forbidden in ["ping", "pong", "secret"] {
+            assert!(
+                !cell.contains(forbidden),
+                "cell `{cell}` echoes `{forbidden}`"
+            );
+        }
+        // The same holds for the whole rendered outcome cell of an accepted stop probe.
+        let outcome = Outcome::Accepted {
+            status: 200,
+            parsed: Parsed {
+                stop_check: Some(check),
+                ..Parsed::default()
+            },
+        };
+        let first = &render_outcome_cells(&outcome)[0];
+        assert!(first.contains("stop ignored"), "{first}");
+        for forbidden in ["ping", "pong", "secret"] {
+            assert!(
+                !first.contains(forbidden),
+                "cell `{first}` echoes `{forbidden}`"
+            );
+        }
+        assert_eq!(stop_check_cell(StopCheck::Honoured), "stop honoured");
+        assert_eq!(
+            stop_check_cell(StopCheck::Inconclusive),
+            "stop inconclusive"
+        );
+    }
+
+    #[test]
+    fn response_text_is_read_from_each_wire_without_reasoning_parts() {
+        let chat = r#"{"choices":[{"message":{"content":"ping ","reasoning_content":"END"}}]}"#;
+        assert_eq!(response_text(Wire::OpenAiChat, chat), "ping ");
+        let anthropic =
+            r#"{"content":[{"type":"thinking","thinking":"END"},{"type":"text","text":"ping"}]}"#;
+        assert_eq!(response_text(Wire::AnthropicMessages, anthropic), "ping");
+        let gemini = r#"{"candidates":[{"content":{"parts":[{"text":"END","thought":true},{"text":"ping"}]}}]}"#;
+        assert_eq!(response_text(Wire::GeminiGenerate, gemini), "ping");
+        assert_eq!(response_text(Wire::OpenAiChat, "not json"), "");
+    }
+
+    #[test]
+    fn error_shape_reads_a_top_level_code_as_string_or_number() {
+        let nested = error_shape(429, r#"{"error":{"code":"1113","message":"m"}}"#);
+        assert_eq!(nested.code.as_deref(), Some("1113"));
+        let flat_number = error_shape(429, r#"{"code":1113,"message":"m"}"#);
+        assert_eq!(flat_number.code.as_deref(), Some("1113"));
+        let flat_string = error_shape(429, r#"{"code":"1302"}"#);
+        assert_eq!(flat_string.code.as_deref(), Some("1302"));
+        // A flat body has no `error.type`, so no kind is invented for it.
+        assert_eq!(flat_number.kind, None);
+        // A non-object, non-string, non-number code is no code.
+        assert_eq!(error_shape(400, r#"{"code":{"a":1}}"#).code, None);
+    }
+
+    #[test]
+    fn error_shape_prefers_the_nested_error_code() {
+        let both = error_shape(429, r#"{"code":"1302","error":{"code":"1113"}}"#);
+        assert_eq!(both.code.as_deref(), Some("1113"));
+        // An `error` object without a code does not fall back to a top-level one: the nested
+        // shape is the documented one whenever an `error` object exists.
+        let nested_no_code = error_shape(400, r#"{"code":"1302","error":{"message":"m"}}"#);
+        assert_eq!(nested_no_code.code, None);
     }
 
     #[test]

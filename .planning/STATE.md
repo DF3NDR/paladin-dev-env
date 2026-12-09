@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 65
 current_phase_name: z.ai Full Provider
 status: executing
-stopped_at: Completed 65-02-PLAN.md
-last_updated: "2026-12-09T19:54:20.277Z"
+stopped_at: Completed 65-03-PLAN.md
+last_updated: "2026-12-09T20:07:56.785Z"
 last_activity: 2026-12-09
 last_activity_desc: Phase 65 execution started
 progress:
   total_phases: 7
   completed_phases: 6
   total_plans: 58
-  completed_plans: 48
+  completed_plans: 49
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 65 (z.ai Full Provider) — EXECUTING
-Plan: 3 of 12
+Plan: 4 of 12
 Status: Ready to execute
 Last activity: 2026-12-09 — Phase 65 execution started
 
-Progress: [████████████████████] 25/25 plans ([████████░░] 83%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([████████░░] 84%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -501,6 +501,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 64 P07 | 22min | 3 tasks | 2 files |
 | Phase 65 P01 | 15min | 2 tasks | 7 files |
 | Phase 65 P02 | 25min | 2 tasks | 3 files |
+| Phase 65 P03 | 22min | 2 tasks | 2 files |
 
 ## Accumulated Context
 
@@ -626,6 +627,7 @@ kept here:
 - [Phase ?]: 64-07: OSV alerts 23, 24, 25 recorded as open (owner replied pending-merge 2026-12-09); fixes 65d8252 and bae2cdb await merge to main and a later OSV-Scanner run
 - [Phase ?]: Phase 65-01: z.ai configured through llm.zai block; per-field layering unchanged (block, ZAI_*, compiled default); LlmConfig stays exhaustive; validate drops the z.ai feature-aware branch
 - [Phase ?]: 65-02: z.ai finish values mapped in the shared engine (Option A): sensitive -> ContentFilter; model_context_window_exceeded and network_error -> named Error finish on an Ok response, never Length; exact-match only; no public-API change
+- [Phase ?]: 65-03: stop kinds 2 and 4 added to every provider's probe plan; honoured check via END-last stop array; flat z.ai error code read only when no error object exists
 
 ### Pending Todos
 
@@ -1156,8 +1158,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-09T19:54:20.255Z
-Stopped at: Completed 65-02-PLAN.md
+Last session: 2026-12-09T20:07:56.766Z
+Stopped at: Completed 65-03-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

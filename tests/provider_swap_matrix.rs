@@ -1,4 +1,4 @@
-//! Phase 50 provider-swap matrix (PARITY-01, SC-1): one agent definition, nine providers, the
+//! Phase 50 provider-swap matrix (PARITY-01, SC-1): one agent definition, ten providers, the
 //! provider switched only through an `LlmProviderConfig` block (built with
 //! `LlmProviderFactory::create_from_config` from one `LlmConfig`), every assertion made on the wire
 //! body a mock transport recorded or on the outcome the execution service returned.
@@ -63,10 +63,10 @@ const MATRIX_SYSTEM_PROMPT: &str = "You are a concise assistant.";
 /// (introduced by plan 50-03).
 const PARAMS_OMITTED_KEY: &str = "paladin.params_omitted";
 
-/// The three request/response shapes the nine providers speak.
+/// The three request/response shapes the ten providers speak.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Wire {
-    /// OpenAI chat completions: OpenAI, DeepSeek, Kimi, Qwen, Grok, Ollama, OpenAI-compatible.
+    /// OpenAI chat completions: OpenAI, DeepSeek, Kimi, Qwen, Grok, Ollama, OpenAI-compatible, z.ai.
     OpenAiChat,
     /// Anthropic messages.
     Anthropic,
@@ -85,8 +85,8 @@ struct Provider {
     wire: Wire,
 }
 
-/// The nine providers, in registry order.
-const PROVIDERS: [&str; 9] = [
+/// The ten providers, in registry order.
+const PROVIDERS: [&str; 10] = [
     "openai",
     "anthropic",
     "deepseek",
@@ -96,6 +96,7 @@ const PROVIDERS: [&str; 9] = [
     "gemini",
     "ollama",
     "openai-compatible",
+    "zai",
 ];
 
 /// Look up a provider's matrix row.
@@ -105,6 +106,7 @@ fn provider(name: &str) -> Provider {
     use paladin_llm::kimi::adapter::KIMI_DEFAULT_MODEL;
     use paladin_llm::ollama::adapter::OLLAMA_DEFAULT_MODEL;
     use paladin_llm::qwen::adapter::QWEN_DEFAULT_MODEL;
+    use paladin_llm::zai::adapter::ZAI_DEFAULT_MODEL;
 
     let (name, model, wire) = match name {
         "openai" => ("openai", "matrix-openai-model", Wire::OpenAiChat),
@@ -120,6 +122,7 @@ fn provider(name: &str) -> Provider {
             "matrix-compatible-model",
             Wire::OpenAiChat,
         ),
+        "zai" => ("zai", ZAI_DEFAULT_MODEL, Wire::OpenAiChat),
         other => panic!("matrix has no row for provider '{other}'"),
     };
     Provider { name, model, wire }
@@ -216,6 +219,7 @@ fn port_from_config(provider: &str, block: &LlmProviderConfig) -> Arc<dyn LlmPor
         "gemini" => config.gemini = block,
         "ollama" => config.ollama = block,
         "openai-compatible" => config.openai_compatible = block,
+        "zai" => config.zai = block,
         other => panic!("matrix has no block field for provider '{other}'"),
     }
     let model = config
@@ -1134,7 +1138,7 @@ macro_rules! matrix_case {
     };
 }
 
-// (a) the prompt on the wire -- all nine
+// (a) the prompt on the wire -- all ten
 matrix_case!(openai_prompt_reaches_the_wire => case_prompt_reaches_the_wire("openai"));
 matrix_case!(anthropic_prompt_reaches_the_wire => case_prompt_reaches_the_wire("anthropic"));
 matrix_case!(deepseek_prompt_reaches_the_wire => case_prompt_reaches_the_wire("deepseek"));
@@ -1144,8 +1148,9 @@ matrix_case!(grok_prompt_reaches_the_wire => case_prompt_reaches_the_wire("grok"
 matrix_case!(gemini_prompt_reaches_the_wire => case_prompt_reaches_the_wire("gemini"));
 matrix_case!(ollama_prompt_reaches_the_wire => case_prompt_reaches_the_wire("ollama"));
 matrix_case!(openai_compatible_prompt_reaches_the_wire => case_prompt_reaches_the_wire("openai-compatible"));
+matrix_case!(zai_prompt_reaches_the_wire => case_prompt_reaches_the_wire("zai"));
 
-// the agent's model on the wire -- all nine
+// the agent's model on the wire -- all ten
 matrix_case!(openai_model_reaches_the_wire => case_model_reaches_the_wire("openai"));
 matrix_case!(anthropic_model_reaches_the_wire => case_model_reaches_the_wire("anthropic"));
 matrix_case!(deepseek_model_reaches_the_wire => case_model_reaches_the_wire("deepseek"));
@@ -1155,8 +1160,9 @@ matrix_case!(grok_model_reaches_the_wire => case_model_reaches_the_wire("grok"))
 matrix_case!(gemini_model_reaches_the_wire => case_model_reaches_the_wire("gemini"));
 matrix_case!(ollama_model_reaches_the_wire => case_model_reaches_the_wire("ollama"));
 matrix_case!(openai_compatible_model_reaches_the_wire => case_model_reaches_the_wire("openai-compatible"));
+matrix_case!(zai_model_reaches_the_wire => case_model_reaches_the_wire("zai"));
 
-// a present context on the wire -- all nine (PARITY-08)
+// a present context on the wire -- all ten (PARITY-08)
 matrix_case!(openai_context_reaches_the_wire => case_context_reaches_the_wire("openai"));
 matrix_case!(anthropic_context_reaches_the_wire => case_context_reaches_the_wire("anthropic"));
 matrix_case!(deepseek_context_reaches_the_wire => case_context_reaches_the_wire("deepseek"));
@@ -1166,8 +1172,9 @@ matrix_case!(grok_context_reaches_the_wire => case_context_reaches_the_wire("gro
 matrix_case!(gemini_context_reaches_the_wire => case_context_reaches_the_wire("gemini"));
 matrix_case!(ollama_context_reaches_the_wire => case_context_reaches_the_wire("ollama"));
 matrix_case!(openai_compatible_context_reaches_the_wire => case_context_reaches_the_wire("openai-compatible"));
+matrix_case!(zai_context_reaches_the_wire => case_context_reaches_the_wire("zai"));
 
-// (b) the same agent is equivalent or refused by name -- all nine
+// (b) the same agent is equivalent or refused by name -- all ten
 matrix_case!(openai_same_agent_is_equivalent_or_refused_by_name => case_same_agent_is_equivalent_or_refused_by_name("openai"));
 matrix_case!(anthropic_same_agent_is_equivalent_or_refused_by_name => case_same_agent_is_equivalent_or_refused_by_name("anthropic"));
 matrix_case!(deepseek_same_agent_is_equivalent_or_refused_by_name => case_same_agent_is_equivalent_or_refused_by_name("deepseek"));
@@ -1177,13 +1184,14 @@ matrix_case!(grok_same_agent_is_equivalent_or_refused_by_name => case_same_agent
 matrix_case!(gemini_same_agent_is_equivalent_or_refused_by_name => case_same_agent_is_equivalent_or_refused_by_name("gemini"));
 matrix_case!(ollama_same_agent_is_equivalent_or_refused_by_name => case_same_agent_is_equivalent_or_refused_by_name("ollama"));
 matrix_case!(openai_compatible_same_agent_is_equivalent_or_refused_by_name => case_same_agent_is_equivalent_or_refused_by_name("openai-compatible"));
+matrix_case!(zai_same_agent_is_equivalent_or_refused_by_name => case_same_agent_is_equivalent_or_refused_by_name("zai"));
 
 // (c) and (d) the fixed-temperature provider
 matrix_case!(kimi_fixed_temperature_explicit => case_fixed_temperature_explicit("kimi"));
 matrix_case!(kimi_fixed_temperature_auto => case_fixed_temperature_auto("kimi"));
 matrix_case!(kimi_unseeded_model_refuses_an_explicit_temperature => case_unseeded_kimi_refuses_an_explicit_temperature("kimi"));
 
-// (e) an empty stop completion is typed -- all nine
+// (e) an empty stop completion is typed -- all ten
 matrix_case!(openai_empty_stop_completion_is_typed => case_empty_stop_completion_is_typed("openai"));
 matrix_case!(anthropic_empty_stop_completion_is_typed => case_empty_stop_completion_is_typed("anthropic"));
 matrix_case!(deepseek_empty_stop_completion_is_typed => case_empty_stop_completion_is_typed("deepseek"));
@@ -1193,6 +1201,7 @@ matrix_case!(grok_empty_stop_completion_is_typed => case_empty_stop_completion_i
 matrix_case!(gemini_empty_stop_completion_is_typed => case_empty_stop_completion_is_typed("gemini"));
 matrix_case!(ollama_empty_stop_completion_is_typed => case_empty_stop_completion_is_typed("ollama"));
 matrix_case!(openai_compatible_empty_stop_completion_is_typed => case_empty_stop_completion_is_typed("openai-compatible"));
+matrix_case!(zai_empty_stop_completion_is_typed => case_empty_stop_completion_is_typed("zai"));
 
 // (f) a fallback hop is sent its own model
 #[tokio::test]
@@ -1216,7 +1225,7 @@ async fn billed_failures_and_hopped_refusals_reach_the_ledger() {
 /// not to the matrix fails here rather than passing unmeasured.
 #[test]
 fn matrix_covers_every_provider() {
-    assert_eq!(PROVIDERS.len(), 9);
+    assert_eq!(PROVIDERS.len(), 10);
     for name in PROVIDERS {
         let row = provider(name);
         assert_eq!(row.name, name);

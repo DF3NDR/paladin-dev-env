@@ -601,7 +601,35 @@ Plans:
   4. Docs, rustdoc, `config.example.yml` and the switching-providers and reasoning-effort tables describe z.ai as a full provider, and the test that pins the `llm.zai` block as unread is removed.
   5. Operator-gated: a dated live probe with a real `ZAI_API_KEY` is recorded (stop-sequence cap, quota-body shapes, the right default model) and the z.ai model table and effort profile are seeded from it (ADR-0061); until it is recorded the z.ai models stay unprofiled and explicit effort is refused rather than guessed.
 
-**Plans**: TBD
+**Plans**: 12 plans
+
+Plans:
+**Wave 1** *(disjoint files)*
+
+- [ ] 65-01-PLAN.md — Tracer: `llm.zai` YAML block to the mock wire, `LlmConfig.zai` measured and registered for `paladin-llm` in the same commit; the three z.ai-only `provider_factory` vacuity guards (ZAI-01, ZAI-02, ZAI-06) (wave 1)
+- [ ] 65-02-PLAN.md — Tracer: z.ai `sensitive` finish to `ContentFilter`, `model_context_window_exceeded` and `network_error` to named errors in the shared engine, buffered and stream (ZAI-03) (wave 1)
+- [ ] 65-03-PLAN.md — Tracer: harness stop probes at 1, 2, 4, 5 with an honoured check, both z.ai error shapes, and the 65-SEED-PROBE.md template (ZAI-05 pre-gate) (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [ ] 65-04-PLAN.md — Tracer: measure the facade `paladin-ai` semver result (A1), owner `checkpoint:decision` on the facade register row (ZAI-01) (wave 2)
+- [ ] 65-05-PLAN.md — Tracer: z.ai balance/plan 429 to `UsageLimitExceeded` via `error_override` (no Cadence gate, no fallback hop), rate and unknown codes stay paced (ZAI-04) (wave 2)
+- [ ] 65-06-PLAN.md — Tracer: shipped `llm.zai` example block builds a z.ai agent; roundtrip fixtures; ten-provider swap matrix (ZAI-02, ZAI-06) (wave 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [ ] 65-07-PLAN.md — Tracer: z.ai rows on the switching-providers and reasoning-effort tables, ten-provider drift tests, pre-probe (ZAI-06) (wave 3)
+- [ ] 65-08-PLAN.md — Tracer: configuration guide `### Z.ai`; MIGRATION 12.1/12.5/12.8 rows and both CHANGELOGs; README, appendix, feature-flag page and ADR-0045 amendment; pre-gate `make security` (ZAI-01, ZAI-03, ZAI-04, ZAI-06) (wave 3)
+
+**Wave 4** *(operator gate; blocked on Wave 3 completion)*
+
+- [ ] 65-09-PLAN.md — Tracer: offline probe plan and call counts, owner `checkpoint:decision` on bounds, `checkpoint:human-action` live probe with `ZAI_API_KEY` (ZAI-05) (wave 4)
+
+**Wave 5-7** *(evidence-gated tail; each blocked on the previous)*
+
+- [ ] 65-10-PLAN.md — Tracer: scrub and curate the transcript, seed `seeded::ZAI` rows from it with the widened probe-date pin, owner `checkpoint:decision` on default model, stop cap, effort wire, quota list (ZAI-05, ZAI-04) (wave 5)
+- [ ] 65-11-PLAN.md — Tracer: apply the owner's rulings in the adapter and tests; propagate the default model if it changed (ZAI-05, ZAI-04, ZAI-06) (wave 6)
+- [ ] 65-12-PLAN.md — Tracer: post-probe MIGRATION, CHANGELOG and status prose; every local phase gate on the final tree (ZAI-05, ZAI-06) (wave 7)
 **Scope notes**:
 
 - **Human gate (ZAI-05):** needs the owner's `ZAI_API_KEY`. Everything in criteria 1-4 builds against scripted vendor bodies without it; the probe and the seeded rows are a separate, evidence-gated tail plan, never seeded from vendor documentation. The 429 balance-versus-rate split is an inference from documentation until the probe captures real bodies, so criterion 3's mapping is re-verified then; the stop-sequence cap (4 versus 1) also needs the probe.

@@ -1232,7 +1232,8 @@ mod tests {
 
 /// Tests of the dated per-vendor tables in [`seeded`]: structural invariants over every table, and
 /// tests that pin an entry to the transcript row it cites: `50-SEED-PROBE.md` (run on 2026-10-15)
-/// for the first rows, `50.1-SEED-PROBE.md` (run on 2026-10-20) for the Phase 50.1 rows.
+/// for the first rows, `50.1-SEED-PROBE.md` (run on 2026-10-20) for the Phase 50.1 rows and
+/// `65-SEED-PROBE.md` (run on 2026-12-09) for the z.ai rows.
 #[cfg(test)]
 mod seeded_tests {
     use super::*;
@@ -1397,19 +1398,22 @@ mod seeded_tests {
         }
     }
 
-    /// The UTC dates of the two operator probe transcripts every row comes from: `50-SEED-PROBE.md`
-    /// and `50.1-SEED-PROBE.md`. An entry's `verified_on` names the transcript its values are from.
-    const PROBE_DATES: [&str; 2] = ["2026-10-15", "2026-10-20"];
+    /// The UTC dates of the operator probe transcripts every row comes from: `50-SEED-PROBE.md`
+    /// (2026-10-15), `50.1-SEED-PROBE.md` (2026-10-20) and Phase 65's `65-SEED-PROBE.md` with its
+    /// sibling `65-EFFORT-PROBE.md` (2026-12-09, the z.ai rows). An entry's `verified_on` names
+    /// the transcript its values are from.
+    const PROBE_DATES: [&str; 3] = ["2026-10-15", "2026-10-20", "2026-12-09"];
 
     #[test]
-    fn every_entry_carries_one_of_the_two_probe_dates() {
-        // Two probe runs seed the tables; a date outside this pair means a value came from a
-        // source other than 50-SEED-PROBE.md or 50.1-SEED-PROBE.md.
+    fn every_entry_carries_a_recorded_probe_date() {
+        // Each probe run seeds its tables from one transcript: 50-SEED-PROBE.md (2026-10-15),
+        // 50.1-SEED-PROBE.md (2026-10-20) and 65-SEED-PROBE.md (2026-12-09). A date outside this
+        // list means a value came from a source other than a recorded transcript.
         for (provider, table) in tables() {
             for entry in table {
                 assert!(
                     PROBE_DATES.contains(&entry.verified_on),
-                    "{provider}/{}: {} is not the date of a seed probe transcript",
+                    "{provider}/{}: {} is not the date of a recorded seed probe transcript",
                     entry.model,
                     entry.verified_on
                 );
@@ -1445,6 +1449,16 @@ mod seeded_tests {
             // Qwen: rate-limited on every probe / 404 on the International endpoint.
             "qwen-turbo",
             "qwen3-max",
+            // Z.ai: listed by the 2026-12-09 models listing but not candidates, so never probed
+            // (65-SEED-PROBE.md): nothing was measured for these eight.
+            "glm-4.5",
+            "glm-4.5-air",
+            "glm-4.6",
+            "glm-4.7",
+            "glm-5-turbo",
+            "glm-5.3-flash",
+            "glm-5.3-flashx",
+            "glm-5.3-flashx-legal",
         ];
         for (provider, table) in tables() {
             for entry in table {
@@ -1711,6 +1725,65 @@ mod seeded_tests {
         assert_eq!(p.max_output_tokens, None);
         // Probe 1 carried no reasoning text.
         assert!(!p.reasoning);
+    }
+
+    /// Z.ai (Phase 65, ZAI-05): every seeded value equals what `65-SEED-PROBE.md` (2026-12-09,
+    /// `--probe` and `--usage`) shows. The five rows split into two measured shapes.
+    #[cfg(feature = "zai")]
+    #[test]
+    fn zai_seed_matches_the_transcript() {
+        // Exactly the five candidates that answered every probe; none of the eight other listed ids.
+        let mut seeded_ids: Vec<&str> = seeded::ZAI.iter().map(|e| e.model).collect();
+        seeded_ids.sort_unstable();
+        assert_eq!(
+            seeded_ids,
+            ["glm-5", "glm-5.1", "glm-5.2", "glm-5.3", "glm-5.4"]
+        );
+        for model in &seeded_ids {
+            let seeded = seeded::ZAI.iter().find(|e| e.model == *model).unwrap();
+            assert_eq!(seeded.verified_on, "2026-12-09", "{model}");
+            let p = entry(seeded::ZAI, model);
+            // Probe 6: top_p 0.5 accepted (contract-derived span).
+            assert_eq!(p.top_p, ParamSupport::Range(0.0, 1.0), "{model}");
+            // Probes 7 and 8 accepted, but the adapter's request type carries no penalty field.
+            assert_eq!(p.frequency_penalty, ParamSupport::NotSent, "{model}");
+            assert_eq!(p.presence_penalty, ParamSupport::NotSent, "{model}");
+            // The listing carries no limit field, so neither limit is seeded.
+            assert_eq!(p.context_window, None, "{model}");
+            assert_eq!(p.max_output_tokens, None, "{model}");
+            // Probe 1 returned reasoning text; probes 14 and 15 accepted.
+            assert!(p.reasoning && p.json_object && p.json_schema, "{model}");
+            // The effort run matched no existing wire: nothing is seeded.
+            assert_eq!(
+                p.effort,
+                paladin_ports::output::model_profile::EffortSupport::Unmeasured,
+                "{model}"
+            );
+            assert_eq!(p.effort_verified_on, None, "{model}");
+        }
+        // glm-5, glm-5.1, glm-5.2: probes 2, 3 accepted, probe 5 (1.01) rejected "[0,1]";
+        // probes 10 and 11 `stop honoured`, probe 12 (five) rejected "maximum of 4".
+        for model in ["glm-5", "glm-5.1", "glm-5.2"] {
+            let p = entry(seeded::ZAI, model);
+            assert_eq!(p.temperature, ParamSupport::Range(0.0, 1.0), "{model}");
+            assert_eq!(
+                p.stop_sequences,
+                StopSupport::Supported { max: Some(4) },
+                "{model}"
+            );
+        }
+        // glm-5.3, glm-5.4: probe 5 (1.01) ACCEPTED, so the upper bound is held at the highest
+        // probed endpoint, 1.0; probes 10 and 11 `stop inconclusive` (EMPTY content), so the stop
+        // cap is the conservative floor of one accepted sequence, not a measured cap.
+        for model in ["glm-5.3", "glm-5.4"] {
+            let p = entry(seeded::ZAI, model);
+            assert_eq!(p.temperature, ParamSupport::Range(0.0, 1.0), "{model}");
+            assert_eq!(
+                p.stop_sequences,
+                StopSupport::Supported { max: Some(1) },
+                "{model}"
+            );
+        }
     }
 
     /// SURFACE-06 (D-14): the two models web3sec runs resolve to seeded, dated profiles, so a

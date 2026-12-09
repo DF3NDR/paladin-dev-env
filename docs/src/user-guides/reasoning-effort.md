@@ -433,6 +433,11 @@ an operator declares what it takes (D-02), and `unverified` means the provider s
 | gemini | `gemini-flash-latest` | refused | exact | refused | exact | exact | exact | refused | refused | refused | 2026-10-22 |
 | gemini | `gemini-flash-lite-latest` | refused | refused | exact | exact | exact | exact | refused | refused | refused | 2026-10-22 |
 | gemini | `gemini-pro-latest` | refused | exact | refused | exact | exact | exact | refused | refused | refused | 2026-10-22 |
+| zai | `glm-5` | refused | refused | refused | refused | refused | refused | refused | refused | refused | unverified |
+| zai | `glm-5.1` | refused | refused | refused | refused | refused | refused | refused | refused | refused | unverified |
+| zai | `glm-5.2` | refused | refused | refused | refused | refused | refused | refused | refused | refused | unverified |
+| zai | `glm-5.3` | refused | refused | refused | refused | refused | refused | refused | refused | refused | unverified |
+| zai | `glm-5.4` | refused | refused | refused | refused | refused | refused | refused | refused | refused | unverified |
 
 How to read the table, vendor by vendor:
 

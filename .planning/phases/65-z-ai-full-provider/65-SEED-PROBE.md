@@ -1,9 +1,10 @@
 # 65-SEED-PROBE: operator live seed probe for Z.ai (Phase 65, ZAI-05, ADR-0061)
 
-HEADER TEMPLATE. Plan 65-03 created this file with procedure and placeholders only. Plan 65-09 (the operator gate)
-fills the angle-bracket placeholders and appends the transcript; plan 65-10 reads the result. Until the gate has run
-there is no model row, no measured value and no transcript in this file, and none may be written into it from any other
-source.
+Plan 65-03 created this file as a template, plan 65-09 (the operator gate) recorded the plan, the owner's approvals and
+the live run, and plan 65-10 curated it: the Provenance, Scrub check and Intake notes sections are filled, and the
+scrubbed `--probe` and `--usage` transcript follows the `---` rule verbatim. The `--effort` transcript is in the sibling
+`65-EFFORT-PROBE.md`, in the same shape. No model row, measured value or transcript may be written into either file from
+any other source.
 
 This file is the sole seed source for plan 65-10, which seeds the Z.ai registry rows and the stop cap. Anything that is
 not in the transcript below the `---` rule must be left out: `docs.z.ai`, research notes and memory are context only and
@@ -13,18 +14,32 @@ transcript follows the `---` rule verbatim, after the scrub.
 
 ## Provenance
 
-- Who ran it: <who ran the harness, on which machine, and whether the operator or an assistant at the operator's direction>
-- Credential variable: names only, never values: <variable names visible to the run, as printed on the transcript's
-  credential-variables line; the Z.ai key variable is `ZAI_API_KEY`>
-- Runs, in the order they are concatenated in the transcript (each has its own `# Live vendor probe` heading):
-  - Run 1: `date (UTC): <UTC date and time>`, `commit: <short commit hash>`. Exit status and stderr as reported by the
-    runner: <exit status, stderr empty or not>
-  - Run <N>: `date (UTC): <UTC date and time>`, `commit: <short commit hash>`. <why this run exists>
-- Retry notes: <any candidate that lost a probe row to a client-side transport failure, which run supersedes which, and
-  who approved the retry; "none" if there was no retry>
-- The raw transcript: <where it was kept before the scrub, and that it was deleted in the commit that added this file>
-- The transcript part of this file is byte-identical to the local raw file after the scrub: <result of the `diff` run
-  immediately before the raw file was deleted>
+- Who ran it: the owner, on the owner's own machine, where `ZAI_API_KEY` resolves; no assistant ran it and no key was
+  used in the planning sandbox (65-09-SUMMARY.md "Owner approvals" and "Probe outcome"). The owner reported, verbatim,
+  on 2026-12-09: "probe done: ~/paladin-probe/65-zai-raw-transcript.md, all exits 0". The runner's stderr was not
+  reported separately; the exit statuses are as the owner reported them.
+- Credential variable: names only, as printed on each run's credential-variables line: `ZAI_API_KEY`. Every other
+  provider section printed `SKIPPED` (its variable was not set).
+- Runs, in the order they were made. Each has its own `# Live vendor ... probe` heading. The `--probe` and `--usage`
+  transcripts are concatenated below the `---` rule in this file; the `--effort` transcript is in `65-EFFORT-PROBE.md`:
+  - Run 1, `--probe`: `date (UTC): 2026-12-09 21:44:57Z`, `commit: c2b4ad11`. Exit status 0 (owner's report).
+  - Run 2, `--usage`: `date (UTC): 2026-12-09 21:52:15Z`, `commit: c2b4ad11`. Exit status 0 (owner's report).
+  - Run 3, `--effort`: `date (UTC): 2026-12-09 21:55:19Z`, `commit: c2b4ad11`. Exit status 0 (owner's report). Its
+    transcript is in `65-EFFORT-PROBE.md`.
+  - Commit-line rule from `## Planned runs`: `c2b4ad11` is a `.planning/`-only descendant of the code tree `3cf2364`
+    (`git merge-base --is-ancestor 3cf2364 c2b4ad1` is true and `git diff --stat 3cf2364 c2b4ad1` lists only
+    `65-SEED-PROBE.md`), verified in 65-09-SUMMARY.md, so the probe ran the code tree the plan recorded.
+- Retry notes: none. No candidate lost a probe row to a client-side transport failure: every one of the 75 `--probe`
+  rows, the 5 `--usage` rows and the 60 `--effort` rows carries a vendor answer (HTTP 200 or a vendor 400), and none is
+  an `UNREACHABLE` row.
+- The raw transcript: `~/paladin-probe/65-zai-raw-transcript.md` on the owner's machine (untracked, outside the
+  repository), with a session copy outside the repository that plan 65-10 read. It is not in the tree and was never
+  committed or copied into it unscrubbed.
+- The transcript part of this file and the transcript part of `65-EFFORT-PROBE.md` together are byte-identical to the
+  session copy of the raw file after the scrub: this file's transcript is lines 1-235 of the copy, the effort file's is
+  lines 236-392, and a `diff` of their concatenation against the copy was empty (see `## Scrub check`).
+- Not in the transcript, so not seeded: the models listing carries only `created`, `object` and `owned_by` for each id,
+  so no context window and no maximum output is evidenced for any model (see `## Intake notes`).
 
 ## Planned runs
 
@@ -287,25 +302,366 @@ rejected.
 
 ## Scrub check
 
-Before the transcript is committed it is scanned, with a scratch script that is not part of this file, for everything the
-Rust `redact_secret_patterns` function recognises (the HTTP authorization-scheme token marker in both capitalisations,
-the vendor-prefixed secret-key marker, the AWS access-key-id marker, the key and token query-value markers at a word
-boundary, and three-segment base64url triples), plus the Google, xAI, GitHub and Slack key shapes, long mixed-case
-tokens, authorization-style header lines that carry a value, the z.ai key shape that `scripts/check-key-shapes.sh`
-knows, and the literal value of every credential variable present in the environment (values compared
-programmatically, never printed). The scanner is first shown to fire on a planted sample.
+Before the transcript was committed, a session copy of it (outside the repository) was scanned, with a scratch script
+that is not part of this file, for everything the Rust `redact_secret_patterns` function recognises (the HTTP
+authorization-scheme token marker in both capitalisations, the vendor-prefixed secret-key marker, the AWS access-key-id
+marker, the key and token query-value markers at a word boundary, and three-segment base64url triples), plus the
+Google, xAI, GitHub, Slack, OpenAI and Anthropic key shapes, PEM private-key headers, JWTs, long mixed-case tokens,
+authorization-style header lines that carry a value, the z.ai key shape that `scripts/check-key-shapes.sh` knows (32
+lowercase hex characters, a dot, 16 alphanumerics), and the literal value of every credential-named variable present in
+the environment (values compared programmatically, never printed). The scanner was first shown to fire on a planted
+sample (a `Bearer ` marker and a 40-character `sk-` key: it reported the capitalised bearer marker, the `sk-` marker and
+the generic `sk-` key shape).
 
-- Result: <what matched, or "nothing matched, so nothing was redacted or edited">
-- `./scripts/check-key-shapes.sh` on the committed file: <exit status>
+- Result: nothing matched, so nothing was redacted or edited. Zero hits in every class and zero environment-literal hits.
+  The words `Authorization` in the transcript are the header's name only (the harness prints "credential header
+  `Authorization` (name only, value never printed)"), and the only variable name is `ZAI_API_KEY`.
+- Verbatim check: the transcript parts of this file and of `65-EFFORT-PROBE.md`, concatenated, are byte-identical to the
+  session copy (`diff` empty).
+- `./scripts/check-key-shapes.sh` on the committed files: exit 0.
 
 ## Intake notes
 
-Filled by plan 65-10 when it reads the transcript below.
+Filled by plan 65-10 from the transcript below (the `--probe` and `--usage` runs) and from `65-EFFORT-PROBE.md` (the
+`--effort` run). Row numbers are the `--probe` table's `#` column. Everything seeded in `seeded::ZAI` is read from here
+and nowhere else.
 
-- <per candidate: which rows were seeded, and which were left out because the transcript did not observe them>
-- <the stop cap read by the rule above, per candidate, or why none was seeded>
-- <the quota-class codes observed, classified against the adapter's list, or "owner-accepted unverified">
+### Candidates and default calls
+
+- All five candidates answered their default call (row 1: ACCEPTED (200), finish `stop`, content non-empty, reasoning
+  text present, usage fields `completion_tokens`, `completion_tokens_details.reasoning_tokens`, `prompt_tokens`,
+  `prompt_tokens_details.cached_tokens`, `total_tokens`): `glm-5.3`, `glm-5.2`, `glm-5.1`, `glm-5` and `glm-5.4`. All
+  five are seeded.
+- The models listing holds 13 ids, each with `created`, `object` and `owned_by` only: **no context window and no maximum
+  output is evidenced for any model**, so neither is seeded for any row. All five candidates appear in the listing,
+  `glm-5.4` included. Listed but not probed (not candidates, so not seeded): `glm-4.5`, `glm-4.5-air`, `glm-4.6`,
+  `glm-4.7`, `glm-5-turbo`, `glm-5.3-flash`, `glm-5.3-flashx`, `glm-5.3-flashx-legal`.
+- Call outcomes: of the 140 chat calls, 114 answered HTTP 200 and 26 answered HTTP 400 (8 in `--probe`, 18 in
+  `--effort`); no call answered 429 and none was unreachable.
+
+### Measured values, per candidate (`--probe` rows)
+
+| Row | Probe | glm-5.3 | glm-5.4 | glm-5.2 | glm-5.1 | glm-5 |
+|-----|-------|---------|---------|---------|---------|-------|
+| 2, 3, 4 | temperature 0.00, 1.00, 0.50 | accepted | accepted | accepted | accepted | accepted |
+| 5 | temperature 1.01 | **accepted** | **accepted** | rejected, code 1210 "限制数值范围[0,1]" | rejected, code 1210 | rejected, code 1210 |
+| 6 | top_p 0.5 | accepted | accepted | accepted | accepted | accepted |
+| 7, 8 | frequency_penalty, presence_penalty 0.5 | accepted | accepted | accepted | accepted | accepted |
+| 9 | stop sequences: 1 | accepted | accepted | accepted | accepted | accepted |
+| 10 | stop sequences: 2 | accepted, **inconclusive (content EMPTY)** | accepted, **inconclusive (content EMPTY)** | accepted, honoured | accepted, honoured | accepted, honoured |
+| 11 | stop sequences: 4 | accepted, **inconclusive (content EMPTY)** | accepted, **inconclusive (content EMPTY)** | accepted, honoured | accepted, honoured | accepted, honoured |
+| 12 | stop sequences: 5 | rejected, code 1214 "stop:A maximum of 4 stop words is allowed." | same | same | same | same |
+| 13 | max_tokens=64 | accepted, finish `stop` | accepted, finish `stop` | accepted, finish `length` | accepted, finish `length` | accepted, finish `length` |
+| 14 | json_object | accepted | accepted | accepted | accepted | accepted |
+| 15 | json_schema | accepted (reasoning text absent) | accepted | accepted | accepted | accepted |
+
+### Stop cap, read by the rule above
+
+- `glm-5.2`, `glm-5.1`, `glm-5`: 4 is the largest count accepted and recorded `stop honoured` (rows 10, 11); 5 was
+  rejected (row 12, code 1214, the vendor's own text "A maximum of 4 stop words is allowed"). The cap is **4**. Seeded
+  as `StopSupport::Supported { max: Some(4) }`.
+- `glm-5.3`, `glm-5.4`: **ambiguous.** Row 9 (1 sequence) was accepted but carries no honoured check; rows 10 and 11
+  (2 and 4 sequences) were accepted but returned EMPTY content with finish `stop`, which the harness records as `stop
+  inconclusive` and which proves nothing about the cap; row 12 (5) was rejected with the same "maximum of 4" text. The
+  rule yields no count above 1 for these two models. Task 1 seeds the conservative floor
+  `StopSupport::Supported { max: Some(1) }` (the largest count whose probe was accepted; also the value the
+  adapter-wide fallback carries), and marks it in the source comment as a floor, not a measured cap. Owner judgement
+  item 2 of `## Owner rulings`.
+- No model accepted five stop sequences, so no model has an unbounded stop.
+
+### Other seeded values and what was left out
+
+- `temperature`: `glm-5.2`, `glm-5.1`, `glm-5` accepted 0.00 and 1.00 and rejected 1.01, so `Range(0.0, 1.0)` (rows 2,
+  3, 5). `glm-5.3` and `glm-5.4` accepted 0.00, 0.50, 1.00 **and 1.01**, so the transcript does not place their upper
+  bound. Task 1 seeds `Range(0.0, 1.0)`, the highest probed value that was accepted at a declared endpoint (the same
+  reading the OpenAI rows use, footnote [a] of the switching page), and says so in the source comment. Additional item A of
+  `## Owner rulings`.
+- `top_p`: accepted at 0.5 by all five (row 6). Seeded as the contract span `Range(0.0, 1.0)`, marked contract-derived
+  exactly as every earlier row marks it (footnote [c]); the edge was not measured.
+- `frequency_penalty`, `presence_penalty`: accepted at 0.5 by all five (rows 7, 8). Seeded `NotSent` because the z.ai
+  adapter's own request type carries neither field (`request_parameters.frequency_penalty` and `presence_penalty` are
+  `false` in `zai/adapter.rs`), so the profile does not admit a value the wire cannot send (the file header's rule,
+  footnote [e]). Making the wire send them is an adapter change, not a seed: additional item B of `## Owner rulings`.
+- `reasoning`: true for all five (row 1 returned reasoning text; the usage run reports reasoning tokens for all five).
+- `json_object`, `json_schema`: both true for all five (rows 14 and 15 accepted).
+- Not seeded because the transcript did not observe them: context window, maximum output tokens (no limit field in the
+  listing; the `max_tokens=64` row proves only that 64 is accepted), usage-semantics (the profile has no field; see
+  below), effort (see `65-EFFORT-PROBE.md` and owner item 3).
+
+### Usage accounting (`--usage` run, `max_tokens` 1024)
+
+All five answered HTTP 200 and the harness verdict is "reasoning inside completion" for every one, with `vendor total =
+prompt + completion` in every row (prompt 32; completion 49, 30, 293, 59, 240 for `glm-5.3`, `glm-5.4`, `glm-5.2`,
+`glm-5.1`, `glm-5`; reasoning 46, 27, 290, 56, 236; vendor totals 81, 62, 325, 91, 272). `cached=0` for four models; the
+`glm-5` row prints no extra. This agrees with the engine's default usage reading, so no usage setting changes; the
+adapter and docs statements "not live-measured: no usage probe has been run against z.ai" become stale (plan 65-12).
+
+### 429 re-verification
+
+- The transcript's quota section reads "none observed (a quota error cannot be provoked on demand)"; quota-capture method
+  (a), none, was approved. **No call returned 429 and no quota-class body was captured**, so `ZAI_QUOTA_CODES`
+  (`1113, 1308, 1309, 1310, 1311, 1313` to `1321`, 14 codes) is neither confirmed nor contradicted: the mapping stays
+  owner-accepted unverified (precedent R-2).
+- Every non-200 answer in the transcript is a 400 with business code `1214` (row 12, five models) or `1210` (row 5 on
+  three models, and the 18 effort rejections). Neither code is on `ZAI_QUOTA_CODES`, and `zai_error_override` acts only
+  on status 429, so none of the 26 would be classified as a usage limit: this agrees with what the captures mean
+  (parameter errors, not quota errors). No named disagreement.
+- Shape evidence only: the 400 bodies read `{"error":{"code":"<string>","message":"..."}}`, a nested error object with
+  the business code as a string, which is a shape `zai_business_code` reads. That is evidence of the 400 body shape; the
+  429 body shape stays unmeasured.
+- `regain_hint`: no 429 body was captured, so there is no reset-time message to lift; it stays `None`.
+
+### Observations the transcript supports but no seed rule covers (put to the owner under `## Owner rulings`)
+
+- `glm-5.3` and `glm-5.4` returned empty content (finish `stop`) for stop arrays of 2 and 4 words, where the three other
+  models cut the reply at `END`. The transcript cannot say why. One reading is that a stop word matched inside the
+  model's reasoning before any answer text; that is a hypothesis, not a measurement.
+- `glm-5.3` and `glm-5.4` accepted `temperature` 1.01, while the three older models rejected it with a vendor message
+  that states the range `[0,1]`.
+- The default-model question (current default `glm-5.3`) is informed by the table above and by `65-EFFORT-PROBE.md`:
+  all five answered the default call; `glm-5.3` and `glm-5.4` share the stop and temperature ambiguity and the
+  "always engages in thinking" effort behaviour; no price evidence exists in this file.
+
+## Owner rulings
+
+Pending. Plan 65-10 Task 2 is the owner's decision checkpoint; the owner's answers to the five evidence-dependent items
+(default model, stop cap where ambiguous, effort wire, quota mapping, `regain_hint`) and to the two additional items are
+recorded verbatim here, with the date, before plan 65-11 applies any of them.
 
 ---
 
-<transcript goes here, verbatim, after the scrub>
+# Live vendor probe
+
+- date (UTC): 2026-12-09 21:44:57Z
+- commit: c2b4ad11
+- credential variables found (names only, never values): ZAI_API_KEY
+
+## OpenAI
+
+SKIPPED (OPENAI_API_KEY not set)
+
+## Anthropic
+
+SKIPPED (ANTHROPIC_API_KEY not set)
+
+## DeepSeek
+
+SKIPPED (DEEPSEEK_API_KEY not set)
+
+## Kimi
+
+SKIPPED (MOONSHOT_API_KEY not set)
+
+## Qwen
+
+SKIPPED (DASHSCOPE_API_KEY not set)
+
+## Grok
+
+SKIPPED (XAI_API_KEY not set)
+
+## Gemini
+
+SKIPPED (GEMINI_API_KEY not set)
+
+## Z.ai
+
+- base URL: `https://api.z.ai/api/paas/v4`
+- chat endpoint: `POST https://api.z.ai/api/paas/v4/chat/completions`; credential header `Authorization` (name only, value never printed)
+- models endpoint: `GET https://api.z.ai/api/paas/v4/models`
+- declared temperature range: 0..1
+- every call carries `max_tokens` = 256 and a 120 s timeout; redirects are never followed
+
+### Models listing
+
+| model id | limit / capability fields (as received) |
+|---|---|
+| glm-4.5 | created=1753632000 ; object=model ; owned_by=z-ai |
+| glm-4.5-air | created=1753632000 ; object=model ; owned_by=z-ai |
+| glm-4.6 | created=1759276800 ; object=model ; owned_by=z-ai |
+| glm-4.7 | created=1766332800 ; object=model ; owned_by=z-ai |
+| glm-5 | created=1770739200 ; object=model ; owned_by=z-ai |
+| glm-5-turbo | created=1773504000 ; object=model ; owned_by=z-ai |
+| glm-5.1 | created=1774620000 ; object=model ; owned_by=z-ai |
+| glm-5.2 | created=1781625600 ; object=model ; owned_by=z-ai |
+| glm-5.3 | created=1786636800 ; object=model ; owned_by=z-ai |
+| glm-5.3-flash | created=1786636800 ; object=model ; owned_by=z-ai |
+| glm-5.3-flashx | created=1786636800 ; object=model ; owned_by=z-ai |
+| glm-5.3-flashx-legal | created=1793620800 ; object=model ; owned_by=z-ai |
+| glm-5.4 | created=1795406400 ; object=model ; owned_by=z-ai |
+
+### Probes: `glm-5.3`
+
+| # | probe | body extras | outcome | finish | content | usage fields | reasoning text |
+|---|-------|-------------|---------|--------|---------|--------------|----------------|
+| 1 | default parameters | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 2 | temperature=0.00 (declared low end) | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 3 | temperature=1.00 (declared high end) | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 4 | temperature=0.50 (mid-range) | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 5 | temperature=1.01 (just outside the high end) | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 6 | top_p=0.5 | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 7 | frequency_penalty=0.5 | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 8 | presence_penalty=0.5 | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 9 | stop sequences: 1 | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 10 | stop sequences: 2 | - | ACCEPTED (200); stop inconclusive | stop | EMPTY | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 11 | stop sequences: 4 | - | ACCEPTED (200); stop inconclusive | stop | EMPTY | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 12 | stop sequences: 5 | - | REJECTED (400): {"error":{"code":"1214","message":"stop:A maximum of 4 stop words is allowed."}} | - | - | - | - |
+| 13 | max_tokens=64 | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 14 | json_object mode (response_format json_object; prompt names JSON) | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 15 | json_schema mode (response_format json_schema; prompt names JSON) | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | absent |
+
+### Probes: `glm-5.2`
+
+| # | probe | body extras | outcome | finish | content | usage fields | reasoning text |
+|---|-------|-------------|---------|--------|---------|--------------|----------------|
+| 1 | default parameters | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 2 | temperature=0.00 (declared low end) | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 3 | temperature=1.00 (declared high end) | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 4 | temperature=0.50 (mid-range) | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 5 | temperature=1.01 (just outside the high end) | - | REJECTED (400): {"error":{"code":"1210","message":"The temperature parameter is illegal.：限制数值范围[0,1]"}} | - | - | - | - |
+| 6 | top_p=0.5 | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 7 | frequency_penalty=0.5 | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 8 | presence_penalty=0.5 | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 9 | stop sequences: 1 | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 10 | stop sequences: 2 | - | ACCEPTED (200); stop honoured | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 11 | stop sequences: 4 | - | ACCEPTED (200); stop honoured | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 12 | stop sequences: 5 | - | REJECTED (400): {"error":{"code":"1214","message":"stop:A maximum of 4 stop words is allowed."}} | - | - | - | - |
+| 13 | max_tokens=64 | - | ACCEPTED (200) | length | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 14 | json_object mode (response_format json_object; prompt names JSON) | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 15 | json_schema mode (response_format json_schema; prompt names JSON) | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+
+### Probes: `glm-5.1`
+
+| # | probe | body extras | outcome | finish | content | usage fields | reasoning text |
+|---|-------|-------------|---------|--------|---------|--------------|----------------|
+| 1 | default parameters | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 2 | temperature=0.00 (declared low end) | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 3 | temperature=1.00 (declared high end) | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 4 | temperature=0.50 (mid-range) | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 5 | temperature=1.01 (just outside the high end) | - | REJECTED (400): {"error":{"code":"1210","message":"The temperature parameter is illegal.：限制数值范围[0,1]"}} | - | - | - | - |
+| 6 | top_p=0.5 | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 7 | frequency_penalty=0.5 | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 8 | presence_penalty=0.5 | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 9 | stop sequences: 1 | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 10 | stop sequences: 2 | - | ACCEPTED (200); stop honoured | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 11 | stop sequences: 4 | - | ACCEPTED (200); stop honoured | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 12 | stop sequences: 5 | - | REJECTED (400): {"error":{"code":"1214","message":"stop:A maximum of 4 stop words is allowed."}} | - | - | - | - |
+| 13 | max_tokens=64 | - | ACCEPTED (200) | length | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 14 | json_object mode (response_format json_object; prompt names JSON) | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 15 | json_schema mode (response_format json_schema; prompt names JSON) | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+
+### Probes: `glm-5`
+
+| # | probe | body extras | outcome | finish | content | usage fields | reasoning text |
+|---|-------|-------------|---------|--------|---------|--------------|----------------|
+| 1 | default parameters | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 2 | temperature=0.00 (declared low end) | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 3 | temperature=1.00 (declared high end) | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 4 | temperature=0.50 (mid-range) | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 5 | temperature=1.01 (just outside the high end) | - | REJECTED (400): {"error":{"code":"1210","message":"The temperature parameter is illegal.：限制数值范围[0,1]"}} | - | - | - | - |
+| 6 | top_p=0.5 | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 7 | frequency_penalty=0.5 | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 8 | presence_penalty=0.5 | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 9 | stop sequences: 1 | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 10 | stop sequences: 2 | - | ACCEPTED (200); stop honoured | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 11 | stop sequences: 4 | - | ACCEPTED (200); stop honoured | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 12 | stop sequences: 5 | - | REJECTED (400): {"error":{"code":"1214","message":"stop:A maximum of 4 stop words is allowed."}} | - | - | - | - |
+| 13 | max_tokens=64 | - | ACCEPTED (200) | length | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 14 | json_object mode (response_format json_object; prompt names JSON) | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 15 | json_schema mode (response_format json_schema; prompt names JSON) | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+
+### Probes: `glm-5.4`
+
+| # | probe | body extras | outcome | finish | content | usage fields | reasoning text |
+|---|-------|-------------|---------|--------|---------|--------------|----------------|
+| 1 | default parameters | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 2 | temperature=0.00 (declared low end) | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 3 | temperature=1.00 (declared high end) | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 4 | temperature=0.50 (mid-range) | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 5 | temperature=1.01 (just outside the high end) | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 6 | top_p=0.5 | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 7 | frequency_penalty=0.5 | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 8 | presence_penalty=0.5 | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 9 | stop sequences: 1 | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 10 | stop sequences: 2 | - | ACCEPTED (200); stop inconclusive | stop | EMPTY | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 11 | stop sequences: 4 | - | ACCEPTED (200); stop inconclusive | stop | EMPTY | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 12 | stop sequences: 5 | - | REJECTED (400): {"error":{"code":"1214","message":"stop:A maximum of 4 stop words is allowed."}} | - | - | - | - |
+| 13 | max_tokens=64 | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 14 | json_object mode (response_format json_object; prompt names JSON) | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+| 15 | json_schema mode (response_format json_schema; prompt names JSON) | - | ACCEPTED (200) | stop | non-empty | completion_tokens, completion_tokens_details.reasoning_tokens, prompt_tokens, prompt_tokens_details.cached_tokens, total_tokens | present |
+
+### Quota-shaped errors observed
+
+none observed (a quota error cannot be provoked on demand)
+
+## Ollama
+
+SKIPPED (OLLAMA_BASE_URL not set)
+
+## OpenAI-compatible
+
+SKIPPED (OPENAI_COMPATIBLE_API_KEY not set)
+
+---
+
+1 of 10 providers probed (9 not configured); 0 unreachable or not buildable
+# Live vendor usage probe
+
+- date (UTC): 2026-12-09 21:52:15Z
+- commit: c2b4ad11
+- credential variables found (names only, never values): ZAI_API_KEY
+- prompt: "What is 17 multiplied by 23? Work it out, then answer with the number only." (numbers are recorded; response content is never printed)
+
+## OpenAI
+
+SKIPPED (OPENAI_API_KEY not set)
+
+## Anthropic
+
+SKIPPED (ANTHROPIC_API_KEY not set)
+
+## DeepSeek
+
+SKIPPED (DEEPSEEK_API_KEY not set)
+
+## Kimi
+
+SKIPPED (MOONSHOT_API_KEY not set)
+
+## Qwen
+
+SKIPPED (DASHSCOPE_API_KEY not set)
+
+## Grok
+
+SKIPPED (XAI_API_KEY not set)
+
+## Gemini
+
+SKIPPED (GEMINI_API_KEY not set)
+
+## Z.ai
+
+- base URL: `https://api.z.ai/api/paas/v4`
+- chat endpoint: `POST https://api.z.ai/api/paas/v4/chat/completions`; credential header `Authorization` (name only, value never printed)
+- every call carries `max_tokens` = 1024, a 120 s timeout, no body extras and no sampling parameters; redirects are never followed
+
+| model | outcome | prompt | completion | reasoning | vendor total | verdict | extras |
+|---|---|---|---|---|---|---|---|
+| glm-5.3 | ACCEPTED (200) | 32 | 49 | 46 | 81 | reasoning inside completion | cached=0 |
+| glm-5.4 | ACCEPTED (200) | 32 | 30 | 27 | 62 | reasoning inside completion | cached=0 |
+| glm-5.2 | ACCEPTED (200) | 32 | 293 | 290 | 325 | reasoning inside completion | cached=0 |
+| glm-5.1 | ACCEPTED (200) | 32 | 59 | 56 | 91 | reasoning inside completion | cached=0 |
+| glm-5 | ACCEPTED (200) | 32 | 240 | 236 | 272 | reasoning inside completion | - |
+
+## Ollama
+
+SKIPPED (OLLAMA_BASE_URL not set)
+
+## OpenAI-compatible
+
+SKIPPED (OPENAI_COMPATIBLE_API_KEY not set)
+
+---
+
+1 of 10 providers measured (9 not configured); 0 unreachable or not buildable

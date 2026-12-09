@@ -361,6 +361,11 @@ list.
 | gemini | (adapter-wide fallback) | unverified | 1,048,576 | not set | 0.0 to 2.0 | 0.0 to 1.0 | not sent | yes | no | object, schema |
 | ollama | (adapter-wide fallback) | unverified | not set | not set | 0.0 to 2.0 | 0.0 to 1.0 | -2.0 to 2.0 | yes | no | object |
 | openai-compatible | (adapter-wide fallback) | unverified | not set | not set | 0.0 to 1.0 | 0.0 to 1.0 | -2.0 to 2.0 | yes | no | object |
+| zai | `glm-5` | 2026-12-09 | not set | not set | 0.0 to 1.0 | 0.0 to 1.0 [c] | not sent [e] | up to 4 | yes | object, schema |
+| zai | `glm-5.1` | 2026-12-09 | not set | not set | 0.0 to 1.0 | 0.0 to 1.0 [c] | not sent [e] | up to 4 | yes | object, schema |
+| zai | `glm-5.2` | 2026-12-09 | not set | not set | 0.0 to 1.0 | 0.0 to 1.0 [c] | not sent [e] | up to 4 | yes | object, schema |
+| zai | `glm-5.3` | 2026-12-09 | not set | not set | 0.0 to 1.0 [j] | 0.0 to 1.0 [c] | not sent [e] | up to 1 [j] | yes | object, schema |
+| zai | `glm-5.4` | 2026-12-09 | not set | not set | 0.0 to 1.0 [j] | 0.0 to 1.0 [c] | not sent [e] | up to 1 [j] | yes | object, schema |
 | zai | (adapter-wide fallback) | unverified | not set | not set | 0.0 to 1.0 | 0.0 to 1.0 | not sent | up to 1 | no | object |
 
 Reading the cells: `0.0 to 1.0` is an inclusive range, `only 1.0` accepts exactly that value, and
@@ -414,6 +419,15 @@ window of `not set` is not a statement that the model has none.
   500 ("Internal error during token parsing") in run 1 and was unreachable in run 2. Their rows
   are unchanged and still rest on the 2026-10-15 basis. 1.99 itself was not probed for `grok-4.7`. The window is the listing's `context_length`; no maximum output is
   set because the docs state no text output limit.
+- **[j]** Z.ai `glm-5.3` and `glm-5.4`, whose probe of 2026-12-09 did not settle two values. The
+  `temperature=1.01` probe was accepted (the three older Z.ai models rejected it with the vendor's
+  stated range `[0,1]`), so the upper bound was not located; the registry holds 1.0, the highest
+  probed value accepted at a declared endpoint. The two- and four-stop probes returned empty
+  content (`stop inconclusive`), so no stop cap above one was read; the registry holds the
+  conservative floor of one accepted sequence, which is not a measured cap. `glm-5`, `glm-5.1` and
+  `glm-5.2` honoured two and four stop sequences and rejected five (the vendor's text: "A maximum
+  of 4 stop words is allowed"). No Z.ai window or maximum output is set: the models listing
+  carries no limit field.
 
 **DeepSeek model ids (as of 2026-10-24, from the downstream consumer's live `/models` check, not
 re-run by Paladin).** The consumer, web3sec, reported that DeepSeek's `/models` listing contains

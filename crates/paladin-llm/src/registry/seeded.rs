@@ -13,7 +13,14 @@
 //!   current model range of all seven providers; run 2 re-ran only OpenAI, Qwen and Grok to retry
 //!   five candidates, and its Anthropic, DeepSeek, Kimi and Gemini sections read SKIPPED by design.
 //!
-//! Each entry's `verified_on` date says which transcript its values come from. In both, seven of
+//! A third operator probe seeds the Z.ai table alone:
+//!
+//! - `.planning/phases/65-z-ai-full-provider/65-SEED-PROBE.md` (the `--probe` and `--usage` runs,
+//!   UTC date lines 21:44:57Z and 21:52:15Z) and its sibling `65-EFFORT-PROBE.md` (the `--effort`
+//!   run, 21:55:19Z), all three at commit `c2b4ad11` on **2026-12-09**. Only Z.ai was probed (the
+//!   other providers read SKIPPED), so no other table's date changes.
+//!
+//! Each entry's `verified_on` date says which transcript its values come from. In the first two, seven of
 //! the nine providers were PROBED (OpenAI, Anthropic, DeepSeek, Kimi, Qwen, Grok, Gemini); Ollama
 //! and OpenAI-compatible were SKIPPED (no daemon and no endpoint were configured), so the Ollama
 //! table is empty and the OpenAI-compatible adapter has none.
@@ -3148,17 +3155,104 @@ pub(crate) use gemini_table::GEMINI;
 #[cfg(feature = "zai")]
 mod zai_table {
     use crate::registry::SeededProfile;
+    use paladin_ports::output::model_profile::{ModelProfile, ParamSupport, StopSupport};
 
-    /// Z.ai: empty. No operator live seed probe has been run for z.ai, so (per this file's
-    /// single-source rule: a value with no evidence in a probe transcript is not written here,
-    /// not from the vendor's documentation, not from memory) no model is seeded. Every z.ai model
-    /// runs on the adapter-wide fallback declared in `zai/adapter.rs`, visibly unprofiled
-    /// (D-07): its responses carry `paladin.unprofiled_model`, its reasoning effort is
-    /// unmeasured and its context window is whatever the operator sets.
+    /// Z.ai. Five models, each measured end to end by the operator live seed probe of
+    /// 2026-12-09 (`.planning/phases/65-z-ai-full-provider/65-SEED-PROBE.md`, runs `--probe`
+    /// at UTC 21:44:57Z and `--usage` at 21:52:15Z, commit `c2b4ad11`). That transcript is the
+    /// table's sole source: nothing here comes from the vendor's documentation, a research note
+    /// or memory, and a value the transcript did not observe is not written.
     ///
-    /// The `live_vendor_smoke` example is the tool that produces the evidence a later seed would
-    /// be written from.
-    pub(crate) static ZAI: &[SeededProfile] = &[];
+    /// Two shapes were measured. `glm-5`, `glm-5.1` and `glm-5.2` accepted `temperature` 0.00
+    /// and 1.00, rejected 1.01 ("限制数值范围[0,1]", business code 1210) and honoured two and four
+    /// stop sequences while rejecting five ("A maximum of 4 stop words is allowed", code 1214).
+    /// `glm-5.3` and `glm-5.4` accepted 1.01, so the transcript does not locate their upper
+    /// `temperature` bound, and returned EMPTY content for two and four stop sequences, so the
+    /// transcript cannot read their stop cap; both are seeded at the conservative reading and
+    /// flagged in their rows (owner rulings, plan 65-10 Task 2).
+    ///
+    /// No context window and no maximum output is seeded: the transcript's models listing
+    /// carries only `created`, `object` and `owned_by` for each id, so neither is evidenced.
+    /// No effort data is seeded either: the probe's effort run (`65-EFFORT-PROBE.md`) exercised
+    /// a mix of two wire forms that no existing `ReasoningWire` variant matches, so every z.ai
+    /// model keeps the fail-closed `EffortSupport::Unmeasured` and the adapter's wire stays
+    /// `Unsupported` until the owner rules on it. The two penalties are `NotSent` although the
+    /// probe accepted 0.5 for both: the adapter's request type carries neither field, so the
+    /// profile does not admit a value the wire cannot send (this file's header rule).
+    pub(crate) static ZAI: &[SeededProfile] = &[
+        // Source: 65-SEED-PROBE.md, run `--probe` (2026-12-09), `glm-5` probe rows 1-15.
+        SeededProfile {
+            model: "glm-5",
+            verified_on: "2026-12-09",
+            build: glm_stop_honoured,
+        },
+        // Source: 65-SEED-PROBE.md, run `--probe` (2026-12-09), `glm-5.1` probe rows 1-15.
+        SeededProfile {
+            model: "glm-5.1",
+            verified_on: "2026-12-09",
+            build: glm_stop_honoured,
+        },
+        // Source: 65-SEED-PROBE.md, run `--probe` (2026-12-09), `glm-5.2` probe rows 1-15.
+        SeededProfile {
+            model: "glm-5.2",
+            verified_on: "2026-12-09",
+            build: glm_stop_honoured,
+        },
+        // Source: 65-SEED-PROBE.md, run `--probe` (2026-12-09), `glm-5.3` probe rows 1-15.
+        SeededProfile {
+            model: "glm-5.3",
+            verified_on: "2026-12-09",
+            build: glm_stop_inconclusive,
+        },
+        // Source: 65-SEED-PROBE.md, run `--probe` (2026-12-09), `glm-5.4` probe rows 1-15.
+        SeededProfile {
+            model: "glm-5.4",
+            verified_on: "2026-12-09",
+            build: glm_stop_inconclusive,
+        },
+    ];
+
+    /// The fields all five models share, exactly as the transcript's rows show them; the two
+    /// builders below add what differs.
+    fn glm_measured() -> ModelProfile {
+        ModelProfile::new()
+            // Probe row 6: top_p 0.5 accepted by every model. Contract-derived span, as for every
+            // other vendor (the edge was probed at 0.5 only).
+            .with_top_p(ParamSupport::Range(0.0, 1.0))
+            // Probe rows 7 and 8: both penalties accepted at 0.5, but the adapter's request type
+            // carries neither field, so they stay NotSent (ModelProfile::new() default).
+            // Probe row 1 returned reasoning text; the `--usage` run reports reasoning tokens
+            // inside completion_tokens for all five models.
+            .with_reasoning(true)
+            // Probe rows 14 and 15: json_object and json_schema both accepted.
+            .with_json_object(true)
+            .with_json_schema(true)
+    }
+
+    /// `glm-5`, `glm-5.1` and `glm-5.2`.
+    fn glm_stop_honoured() -> ModelProfile {
+        glm_measured()
+            // Probe rows 2, 3 and 5: 0.00 and 1.00 accepted, 1.01 rejected (code 1210,
+            // "限制数值范围[0,1]").
+            .with_temperature(ParamSupport::Range(0.0, 1.0))
+            // Probe rows 10 and 11: two and four stop sequences accepted and `stop honoured`;
+            // row 12: five rejected (code 1214, "A maximum of 4 stop words is allowed").
+            .with_stop_sequences(StopSupport::Supported { max: Some(4) })
+    }
+
+    /// `glm-5.3` and `glm-5.4`.
+    fn glm_stop_inconclusive() -> ModelProfile {
+        glm_measured()
+            // Probe rows 2, 3, 4 and 5: 0.00, 0.50, 1.00 AND 1.01 all accepted, so the upper bound
+            // is not located by measurement. 1.0 is the highest probed value that was accepted at
+            // a declared endpoint (the reading the OpenAI rows use); an owner ruling may widen it.
+            .with_temperature(ParamSupport::Range(0.0, 1.0))
+            // Probe row 9: one stop sequence accepted. Rows 10 and 11: two and four accepted but
+            // the content was EMPTY (`stop inconclusive`), which proves nothing about the cap;
+            // row 12: five rejected (code 1214). The stop-cap reading rule gives no count above 1,
+            // so 1 is the conservative floor, not a measured cap (owner ruling, plan 65-10).
+            .with_stop_sequences(StopSupport::Supported { max: Some(1) })
+    }
 }
 #[cfg(feature = "zai")]
 pub(crate) use zai_table::ZAI;

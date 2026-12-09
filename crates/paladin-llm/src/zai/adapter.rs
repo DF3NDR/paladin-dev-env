@@ -8,16 +8,18 @@
 //! through the `llm.zai` settings block, with the `ZAI_*` environment variables as a per-field
 //! fallback (ZAI-01).
 //!
-//! ## Provenance: nothing here is live-measured
+//! ## Provenance: documented values, and the live probe that superseded some of them
 //!
-//! Every Z.ai value compiled into this module was read on the vendor's official documentation
-//! site, `docs.z.ai`, on **2026-11-17**. No live probe has been run against `api.z.ai`: no seed
-//! probe (so the seeded model table is empty and every model is unprofiled, see
-//! [`crate::registry`]), no effort probe (so the reasoning wire is
-//! [`ReasoningWire::Unsupported`] and every explicit effort is refused), no usage probe and no
-//! captured quota body (the 429 split below is inferred from the vendor's business-code page and
-//! unit-tested against scripted bodies only). A documented value is a vendor claim, not a
-//! measurement; each one below is labelled "vendor-documented, not live-measured".
+//! The facts in the table below were read on the vendor's official documentation site,
+//! `docs.z.ai`, on **2026-11-17**, and are vendor claims, not measurements; each one is labelled
+//! "vendor-documented, not live-measured". On **2026-12-09** the operator ran a live probe
+//! against `api.z.ai` (commit `c2b4ad11`), recorded in `65-SEED-PROBE.md` (`--probe`, `--usage`)
+//! and `65-EFFORT-PROBE.md` (`--effort`) under `.planning/phases/65-z-ai-full-provider/`. What
+//! that transcript measured is what [`crate::registry`] now seeds for `glm-5` to `glm-5.4`, and
+//! the values it settled are said so where they appear below. What it did not measure stays
+//! labelled "not live-measured": no quota-class (429) body was captured, so the 429 split is
+//! inferred from the vendor's business-code page and unit-tested against scripted bodies only
+//! (owner-accepted unverified), and the models listing carried no window or output limit.
 //!
 //! ### Verified facts (read on docs.z.ai)
 //!
@@ -30,7 +32,7 @@
 //! | F5 | Fallback models | `glm-5.3`, `glm-5.2`, `glm-5.1`, `glm-5` | <https://docs.z.ai/guides/overview/overview> (model tables, page order), <https://docs.z.ai/api-reference/llm/chat-completion> (text-model `enum`, same order) |
 //! | F6 | Other official endpoint | Coding-plan endpoint `https://api.z.ai/api/coding/paas/v4` (see below) | <https://docs.z.ai/devpack/quick-start> ("Endpoint Guide"), <https://docs.z.ai/devpack/notice/api-key-management> |
 //! | F7 | Temperature range | inclusive `[0.0, 1.0]` | <https://docs.z.ai/api-reference/llm/chat-completion> (`temperature`: "within the range: `[0.0, 1.0]`") |
-//! | F8 | Request fields | `temperature`, `max_tokens`, `top_p` and `stop` are documented; `frequency_penalty` and `presence_penalty` are not | <https://docs.z.ai/api-reference/llm/chat-completion> (`ChatCompletionTextRequest`) |
+//! | F8 | Request fields | `temperature`, `max_tokens`, `top_p` and `stop` are documented; `frequency_penalty` and `presence_penalty` are not | <https://docs.z.ai/api-reference/llm/chat-completion> (`ChatCompletionTextRequest`); the 2026-12-09 probe accepted both penalties at 0.5, but the request type carries neither field |
 //! | F9 | Thinking control | `thinking: {"type": "enabled" or "disabled"}`, plus `reasoning_effort` (`GLM-5.3`: `low`/`high`/`max`) | <https://docs.z.ai/api-reference/llm/chat-completion> (`ChatThinking`, `reasoning_effort`) |
 //! | F10 | Thinking default | enabled by default; `glm-5.3` supports `thinking.type: enabled` only | <https://docs.z.ai/guides/llm/glm-5.3> (parameter table), <https://docs.z.ai/api-reference/llm/chat-completion> (`ChatThinking`) |
 //! | F11 | Streamed usage | `usage` "only appears in the last chunk", the one that also carries `finish_reason`; no `stream_options` is documented | <https://docs.z.ai/guides/capabilities/streaming> ("Response Format Description" and the response example) |
@@ -52,9 +54,13 @@
 //!   written. Vendor-documented, not live-measured.
 //! - **F8**: `temperature`, `max_tokens` and `top_p` are carried; the penalties are not
 //!   (`false`). `stop` is documented in prose as "currently, only one stop word is supported"
-//!   while the same field's schema carries `maxItems: 4`; the two disagree, so the fail-closed
-//!   reading wins: [`StopSupport::Supported`] with `max: Some(1)`. A request with a second stop
-//!   sequence has `stop` omitted and recorded as omitted, never sent.
+//!   while the same field's schema carries `maxItems: 4`. The 2026-12-09 probe settled it for
+//!   `glm-5`, `glm-5.1` and `glm-5.2`: four sequences were accepted and honoured and five were
+//!   rejected ("A maximum of 4 stop words is allowed"), so their seeded cap is 4. For `glm-5.3`
+//!   and `glm-5.4` it read no cap above one (two and four sequences returned empty content), so
+//!   they and every unseeded model keep the fail-closed [`StopSupport::Supported`] with
+//!   `max: Some(1)`, a floor and not a measured cap (owner ruling 2). A request with more stop
+//!   sequences than the model's cap has `stop` omitted and recorded as omitted, never sent.
 //! - **F10** is the timeout default: the reasoning-model value
 //!   (`registry::REASONING_DEFAULT_TIMEOUT_SECONDS`, 300 s) rather than the 60 s hosted-preset
 //!   default, because the default model reasons before it answers.
@@ -65,15 +71,27 @@
 //!   `get_available_models` yields whenever the engine's `/models` request does not answer with a
 //!   non-empty list. It is a curated list, never reported as authoritative.
 //!
-//! ### Reasoning (F9): a candidate wire only
+//! ### Reasoning (F9): the top-level `reasoning_effort` wire
 //!
-//! The documented `thinking` object and `reasoning_effort` field are *candidates* for a wire, not
-//! a wire. Per ADR-0061/ADR-0062 and Phase 51 D-04 a reasoning wire ships only on a live effort
-//! probe (the `51-EFFORT-PROBE.md` evidence style). No such probe exists for Z.ai, so the
-//! declared wire is [`ReasoningWire::Unsupported`]: nothing is written to the request body and
-//! every explicit effort is refused with a `WireUnsupported` error naming the wire, before any
-//! HTTP call. The vendor's thinking default (F10) still applies on its side, since the adapter
-//! sends neither field.
+//! Per ADR-0061/ADR-0062 and Phase 51 D-04 a reasoning wire ships only on a live effort probe,
+//! and the 2026-12-09 `--effort` run (`65-EFFORT-PROBE.md`) is it. It measured the levels
+//! through the top-level `reasoning_effort` field, so the declared wire is
+//! [`ReasoningWire::TopLevelEffort`] (owner ruling 3). It does not match any single existing
+//! wire exactly: the probe's off and auto forms were a `thinking: {type}` object, and it never
+//! sent `thinking.effort`, so none of that is claimed. What ships:
+//!
+//! | Models | Levels (accepted) | Refused |
+//! |---|---|---|
+//! | `glm-5.3`, `glm-5.4` | `low`, `high`, `max`, and `auto` | `minimal`, `medium`, `xhigh` (the vendor: "always engages in thinking and cannot be disabled; please use low, high, or max"), `off`, a budget |
+//! | `glm-5`, `glm-5.1`, `glm-5.2` | `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, and `auto` | `off`, a budget |
+//!
+//! `off` is refused for every model: this wire would send `reasoning_effort: "none"`, which the
+//! probe never sent (the vendor's rejection text lists `none` among its allowed values, but that
+//! is not an acceptance), and recovering `off` through the `thinking` object needs an additive
+//! wire variant that is a follow-up, not this phase. `auto` sends nothing, which is the probe's
+//! accepted default call. A request that sets no effort carries no reasoning field. Any other
+//! model id is unseeded and refuses every explicit effort before any HTTP call. The vendor's
+//! thinking default (F10) still applies on its side.
 //!
 //! ### Two key families (F6)
 //!
@@ -96,17 +114,21 @@
 //! - The mainland (Zhipu BigModel) platform's endpoint: `docs.z.ai` does not document it, so it
 //!   is not named here as an endpoint and no key-scoping claim is made about it.
 //! - Context windows and maximum outputs: `docs.z.ai` states a 1M-token window and a 128K
-//!   maximum output for the default model, but this file's single-source rule (see
-//!   `registry/seeded.rs`) seeds nothing from documentation alone, so the declared window is
-//!   `None` until the operator sets one (`context_window`).
+//!   maximum output for `glm-5.3`, but the probe's models listing carries neither field for any
+//!   id, and this file's single-source rule (see `registry/seeded.rs`) seeds nothing from
+//!   documentation alone, so the declared window is `None` until the operator sets one
+//!   (`context_window`).
 //! - Prices: the crate carries none (ADR-0052); an operator supplies a `PriceTable`.
-//! - Usage semantics: the engine default (`ReasoningInsideCompletion`) is kept and was not
-//!   live-measured; a mismatch with the vendor's own total surfaces at runtime as
-//!   `paladin.usage_unreconciled` (G-50-5a).
-//! - A live-captured quota or business-code error body: none exists. The 429 split (ZAI-04) is
-//!   shipped from the vendor's business-code page (<https://docs.z.ai/api-reference/api-code>,
-//!   accessed 2026-12-09) and unit-tested against scripted bodies, not live-captured; the
-//!   operator probe re-verifies it. A 429 whose business code is on the closed balance/plan list
+//! - Usage semantics: the engine default (`ReasoningInsideCompletion`) is kept. The `--usage`
+//!   run of 2026-12-09 agreed with it for all five seeded models (reasoning tokens inside
+//!   `completion_tokens`, vendor total = prompt + completion); a later mismatch surfaces at
+//!   runtime as `paladin.usage_unreconciled` (G-50-5a).
+//! - A live-captured quota error body: none exists. The 2026-12-09 probe drew no 429 and
+//!   captured no quota-class body (all 26 of its non-200 answers were 400s, business codes 1210
+//!   and 1214, neither on the quota list). The 429 split (ZAI-04) is shipped from the vendor's
+//!   business-code page (<https://docs.z.ai/api-reference/api-code>, accessed 2026-12-09) and
+//!   unit-tested against scripted bodies, not live-captured: it is owner-accepted unverified
+//!   (owner ruling 4). A 429 whose business code is on the closed balance/plan list
 //!   is `UsageLimitExceeded` (not retried, not paced by Cadence, not hopped by a fallback chain);
 //!   every other 429, including the rate code `1302`, the capacity code `1305`, an unknown code
 //!   and an unreadable body, stays a paced `RateLimitExceeded`. No vendor prose enters the error
@@ -179,9 +201,11 @@ const ZAI_DEFAULT_TIMEOUT_SECONDS: u64 = REASONING_DEFAULT_TIMEOUT_SECONDS;
 /// Source: the business-code page <https://docs.z.ai/api-reference/api-code>, accessed
 /// 2026-12-09. The request-rate code `1302` and the capacity code `1305` are deliberately absent:
 /// they clear on their own, so they stay a paced `RateLimitExceeded`. This list is an inference
-/// from the vendor's documentation, unit-tested against scripted bodies; it is NOT live-captured
-/// and is re-verified at the operator probe (plan 65-10). The list is closed: a code that is not
-/// here is never a usage limit.
+/// from the vendor's documentation, unit-tested against scripted bodies; it is NOT live-captured.
+/// The operator probe of 2026-12-09 (`65-SEED-PROBE.md`, "429 re-verification") drew no 429 and
+/// captured no quota body, and its 26 non-200 answers carried codes 1210 and 1214, neither on
+/// this list, so the list is neither confirmed nor contradicted: it is owner-accepted unverified.
+/// The list is closed: a code that is not here is never a usage limit.
 const ZAI_QUOTA_CODES: [u32; 14] = [
     1113, 1308, 1309, 1310, 1311, 1313, 1314, 1315, 1316, 1317, 1318, 1319, 1320, 1321,
 ];
@@ -285,8 +309,8 @@ pub struct ZaiConfig {
     /// and a permanent error is never retried.
     pub max_retries: u32,
     /// Adapter-wide context window in tokens, the operator's statement for every model of this
-    /// provider. `None` (the default) keeps the compiled windows, which for Z.ai are none: the
-    /// seeded table is empty. When set it replaces the adapter's declared window and the
+    /// provider. `None` (the default) keeps the compiled windows, which for Z.ai are none: no
+    /// seeded row carries a window (the probe's models listing had none). When set it replaces the adapter's declared window and the
     /// fallback profile's window; a `context_window` in [`model_overrides`](Self::model_overrides)
     /// still wins for that model. Construction fails when it is below a model's maximum output.
     pub context_window: Option<u32>,
@@ -297,8 +321,9 @@ pub struct ZaiConfig {
     /// The provider-level default reasoning effort: sent for a request that sets none of its
     /// own, resolved per request against that request's own model. A request's (or an agent's)
     /// own effort always wins. `None` (the default, and the only compiled-in value) sends
-    /// nothing. Z.ai declares no reasoning wire, so any `Some` value is refused before any HTTP
-    /// call. Set with [`with_reasoning_effort`](Self::with_reasoning_effort).
+    /// nothing. A `Some` value is sent as the top-level `reasoning_effort` only when the
+    /// request's model is seeded with that level (see the module docs); otherwise it is refused
+    /// before any HTTP call. Set with [`with_reasoning_effort`](Self::with_reasoning_effort).
     pub reasoning_effort: Option<ReasoningEffort>,
     /// The provider-level default fallback applied when the effort in force is not one the
     /// request's model accepts; a request's own fallback wins. `None` (the default) means
@@ -487,10 +512,11 @@ impl ZaiAdapter {
                 // own request path implements, not what the vendor's product line advertises.
                 supports_vision: false,
                 supports_embeddings: false,
-                // Not verified: no model is seeded (the table is empty), so this is `None` unless
-                // the operator states a window. The vendor documents a 1M window for the default
-                // model (https://docs.z.ai/guides/llm/glm-5.3, accessed 2026-11-17), but this
-                // crate seeds nothing from documentation alone.
+                // Not verified: the probe's models listing carries no window for any model, so no
+                // seeded row has one and this is `None` unless the operator states a window. The
+                // vendor documents a 1M window for `glm-5.3`
+                // (https://docs.z.ai/guides/llm/glm-5.3, accessed 2026-11-17), but this crate seeds
+                // nothing from documentation alone.
                 max_context_tokens: config
                     .context_window
                     .or(seeded_window(seeded::ZAI, ZAI_DEFAULT_MODEL)),
@@ -506,26 +532,27 @@ impl ZaiAdapter {
             // both are `false` (not verified: the vendor may tolerate them, but a field it does
             // not document is not sent). Vendor-documented, not live-measured.
             //
-            // Reasoning is `Unsupported` (F9): the documented `thinking` object and
-            // `reasoning_effort` field are candidates only. Per ADR-0061/ADR-0062 and Phase 51
-            // D-04 a wire ships only on a live effort probe, and none exists for Z.ai, so nothing
-            // is sent and every explicit effort is refused before any HTTP call.
+            // Reasoning is the top-level `reasoning_effort` field (F9, owner ruling 3 of plan
+            // 65-10): the effort probe of 2026-12-09 (`65-EFFORT-PROBE.md`) measured the levels
+            // through exactly that field. The wire is declared only for what it can carry: the
+            // seeded per-model levels plus `auto` (nothing sent). `off` stays refused because the
+            // `reasoning_effort: "none"` this wire would send for it was never probed, and a
+            // request that sets no effort carries no reasoning field at all.
             request_parameters: CompatRequestParameters {
                 temperature: true,
                 max_tokens: true,
                 top_p: true,
                 frequency_penalty: false,
                 presence_penalty: false,
-                reasoning: ReasoningWire::Unsupported,
+                reasoning: ReasoningWire::TopLevelEffort,
             },
             fallback_models: ZAI_FALLBACK_MODELS.iter().map(|s| s.to_string()).collect(),
             // ZAI-04: a `429` whose business code is on the documented balance/plan list is a
             // usage limit (not retried, not paced, not hopped); every other `429` keeps the
             // shared `RateLimitExceeded`. The list is inferred from the vendor's business-code
             // page (https://docs.z.ai/api-reference/api-code, accessed 2026-12-09) and
-            // unit-tested against scripted bodies, not live-captured. The ROADMAP requires this
-            // split before the operator probe, which supersedes, for Z.ai, the D-11a "an override
-            // would be invented evidence" note that used to sit here; the probe re-verifies it.
+            // unit-tested against scripted bodies, not live-captured: the 2026-12-09 probe drew
+            // no 429, so the mapping is owner-accepted unverified (`65-SEED-PROBE.md`).
             error_override: Some(zai_error_override),
             // WR-04: `ZAI_DEFAULT_BASE_URL` is only this preset's *default* -- `ZAI_BASE_URL` is
             // operator-settable (`ZaiConfig::from_env`), so a `3xx` from whatever host it
@@ -537,9 +564,13 @@ impl ZaiAdapter {
         };
 
         // The adapter-wide fallback profile is this preset's own declaration above, restated as
-        // a profile; the seeded table is empty, so it applies to every model.
+        // a profile; it applies to every model the seeded table does not name (the five probed
+        // `glm-5` to `glm-5.4` rows carry their own profile).
         // Stop sequences (F8): the vendor's prose says "currently, only one stop word is
-        // supported" while the schema says `maxItems: 4`; the fail-closed reading is one.
+        // supported" while the schema says `maxItems: 4`; the fail-closed reading is one. The
+        // probe confirmed the vendor's own text allows four ("A maximum of 4 stop words is
+        // allowed", code 1214) but read no cap above one for `glm-5.3` and `glm-5.4`, so the
+        // floor stays the adapter-wide value (owner ruling 2 of plan 65-10).
         let fallback = fallback_from_compat(
             &engine_config.capabilities.clone().into(),
             &engine_config.request_parameters,
@@ -547,7 +578,7 @@ impl ZaiAdapter {
         );
 
         // The operator's adapter-wide window, then the per-model overrides, are laid over the
-        // (empty) seeded table; either one failing construction names the provider and model.
+        // seeded table; either one failing construction names the provider and model.
         let registry = ModelRegistry::new(ZAI_PROVIDER, seeded::ZAI, fallback)
             .with_context_window(config.context_window)
             .and_then(|registry| registry.with_overrides(config.model_overrides))
@@ -563,9 +594,10 @@ impl ZaiAdapter {
                 .with_default_max_tokens(config.max_tokens)
                 .with_default_reasoning(config.reasoning_effort, config.reasoning_fallback)
                 // No `with_usage_semantics`: Z.ai keeps the engine default
-                // `CompatUsageSemantics::ReasoningInsideCompletion`. NOT live-measured: no usage
-                // probe exists for Z.ai. A mismatch with the vendor's own total surfaces at
-                // runtime as `paladin.usage_unreconciled` (G-50-5a reconciliation).
+                // `CompatUsageSemantics::ReasoningInsideCompletion`, which the `--usage` run of
+                // 2026-12-09 (`65-SEED-PROBE.md`) agreed with for all five seeded models: reasoning
+                // tokens inside `completion_tokens`, vendor total = prompt + completion. A later
+                // mismatch surfaces at runtime as `paladin.usage_unreconciled` (G-50-5a).
                 .with_model_registry(registry),
         })
     }
@@ -896,10 +928,11 @@ mod tests {
         );
     }
 
-    /// No operator live seed probe exists: the table is empty, so even the default model is
-    /// unprofiled, visibly, on the profile and on every response.
+    /// The 2026-12-09 operator seed probe seeded the default model: its profile carries the
+    /// probe date and its responses do not carry `paladin.unprofiled_model`. A model the probe
+    /// did not cover still runs on the adapter-wide fallback and says so on every response.
     #[tokio::test]
-    async fn zai_default_model_is_unprofiled_and_the_response_says_so() {
+    async fn zai_seeded_default_model_is_profiled_and_an_unseeded_model_is_not() {
         let mut server = crate::compat::test_support::server().await;
         let _captured = crate::compat::test_support::mock_completion(&mut server).await;
         let adapter = ZaiAdapter::new(
@@ -908,24 +941,45 @@ mod tests {
         )
         .unwrap();
 
+        assert!(
+            seeded::ZAI.iter().any(|e| e.model == ZAI_DEFAULT_MODEL),
+            "the default model has a seeded row"
+        );
         let profile = adapter
             .model_profile(ZAI_DEFAULT_MODEL)
             .expect("zai profiles every model");
-        assert_eq!(profile.verified_on, None);
-        assert!(seeded::ZAI.is_empty());
+        assert_eq!(profile.verified_on.as_deref(), Some("2026-12-09"));
 
-        let response = adapter
+        let seeded_response = adapter
             .generate(build_request(ZAI_DEFAULT_MODEL))
             .await
             .expect("well-formed response");
+        assert!(
+            !seeded_response
+                .metadata
+                .contains_key(registry::UNPROFILED_MODEL_METADATA_KEY),
+            "{:?}",
+            seeded_response.metadata
+        );
+
+        assert!(seeded::ZAI.iter().all(|e| e.model != UNSEEDED));
         assert_eq!(
-            response
+            adapter.model_profile(UNSEEDED).unwrap().verified_on,
+            None,
+            "an unseeded id is on the fallback profile"
+        );
+        let unseeded_response = adapter
+            .generate(build_request(UNSEEDED))
+            .await
+            .expect("well-formed response");
+        assert_eq!(
+            unseeded_response
                 .metadata
                 .get(registry::UNPROFILED_MODEL_METADATA_KEY)
                 .map(String::as_str),
-            Some(ZAI_DEFAULT_MODEL),
+            Some(UNSEEDED),
             "{:?}",
-            response.metadata
+            unseeded_response.metadata
         );
     }
 
@@ -1882,10 +1936,11 @@ mod tests {
         struct ZaiFixture;
 
         impl crate::conformance::ConformanceFixture for ZaiFixture {
-            /// Z.ai ships no reasoning wire (`ReasoningWire::Unsupported`), so no level is ever
-            /// written to a body.
-            fn effort_wire_value(_body: &serde_json::Value) -> Option<String> {
-                None
+            /// The top-level `reasoning_effort` (`ReasoningWire::TopLevelEffort`).
+            fn effort_wire_value(body: &serde_json::Value) -> Option<String> {
+                body.get("reasoning_effort")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_string)
             }
 
             const WIRE: crate::conformance::Wire = crate::conformance::Wire::OpenAiChat;
@@ -2073,10 +2128,47 @@ mod tests {
         }
     }
 
-    // ── Reasoning: no wire ships without a live effort probe ──
+    // ── Reasoning: the wire the 2026-12-09 effort probe evidenced ──
 
+    /// A request that sets no effort is byte-for-byte what it was before the wire was declared
+    /// (owner ruling 3, plan 65-11): no `reasoning_effort`, no `thinking`, nothing else added. The
+    /// expected body is a literal, captured from the adapter while its wire was still
+    /// `Unsupported`, so a declared wire that leaks a field into an unset request fails here.
+    #[tokio::test]
+    async fn zai_a_request_with_no_effort_carries_no_reasoning_field() {
+        let mut server = crate::compat::test_support::server().await;
+        let captured = crate::compat::test_support::mock_completion(&mut server).await;
+        let adapter = ZaiAdapter::new(knob_config(&server.url(), ZAI_DEFAULT_MODEL)).unwrap();
+
+        for model in [
+            "glm-5", "glm-5.1", "glm-5.2", "glm-5.3", "glm-5.4", UNSEEDED,
+        ] {
+            let (body, _) = crate::test_support::send_capturing(
+                &adapter,
+                &captured,
+                crate::test_support::plain_request(model),
+            )
+            .await
+            .unwrap_or_else(|e| panic!("{model}: {e}"));
+            assert_eq!(
+                body,
+                json!({
+                    "model": model,
+                    "messages": [{"role": "user", "content": "Hello"}],
+                    "max_tokens": 1000,
+                    "stream": false,
+                    "temperature": 0.7,
+                    "top_p": 1.0,
+                }),
+                "{model}"
+            );
+        }
+    }
+
+    /// Owner ruling 3 (plan 65-11): the 2026-12-09 effort probe (`65-EFFORT-PROBE.md`) measured
+    /// the levels through the top-level `reasoning_effort` field, so that is the declared wire.
     #[test]
-    fn zai_declares_no_reasoning_wire() {
+    fn zai_declares_the_top_level_effort_wire() {
         let adapter = ZaiAdapter::new(ZaiConfig::new(
             "k".to_string(),
             ZAI_DEFAULT_MODEL.to_string(),
@@ -2084,16 +2176,87 @@ mod tests {
         .unwrap();
         assert_eq!(
             adapter.engine.request_parameters().reasoning,
-            ReasoningWire::Unsupported
+            ReasoningWire::TopLevelEffort
         );
     }
 
-    /// The compiled `ReasoningWire::Unsupported` refuses an explicit effort before any HTTP call
-    /// (mock hit count 0), and `check_reasoning` pre-judges the same verdict.
+    /// A seeded level on a seeded model reaches the wire exactly, in `reasoning_effort` only
+    /// (the probe never exercised `thinking.effort`), and `Auto` is the default call: nothing is
+    /// added to the body. Per model, the levels are the ones the transcript accepted.
     #[tokio::test]
-    async fn zai_refuses_an_explicit_reasoning_effort_before_any_http_call() {
+    async fn zai_seeded_levels_reach_the_wire_exactly_per_model() {
+        use crate::reasoning::{
+            REASONING_EFFECTIVE_METADATA_KEY, REASONING_REQUESTED_METADATA_KEY,
+        };
+        use crate::test_support::{plain_request, send_capturing};
+        use paladin_ports::output::llm_port::ReasoningEffort::{
+            Auto, High, Low, Max, Medium, Minimal, XHigh,
+        };
+
+        let mut server = crate::compat::test_support::server().await;
+        let captured = crate::compat::test_support::mock_completion(&mut server).await;
+        let adapter = ZaiAdapter::new(knob_config(&server.url(), ZAI_DEFAULT_MODEL)).unwrap();
+
+        let cases: [(&str, &[ReasoningEffort]); 5] = [
+            ("glm-5.4", &[Low, High, Max]),
+            ("glm-5.3", &[Low, High, Max]),
+            ("glm-5.2", &[Minimal, Low, Medium, High, XHigh, Max]),
+            ("glm-5.1", &[Minimal, Low, Medium, High, XHigh, Max]),
+            ("glm-5", &[Minimal, Low, Medium, High, XHigh, Max]),
+        ];
+        for (model, levels) in cases {
+            for level in levels {
+                let (body, response) = send_capturing(
+                    &adapter,
+                    &captured,
+                    plain_request(model).with_reasoning(*level),
+                )
+                .await
+                .unwrap_or_else(|e| panic!("{model}/{level}: {e}"));
+                assert_eq!(
+                    body["reasoning_effort"],
+                    level.to_string(),
+                    "{model}: {body}"
+                );
+                for other in ["thinking", "enable_thinking", "thinking_budget"] {
+                    assert!(body.get(other).is_none(), "{model}: {other} in {body}");
+                }
+                assert_eq!(
+                    response.metadata[REASONING_REQUESTED_METADATA_KEY],
+                    level.to_string()
+                );
+                assert_eq!(
+                    response.metadata[REASONING_EFFECTIVE_METADATA_KEY],
+                    level.to_string()
+                );
+            }
+            // Auto: the probe's default call (and `thinking: enabled`) was accepted; the top-level
+            // wire sends nothing for it, so the body is the unset body.
+            let (body, response) = send_capturing(
+                &adapter,
+                &captured,
+                plain_request(model).with_reasoning(Auto),
+            )
+            .await
+            .unwrap_or_else(|e| panic!("{model}/auto: {e}"));
+            assert!(body.get("reasoning_effort").is_none(), "{model}: {body}");
+            assert!(body.get("thinking").is_none(), "{model}: {body}");
+            assert_eq!(response.metadata[REASONING_EFFECTIVE_METADATA_KEY], "auto");
+        }
+    }
+
+    /// Every effort the transcript did not accept is refused before any HTTP call: the levels a
+    /// model rejected (`minimal`, `medium` and `xhigh` on `glm-5.3` and `glm-5.4`, whose vendor
+    /// text says the model always thinks), `off` on every model (`reasoning_effort: "none"` was
+    /// never probed, owner ruling 3), a budget (no budget field), and any level on a model the
+    /// probe did not seed. `check_reasoning` pre-judges the same verdict.
+    #[tokio::test]
+    async fn zai_refuses_what_the_probe_did_not_evidence_before_any_http_call() {
         use crate::compat::test_support::agreed_verdict;
-        use paladin_ports::output::llm_port::ReasoningEffort::High;
+        use crate::test_support::{plain_request, send_capturing};
+        use paladin_ports::output::llm_port::ReasoningEffort::{
+            Budget, High, Medium, Minimal, Off, XHigh,
+        };
 
         let mut server = Server::new_async().await;
         let mock = server
@@ -2104,18 +2267,47 @@ mod tests {
             .create_async()
             .await;
         let adapter = ZaiAdapter::new(knob_config(&server.url(), ZAI_DEFAULT_MODEL)).unwrap();
+        let captured = std::sync::Arc::new(std::sync::Mutex::new(None));
 
-        let reason = agreed_verdict(&adapter, ZAI_DEFAULT_MODEL, Some(High), None)
-            .await
-            .expect("an unsupported wire refuses an explicit effort");
-        assert!(!reason.is_empty());
+        let refused: [(&str, &[ReasoningEffort]); 7] = [
+            ("glm-5.4", &[Minimal, Medium, XHigh, Off, Budget(512)]),
+            ("glm-5.3", &[Minimal, Medium, XHigh, Off, Budget(512)]),
+            ("glm-5.2", &[Off, Budget(512)]),
+            ("glm-5.1", &[Off, Budget(512)]),
+            ("glm-5", &[Off, Budget(512)]),
+            (UNSEEDED, &[High, Off, Budget(512)]),
+            ("glm-4.7", &[High]),
+        ];
+        for (model, efforts) in refused {
+            for effort in efforts {
+                let error = send_capturing(
+                    &adapter,
+                    &captured,
+                    plain_request(model).with_reasoning(*effort),
+                )
+                .await
+                .expect_err("an effort the probe did not accept is refused");
+                assert!(
+                    matches!(error, LlmError::UnsupportedParameter { .. }),
+                    "{model}/{effort}: {error:?}"
+                );
+                let reason = agreed_verdict(&adapter, model, Some(*effort), None)
+                    .await
+                    .unwrap_or_else(|| panic!("{model}/{effort}: check_reasoning must refuse"));
+                assert!(!reason.is_empty(), "{model}/{effort}");
+            }
+        }
         mock.assert_async().await;
 
-        // No effort asked, nothing refused (the verdict path does send a request here, so the
-        // mock must now answer one).
+        // An accepted level is not refused by the pre-judging path (the verdict path does send a
+        // request here, so the mock must now answer one).
         let mut server = crate::compat::test_support::server().await;
         let _captured = crate::compat::test_support::mock_completion(&mut server).await;
         let adapter = ZaiAdapter::new(knob_config(&server.url(), ZAI_DEFAULT_MODEL)).unwrap();
+        assert_eq!(
+            agreed_verdict(&adapter, "glm-5.4", Some(High), None).await,
+            None
+        );
         assert_eq!(
             agreed_verdict(&adapter, ZAI_DEFAULT_MODEL, None, None).await,
             None

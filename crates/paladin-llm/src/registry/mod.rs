@@ -1753,13 +1753,38 @@ mod seeded_tests {
             assert_eq!(p.max_output_tokens, None, "{model}");
             // Probe 1 returned reasoning text; probes 14 and 15 accepted.
             assert!(p.reasoning && p.json_object && p.json_schema, "{model}");
-            // The effort run matched no existing wire: nothing is seeded.
+            // The effort run (`65-EFFORT-PROBE.md`, 2026-12-09) is seeded per model below.
             assert_eq!(
-                p.effort,
-                paladin_ports::output::model_profile::EffortSupport::Unmeasured,
+                p.effort_verified_on.as_deref(),
+                Some("2026-12-09"),
                 "{model}"
             );
-            assert_eq!(p.effort_verified_on, None, "{model}");
+        }
+        // Effort, from `65-EFFORT-PROBE.md` `top_level_effort` rows 2-7 and the auto rows 1 and 9
+        // (owner ruling 3): glm-5.3 and glm-5.4 accepted low, high and max and rejected minimal,
+        // medium and xhigh; glm-5, glm-5.1 and glm-5.2 accepted all six. Off is never seeded
+        // (`reasoning_effort: "none"` was not probed), and no budget field exists.
+        {
+            use paladin_ports::output::llm_port::ReasoningEffort::{
+                High, Low, Max, Medium, Minimal, XHigh,
+            };
+            use paladin_ports::output::model_profile::{EffortLevels, EffortSupport};
+            for model in ["glm-5.3", "glm-5.4"] {
+                assert_eq!(
+                    entry(seeded::ZAI, model).effort,
+                    EffortSupport::Supported(EffortLevels::new([Low, High, Max]).with_auto(true)),
+                    "{model}"
+                );
+            }
+            for model in ["glm-5", "glm-5.1", "glm-5.2"] {
+                assert_eq!(
+                    entry(seeded::ZAI, model).effort,
+                    EffortSupport::Supported(
+                        EffortLevels::new([Minimal, Low, Medium, High, XHigh, Max]).with_auto(true)
+                    ),
+                    "{model}"
+                );
+            }
         }
         // glm-5, glm-5.1, glm-5.2: probes 2, 3 accepted, probe 5 (1.01) rejected "[0,1]";
         // probes 10 and 11 `stop honoured`, probe 12 (five) rejected "maximum of 4".
@@ -3192,6 +3217,7 @@ mod reasoning_page_tests {
             "kimi" => "`thinking.effort`",
             "qwen" => "`enable_thinking` + `thinking_budget`",
             "gemini" => "`thinkingLevel`",
+            "zai" => "`reasoning_effort`",
             _ => "",
         }
     }
@@ -3666,19 +3692,22 @@ mod reasoning_page_tests {
         );
     }
 
-    /// Z.ai declares no wire until a dated operator probe (ZAI-05, ADR-0061): its row cannot
-    /// claim one, and cannot be removed.
+    /// Z.ai declares the top-level `reasoning_effort` wire since its dated operator probe
+    /// (2026-12-09, ZAI-05, ADR-0061): its row cannot be demoted back to "unverified", cannot name
+    /// another field and cannot be removed.
     #[test]
-    fn the_zai_declared_wire_row_cannot_claim_a_wire_or_be_removed() {
+    fn the_zai_declared_wire_row_cannot_be_demoted_edited_or_removed() {
         let Some(page) = real_page() else { return };
-        let claimed = edit_line(&page, "| zai | (declared wire) |", |_| {
-            "| zai | (declared wire) | `reasoning_effort` | unverified |".to_string()
+        let demoted = edit_line(&page, "| zai | (declared wire) |", |_| {
+            "| zai | (declared wire) | unverified: no wire is declared | unverified |".to_string()
         });
-        let error = check_page_text(&claimed).expect_err("z.ai cannot name a wire");
-        assert!(
-            error.contains("zai") && error.contains("unverified:"),
-            "{error}"
-        );
+        let error = check_page_text(&demoted).expect_err("z.ai ships a wire now");
+        assert!(error.contains("zai"), "{error}");
+        let edited = edit_line(&page, "| zai | (declared wire) |", |line| {
+            line.replace("`reasoning_effort`", "`thinking.effort`")
+        });
+        let error = check_page_text(&edited).expect_err("a changed z.ai wire must fail");
+        assert!(error.contains("Wire field"), "{error}");
         let removed: String = page
             .lines()
             .filter(|line| !line.starts_with("| zai | (declared wire) |"))

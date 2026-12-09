@@ -362,7 +362,7 @@ an operator declares what it takes (D-02), and `unverified` means the provider s
 | gemini | (declared wire) | `thinkingLevel` | 2026-10-22 |
 | ollama | (declared wire) | unverified: no default wire; the 2026-10-22 probe skipped it (no daemon configured) and only the operator knows the field the endpoint parses, so declare it with `llm.ollama.reasoning_wire` | unverified |
 | openai-compatible | (declared wire) | unverified: no default wire; the 2026-10-22 probe skipped it (no endpoint configured) and only the operator knows the field the endpoint parses, so declare it with `llm.openai-compatible.reasoning_wire` | unverified |
-| zai | (declared wire) | unverified: no wire is declared, so every explicit effort (`off` included) is refused before any HTTP call; a wire is seeded only from a dated operator probe (ZAI-05, ADR-0061) | unverified |
+| zai | (declared wire) | `reasoning_effort` | 2026-12-09 |
 
 ### Effort per model
 
@@ -433,11 +433,11 @@ an operator declares what it takes (D-02), and `unverified` means the provider s
 | gemini | `gemini-flash-latest` | refused | exact | refused | exact | exact | exact | refused | refused | refused | 2026-10-22 |
 | gemini | `gemini-flash-lite-latest` | refused | refused | exact | exact | exact | exact | refused | refused | refused | 2026-10-22 |
 | gemini | `gemini-pro-latest` | refused | exact | refused | exact | exact | exact | refused | refused | refused | 2026-10-22 |
-| zai | `glm-5` | refused | refused | refused | refused | refused | refused | refused | refused | refused | unverified |
-| zai | `glm-5.1` | refused | refused | refused | refused | refused | refused | refused | refused | refused | unverified |
-| zai | `glm-5.2` | refused | refused | refused | refused | refused | refused | refused | refused | refused | unverified |
-| zai | `glm-5.3` | refused | refused | refused | refused | refused | refused | refused | refused | refused | unverified |
-| zai | `glm-5.4` | refused | refused | refused | refused | refused | refused | refused | refused | refused | unverified |
+| zai | `glm-5` | refused | exact | exact | exact | exact | exact | exact | exact | refused | 2026-12-09 |
+| zai | `glm-5.1` | refused | exact | exact | exact | exact | exact | exact | exact | refused | 2026-12-09 |
+| zai | `glm-5.2` | refused | exact | exact | exact | exact | exact | exact | exact | refused | 2026-12-09 |
+| zai | `glm-5.3` | refused | exact | refused | exact | refused | exact | refused | exact | refused | 2026-12-09 |
+| zai | `glm-5.4` | refused | exact | refused | exact | refused | exact | refused | exact | refused | 2026-12-09 |
 
 How to read the table, vendor by vendor:
 
@@ -475,17 +475,25 @@ How to read the table, vendor by vendor:
   (`low`, not `LOW`; the probe accepted both). `off` is `thinkingBudget: 0` and `auto` sends
   nothing. `minimal` is listed per model (six of twelve probed models accepted it). No native `Budget`
   is seeded: the vendor documents no maximum for the models probed.
-- **Z.ai.** No wire, so no model row can be `exact` and every explicit effort (`off` included) is
-  refused before any HTTP call. docs.z.ai documents two reasoning controls (accessed
-  2026-11-17): a `thinking: {type: enabled|disabled}` object and a top-level `reasoning_effort`
-  (for `glm-5.3`, `low`, `high` or `max`). They are *candidates*, not a wire: a wire ships only
-  after a dated live probe, and none has been run against Z.ai. The adapter sends neither field,
-  so the vendor's own default applies (the docs state thinking is enabled by default, and that
-  `glm-5.3` supports `enabled` only). Z.ai defaults to a 300 s timeout for every model for that
-  reason. `llm.zai` accepts `reasoning_effort` and `reasoning_fallback`, but they are refused at
-  use while no wire is declared, and `reasoning_wire` is refused for a named vendor. The
-  `--effort` mode of the live smoke harness (`--models z.ai=<id>`) is the tool that produces the
-  evidence a future wire would need.
+- **Z.ai.** Levels go in the top-level `reasoning_effort` (the form the effort probe of 2026-12-09
+  measured, `65-EFFORT-PROBE.md`); `auto` sends nothing, which is the probe's accepted default call.
+  `glm-5.3` and `glm-5.4` always think: the vendor rejected `minimal`, `medium` and `xhigh` with
+  "This model always engages in thinking and cannot be disabled; please use low, high, or max", so
+  those refuse and only `low`, `high`, `max` and `auto` are `exact`. `glm-5`, `glm-5.1` and
+  `glm-5.2` accepted all six levels. **`off` refuses on every Z.ai model:** this wire would send
+  `reasoning_effort: "none"`, which the probe never sent; the form it did send for off, `thinking:
+  {type: disabled}`, is not this wire's form, and `glm-5.3` and `glm-5.4` rejected it. Recovering
+  `off` needs a wire variant that does not exist yet and is a follow-up, not shipped. On `glm-5`,
+  `glm-5.1` and `glm-5.2` the probe's `minimal` and `thinking: disabled` calls both returned a
+  two-token answer with no reasoning, so `minimal` behaves like off there; the reasoning-token
+  counts of the other levels do not rise in order in these single samples, so the probe shows the
+  levels are accepted, not that each changes the depth measurably. No `Budget` is seeded: the wire
+  carries no budget field. A request that sets no effort carries no reasoning field at all. Any
+  model id with no row is `unmeasured` and refuses an explicit effort until you declare it with
+  the override. The vendor's own default applies when nothing is sent (the docs state thinking is
+  enabled by default), which is why Z.ai defaults to a 300 s timeout for every model. `llm.zai`
+  accepts `reasoning_effort` and `reasoning_fallback`, which are applied against the request's own
+  model like every other provider's, and `reasoning_wire` is refused for a named vendor.
 - **Ollama and OpenAI-compatible.** No wire, so no model row can be `exact`: see
   [Self-hosted endpoints](#self-hosted-endpoints).
 

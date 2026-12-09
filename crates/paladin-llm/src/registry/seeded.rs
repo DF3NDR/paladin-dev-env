@@ -56,9 +56,11 @@
 //!
 //! # Effort data (Phase 51)
 //!
-//! Every effort field (`with_effort`, `with_effort_verified_on`) comes from one document:
-//! `.planning/phases/51-adjustable-reasoning-effort/51-EFFORT-PROBE.md`, the live reasoning-effort
-//! probe run at commit `32ce9dd0` on **2026-10-22** (UTC date lines 14:16:46Z to 14:46:52Z). Unlike
+//! Every effort field (`with_effort`, `with_effort_verified_on`) comes from one document per
+//! provider: `.planning/phases/51-adjustable-reasoning-effort/51-EFFORT-PROBE.md`, the live
+//! reasoning-effort probe run at commit `32ce9dd0` on **2026-10-22** (UTC date lines 14:16:46Z to
+//! 14:46:52Z), for the first seven providers; and `65-EFFORT-PROBE.md` (UTC 21:55:19Z on
+//! **2026-12-09**, the Z.ai `--effort` run) for the Z.ai rows alone. Unlike
 //! the sampling fields above, effort data is written **only where it was measured**; a model the
 //! probe did not cover keeps [`EffortSupport::Unmeasured`](paladin_ports::output::model_profile::EffortSupport)
 //! and refuses an explicit effort naming its `llm.<provider>.models.<model-id>.effort` override
@@ -3155,7 +3157,12 @@ pub(crate) use gemini_table::GEMINI;
 #[cfg(feature = "zai")]
 mod zai_table {
     use crate::registry::SeededProfile;
-    use paladin_ports::output::model_profile::{ModelProfile, ParamSupport, StopSupport};
+    use paladin_ports::output::llm_port::ReasoningEffort::{
+        High, Low, Max, Medium, Minimal, XHigh,
+    };
+    use paladin_ports::output::model_profile::{
+        EffortLevels, EffortSupport, ModelProfile, ParamSupport, StopSupport,
+    };
 
     /// Z.ai. Five models, each measured end to end by the operator live seed probe of
     /// 2026-12-09 (`.planning/phases/65-z-ai-full-provider/65-SEED-PROBE.md`, runs `--probe`
@@ -3173,12 +3180,20 @@ mod zai_table {
     ///
     /// No context window and no maximum output is seeded: the transcript's models listing
     /// carries only `created`, `object` and `owned_by` for each id, so neither is evidenced.
-    /// No effort data is seeded either: the probe's effort run (`65-EFFORT-PROBE.md`) exercised
-    /// a mix of two wire forms that no existing `ReasoningWire` variant matches, so every z.ai
-    /// model keeps the fail-closed `EffortSupport::Unmeasured` and the adapter's wire stays
-    /// `Unsupported` until the owner rules on it. The two penalties are `NotSent` although the
-    /// probe accepted 0.5 for both: the adapter's request type carries neither field, so the
-    /// profile does not admit a value the wire cannot send (this file's header rule).
+    /// Effort data comes from the probe's effort run (`65-EFFORT-PROBE.md`, UTC 21:55:19Z, same
+    /// commit), and only from the form the adapter's wire can carry: the top-level
+    /// `reasoning_effort` field (`ReasoningWire::TopLevelEffort`, owner ruling 3 of plan 65-10).
+    /// `glm-5.3` and `glm-5.4` accepted `low`, `high` and `max` and rejected `minimal`, `medium`
+    /// and `xhigh` ("This model always engages in thinking and cannot be disabled; please use
+    /// low, high, or max"). `glm-5`, `glm-5.1` and `glm-5.2` accepted all six levels. `auto` is
+    /// the probe's default call and `thinking: enabled`, both accepted by all five. `off` is not
+    /// seeded for any model: `TopLevelEffort` would send `reasoning_effort: "none"`, which the
+    /// probe never sent (the `thinking: disabled` form it did send is not this wire's form), and
+    /// `glm-5.3` and `glm-5.4` rejected every off form. The effort run never sent
+    /// `thinking.effort`, so no `ThinkingObject` level is claimed. The two penalties are
+    /// `NotSent` although the probe accepted 0.5 for both: the adapter's request type carries
+    /// neither field, so the profile does not admit a value the wire cannot send (this file's
+    /// header rule).
     pub(crate) static ZAI: &[SeededProfile] = &[
         // Source: 65-SEED-PROBE.md, run `--probe` (2026-12-09), `glm-5` probe rows 1-15.
         SeededProfile {
@@ -3238,6 +3253,16 @@ mod zai_table {
             // Probe rows 10 and 11: two and four stop sequences accepted and `stop honoured`;
             // row 12: five rejected (code 1214, "A maximum of 4 stop words is allowed").
             .with_stop_sequences(StopSupport::Supported { max: Some(4) })
+            // Source for the effort data: 65-EFFORT-PROBE.md, `### glm-5.2`, `### glm-5.1` and
+            // `### glm-5` under `## Z.ai` (2026-12-09, commit c2b4ad11), the `top_level_effort`
+            // rows 2-7: `minimal`, `low`, `medium`, `high`, `xhigh` and `max` all answered 200.
+            // Auto: row 1 (default) and row 9 (`thinking: enabled`) answered 200 and reasoned.
+            // Off is not seeded: `reasoning_effort: "none"` was not probed (owner ruling 3). No
+            // budget field on the wire; no documented coercion.
+            .with_effort(EffortSupport::Supported(
+                EffortLevels::new([Minimal, Low, Medium, High, XHigh, Max]).with_auto(true),
+            ))
+            .with_effort_verified_on("2026-12-09")
     }
 
     /// `glm-5.3` and `glm-5.4`.
@@ -3252,6 +3277,18 @@ mod zai_table {
             // row 12: five rejected (code 1214). The stop-cap reading rule gives no count above 1,
             // so 1 is the conservative floor, not a measured cap (owner ruling, plan 65-10).
             .with_stop_sequences(StopSupport::Supported { max: Some(1) })
+            // Source for the effort data: 65-EFFORT-PROBE.md, `### glm-5.4` and `### glm-5.3` under
+            // `## Z.ai` (2026-12-09, commit c2b4ad11), the `top_level_effort` rows 2-7: `low`,
+            // `high` and `max` answered 200; `minimal`, `medium` and `xhigh` answered 400 (code
+            // 1210, "This model always engages in thinking and cannot be disabled; please use
+            // low, high, or max"). Auto: row 1 (default) and row 9 (`thinking: enabled`) answered
+            // 200 and reasoned. Off is not seeded: rows 2 and 8 (`thinking: disabled`) were
+            // rejected and `reasoning_effort: "none"` was not probed (owner ruling 3). No budget
+            // field on the wire; no documented coercion.
+            .with_effort(EffortSupport::Supported(
+                EffortLevels::new([Low, High, Max]).with_auto(true),
+            ))
+            .with_effort_verified_on("2026-12-09")
     }
 }
 #[cfg(feature = "zai")]

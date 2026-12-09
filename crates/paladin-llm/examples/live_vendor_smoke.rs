@@ -41,6 +41,17 @@
 //!
 //! Exits non-zero if any configured provider fails a probe.
 //!
+//! # Probe mode (`--probe`)
+//!
+//! Per configured provider and candidate model, one raw-wire call per planned probe (sampling
+//! parameters, output caps, JSON modes, stop sequences), recorded as a markdown transcript of
+//! statuses, finish reasons and numbers. Stop sequences are probed at four counts -- 1, 2, 4 and
+//! 5 -- so a vendor's prose limit and its schema limit can be told apart one step either side of
+//! each documented threshold. The two- and four-stop probes end their stop array with `END`, the
+//! word their prompt elicits, and record `stop honoured`, `stop ignored` or `stop inconclusive`
+//! from the reply text without ever printing it. `--probe --dry-run` lists the plan with no
+//! network access and no credential read.
+//!
 //! # Usage mode (`--usage`)
 //!
 //! One reasoning-eliciting call per candidate model per configured provider, over the raw vendor
@@ -653,7 +664,8 @@ const USAGE: &str = "usage: live_vendor_smoke [--probe | --usage | --effort | --
   (no flag)   credential-gated smoke probes over all ten providers\n\
   --probe     record, per configured provider, the live models listing and what each candidate\n\
               model accepts (sampling, stop sequences, output cap, JSON-object and JSON-schema\n\
-              modes, usage fields, quota-shaped errors); prints a markdown transcript\n\
+              modes, usage fields, quota-shaped errors); stop sequences are probed at counts\n\
+              1, 2, 4 and 5; prints a markdown transcript\n\
   --usage     send one reasoning-eliciting call per candidate model and record the usage\n\
               arithmetic, numbers only, with a containment verdict per model; excludes --probe\n\
   --effort    send, per --models candidate, the default call, every reasoning-effort level\n\
@@ -932,6 +944,11 @@ const PROBE_TIMEOUT_SECS: u64 = 120;
 /// Output cap carried by every acceptance probe (A3-50-04): bounds cost and reasoning time.
 const PROBE_MAX_TOKENS: u64 = 256;
 const PROBE_PROMPT: &str = "Reply with the single word: ping";
+/// The prompt of the two- and four-stop probes. It elicits the word `END`, which is the LAST
+/// element of each stop array, so a vendor that accepts extra stop words but honours only the
+/// first leaves `END` in the reply (recorded as `ignored`) instead of looking like it accepted
+/// them (65-RESEARCH Pitfall 7).
+const STOP_PROBE_PROMPT: &str = "Reply with exactly these three words: ping END pong";
 /// Output cap of a `--usage` call (A1-50-22): room for a reasoning model to think and answer,
 /// bounded so a long default reasoning (Moonshot) cannot run away on the operator's bill.
 const USAGE_MAX_TOKENS: u64 = 1024;
@@ -960,6 +977,12 @@ enum ProbeKind {
     FrequencyPenalty,
     PresencePenalty,
     StopOne,
+    /// Two stop words, `["ZQX1", "END"]`. The LAST word is the one [`STOP_PROBE_PROMPT`] elicits,
+    /// so accept-but-ignore is detectable from the reply.
+    StopTwo,
+    /// Four stop words, `["ZQX1", "ZQX2", "ZQX3", "END"]`; the last is the elicited one, as for
+    /// [`ProbeKind::StopTwo`]. Sits one step below z.ai's documented `maxItems: 4` boundary.
+    StopFour,
     StopFive,
     MaxTokens,
     /// OpenAI only: the field newer models require in place of `max_tokens`.
@@ -1058,6 +1081,16 @@ fn probe_plan(spec: &ProviderSpec) -> Vec<PlannedProbe> {
         not_applicable: None,
     });
     plan.push(PlannedProbe {
+        kind: ProbeKind::StopTwo,
+        label: "stop sequences: 2".to_string(),
+        not_applicable: None,
+    });
+    plan.push(PlannedProbe {
+        kind: ProbeKind::StopFour,
+        label: "stop sequences: 4".to_string(),
+        not_applicable: None,
+    });
+    plan.push(PlannedProbe {
         kind: ProbeKind::StopFive,
         label: "stop sequences: 5".to_string(),
         not_applicable: None,
@@ -1142,6 +1175,7 @@ fn request_body(spec: &ProviderSpec, model: &str, kind: ProbeKind) -> Value {
     let prompt = match kind {
         ProbeKind::JsonObject | ProbeKind::JsonSchema => PROBE_JSON_PROMPT,
         ProbeKind::Usage | ProbeKind::Effort => USAGE_PROMPT,
+        ProbeKind::StopTwo | ProbeKind::StopFour => STOP_PROBE_PROMPT,
         _ => PROBE_PROMPT,
     };
     let cap = match kind {
@@ -1191,6 +1225,8 @@ fn request_body(spec: &ProviderSpec, model: &str, kind: ProbeKind) -> Value {
         ProbeKind::FrequencyPenalty => set_path(&mut body, &["frequency_penalty"], json!(0.5)),
         ProbeKind::PresencePenalty => set_path(&mut body, &["presence_penalty"], json!(0.5)),
         ProbeKind::StopOne => set_path(&mut body, stop, json!(["END"])),
+        ProbeKind::StopTwo => set_path(&mut body, stop, json!(["ZQX1", "END"])),
+        ProbeKind::StopFour => set_path(&mut body, stop, json!(["ZQX1", "ZQX2", "ZQX3", "END"])),
         ProbeKind::StopFive => set_path(
             &mut body,
             stop,
@@ -4044,6 +4080,51 @@ mod tests {
                 .as_str()
                 .is_some_and(|c| c.contains("JSON"))
         );
+    }
+
+    #[test]
+    fn probe_plan_lists_stop_counts_one_two_four_five_in_order() {
+        for name in ["Z.ai", "Qwen"] {
+            let labels: Vec<String> = probe_plan(spec(name))
+                .iter()
+                .filter(|x| x.label.starts_with("stop sequences:"))
+                .map(|x| x.label.clone())
+                .collect();
+            assert_eq!(
+                labels,
+                [
+                    "stop sequences: 1",
+                    "stop sequences: 2",
+                    "stop sequences: 4",
+                    "stop sequences: 5"
+                ],
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn request_bodies_carry_two_and_four_stop_sequences_on_each_wire() {
+        let two = json!(["ZQX1", "END"]);
+        let four = json!(["ZQX1", "ZQX2", "ZQX3", "END"]);
+        for (name, path) in [
+            ("Qwen", vec!["stop"]),
+            ("Anthropic", vec!["stop_sequences"]),
+            ("Gemini", vec!["generationConfig", "stopSequences"]),
+        ] {
+            for (kind, expected) in [(ProbeKind::StopTwo, &two), (ProbeKind::StopFour, &four)] {
+                let body = request_body(spec(name), "m", kind);
+                let mut cursor = &body;
+                for key in &path {
+                    cursor = &cursor[*key];
+                }
+                assert_eq!(cursor, expected, "{name} {kind:?}");
+                assert!(
+                    body.to_string().contains(STOP_PROBE_PROMPT),
+                    "{name} {kind:?}"
+                );
+            }
+        }
     }
 
     #[test]

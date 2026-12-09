@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 65
 current_phase_name: z.ai Full Provider
 status: executing
-stopped_at: Phase 64 complete, ready to plan Phase 65
-last_updated: "2026-12-09T19:13:52.378Z"
+stopped_at: Completed 65-01-PLAN.md
+last_updated: "2026-12-09T19:28:55.144Z"
 last_activity: 2026-12-09
 last_activity_desc: Phase 65 execution started
 progress:
   total_phases: 7
   completed_phases: 6
   total_plans: 58
-  completed_plans: 46
+  completed_plans: 47
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 65 (z.ai Full Provider) — EXECUTING
-Plan: 1 of 12
-Status: Executing Phase 65
+Plan: 2 of 12
+Status: Ready to execute
 Last activity: 2026-12-09 — Phase 65 execution started
 
-Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([████████░░] 81%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -499,6 +499,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 64 P05 | 20min | 2 tasks | 3 files |
 | Phase 64 P06 | about 1h | 3 tasks | 5 files |
 | Phase 64 P07 | 22min | 3 tasks | 2 files |
+| Phase 65 P01 | 15min | 2 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -622,6 +623,7 @@ kept here:
 - [Phase 64]: 64-06: D-17 sweep found 47 paladin-web ToSchema derive impls (utoipa trait impls) not covered by signature rows; closed with a third MIGRATION 12.2 N row at line 51
 - [Phase ?]: 64-07: chrono and chrono-tz count as converted to long-term governed exceptions; the other five 2026-11-20 interim rows are deleted
 - [Phase ?]: 64-07: OSV alerts 23, 24, 25 recorded as open (owner replied pending-merge 2026-12-09); fixes 65d8252 and bae2cdb await merge to main and a later OSV-Scanner run
+- [Phase ?]: Phase 65-01: z.ai configured through llm.zai block; per-field layering unchanged (block, ZAI_*, compiled default); LlmConfig stays exhaustive; validate drops the z.ai feature-aware branch
 
 ### Pending Todos
 
@@ -1152,8 +1154,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-09T17:45:00.000Z
-Stopped at: Phase 64 complete, ready to plan Phase 65
+Last session: 2026-12-09T19:28:55.122Z
+Stopped at: Completed 65-01-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

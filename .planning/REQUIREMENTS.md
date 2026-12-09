@@ -91,12 +91,12 @@ These land before any of them.
 
 ### z.ai Full Provider (ZAI)
 
-- [ ] **ZAI-01**: An operator can configure z.ai through an `llm.zai` YAML block (`${ZAI_API_KEY}` placeholder, env fallback); `LlmConfig.zai` ships with its MIGRATION 12.2 row and allowlist entry for both `paladin-llm` and the facade
-- [ ] **ZAI-02**: z.ai appears in `tests/provider_swap_matrix.rs` and the `config_example_roundtrip` fixtures, and the three `provider_factory` tests pass under `--no-default-features --features zai`
+- [x] **ZAI-01**: An operator can configure z.ai through an `llm.zai` YAML block (`${ZAI_API_KEY}` placeholder, env fallback); `LlmConfig.zai` ships with its MIGRATION 12.2 row and allowlist entry for both `paladin-llm` and the facade
+- [x] **ZAI-02**: z.ai appears in `tests/provider_swap_matrix.rs` and the `config_example_roundtrip` fixtures, and the three `provider_factory` tests pass under `--no-default-features --features zai`
 - [ ] **ZAI-03**: z.ai finish reasons map explicitly: `sensitive` to a content-filter result, and `model_context_window_exceeded` to something other than `Length`
 - [ ] **ZAI-04**: z.ai 429 responses distinguish transient rate limits from balance and plan limits, so Cadence does not pace on a quota failure
 - [ ] **ZAI-05**: A dated live probe with a real `ZAI_API_KEY` is recorded (stop-sequence cap, quota-body shapes, the right default model), and the z.ai model table and effort profile are seeded from it (operator-gated, ADR-0061)
-- [ ] **ZAI-06**: Docs, rustdoc, `config.example.yml` and the switching-providers and reasoning-effort tables describe z.ai as a full provider, and the test pinning the block as unread is removed
+- [x] **ZAI-06**: Docs, rustdoc, `config.example.yml` and the switching-providers and reasoning-effort tables describe z.ai as a full provider, and the test pinning the block as unread is removed
 
 ### OpenAI Responses API (PROV, RESP)
 
@@ -250,12 +250,12 @@ Which phases cover which requirements. Updated during roadmap creation.
 | ENTITY-06 | Phase 62 | Complete |
 | ENTITY-07 | Phase 62 | Complete |
 | ENTITY-08 | Phase 62 | Complete |
-| ZAI-01 | Phase 65 | Pending |
-| ZAI-02 | Phase 65 | Pending |
+| ZAI-01 | Phase 65 | Complete |
+| ZAI-02 | Phase 65 | Complete |
 | ZAI-03 | Phase 65 | Pending |
 | ZAI-04 | Phase 65 | Pending |
 | ZAI-05 | Phase 65 | Pending |
-| ZAI-06 | Phase 65 | Pending |
+| ZAI-06 | Phase 65 | Complete |
 | PROV-05 | Phase 66 | Pending |
 | RESP-01 | Phase 66 | Pending |
 | RESP-02 | Phase 66 | Pending |

@@ -4,16 +4,16 @@ milestone: v0.12.0
 milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-71) — in progress
 current_phase: 65
 current_phase_name: z.ai Full Provider
-status: executing
-stopped_at: Completed 65-11-PLAN.md
-last_updated: "2026-12-09T23:05:09.679Z"
+status: verifying
+stopped_at: Completed 65-12-PLAN.md
+last_updated: "2026-12-09T23:40:49.293Z"
 last_activity: 2026-12-09
 last_activity_desc: Phase 65 execution started
 progress:
   total_phases: 7
-  completed_phases: 6
+  completed_phases: 7
   total_plans: 58
-  completed_plans: 57
+  completed_plans: 58
 ---
 
 # Project State
@@ -55,10 +55,10 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 Phase: 65 (z.ai Full Provider) — EXECUTING
 Plan: 12 of 12
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-09 — Phase 65 execution started
 
-Progress: [████████████████████] 25/25 plans ([██████████] 98%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -510,6 +510,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 65 P09 | 30min | 3 tasks | 1 files |
 | Phase 65 P10 | 62min | 2 tasks | 6 files |
 | Phase 65 P11 | n/a | 2 tasks | 10 files |
+| Phase 65 P12 | ~1h | 2 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -1170,8 +1171,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-09T23:05:09.659Z
-Stopped at: Completed 65-11-PLAN.md
+Last session: 2026-12-09T23:40:49.274Z
+Stopped at: Completed 65-12-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

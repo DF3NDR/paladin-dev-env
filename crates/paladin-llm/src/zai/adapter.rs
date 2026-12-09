@@ -165,6 +165,96 @@ pub const ZAI_FALLBACK_MODELS: &[&str] = &[ZAI_DEFAULT_MODEL, "glm-5.2", "glm-5.
 /// <https://docs.z.ai/guides/llm/glm-5.3>, accessed 2026-11-17).
 const ZAI_DEFAULT_TIMEOUT_SECONDS: u64 = REASONING_DEFAULT_TIMEOUT_SECONDS;
 
+/// The z.ai business codes that mean a balance or plan limit rather than a transient throttle.
+///
+/// Source: the business-code page <https://docs.z.ai/api-reference/api-code>, accessed
+/// 2026-12-09: `1113` (account in arrears), `1308` to `1311` and `1313` to `1321` (the plan's
+/// usage allowance, per-period cap or subscription is exhausted or not eligible). The request-rate
+/// code `1302` and the capacity code `1305` are deliberately absent: they clear on their own, so
+/// they stay a paced `RateLimitExceeded`. This list is an inference from the vendor's
+/// documentation, unit-tested against scripted bodies; it is NOT live-captured and is re-verified
+/// at the operator probe (plan 65-10). The list is closed: a code that is not here is never a
+/// usage limit.
+const ZAI_QUOTA_CODES: [u32; 14] = [
+    1113, 1308, 1309, 1310, 1311, 1313, 1314, 1315, 1316, 1317, 1318, 1319, 1320, 1321,
+];
+
+/// The canonical business code in `text`: ASCII digits only, no sign, whitespace or leading zero,
+/// and within `u32`. Anything else (`"1113 "`, `"01113"`, `"1113a"`, `"-1113"`, a value above
+/// `u32::MAX`) is not a code, so it can never wrap onto a listed one.
+fn parse_canonical_code(text: &str) -> Option<u32> {
+    let canonical = !text.is_empty()
+        && text.bytes().all(|b| b.is_ascii_digit())
+        && (text == "0" || !text.starts_with('0'));
+    if canonical { text.parse().ok() } else { None }
+}
+
+/// The code a parsed JSON value carries: a string under [`parse_canonical_code`], or an unsigned
+/// integer that fits `u32` (`1113.0`, a negative or an oversized number is not a code).
+fn code_from_value(value: &serde_json::Value) -> Option<u32> {
+    match value {
+        serde_json::Value::String(text) => parse_canonical_code(text),
+        serde_json::Value::Number(number) => number.as_u64().and_then(|n| u32::try_from(n).ok()),
+        _ => None,
+    }
+}
+
+/// The code of the first `"code":` key in text that is not valid JSON (a body the engine's
+/// 512-character bound cut). Reads only a quoted or bare token that follows the key, and applies
+/// the same canonical-digit and range rules; the bare token runs to the next delimiter, so a cut
+/// mid-number or `1113.0` is rejected rather than read as a prefix.
+fn code_from_cut_text(excerpt: &str) -> Option<u32> {
+    const KEY: &str = "\"code\":";
+    let after = excerpt.get(excerpt.find(KEY)? + KEY.len()..)?;
+    let after = after.trim_start_matches(' ');
+    match after.strip_prefix('"') {
+        Some(quoted) => parse_canonical_code(quoted.get(..quoted.find('"')?)?),
+        None => {
+            let end = after
+                .find(|c: char| c.is_whitespace() || matches!(c, ',' | '}' | ']'))
+                .unwrap_or(after.len());
+            parse_canonical_code(after.get(..end)?)
+        }
+    }
+}
+
+/// The z.ai business code of a 429 body excerpt, if one is readable.
+///
+/// Both documented shapes are read, each as a string or a number: `{"error":{"code":..}}`, else
+/// a top-level `{"code":..}`. An excerpt that is not valid JSON (the engine bounds it to 512
+/// characters) falls back to [`code_from_cut_text`]. Nothing is derived from any other text, and
+/// no body text is kept: only the integer leaves this function.
+fn zai_business_code(excerpt: &str) -> Option<u32> {
+    match serde_json::from_str::<serde_json::Value>(excerpt) {
+        Ok(value) => value
+            .get("error")
+            .and_then(|error| error.get("code"))
+            .or_else(|| value.get("code"))
+            .and_then(code_from_value),
+        Err(_) => code_from_cut_text(excerpt),
+    }
+}
+
+/// The z.ai preset's `error_override`: a `429` whose business code is on [`ZAI_QUOTA_CODES`] is a
+/// permanent [`LlmError::UsageLimitExceeded`] (not retried, not paced by Cadence, not hopped by a
+/// fallback chain). Every other status and every other or unreadable code returns `None`, so the
+/// shared mapping applies and a `429` stays a paced `RateLimitExceeded`.
+///
+/// `excerpt` is the engine's redacted, bounded body excerpt. `regain_hint` is `None` for every
+/// code: no vendor prose enters the error.
+fn zai_error_override(status: u16, excerpt: &str) -> Option<LlmError> {
+    if status != 429 {
+        return None;
+    }
+    let code = zai_business_code(excerpt)?;
+    ZAI_QUOTA_CODES
+        .contains(&code)
+        .then(|| LlmError::UsageLimitExceeded {
+            provider: ZAI_PROVIDER.to_string(),
+            regain_hint: None,
+        })
+}
+
 /// Configuration for the Z.ai adapter.
 #[derive(Clone)]
 #[non_exhaustive]
@@ -422,11 +512,14 @@ impl ZaiAdapter {
                 reasoning: ReasoningWire::Unsupported,
             },
             fallback_models: ZAI_FALLBACK_MODELS.iter().map(|s| s.to_string()).collect(),
-            // No usage-cap (quota) mapping for Z.ai: although the vendor documents business
-            // codes (https://docs.z.ai/api-reference/api-code, accessed 2026-11-17), no real
-            // quota-exhaustion body was captured, so an override would be invented evidence
-            // (the D-11a precedent). The shared status mapping applies.
-            error_override: None,
+            // ZAI-04: a `429` whose business code is on the documented balance/plan list is a
+            // usage limit (not retried, not paced, not hopped); every other `429` keeps the
+            // shared `RateLimitExceeded`. The list is inferred from the vendor's business-code
+            // page (https://docs.z.ai/api-reference/api-code, accessed 2026-12-09) and
+            // unit-tested against scripted bodies, not live-captured. The ROADMAP requires this
+            // split before the operator probe, which supersedes, for Z.ai, the D-11a "an override
+            // would be invented evidence" note that used to sit here; the probe re-verifies it.
+            error_override: Some(zai_error_override),
             // WR-04: `ZAI_DEFAULT_BASE_URL` is only this preset's *default* -- `ZAI_BASE_URL` is
             // operator-settable (`ZaiConfig::from_env`), so a `3xx` from whatever host it
             // resolves to could otherwise replay the `Authorization` header carrying the
@@ -525,8 +618,15 @@ mod tests {
     use paladin_core::platform::container::prompt::{
         PromptItem, PromptParameters, PromptType, UserPrompt,
     };
+    use paladin_core::platform::container::transience::Transience;
+    use paladin_ports::output::cadence_port::{CadenceKey, CadencePolicy};
     use paladin_ports::output::llm_port::FinishReason;
+    use paladin_storage::cadence::InMemoryCadence;
     use serde_json::json;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use crate::cadence::{CadenceSettings, CadenceWiring, with_cadence};
 
     /// The `with_base_url` guarantee is an `http://` or `https://` URL. A value that merely starts
     /// with `http` (`httpx://x`, a scheme-less `http-gateway...`) must fail construction like any
@@ -1164,6 +1264,60 @@ mod tests {
         let result = adapter.generate(build_request(ZAI_DEFAULT_MODEL)).await;
         assert!(matches!(result, Err(LlmError::RateLimitExceeded { .. })));
         mock.assert_async().await;
+    }
+
+    /// A wiring over the in-process Cadence port, so a test can read the gate a call leaves.
+    fn cadence_wiring() -> CadenceWiring {
+        let policy = CadencePolicy::new(Duration::from_millis(500), Duration::from_secs(30))
+            .expect("policy");
+        CadenceWiring::new(
+            Arc::new(InMemoryCadence::new(policy)),
+            CadenceSettings::default(),
+        )
+    }
+
+    /// ZAI-04 tracer: a scripted balance 429 (business code `1113`) travels wire -> engine hook
+    /// -> Cadence as a permanent usage limit. One HTTP call (the engine does not retry it) and
+    /// the `(zai, model)` gate stays clear, so no fleet-wide pacing backs off against a wall.
+    #[tokio::test]
+    async fn zai_balance_429_is_a_usage_limit_and_opens_no_cadence_gate() {
+        let mut server = Server::new_async().await;
+        let mock = server
+            .mock("POST", "/chat/completions")
+            .with_status(429)
+            .with_body(r#"{"error":{"code":"1113","message":"scripted balance body"}}"#)
+            .expect(1)
+            .create_async()
+            .await;
+
+        // Default retries on purpose: the single HTTP call proves the engine does not retry a
+        // usage limit.
+        let config = ZaiConfig::new("test-key".to_string(), ZAI_DEFAULT_MODEL.to_string())
+            .with_base_url(server.url());
+        let adapter = ZaiAdapter::new(config).unwrap();
+        let wiring = cadence_wiring();
+        let paced = with_cadence(Arc::new(adapter), Some(&wiring));
+
+        let error = paced
+            .generate(build_request(ZAI_DEFAULT_MODEL))
+            .await
+            .expect_err("a balance 429 is an error");
+
+        assert!(
+            matches!(&error, LlmError::UsageLimitExceeded { provider, .. } if provider == "zai"),
+            "got {error:?}"
+        );
+        assert_eq!(error.transience(), Transience::Permanent);
+        mock.assert_async().await;
+        let reading = wiring
+            .port()
+            .gate(&CadenceKey::new("zai", ZAI_DEFAULT_MODEL))
+            .await
+            .expect("gate");
+        assert!(
+            reading.is_clear(),
+            "a usage limit opens no gate: {reading:?}"
+        );
     }
 
     #[tokio::test]

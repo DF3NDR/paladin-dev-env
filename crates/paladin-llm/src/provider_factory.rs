@@ -1633,6 +1633,72 @@ mod tests {
             assert!(message.contains("ZAI_API_KEY"), "{message}");
         }
 
+        /// Phase 65 (ZAI-01), the tracer: an operator's `llm.zai` YAML block travels YAML ->
+        /// `LlmConfig.zai` -> the factory -> `ZaiAdapter` -> the vendor wire. The block's key is
+        /// the exact `${ZAI_API_KEY}` placeholder, so the bearer credential is the variable's
+        /// value and the placeholder text never reaches the wire.
+        #[cfg(feature = "zai")]
+        #[tokio::test]
+        async fn zai_llm_block_from_yaml_builds_the_adapter_and_reaches_the_mock_wire() {
+            let mut vendor = server().await;
+            let mock = vendor
+                .mock("POST", "/chat/completions")
+                .match_header("authorization", "Bearer sk-zai-from-the-variable")
+                .with_status(200)
+                .with_header("content-type", "application/json")
+                .with_body(
+                    json!({
+                        "id": "cmpl-zai-block",
+                        "model": "glm-block-model",
+                        "choices": [{
+                            "index": 0,
+                            "message": {"role": "assistant", "content": "zai-block-ok"},
+                            "finish_reason": "stop"
+                        }],
+                        "usage": {"prompt_tokens": 4, "completion_tokens": 2, "total_tokens": 6}
+                    })
+                    .to_string(),
+                )
+                .expect(1)
+                .create_async()
+                .await;
+            let yaml = format!(
+                r#"
+llm:
+  zai:
+    api_key: "${{ZAI_API_KEY}}"
+    base_url: "{}"
+    default_model: "glm-block-model"
+    max_retries: 0
+"#,
+                vendor.url()
+            );
+            let config = ::config::Config::builder()
+                .add_source(::config::File::from_str(&yaml, ::config::FileFormat::Yaml))
+                .build()
+                .expect("the YAML must parse")
+                .get::<LlmConfig>("llm")
+                .expect("the llm section must deserialize");
+            // The field must exist and carry the placeholder verbatim before anything is built,
+            // so the RED is a compile error and no request can leave the process.
+            assert_eq!(
+                config.zai.as_ref().map(|block| block.api_key.as_str()),
+                Some("${ZAI_API_KEY}")
+            );
+
+            let env = env_of(&[("ZAI_API_KEY", "sk-zai-from-the-variable")]);
+            let port = LlmProviderFactory::new()
+                .create_from_config_with_env(&config, "zai", None, &env)
+                .expect("the llm.zai block builds the adapter");
+            assert_eq!(port.get_provider_name(), "zai");
+
+            let response = generate_once(port.as_ref(), "glm-block-model")
+                .await
+                .expect("the mock vendor answers a well-formed completion");
+            assert_eq!(response.content, "zai-block-ok");
+            mock.assert_async().await;
+        }
+
         // ── model overrides ─────────────────────────────────────────────────
 
         fn window_override(window: u32) -> ModelOverride {

@@ -90,6 +90,13 @@ paladin-storage = { path = "../paladin-storage" }
 # Temporary model directories for the `local-embeddings` integrity tests; already in `Cargo.lock`.
 tempfile = "3"
 
+# ZAI-01 (Phase 65): `LlmConfig.zai` is a deliberate new public field on an exhaustively
+# constructible struct (MIGRATION.md section 12.2, row `paladin-llm | LlmConfig`, mirrored in
+# `.cargo/semver-checks-allowlist.toml`). The allow is crate-wide for paladin-llm until the
+# semver baseline re-pins at the 0.12.0 release.
+[package.metadata.cargo-semver-checks.lints]
+constructible_struct_adds_field = "allow"
+
 [[bench]]
 name = "llm_serialization_benchmarks"
 harness = false

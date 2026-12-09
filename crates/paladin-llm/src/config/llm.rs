@@ -14,7 +14,7 @@ use crate::registry::ModelOverride;
 /// Configuration for an individual LLM provider: one `llm.<provider>` block.
 ///
 /// Every field but `api_key` is optional. Plan 50-09 (PARITY-03; D-06, D-12, D-13) gave the block
-/// the same knobs the nine adapter configs carry, and
+/// the same knobs the ten adapter configs carry, and
 /// [`LlmProviderFactory::create_from_config`](crate::provider_factory::LlmProviderFactory::create_from_config)
 /// layers it under a per-agent model and over the provider's legacy environment variables.
 ///
@@ -248,10 +248,10 @@ pub struct LlmConfig {
     /// (when compiled in) `"kimi"`, `"qwen"`, `"grok"`, `"ollama"`,
     /// `"gemini"`, `"zai"`, `"openai-compatible"`.
     ///
-    /// Z.ai has no `llm.zai` block in this release: it is configured through `ZAI_API_KEY`,
-    /// `ZAI_BASE_URL`, `ZAI_MODEL` and `ZAI_TIMEOUT_SECONDS`, and an `llm.zai` section is not read.
-    /// The file still loads; the section is silently ignored. `"zai"` is nonetheless a valid
-    /// `default_provider` when the `zai` feature is compiled in.
+    /// Z.ai is configured through the `llm.zai` block, with `ZAI_API_KEY`, `ZAI_BASE_URL`,
+    /// `ZAI_MODEL` and `ZAI_TIMEOUT_SECONDS` as the per-field fallback for whatever the block
+    /// leaves unset (D-13). `"zai"` validates here in every build, like every other name; a build
+    /// without the `zai` feature reports the missing adapter at construction.
     pub default_provider: Option<String>,
     /// OpenAI configuration.
     pub openai: Option<LlmProviderConfig>,
@@ -269,6 +269,13 @@ pub struct LlmConfig {
     pub ollama: Option<LlmProviderConfig>,
     /// Gemini configuration.
     pub gemini: Option<LlmProviderConfig>,
+    /// Z.ai (Zhipu AI, GLM) configuration (ZAI-01).
+    ///
+    /// `api_key` may be the exact placeholder `${ZAI_API_KEY}`. Each field the block leaves
+    /// unset falls back to `ZAI_API_KEY`, `ZAI_BASE_URL`, `ZAI_MODEL` or
+    /// `ZAI_TIMEOUT_SECONDS`, then to the compiled default (D-13); a field the block sets always
+    /// wins over the environment.
+    pub zai: Option<LlmProviderConfig>,
     /// Generic operator-configured OpenAI-compatible provider configuration
     /// (D-03). Accepts the hyphenated key `openai-compatible` (matching the
     /// provider's own registered name) and the snake_case alias
@@ -291,6 +298,7 @@ impl Default for LlmConfig {
             grok: None,
             ollama: None,
             gemini: None,
+            zai: None,
             openai_compatible: None,
         }
     }
@@ -311,35 +319,24 @@ impl LlmConfig {
             match self.get_provider_config(default) {
                 Some(_) => {}
                 None => {
-                    // `get_provider_config` recognises all nine field names
+                    // `get_provider_config` recognises all ten field names
                     // unconditionally (it is not gated on which paladin-llm
                     // adapter features happen to be compiled), so reaching
-                    // this branch means either the name is one of the nine
+                    // this branch means either the name is one of the ten
                     // but its block is absent, or the name is not one of
-                    // the nine at all. `provider_names()` (the D-10
+                    // the ten at all. `provider_names()` (the D-10
                     // registry, compiled-features-aware) is consulted only
                     // to phrase the second case's message with the names
                     // this build actually registers — never to decide which
                     // branch we are in, since that decision must stay
                     // correct under every feature combination this crate
                     // builds with (including combinations that compile out
-                    // some of the nine config fields' matching adapter).
+                    // some of the ten config fields' matching adapter).
                     if is_recognised_provider_field_name(default) {
                         // A recognised provider with no block is valid: every field then
                         // resolves from the provider's environment variables (D-13) through
                         // `LlmProviderFactory::create_from_config`, and `is_configured`
                         // reports a credential that is missing from both places.
-                        return Ok(());
-                    }
-                    // A provider this build registers but that has no `llm.<name>` field
-                    // (Z.ai, quick task 261117-t5c) is configured through its environment
-                    // variables alone and is just as valid as a default. Unlike the field
-                    // names above this IS feature-aware: the name must be one the registry
-                    // compiled in, so a build without the adapter still rejects it.
-                    if provider_names()
-                        .iter()
-                        .any(|name| name.eq_ignore_ascii_case(default))
-                    {
                         return Ok(());
                     }
                     return Err(format!(
@@ -362,7 +359,7 @@ impl LlmConfig {
 
     /// Get the provider config for a specific provider name (case-insensitive).
     ///
-    /// Recognises all nine field names this struct carries, regardless of
+    /// Recognises all ten field names this struct carries, regardless of
     /// which paladin-llm adapter features are compiled into this build —
     /// the config surface is decoupled from the (feature-gated) registry
     /// [`provider_names`] enumerates, matching PROV-03's requirement that
@@ -377,6 +374,7 @@ impl LlmConfig {
             "grok" => self.grok.as_ref(),
             "ollama" => self.ollama.as_ref(),
             "gemini" => self.gemini.as_ref(),
+            "zai" => self.zai.as_ref(),
             "openai-compatible" | "openai_compatible" => self.openai_compatible.as_ref(),
             _ => None,
         }
@@ -388,7 +386,7 @@ impl LlmConfig {
     }
 }
 
-/// Whether `name` (case-insensitive) is one of the nine provider field names
+/// Whether `name` (case-insensitive) is one of the ten provider field names
 /// [`LlmConfig`] structurally recognises — independent of which paladin-llm
 /// adapter features this build compiled in. Used only to phrase
 /// [`LlmConfig::validate`]'s error message; never to decide whether a
@@ -404,6 +402,7 @@ fn is_recognised_provider_field_name(name: &str) -> bool {
             | "grok"
             | "ollama"
             | "gemini"
+            | "zai"
             | "openai-compatible"
             | "openai_compatible"
     )
@@ -608,6 +607,7 @@ mod tests {
             "grok": {"api_key": "grok-key", "base_url": null, "default_model": null, "default_temperature": null, "timeout_seconds": null, "max_retries": null},
             "ollama": {"api_key": "", "base_url": null, "default_model": null, "default_temperature": null, "timeout_seconds": null, "max_retries": null},
             "gemini": {"api_key": "gemini-key", "base_url": null, "default_model": null, "default_temperature": null, "timeout_seconds": null, "max_retries": null},
+            "zai": {"api_key": "zai-key", "base_url": null, "default_model": null, "default_temperature": null, "timeout_seconds": null, "max_retries": null},
             "openai-compatible": {"api_key": "compat-key", "base_url": "https://compat.example.com/v1", "default_model": "compat-model", "default_temperature": null, "timeout_seconds": null, "max_retries": null}
         }"#;
 
@@ -619,6 +619,7 @@ mod tests {
         assert_eq!(config.grok.as_ref().unwrap().api_key, "grok-key");
         assert!(config.ollama.is_some());
         assert_eq!(config.gemini.as_ref().unwrap().api_key, "gemini-key");
+        assert_eq!(config.zai.as_ref().unwrap().api_key, "zai-key");
         assert_eq!(
             config.openai_compatible.as_ref().unwrap().api_key,
             "compat-key"
@@ -1041,14 +1042,13 @@ llm:
         assert!(!debug.contains("secret-key-value"), "{debug}");
     }
 
-    // ── Quick task 261117-t5c: Z.ai is configured through the environment only ──
+    // ── Phase 65 (ZAI-01): Z.ai is configured through an `llm.zai` block ──
 
-    /// Z.ai has no `llm.zai` block in this release. `LlmConfig` does not deny unknown keys, so a
-    /// YAML file carrying an `llm.zai:` section still loads, and the section is simply not read:
-    /// `get_provider_config("zai")` is `None` and no other provider's block is disturbed. The
-    /// docs state this plainly (the section is silently ignored), so the behaviour is pinned here.
+    /// An `llm.zai` YAML section, loaded through the `config` crate's YAML source, deserialises
+    /// into `LlmConfig.zai` with the `${ZAI_API_KEY}` placeholder kept verbatim, and the
+    /// case-insensitive accessor returns it.
     #[test]
-    fn a_zai_yaml_section_still_loads_but_is_not_read() {
+    fn a_zai_yaml_section_deserialises_into_the_zai_field() {
         let config = llm_from_yaml(
             r#"
 llm:
@@ -1056,31 +1056,61 @@ llm:
   openai:
     api_key: "openai-key"
   zai:
-    api_key: "zai-key-from-yaml"
+    api_key: "${ZAI_API_KEY}"
+    base_url: "https://zai.example.invalid/api/paas/v4"
     default_model: "glm-5.3"
+    timeout_seconds: 120
 "#,
         );
+        let block = config.zai.as_ref().expect("the llm.zai block is read");
+        assert_eq!(block.api_key, "${ZAI_API_KEY}");
+        assert_eq!(
+            block.base_url.as_deref(),
+            Some("https://zai.example.invalid/api/paas/v4")
+        );
+        assert_eq!(block.default_model.as_deref(), Some("glm-5.3"));
+        assert_eq!(block.timeout_seconds, Some(120));
+        for spelling in ["zai", "ZAI"] {
+            let found = config
+                .get_provider_config(spelling)
+                .unwrap_or_else(|| panic!("{spelling:?} must find the llm.zai block"));
+            assert_eq!(found.api_key, "${ZAI_API_KEY}");
+        }
         assert_eq!(
             config.openai.as_ref().map(|block| block.api_key.as_str()),
-            Some("openai-key")
-        );
-        assert!(
-            config.get_provider_config("zai").is_none(),
-            "an llm.zai block is not read in this release"
-        );
-        assert!(
-            config.get_provider_config("ZAI").is_none(),
-            "the lookup is case-insensitive and still finds nothing"
+            Some("openai-key"),
+            "no other provider's block is disturbed"
         );
         assert!(config.validate().is_ok());
     }
 
-    /// With the `zai` feature compiled in, `default_provider: "zai"` validates even though no
-    /// `llm.zai` block can exist: the provider is built from `ZAI_API_KEY` and the other `ZAI_*`
-    /// variables, exactly like any recognised provider with no block (D-13).
-    #[cfg(feature = "zai")]
+    /// T-65-01: a literal z.ai key reaches neither `Debug` output nor serialised settings, and
+    /// no substring of it does.
     #[test]
-    fn validate_accepts_zai_as_the_default_provider_when_compiled_in() {
+    fn a_zai_block_key_never_reaches_debug_or_serialised_output() {
+        const KEY: &str = "zai-literal-key-0123456789";
+        let config = LlmConfig {
+            zai: Some(LlmProviderConfig::new(KEY)),
+            ..LlmConfig::default()
+        };
+        let debug = format!("{config:?}");
+        let json = serde_json::to_string(&config).expect("an LlmConfig serialises");
+        for (label, output) in [("Debug", &debug), ("serde_json", &json)] {
+            assert!(
+                !output.contains("zai-literal-key"),
+                "{label} leaked a key prefix: {output}"
+            );
+            assert!(
+                !output.contains(KEY),
+                "{label} leaked the full key: {output}"
+            );
+        }
+    }
+
+    /// `default_provider: "zai"` validates in every build, like every other provider name
+    /// `LlmConfig` carries: a build without the adapter reports that at construction.
+    #[test]
+    fn validate_accepts_zai_as_the_default_provider_like_every_other_provider() {
         for spelling in ["zai", "ZAI", "Zai"] {
             let config = LlmConfig {
                 default_provider: Some(spelling.to_string()),
@@ -1092,20 +1122,5 @@ llm:
                 config.validate()
             );
         }
-    }
-
-    /// Without the `zai` feature the name is unknown to this build, and the error says which
-    /// names are registered, as for any other unrecognised name.
-    #[cfg(not(feature = "zai"))]
-    #[test]
-    fn validate_refuses_zai_as_the_default_provider_when_not_compiled_in() {
-        let config = LlmConfig {
-            default_provider: Some("zai".to_string()),
-            ..Default::default()
-        };
-        let err = config
-            .validate()
-            .expect_err("zai is not compiled into this build");
-        assert!(err.contains("Invalid default provider: zai"), "{err}");
     }
 }

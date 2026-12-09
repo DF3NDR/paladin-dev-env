@@ -26,6 +26,7 @@
 # Phase 61 adds entries for FIXES-07 (the required `RunRepositoryPort::transition_with_outcome`)
 # and, in plan 61-06, FIXES-04.
 # Phase 62 adds entries for ENTITY-07 and ENTITY-08 (the base-layer retirement under Option C, ADR-0067).
+# Phase 65 adds an entry for ZAI-01 (`LlmConfig.zai`).
 #
 # Schema per entry:
 #   crate           = "<published crates.io package name>"
@@ -153,3 +154,10 @@ lint = "trait_method_missing"
 migration_row = "paladin-ports | `ContentIngestionPort`"
 requirement_id = "ENTITY-07"
 justification = "ingest_content is removed from the trait; it always refused as unfinished, and the trait keeps fetch_content (ADR-0067 (f), D-11)."
+
+[[entry]]
+crate = "paladin-llm"
+lint = "constructible_struct_adds_field"
+migration_row = "paladin-llm | `LlmConfig`"
+requirement_id = "ZAI-01"
+justification = "LlmConfig.zai is the roadmap's one accepted break for v0.12.0 and LlmConfig stays exhaustive by decision; the allow is crate-wide for paladin-llm until the 0.12.0 baseline re-pin retires it."

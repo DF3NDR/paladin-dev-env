@@ -619,7 +619,7 @@ Plans:
 **Wave 3** *(blocked on Wave 2 completion)*
 
 - [x] 65-07-PLAN.md — Tracer: z.ai rows on the switching-providers and reasoning-effort tables, ten-provider drift tests, pre-probe (ZAI-06) (wave 3)
-- [ ] 65-08-PLAN.md — Tracer: configuration guide `### Z.ai`; MIGRATION 12.1/12.5/12.8 rows and both CHANGELOGs; README, appendix, feature-flag page and ADR-0045 amendment; pre-gate `make security` (ZAI-01, ZAI-03, ZAI-04, ZAI-06) (wave 3)
+- [x] 65-08-PLAN.md — Tracer: configuration guide `### Z.ai`; MIGRATION 12.1/12.5/12.8 rows and both CHANGELOGs; README, appendix, feature-flag page and ADR-0045 amendment; pre-gate `make security` (ZAI-01, ZAI-03, ZAI-04, ZAI-06) (wave 3)
 
 **Wave 4** *(operator gate; blocked on Wave 3 completion)*
 

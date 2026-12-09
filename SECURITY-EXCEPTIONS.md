@@ -120,6 +120,12 @@ to 9.4.1, as GATE-06's clause 4 requires. The `paste` row's provenance was corre
 `utoipa-axum` 0.3 uses `pastey`, and `paste` stays locked through `tokenizers` and `fastembed` under `paladin-llm`'s
 optional `local-embeddings` feature. 13 rows, 13 `deny.toml` entries, 4 `.cargo/audit.toml` entries.)*
 
+*(Row rewritten 2026-12-09 at Phase 64 (SEC-16, D-09, D-11): `RUSTSEC-2026-0555` (`chrono-tz`) is now a long-term governed
+exception with a stale-tzdata note (bundled IANA tzdata 2025b), `review_date` 2027-06-30; the `croner` 5 + `jiff`
+replacement was not taken because the D-09 gate could not be shown to hold (the `Hexagon/croner-rust` tracker was
+unreachable from the executing session, so issue #70 and the open timezone/DST scan were not measured). No manifest or
+lockfile changed. 13 rows, 13 `deny.toml` entries, 4 `.cargo/audit.toml` entries.)*
+
 <!-- BEGIN MACHINE-READABLE REGISTER -->
 ```toml
 [[exception]]
@@ -306,14 +312,14 @@ unaffected = []
 id = "RUSTSEC-2026-0555"
 class = "unmaintained"
 crate = "chrono-tz"
-path = "chrono-tz 0.10 -> paladin-storage -> paladin-ai, paladin-eval"
-why_present = "paladin-storage uses chrono-tz for IANA time-zone handling alongside chrono."
-why_not_fixable = "Re-dated 2026-12-02 (Phase 59, SEC-18): the advisory marks every chrono-tz version unmaintained and lists no patched release. ADR-0065 schedules one timeboxed spike in Phase 64 (SEC-16) that replaces chrono-tz in crates/paladin-storage/src/cron.rs with croner 5 and jiff; Phase 64 deletes this row if the spike lands, or writes the fallback exception with its own date."
+path = "chrono-tz 0.10.4 -> paladin-storage (crates/paladin-storage/src/cron.rs) -> paladin-ai, paladin-eval, paladin-doc-examples"
+why_present = "Re-measured 2026-12-09 (cargo tree --locked --workspace --all-features -e normal,build,dev -i chrono-tz): paladin-storage is the only parent, and crates/paladin-storage/src/cron.rs (run-schedule parsing, D-38) is its only consumer; it resolves the IANA zone name stored with a run schedule."
+why_not_fixable = "Rewritten 2026-12-09 (Phase 64, SEC-16, D-09, D-11): no patched chrono-tz release exists (the advisory marks every version unmaintained). The ADR-0065 replacement (croner 5 + jiff in cron.rs) was not taken because the D-09 gate check could not show it holds: the newest croner is 5.0.1 (locked 2.2.0), but the Hexagon/croner-rust issue tracker was unreachable from the executing session (HTTP 403), so issue #70 (opt-in 2.x DST behaviour for interval jobs; Phase 64 research saw it open on 2026-12-08 with its fix targeted at the unreleased 5.0.2) and the open timezone/DST issue scan could not be measured, and an unreachable source counts as FAIL; ADR-0065 decision 3 allows no second attempt in v0.12.0. Stale-tzdata note: chrono-tz 0.10.4 is the newest release and compiles in IANA tzdata release 2025b of 2025-03-22 (first Release line of tz/NEWS in the 0.10.4 crate source); with no maintainer to refresh it that bundled database ages, so a zone whose DST rules change after that release is mis-timed by the size of the change until the dependency is replaced. review_date 2027-06-30 is ADR-0065 decision 1's about-six-months review for the chrono family, the same date as the RUSTSEC-2026-0543 row."
 owner = "DF3NDR"
-review_date = "2027-03-01"
-scope = "builds that include paladin-storage"
-compensating_control = "This advisory is an unmaintained notice, not a known vulnerability, so there is no exploitable condition to compensate for today; time-zone names reach chrono-tz from operator configuration and stored records, not from an unauthenticated request path."
-revisit_condition = "the ADR-0065 spike in Phase 64 lands (row deleted) or writes the fallback exception with its own date; or the advisory is upgraded from unmaintained to a vulnerability class; reviewed again at the first planning day of the next milestone if still present"
+review_date = "2027-06-30"
+scope = "builds that include paladin-storage (schedule timing only)"
+compensating_control = "This advisory is an unmaintained notice, not a known vulnerability, so there is no exploitable condition to compensate for today; time-zone names reach chrono-tz from operator configuration and stored records, not from an unauthenticated request path. Stale rules mis-time a scheduled trigger by the size of a DST rule change in an affected zone, a schedule-correctness effect rather than a security effect, and the D-07 dst_pin_ tests in cron.rs make any behaviour change visible."
+revisit_condition = "croner >= 5.0.2 is published with FixedTimeRule::All and Hexagon/croner-rust issue #70 is closed (a later milestone then re-runs the ADR-0065 spike against the D-07 pins, decision 4 as amended by D-08); or the advisory is upgraded from unmaintained to a vulnerability class; or a zone the project's schedules use changes its DST rules after the bundled tzdata release; otherwise reviewed again on the review date"
 patched = []
 unaffected = []
 ```

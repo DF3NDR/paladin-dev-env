@@ -607,7 +607,7 @@ Plans:
 **Wave 1** *(disjoint files)*
 
 - [x] 65-01-PLAN.md — Tracer: `llm.zai` YAML block to the mock wire, `LlmConfig.zai` measured and registered for `paladin-llm` in the same commit; the three z.ai-only `provider_factory` vacuity guards (ZAI-01, ZAI-02, ZAI-06) (wave 1)
-- [ ] 65-02-PLAN.md — Tracer: z.ai `sensitive` finish to `ContentFilter`, `model_context_window_exceeded` and `network_error` to named errors in the shared engine, buffered and stream (ZAI-03) (wave 1)
+- [x] 65-02-PLAN.md — Tracer: z.ai `sensitive` finish to `ContentFilter`, `model_context_window_exceeded` and `network_error` to named errors in the shared engine, buffered and stream (ZAI-03) (wave 1)
 - [ ] 65-03-PLAN.md — Tracer: harness stop probes at 1, 2, 4, 5 with an honoured check, both z.ai error shapes, and the 65-SEED-PROBE.md template (ZAI-05 pre-gate) (wave 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*

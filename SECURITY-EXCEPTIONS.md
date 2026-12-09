@@ -126,6 +126,14 @@ replacement was not taken because the D-09 gate could not be shown to hold (the 
 unreachable from the executing session, so issue #70 and the open timezone/DST scan were not measured). No manifest or
 lockfile changed. 13 rows, 13 `deny.toml` entries, 4 `.cargo/audit.toml` entries.)*
 
+*(Interim rows closed 2026-12-09 at Phase 64 (SEC-20, D-18): of the seven rows added 2026-11-20,
+`RUSTSEC-2026-0457` and `-0462` (`rmcp`) were deleted at Phase 60, `-0459` (`libsqlite3-sys`) at
+Phase 63, and `-0545` and `-0548` (`zip`) at Phase 64; `-0543` (`chrono`) is a long-term governed
+exception under ADR-0065 with three event triggers and review date 2027-06-30; `-0555` (`chrono-tz`)
+is a long-term governed exception with a stale-tzdata note, review date 2027-06-30 (64-SPIKE.md).
+None remains interim. No row field changed. 13 rows, 13 `deny.toml` entries, 4 `.cargo/audit.toml`
+entries.)*
+
 <!-- BEGIN MACHINE-READABLE REGISTER -->
 ```toml
 [[exception]]

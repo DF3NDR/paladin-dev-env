@@ -1070,7 +1070,9 @@ impl CompatEngine {
         match reason.as_deref() {
             Some("stop") => FinishReason::Stop,
             Some("length") => FinishReason::Length,
-            Some("content_filter") => FinishReason::ContentFilter,
+            // `sensitive` is z.ai's documented content-policy finish (docs.z.ai chat-completion
+            // reference, accessed 2026-12-09).
+            Some("content_filter") | Some("sensitive") => FinishReason::ContentFilter,
             Some("function_call") => FinishReason::FunctionCall,
             Some(other) => FinishReason::Error(format!("Unknown finish reason: {}", other)),
             None => FinishReason::Stop,

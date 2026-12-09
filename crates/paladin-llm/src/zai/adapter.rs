@@ -822,6 +822,47 @@ mod tests {
         );
     }
 
+    // ── Finish reasons (ZAI-03) ──
+    //
+    // The bodies below are shapes taken from docs.z.ai (accessed 2026-12-09), not captured
+    // evidence; the strings in them are illustrative.
+
+    /// `sensitive` is z.ai's content-policy finish. It is a content-filter result: with empty
+    /// text it is still `Ok`, exactly like the `content_filter` finish.
+    #[tokio::test]
+    async fn zai_sensitive_finish_with_empty_text_is_an_ok_content_filter_result() {
+        let mut server = Server::new_async().await;
+        let mock = server
+            .mock("POST", "/chat/completions")
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body(
+                r#"{"id":"cmpl-zai-sensitive","model":"glm-5.3","choices":[{"index":0,"message":{"role":"assistant","content":""},"finish_reason":"sensitive"}],"usage":{"prompt_tokens":5,"completion_tokens":0,"total_tokens":5}}"#,
+            )
+            .expect(1)
+            .create_async()
+            .await;
+        let adapter = ZaiAdapter::new(
+            ZaiConfig::new("test-key".to_string(), ZAI_DEFAULT_MODEL.to_string())
+                .with_base_url(server.url()),
+        )
+        .unwrap();
+
+        let response = adapter
+            .generate(build_request(ZAI_DEFAULT_MODEL))
+            .await
+            .expect("a sensitive finish is an Ok content-filter result");
+
+        assert!(
+            matches!(response.finish_reason, FinishReason::ContentFilter),
+            "{:?}",
+            response.finish_reason
+        );
+        assert!(response.content.is_empty());
+        assert_eq!(response.usage.prompt_tokens, 5);
+        mock.assert_async().await;
+    }
+
     // ── Streaming ──
 
     #[tokio::test]

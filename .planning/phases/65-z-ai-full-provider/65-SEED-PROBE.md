@@ -192,10 +192,22 @@ and `stop sequences: 4` (row 11) for every candidate.
 
 Filled by plan 65-09. No live run starts before every line below is filled by the owner's own words.
 
-- Spend ceiling: <the owner-approved maximum, in calls and in currency>
-- Candidate list: <the owner-approved ids>
-- Quota-capture method: <one of options (a) to (d) below, or "none">
-- Who runs it: <the owner, or an assistant at the owner's explicit direction>
+Owner's reply, verbatim, dated 2026-12-09: "Approved". It was given in response to the orchestrator's recommendation
+(option `approve-as-planned`), which the reply therefore adopts in full. The four terms below are that recommendation as
+adopted; the owner's own words are the single word quoted above, and nothing in the terms is an owner quotation beyond it.
+
+- Option chosen: approve-as-planned (not `reduce-scope`, not `defer-gate`).
+- Spend ceiling: 140 chat calls and 146,240 output tokens, being the planned totals of `## Planned runs` (`--probe` 75,
+  `--usage` 5, `--effort` 60), plus the one `GET .../models` listing request each `--probe` run makes, which carries no
+  output tokens. Currency ceiling: no currency ceiling stated by the owner. The owner reads the per-token rate (or the
+  Coding Plan quota) from the z.ai console.
+- Candidate list: all 5 ids, `glm-5.4`, `glm-5.3`, `glm-5.2`, `glm-5.1`, `glm-5`. Unchanged from the Task 1 dry-run, so
+  the call counts in `## Planned runs` stand and Task 1 was not re-run.
+- Quota-capture method: option (a), none. No quota-provoking call is made. The 65-05 `ZAI_QUOTA_CODES` mapping stays
+  labelled "inferred from documentation, unit-tested against scripted bodies" (owner-accepted unverified, precedent R-2).
+  The harness still records any quota-shaped rejection that happens to occur in the planned calls.
+- Who runs it: the owner, on the owner's own machine, where `ZAI_API_KEY` resolves. No assistant runs it and no key is
+  used in the planning sandbox.
 
 ## Quota-body capture procedure (owner approval required)
 

@@ -413,11 +413,13 @@ $(allowlist_entry paladin-fixture Alpha)"
 assert_silent "${f_mig}" "${f_allow}" "allowlist entries in the reverse order of their §12.2 rows are still set-equal"
 
 # --- 12f. The REAL MIGRATION.md carries `## 12.3 ` after `## 12.2 ` (the
-#          window's terminator exists), both before the frozen `# 10.` part,
-#          and holds no deliberate-breaking (Y) data row between them while the
-#          real allowlist is empty. A manual N row (for example a
-#          `#[doc(hidden)]` item invisible to cargo-semver-checks) is a legal
-#          data row and is not read by the gate. ---------------------------------
+#          window's terminator exists), both before the frozen `# 11.` part.
+#          The number of deliberate-breaking (Y) data rows between them is
+#          reported but not pinned: the register fills as a release line
+#          records its deliberate breaks, and case 11 below holds the real
+#          register set-equal to the real allowlist. A manual N row (for
+#          example a `#[doc(hidden)]` item invisible to cargo-semver-checks)
+#          is a legal data row and is not read by the gate. ---------------------
 ASSERTIONS=$((ASSERTIONS + 1))
 real_mig="${WORKSPACE_ROOT}/MIGRATION.md"
 l112="$(grep -n '^## 12\.2 ' "${real_mig}" | head -n1 | cut -d: -f1)"
@@ -439,12 +441,7 @@ else
             if (v == "Y" || v ~ /^Y[ \t—-]/) { n++; break }
         }
     } END { print n + 0 }')"
-    if [ "${window_rows}" -ne 0 ]; then
-        echo "FAIL: real MIGRATION.md has ${window_rows} deliberate-breaking (Y) data row(s) between '## 12.2 ' and '## 12.3 ' (expected none while the allowlist is empty)"
-        FAILED=$((FAILED + 1))
-    else
-        echo "PASS (shape): real MIGRATION.md has '## 12.3 ' (line ${l113}) after '## 12.2 ' (line ${l112}), before '# 11.' (line ${l10}), with no deliberate-breaking row between"
-    fi
+    echo "PASS (shape): real MIGRATION.md has '## 12.3 ' (line ${l113}) after '## 12.2 ' (line ${l112}), before '# 11.' (line ${l10}), with ${window_rows} deliberate-breaking row(s) between"
 fi
 
 # --- 13a. GATE-02: a register whose `## 12.2 ` heading was renamed to
@@ -645,9 +642,10 @@ write_manifest_raw "${f_root}" paladin-fixture '[package.metadata.cargo-semver-c
 lints.struct_missing = "allow"'
 assert_silent "${f_mig}" "${f_allow}" "a dotted-key crate-wide lint mirrored for its own crate" "${f_root}"
 
-# --- 11. The REAL tree -> exit 0 with ZERO pairs on both sides (live evidence:
-#         the §12.2 register and the allowlist are both empty, and no
-#         crate-wide allow survives in any Cargo.toml). -----------------------
+# --- 11. The REAL tree -> exit 0, and the pair list the guard prints for the
+#         §12.2 register is identical to the one it prints for the allowlist.
+#         The count is not pinned: both sides are empty when a release line
+#         opens and grow together as it records deliberate breaks. ------------
 ASSERTIONS=$((ASSERTIONS + 1))
 LAST_OUTPUT="$("${GUARD}" 2>&1)"
 LAST_STATUS=$?
@@ -656,13 +654,19 @@ if [ "${LAST_STATUS}" -ne 0 ]; then
     echo "${LAST_OUTPUT}" | sed 's/^/  | /'
     FAILED=$((FAILED + 1))
 else
-    pair_count="$(grep -c ' | ' <<<"${LAST_OUTPUT}" || true)"
-    if [ "${pair_count}" -ne 0 ]; then
-        echo "FAIL: expected zero pair lines on both sides for the real tree, guard reported ${pair_count}:"
+    register_pairs="$(awk '/deliberate-breaking crate\|type pairs:$/ { side = 1; next }
+        /^Allowlist crate\|type pairs:$/ { side = 2; next }
+        / \| / { if (side == 1) print }' <<<"${LAST_OUTPUT}")"
+    allowlist_pairs="$(awk '/deliberate-breaking crate\|type pairs:$/ { side = 1; next }
+        /^Allowlist crate\|type pairs:$/ { side = 2; next }
+        / \| / { if (side == 2) print }' <<<"${LAST_OUTPUT}")"
+    if [ "${register_pairs}" != "${allowlist_pairs}" ]; then
+        echo "FAIL: the real tree exited zero but its register and allowlist pair lists differ:"
         echo "${LAST_OUTPUT}" | sed 's/^/  | /'
         FAILED=$((FAILED + 1))
     else
-        echo "PASS (silent): the real tree is set-equal with zero pairs on both sides"
+        pair_count="$(grep -c ' | ' <<<"${register_pairs}" || true)"
+        echo "PASS (silent): the real tree is set-equal with ${pair_count} pair(s) on both sides"
     fi
 fi
 

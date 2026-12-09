@@ -623,7 +623,7 @@ Plans:
 
 **Wave 4** *(operator gate; blocked on Wave 3 completion)*
 
-- [ ] 65-09-PLAN.md — Tracer: offline probe plan and call counts, owner `checkpoint:decision` on bounds, `checkpoint:human-action` live probe with `ZAI_API_KEY` (ZAI-05) (wave 4)
+- [x] 65-09-PLAN.md — Tracer: offline probe plan and call counts, owner `checkpoint:decision` on bounds, `checkpoint:human-action` live probe with `ZAI_API_KEY` (ZAI-05) (wave 4)
 
 **Wave 5-7** *(evidence-gated tail; each blocked on the previous)*
 

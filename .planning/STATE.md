@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 64
 current_phase_name: utoipa Trio & Advisory Register Close-Out
 status: executing
-stopped_at: Completed 64-03-PLAN.md
-last_updated: "2026-12-08T23:39:41.725Z"
+stopped_at: Completed 64-04-PLAN.md
+last_updated: "2026-12-09T00:46:50.095Z"
 last_activity: 2026-12-08
 last_activity_desc: Phase 64 execution started
 progress:
   total_phases: 6
   completed_phases: 5
   total_plans: 46
-  completed_plans: 42
+  completed_plans: 43
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 64 (utoipa Trio & Advisory Register Close-Out) — EXECUTING
-Plan: 4 of 7
+Plan: 5 of 7
 Status: Ready to execute
 Last activity: 2026-12-08 — Phase 64 execution started
 
-Progress: [████████████████████] 25/25 plans ([█████████░] 91%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([█████████░] 93%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -494,6 +494,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 64 P02 | 60min | 3 tasks | 10 files |
 | Phase 64 P01 | 20min | 3 tasks | 2 files |
 | Phase 64 P03 | 2 sessions | 3 tasks | 1 files |
+| Phase 64 P04 | 2 sessions | 3 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -612,6 +613,7 @@ kept here:
 - [Phase ?]: Phase 64-02: utoipa 6 trio landed in one commit (44193313); 9 hunks all reorder-only, D-02 checkpoint not triggered; six zip rows retired; paste row kept with corrected tokenizers provenance, review_date 2027-03-01 unchanged
 - [Phase ?]: [Phase 64-01] DST pins record croner 2.2 + chrono-tz 0.10.4 behaviour as measured (quirks included); dst_pin_* differences go to the owner (D-08), pin_* fall back without asking
 - [Phase ?]: 64-03: Alert 23 (GHSA-7gcf-g7xr-8hxj) is serde_with 3.20.0 (fixed 3.21.0, no RUSTSEC alias, so cargo-audit/cargo-deny cannot govern it); alerts 24/25 are RUSTSEC-2026-0205 (scc) and RUSTSEC-2026-0221 (event-listener), swapped vs research A1 (owner osv-scanner run 2026-12-08)
+- [Phase 64]: Plan 04: unsound class gated in both .cargo/audit.toml (output deny) and deny.toml (unsound = all); alerts 23-25 all fixed by lockfile bumps (serde_with 3.21.0 via --precise), no register row, no osv-scanner.toml
 
 ### Pending Todos
 
@@ -1136,8 +1138,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-08T23:39:41.703Z
-Stopped at: Completed 64-03-PLAN.md
+Last session: 2026-12-09T00:46:50.074Z
+Stopped at: Completed 64-04-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

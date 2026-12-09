@@ -566,7 +566,7 @@ Plans:
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
-- [ ] 64-04-PLAN.md — Tracer: clear the `event-listener`, `rustix`, `scc` unsound warnings by lockfile bump (D-12), then the unsound gate in `.cargo/audit.toml` and `deny.toml` proven red before green (D-13), then fix or govern OSV alert 23 (D-16) (SEC-17) (wave 2)
+- [x] 64-04-PLAN.md — Tracer: clear the `event-listener`, `rustix`, `scc` unsound warnings by lockfile bump (D-12), then the unsound gate in `.cargo/audit.toml` and `deny.toml` proven red before green (D-13), then fix or govern OSV alert 23 (D-16) (SEC-17) (wave 2)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 

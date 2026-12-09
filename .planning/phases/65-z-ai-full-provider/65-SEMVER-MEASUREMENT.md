@@ -42,7 +42,35 @@ Exactly one lint and exactly one item, matching the roadmap's one accepted regis
 
 ## paladin-ai (facade)
 
-Measured in plan 65-04.
+Measured in plan 65-04, resolving research assumption A1 (does the facade report the re-exported
+`LlmConfig.zai` break?).
+
+- HEAD: `f295bd15dc394b6adc8fc8155fc0596034376461` (`docs(phase-65): keep ZAI-01/02/05/06 pending until their closing plans land`),
+  working tree clean (`git status --short` empty), so the paladin-llm field and its register edit from plan 65-01 are
+  both in the tree.
+- Disk: 35G available before and 35G after (`df -BG --output=avail`); nothing under `target/` was deleted by this task
+  other than the tool's own `semver-checks/local-*` scratch via `SEMVER_PRUNE_LOCAL_CACHE=1`.
+- Baseline `0.11.1`, `--release-type patch`, `--default-features` (the script's fixed arguments).
+- Command: `CARGO_INCREMENTAL=0 SEMVER_PRUNE_LOCAL_CACHE=1 ./scripts/check-semver.sh --package paladin-ai`.
+- `Cargo.toml` (root) has no `[package.metadata.cargo-semver-checks.lints]` table, so no allow could hide a lint.
+- Exit status: 0. Check line, verbatim:
+
+  ```
+  semver: paladin-ai: 223 checks: 223 pass, 31 skip
+  ```
+
+  Closing verdict line: `semver: 1 package(s) checked against 0.11.1 at --release-type patch; 0 failure(s)`.
+
+| Lint id | Items named |
+|---|---|
+| (none: 0 fail, 0 warn) | none |
+
+No lint named `LlmConfig` or `zai`; no lint named anything. The check count (223) is non-zero, so the run executed.
+Control from the same tree and tool version: `paladin-llm` (same 223 checks) reported
+`constructible_struct_adds_field` on `LlmConfig.zai` before its allow (see `## paladin-llm`), so the tool does see
+the field on the defining crate and does not see it through the facade's `pub use paladin_llm::config::llm::{LlmConfig, ...}`
+(`src/lib.rs:230`). Why the facade does not surface it was not investigated here (the likely cause is that the facade's
+rustdoc JSON carries only a re-export stub for a dependency's struct, not its fields); the measured fact is the clean run.
 
 ## Register mapping
 

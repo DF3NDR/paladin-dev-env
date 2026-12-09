@@ -209,6 +209,42 @@ adopted; the owner's own words are the single word quoted above, and nothing in 
 - Who runs it: the owner, on the owner's own machine, where `ZAI_API_KEY` resolves. No assistant runs it and no key is
   used in the planning sandbox.
 
+## Live run record
+
+Filled by plan 65-09, Task 3, after the owner ran the approved probe. This section records only that the run happened,
+where the raw file is, and whether it stayed inside the approved bounds. It holds no measured value and no curated
+evidence: reading, scrubbing and seeding the transcript belong to plan 65-10, which also fills `## Provenance`,
+`## Scrub check` and `## Intake notes` above and below.
+
+- Owner's report, verbatim, dated 2026-12-09: "probe done: ~/paladin-probe/65-zai-raw-transcript.md, all exits 0".
+- Raw transcript location: `~/paladin-probe/65-zai-raw-transcript.md` on the owner's own machine, untracked and outside
+  the repository working tree. A session copy sits outside the repository for plan 65-10 to read; it is not in the tree,
+  and nothing from it is committed by plan 65-09.
+- Who ran it: the owner, on the owner's own machine, as approved. No assistant ran it.
+- Exit statuses, as reported by the owner: all three runs exited 0.
+- Runs, as printed by the harness on each run's `date (UTC):` and `commit:` lines:
+  - `--probe`: `date (UTC): 2026-12-09 21:44:57Z`, `commit: c2b4ad11`.
+  - `--usage`: `date (UTC): 2026-12-09 21:52:15Z`, `commit: c2b4ad11`.
+  - `--effort`: `date (UTC): 2026-12-09 21:55:19Z`, `commit: c2b4ad11`.
+- Commit-line rule from `## Planned runs`: the transcript's `commit:` line is read against "`git diff --stat 3cf2364
+  HEAD` lists `.planning/` paths only", not as a string equal to `3cf2364`. Checked at `c2b4ad1`: `git merge-base
+  --is-ancestor 3cf2364 c2b4ad1` is true, and `git diff --stat 3cf2364 c2b4ad1` lists only
+  `.planning/phases/65-z-ai-full-provider/65-SEED-PROBE.md`. The rule holds, so the probe ran the code tree the plan
+  recorded.
+- Credential variables the harness saw (names only): `ZAI_API_KEY`. Every other provider printed `SKIPPED`.
+- Spend against the approved ceiling (140 chat calls, 146,240 output tokens, plus one `GET .../models` per `--probe`
+  run), as reported by the operator-side count: `--probe` 75 chat calls plus 1 models listing, `--usage` 5, `--effort`
+  60, so 140 chat calls. That equals the approved call ceiling and does not exceed it. Output tokens were not counted
+  by plan 65-09; the per-call caps in `## Planned runs` bound them at or below 146,240.
+- Quota-capture method (a), none: the harness's quota section printed "none observed". The quota mapping therefore
+  stays "owner-accepted unverified" (precedent R-2); no quota-class body was captured and none is to be filled from
+  documentation.
+- Checks after the run: the raw file is not tracked by the repository (outside it); `git status --short` in the
+  repository shows no transcript file; a key-shape grep over the session copy found 0 matches;
+  `./scripts/check-key-shapes.sh` exits 0 on the tree.
+- State of the registry: until plan 65-10 seeds rows from the transcript, `seeded::ZAI` stays empty, every z.ai model
+  stays unprofiled, and explicit effort stays refused.
+
 ## Quota-body capture procedure (owner approval required)
 
 The mapping of a Z.ai quota-class response needs a real response body to be verified. A body can only be captured by

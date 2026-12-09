@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 65
 current_phase_name: z.ai Full Provider
 status: executing
-stopped_at: Completed 65-09-PLAN.md
-last_updated: "2026-12-09T22:03:00.210Z"
+stopped_at: Completed 65-10-PLAN.md
+last_updated: "2026-12-09T22:47:01.220Z"
 last_activity: 2026-12-09
 last_activity_desc: Phase 65 execution started
 progress:
   total_phases: 7
   completed_phases: 6
   total_plans: 58
-  completed_plans: 55
+  completed_plans: 56
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 65 (z.ai Full Provider) — EXECUTING
-Plan: 10 of 12
+Plan: 11 of 12
 Status: Ready to execute
 Last activity: 2026-12-09 — Phase 65 execution started
 
-Progress: [████████████████████] 25/25 plans ([██████████] 95%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([██████████] 97%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -508,6 +508,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 65 P07 | 40min | 2 tasks | 3 files |
 | Phase 65 P08 | 35min | 3 tasks | 8 files |
 | Phase 65 P09 | 30min | 3 tasks | 1 files |
+| Phase 65 P10 | 62min | 2 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -636,6 +637,7 @@ kept here:
 - [Phase ?]: 65-03: stop kinds 2 and 4 added to every provider's probe plan; honoured check via END-last stop array; flat z.ai error code read only when no error object exists
 - [Phase ?]: 65-04: facade paladin-ai LlmConfig recorded as a manual N row (facade run measured clean, 223 checks 0 fail); no allowlist entry, no manifest allow; owner chose to amend the ROADMAP/REQUIREMENTS 'both' wording (orchestrator applies)
 - [Phase ?]: 65-05: z.ai 429 with a business code on the closed 14-code balance/plan list maps to UsageLimitExceeded via the preset error_override (no new variant, no engine change); all other 429s stay paced RateLimitExceeded; inferred from vendor docs and scripted-tested, re-verified at plan 65-10
+- [Phase ?]: Phase 65-10: z.ai default model switches to glm-5.4 (owner choice); effort wire option B (measured levels plus auto, off refused); stop floor 1 for glm-5.3/5.4; quota mapping unverified, regain_hint None; applied by 65-11
 
 ### Pending Todos
 
@@ -1166,8 +1168,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-09T22:03:00.187Z
-Stopped at: Completed 65-09-PLAN.md
+Last session: 2026-12-09T22:47:01.197Z
+Stopped at: Completed 65-10-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

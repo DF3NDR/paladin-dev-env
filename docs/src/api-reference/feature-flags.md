@@ -52,7 +52,7 @@ Feature flags in Paladin follow these principles:
 | `llm-kimi` | None (uses `reqwest`) | `paladin_llm::kimi` | Kimi (Moonshot AI). Not compiled by default. |
 | `llm-qwen` | None (uses `reqwest`) | `paladin_llm::qwen` | Qwen (Alibaba DashScope). Not compiled by default. |
 | `llm-grok` | None (uses `reqwest`) | `paladin_llm::grok` | Grok (xAI). Not compiled by default. |
-| `llm-zai` | None (uses `reqwest`) | `paladin_llm::zai` | Z.ai (Zhipu AI, GLM models). Configured through `ZAI_*` environment variables; no `llm.zai` config block yet. Not compiled by default. |
+| `llm-zai` | None (uses `reqwest`) | `paladin_llm::zai` | Z.ai (Zhipu AI, GLM models). Configured through an `llm.zai` block, with `ZAI_*` variables as a per-field fallback; not live-verified. Not compiled by default. |
 | `llm-ollama` | None (uses `reqwest`) | `paladin_llm::ollama` | Ollama (self-hosted, no credential required). Not compiled by default. |
 | `llm-gemini` | None (uses `reqwest`) | `paladin_llm::gemini` | Gemini (Google) — bespoke `generateContent` protocol, not OpenAI-compatible. Not compiled by default. |
 | `llm-openai-compatible` | None (uses `reqwest`) | `paladin_llm::openai_compatible` | Generic operator-configured adapter for any OpenAI-compatible endpoint not covered above. Not compiled by default. |

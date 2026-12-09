@@ -56,9 +56,9 @@ the struct's own rustdoc notes this explicitly.
 | **Latency** | Low | Low | Low-Medium | Varies (see provider docs) | Varies (see provider docs) | Varies (see provider docs) | Varies (local hardware) | Varies (see provider docs) | Varies (see provider docs) | Varies (server-dependent) |
 
 **Z.ai (GLM)** is a preset on the shared OpenAI-compatible engine (feature `zai`, facade feature
-`llm-zai`). It is configured through `ZAI_API_KEY`, `ZAI_BASE_URL`, `ZAI_MODEL` and
-`ZAI_TIMEOUT_SECONDS` only: there is no `llm.zai` config block yet, and an `llm.zai` section in
-`config.yml` is not read (it is planned for a later release). Its endpoint, default model and
+`llm-zai`). It is configured through the `llm.zai` block, with `ZAI_API_KEY`, `ZAI_BASE_URL`,
+`ZAI_MODEL` and `ZAI_TIMEOUT_SECONDS` as the per-field fallback for any field the block leaves
+unset, and it is in the provider swap matrix. Its endpoint, default model and
 model list come from docs.z.ai (accessed 2026-11-17) and are vendor-documented, not live-measured.
 No seed or effort probe has run, so the "Max Context" cell is unset, every model is unprofiled and
 an explicit reasoning effort is refused. The crate carries no Z.ai prices; supply them through your

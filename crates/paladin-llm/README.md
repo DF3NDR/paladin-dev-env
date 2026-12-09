@@ -21,7 +21,7 @@ env-var-only credential posture — no API key is ever read from a config file.
 | Grok (xAI) | `grok` | `XAI_API_KEY` | `https://api.x.ai/v1` |
 | Ollama (self-hosted) | `ollama` | none required — self-hosted, no vendor credential | `http://localhost:11434/v1` |
 | Gemini (Google) | `gemini` | `GEMINI_API_KEY` | `https://generativelanguage.googleapis.com/v1beta` (bespoke `generateContent` protocol, not OpenAI-compatible) |
-| Z.ai (Zhipu AI, GLM) | `zai` | `ZAI_API_KEY` | `https://api.z.ai/api/paas/v4` (environment-only: no `llm.zai` block yet) |
+| Z.ai (Zhipu AI, GLM) | `zai` | `ZAI_API_KEY` | `https://api.z.ai/api/paas/v4` (configured through `llm.zai`, `ZAI_*` fallback) |
 | Generic OpenAI-compatible | `openai-compatible` | `OPENAI_COMPATIBLE_API_KEY` | none — operator-supplied, required |
 | Mock (testing) | `mock` | — | — |
 
@@ -37,10 +37,13 @@ env-var-only credential posture — no API key is ever read from a config file.
 > **Z.ai (GLM) is not live-verified.** Its base URL, default model (`glm-5.3`), model list and
 > temperature range were read on docs.z.ai on 2026-11-17 and are vendor-documented, not
 > live-measured; no seed probe or effort probe has run, so every Z.ai model is unprofiled and an
-> explicit reasoning effort is refused. It is configured through `ZAI_API_KEY`, `ZAI_BASE_URL`,
-> `ZAI_MODEL` and `ZAI_TIMEOUT_SECONDS` only: an `llm.zai` config section is not read (it is
-> planned for a later release). Z.ai documents a separate endpoint and key family for its GLM
-> Coding Plan; see the module docs of `src/zai/adapter.rs` before pointing `ZAI_BASE_URL` at it.
+> explicit reasoning effort is refused. It is configured through the `llm.zai` block, with
+> `ZAI_API_KEY`, `ZAI_BASE_URL`, `ZAI_MODEL` and `ZAI_TIMEOUT_SECONDS` as the per-field fallback
+> for any field the block leaves unset, and it is in the provider swap matrix. A documented
+> balance or plan 429 is a usage limit (`UsageLimitExceeded`), from vendor documentation and
+> unit-tested against scripted bodies, not live-captured. Z.ai documents a separate endpoint and
+> key family for its GLM Coding Plan; see the module docs of `src/zai/adapter.rs` before pointing
+> `base_url` or `ZAI_BASE_URL` at it.
 >
 > **DashScope (Qwen) region constraint:** API keys are scoped to the Model Studio region
 > that issued them and are rejected by every other region's endpoint. The base URL above

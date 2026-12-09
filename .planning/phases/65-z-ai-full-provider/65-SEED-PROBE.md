@@ -424,9 +424,34 @@ adapter and docs statements "not live-measured: no usage probe has been run agai
 
 ## Owner rulings
 
-Pending. Plan 65-10 Task 2 is the owner's decision checkpoint; the owner's answers to the five evidence-dependent items
-(default model, stop cap where ambiguous, effort wire, quota mapping, `regain_hint`) and to the two additional items are
-recorded verbatim here, with the date, before plan 65-11 applies any of them.
+Recorded 2026-12-09, from plan 65-10 Task 2 (the owner's decision checkpoint). Nothing below is applied in this plan;
+plan 65-11 (and 65-12 for docs and CHANGELOG) applies each ruling.
+
+Owner's reply, verbatim (2026-12-09):
+
+> 1. glm-5.4
+> accept recommendations for the rest
+
+"Accept recommendations for the rest" adopts the executor's recommendation on items 2 to 5 and on additional items A
+and B. The resolved terms follow.
+
+1. **Default model: SWITCH to `glm-5.4`.** This is the owner's own choice, against the executor's recommendation to
+   keep `glm-5.3`. Plan 65-11 applies it: `ZAI_DEFAULT_MODEL`, the head of the fallback list, the `config.example.yml`,
+   fixture and docs default, plus a MIGRATION 12.1 behavioural row and CHANGELOG entries (65-11 and 65-12, per their
+   file lists).
+2. **Stop cap for `glm-5.3` and `glm-5.4`** (adopted from the executor's recommendation): (a) keep the conservative
+   floor of 1 as seeded; (b) a re-probe with a different stop prompt is a possible later follow-up, not commissioned
+   now.
+3. **Effort wire: option B** (adopted from the executor's recommendation): `TopLevelEffort` with the measured levels
+   plus `auto`; `off` stays refused. `glm-5.3` and `glm-5.4`: `low`, `high`, `max`, `auto`. `glm-5`, `glm-5.1`,
+   `glm-5.2`: `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `auto`. Requests with no effort stay byte-identical.
+   Follow-up gap items, not this phase: **C** (an additive `ReasoningWire` variant to recover `off`) and **D** (a
+   re-probe of `reasoning_effort: "none"`).
+4. **Quota mapping** (adopted): accepted as owner-accepted unverified, unchanged. No 429 was captured; all 26 non-200
+   answers were 400s with codes 1210 or 1214, outside `ZAI_QUOTA_CODES`.
+5. **`regain_hint`** (adopted): keep `None`.
+- **A. Temperature upper bound for `glm-5.3` and `glm-5.4`** (adopted): keep `Range(0.0, 1.0)`.
+- **B. Penalties** (adopted): keep `NotSent`.
 
 ---
 

@@ -17,6 +17,13 @@ and this project follows lockstep workspace versioning.
   separate writes that lose a run's outcome when the second fails (57-REVIEW CR-01). Terminal rows
   written by v0.11.x with no outcome read back as they are, with every outcome field empty.
   Breaking for implementors of `RunRepositoryPort`; see MIGRATION 12.2 (FIXES-07).
+- `LlmError::PostSendFailure { provider, model, detail, billed }` and its constructor
+  `LlmError::post_send_failure(provider, model, detail)` (Phase 66, D-04): a call that failed after
+  its request was sent and may have been billed. It is `Transience::Permanent`, so neither the
+  Aegis retry policy nor `FallbackLlmAdapter` re-sends it, and it carries an optional
+  `BilledUsage` through `LlmError::with_billed_usage` / `LlmError::billed_usage` so the pricing
+  decorator and the spend scope settle the call once. `LlmError` is `#[non_exhaustive]`, so the
+  variant is additive; a caller that exhaustively labels errors gains a wildcard-covered arm.
 
 ### Removed
 

@@ -101,7 +101,8 @@ pub fn to_paladin_error(err: &LlmError) -> PaladinError {
 /// Only `ProviderError` carries a status, so every other variant converts
 /// with `status: None` -- never a sentinel such as `0`, and never a value
 /// parsed out of the rendered message (T-25-24). `UsageLimitExceeded`,
-/// `Refusal` and `UnsupportedParameter` name their provider by value without a status. A
+/// `Refusal`, `UnsupportedParameter` and `PostSendFailure` name their provider by value without
+/// a status. A
 /// fallback chain reports whatever its last attempt carried, matching how its `transience()`
 /// delegates to `last` (FT-FR-16).
 ///
@@ -116,6 +117,7 @@ fn typed_origin(err: &LlmError) -> (Option<u16>, Option<String>) {
         LlmError::UsageLimitExceeded { provider, .. } => (None, Some(provider.clone())),
         LlmError::Refusal { provider, .. } => (None, Some(provider.clone())),
         LlmError::UnsupportedParameter { provider, .. } => (None, Some(provider.clone())),
+        LlmError::PostSendFailure { provider, .. } => (None, Some(provider.clone())),
         LlmError::AllProvidersFailed { last, .. } => typed_origin(last),
         _ => (None, None),
     }
@@ -428,6 +430,20 @@ mod tests {
         assert_eq!(transience, Transience::Permanent);
         assert_eq!(status, None);
         assert_eq!(provider.as_deref(), Some("deepseek"));
+    }
+
+    /// Phase 66 D-04: a `PostSendFailure` names its provider by value, carries no HTTP status
+    /// and converts as `Permanent`, so the superstep engine never retries a possibly-billed call.
+    #[test]
+    fn post_send_failure_carries_its_provider() {
+        let err = LlmError::post_send_failure("openai", "gpt-5.5-pro", "stream cut mid-body");
+
+        let (transience, status, provider, _) = expect_failure(to_paladin_error(&err));
+
+        assert_eq!(transience, Transience::Permanent);
+        assert_eq!(status, None);
+        assert_eq!(provider.as_deref(), Some("openai"));
+        assert_eq!(typed_origin(&err), (None, Some("openai".to_string())));
     }
 
     /// Test 6 (FT-FR-16): a fallback chain's transience is exactly its last

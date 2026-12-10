@@ -567,9 +567,67 @@ pub enum LlmError {
         billed: Option<Box<BilledUsage>>,
     },
 
-    /// A request parameter the target model cannot honour was refused **before any HTTP call**
-    /// (REASON-02, D-00f). Today the parameter is a reasoning effort: the model is unmeasured, has
-    /// no reasoning, lacks that level, or the vendor would silently run it as another level.
+    /// A call failed **after its request was sent** and may have been billed, so it was not
+    /// re-sent (Phase 66, D-03/D-04: a retried pro call is a second invoice). The adapter built
+    /// this error where it could not tell whether the vendor had already done, and charged for,
+    /// the work: a response body that stopped part-way, a response that would not parse, or a
+    /// request that timed out with no way to tell where it stopped.
+    ///
+    /// It is [`Transience::Permanent`], so neither the Aegis retry policy nor the fallback chain
+    /// (`FallbackLlmAdapter`) sends it again, whatever their predicate. A caller that wants a
+    /// second attempt makes it deliberately.
+    ///
+    /// **Recovery**: the caller decides whether to spend again; the adapter, Aegis and the
+    /// fallback chain never do (D-03/D-04). Read [`LlmError::billed_usage`] to see what the vendor
+    /// reported charging.
+    ///
+    /// `billed` rides like [`LlmError::Refusal`]'s: the pricing decorator and the spend scope
+    /// settle a call that carries one exactly once. A `billed: None` instance is the
+    /// unreconciled-usage flag: the call may have cost something, but the vendor did not report
+    /// usage, so nothing is guessed and no zero bill is fabricated.
+    ///
+    /// `detail` is already redacted and bounded text and is display-only: never a request body,
+    /// never a credential.
+    ///
+    /// Marked `#[non_exhaustive]`: build it with [`LlmError::post_send_failure`] (plus
+    /// [`LlmError::with_billed_usage`]) and match it with `PostSendFailure { .. }`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use paladin_core::platform::container::transience::Transience;
+    /// use paladin_ports::output::llm_port::{BilledUsage, LlmError, TokenUsage};
+    ///
+    /// let error = LlmError::post_send_failure("openai", "gpt-5.5-pro", "stream cut mid-body");
+    /// assert!(error.to_string().contains("was not re-sent"));
+    /// assert_eq!(error.transience(), Transience::Permanent);
+    /// assert!(error.billed_usage().is_none());
+    ///
+    /// let billed = error.with_billed_usage(BilledUsage::new("gpt-5.5-pro", TokenUsage::new(10, 20)));
+    /// assert_eq!(billed.billed_usage().map(|bill| bill.usage.total_tokens), Some(30));
+    /// assert!(matches!(&billed, LlmError::PostSendFailure { provider, .. } if provider == "openai"));
+    /// ```
+    #[error(
+        "Call to provider '{provider}' (model '{model}') failed after the request was sent and was not re-sent; it may have been billed: {detail}"
+    )]
+    #[non_exhaustive]
+    PostSendFailure {
+        /// The provider the request was sent to (e.g. `"openai"`).
+        provider: String,
+        /// The model the request named.
+        model: String,
+        /// What went wrong after the send, redacted then bounded. Display-only.
+        detail: String,
+        /// The usage the vendor billed for the call, when it reported any. `None` when it
+        /// reported none (the unreconciled-usage flag), never a fabricated zero.
+        billed: Option<Box<BilledUsage>>,
+    },
+
+    /// A request parameter the target model cannot honour was refused, either **before any HTTP
+    /// call** or, where the vendor itself refuses it with a status that bills nothing (for example
+    /// a 404 for a model the account lacks), as a mapped vendor refusal (REASON-02, D-00f). Today
+    /// the parameter is a reasoning effort: the model is unmeasured, has no reasoning, lacks that
+    /// level, or the vendor would silently run it as another level.
     ///
     /// The text names the parameter, the value, the provider, the model and the reason, and
     /// nothing else: no prompt text, no request body and no credential ever reaches it. It is
@@ -864,10 +922,46 @@ impl LlmError {
         }
     }
 
+    /// Build a [`LlmError::PostSendFailure`]: the call to `model` at `provider` failed after its
+    /// request was sent, was not re-sent, and may have been billed. It carries no bill until
+    /// [`LlmError::with_billed_usage`] attaches one.
+    ///
+    /// This is the supported way to build the variant (it is `#[non_exhaustive]`). `detail` must
+    /// already be redacted and bounded text: never a request body, never a credential. Match it
+    /// with `PostSendFailure { .. }`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use paladin_core::platform::container::transience::Transience;
+    /// use paladin_ports::output::llm_port::LlmError;
+    ///
+    /// let error = LlmError::post_send_failure("openai", "gpt-5.5-pro", "response body ended early");
+    /// assert_eq!(
+    ///     error.to_string(),
+    ///     "Call to provider 'openai' (model 'gpt-5.5-pro') failed after the request was sent \
+    ///      and was not re-sent; it may have been billed: response body ended early"
+    /// );
+    /// assert_eq!(error.transience(), Transience::Permanent);
+    /// ```
+    pub fn post_send_failure(
+        provider: impl Into<String>,
+        model: impl Into<String>,
+        detail: impl Into<String>,
+    ) -> Self {
+        LlmError::PostSendFailure {
+            provider: provider.into(),
+            model: model.into(),
+            detail: detail.into(),
+            billed: None,
+        }
+    }
+
     /// Attach the usage the vendor billed for a call that still failed (G-50-5a).
     ///
-    /// Only [`LlmError::EmptyCompletion`] and [`LlmError::Refusal`] carry a bill: they are the
-    /// outcomes of a response the vendor returned and charged for. On
+    /// Only [`LlmError::EmptyCompletion`], [`LlmError::Refusal`] and
+    /// [`LlmError::PostSendFailure`] carry a bill: they are the outcomes of a call the vendor
+    /// received and may have charged for. On
     /// [`LlmError::AllProvidersFailed`] the bill goes to its last error. Every other variant
     /// (transport, status, rate-limit errors, which never carry a billed body) is returned
     /// unchanged. An existing bill is replaced.
@@ -907,6 +1001,17 @@ impl LlmError {
                 detail,
                 billed: Some(Box::new(billed)),
             },
+            LlmError::PostSendFailure {
+                provider,
+                model,
+                detail,
+                ..
+            } => LlmError::PostSendFailure {
+                provider,
+                model,
+                detail,
+                billed: Some(Box::new(billed)),
+            },
             LlmError::AllProvidersFailed { attempts, last } => LlmError::AllProvidersFailed {
                 attempts,
                 last: Box::new(last.with_billed_usage(billed)),
@@ -917,8 +1022,8 @@ impl LlmError {
 
     /// The usage the vendor billed for this failed call, if it reported any (G-50-5a).
     ///
-    /// `Some` only on an [`LlmError::EmptyCompletion`] or [`LlmError::Refusal`] that an adapter
-    /// billed; like [`retry_after`](LlmError::retry_after) this looks through
+    /// `Some` only on an [`LlmError::EmptyCompletion`], [`LlmError::Refusal`] or
+    /// [`LlmError::PostSendFailure`] that an adapter billed; like [`retry_after`](LlmError::retry_after) this looks through
     /// [`LlmError::AllProvidersFailed`] to its last error. `None` means no usage was reported,
     /// never a zero bill.
     ///
@@ -937,9 +1042,9 @@ impl LlmError {
     /// ```
     pub fn billed_usage(&self) -> Option<&BilledUsage> {
         match self {
-            LlmError::EmptyCompletion { billed, .. } | LlmError::Refusal { billed, .. } => {
-                billed.as_deref()
-            }
+            LlmError::EmptyCompletion { billed, .. }
+            | LlmError::Refusal { billed, .. }
+            | LlmError::PostSendFailure { billed, .. } => billed.as_deref(),
             LlmError::AllProvidersFailed { last, .. } => last.billed_usage(),
             _ => None,
         }
@@ -1045,8 +1150,13 @@ impl LlmError {
             LlmError::TokenLimitExceeded => Transience::Permanent,
             LlmError::EmptyCompletion { .. } => Transience::Permanent,
             LlmError::Refusal { .. } => Transience::Permanent,
-            // Refused before any HTTP call: the identical request is refused identically.
+            // Refused (before any HTTP call, or by a vendor status that bills nothing): the
+            // identical request is refused identically.
             LlmError::UnsupportedParameter { .. } => Transience::Permanent,
+            // Failed after the request was sent and may have been billed: any retry or hop would
+            // be a second invoice (Phase 66 D-03/D-04), so it is never classed Transient or
+            // Unknown, which the fallback chain and the Aegis retry predicates would re-send.
+            LlmError::PostSendFailure { .. } => Transience::Permanent,
 
             // Unresolvable from a bare string: no typed field distinguishes
             // a transient cause from a permanent one.
@@ -3580,6 +3690,52 @@ mod tests {
         let network = LlmError::NetworkError("reset".into()).with_billed_usage(bill);
         assert_eq!(network.billed_usage(), None);
         assert_eq!(network.to_string(), "Network error: reset");
+    }
+
+    /// Phase 66 D-03/D-04, T-66-08/T-66-09: a call that failed after its request was sent is
+    /// `Permanent` (no retry, no hop), carries a bill through `with_billed_usage` keeping its
+    /// other fields, and no retry predicate admits its transience.
+    #[test]
+    fn post_send_failure_is_permanent_and_carries_its_bill() {
+        use paladin_core::platform::container::aegis::RetryPredicate;
+
+        let error = LlmError::post_send_failure("openai", "gpt-5.5-pro", "stream cut mid-body");
+        assert_eq!(error.transience(), Transience::Permanent);
+        assert_eq!(error.billed_usage(), None);
+        let rendered = error.to_string();
+        assert!(rendered.contains("failed after the request was sent"));
+        assert!(rendered.contains("was not re-sent"));
+        assert!(rendered.contains("may have been billed"));
+        assert!(rendered.contains("stream cut mid-body"));
+
+        let bill = BilledUsage::new("gpt-5.5-pro", TokenUsage::new(10, 20));
+        let billed = error.with_billed_usage(bill.clone());
+        assert_eq!(billed.billed_usage(), Some(&bill));
+        assert_eq!(billed.transience(), Transience::Permanent);
+        match &billed {
+            LlmError::PostSendFailure {
+                provider,
+                model,
+                detail,
+                ..
+            } => {
+                assert_eq!(provider, "openai");
+                assert_eq!(model, "gpt-5.5-pro");
+                assert_eq!(detail, "stream cut mid-body");
+            }
+            other => panic!("expected PostSendFailure, got {other:?}"),
+        }
+
+        // Neither retry predicate that re-sends on unclear causes admits it.
+        assert!(!RetryPredicate::TransientAndUnknown.admits(billed.transience()));
+        assert!(!RetryPredicate::TransientOnly.admits(billed.transience()));
+
+        // A fallback chain's bill is its last error's bill, so a wrapped one is read through.
+        let chain = LlmError::AllProvidersFailed {
+            attempts: vec![("openai".into(), "post-send".into())],
+            last: Box::new(billed),
+        };
+        assert_eq!(chain.billed_usage(), Some(&bill));
     }
 
     /// D-11a: `EmptyCompletion`'s `Display` no longer appends max-tokens

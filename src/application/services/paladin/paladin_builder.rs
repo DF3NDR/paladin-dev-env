@@ -1647,6 +1647,7 @@ fn llm_error_label(error: &LlmError) -> &'static str {
         LlmError::EmptyCompletion { .. } => "empty completion",
         LlmError::Refusal { .. } => "refusal",
         LlmError::UnsupportedParameter { .. } => "unsupported parameter",
+        LlmError::PostSendFailure { .. } => "post-send failure",
         LlmError::ProcessingError(_) => "processing error",
         LlmError::Timeout(_) => "timeout",
         LlmError::ProviderError { .. } => "provider error",
@@ -1661,6 +1662,14 @@ fn llm_error_label(error: &LlmError) -> &'static str {
 mod tests {
     use super::*;
     use futures::FutureExt;
+
+    /// Phase 66 D-04, T-66-10: a possibly-billed failure has its own fixed label, and the label
+    /// never carries the error's detail text.
+    #[test]
+    fn llm_error_label_names_a_post_send_failure_without_its_detail() {
+        let error = LlmError::post_send_failure("openai", "gpt-5.5-pro", "sensitive vendor text");
+        assert_eq!(llm_error_label(&error), "post-send failure");
+    }
 
     #[test]
     fn test_builder_validation_empty_prompt() {

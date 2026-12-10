@@ -1284,6 +1284,37 @@ mod tests {
         assert!(sink.events().await.is_empty());
     }
 
+    /// Phase 66 D-03/D-04, T-66-08: a call that failed after its request was sent may have been
+    /// billed, so the chain returns it at once, never calls the backup, and the returned error
+    /// still carries the bill the settlement layers read.
+    #[tokio::test]
+    async fn a_post_send_failure_is_returned_without_a_hop_and_keeps_its_bill() {
+        let bill = BilledUsage::new(
+            "gpt-5.5-pro",
+            paladin_ports::output::llm_port::TokenUsage::new(10, 20),
+        );
+        let p1 = failing(
+            "openai",
+            LlmError::post_send_failure("openai", "gpt-5.5-pro", "stream cut mid-body")
+                .with_billed_usage(bill.clone()),
+        );
+        let p2 = provider("anthropic");
+        let sink = Arc::new(RecordingSink::default());
+        let adapter =
+            chain(&[p1.clone(), p2.clone()]).with_trace_emitter(emitter_over(sink.clone()));
+
+        let error = adapter.generate(request()).await.unwrap_err();
+
+        assert!(
+            matches!(&error, LlmError::PostSendFailure { provider, .. } if provider == "openai"),
+            "{error:?}"
+        );
+        assert_eq!(error.billed_usage(), Some(&bill));
+        assert_eq!(p1.call_count(), 1);
+        assert_eq!(p2.call_count(), 0, "the backup must never be called");
+        assert!(sink.events().await.is_empty(), "no hop event is emitted");
+    }
+
     /// Test 3: an Unknown error (`ProcessingError`) hops.
     #[tokio::test]
     async fn unknown_error_hops() {

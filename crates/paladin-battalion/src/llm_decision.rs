@@ -310,6 +310,7 @@ pub(crate) fn llm_error_class(error: &LlmError) -> &'static str {
         LlmError::EmptyCompletion { .. } => "empty completion",
         LlmError::Refusal { .. } => "refusal",
         LlmError::UnsupportedParameter { .. } => "unsupported parameter",
+        LlmError::PostSendFailure { .. } => "post-send failure",
         LlmError::ProcessingError(_) => "processing error",
         LlmError::Timeout(_) => "timeout",
         LlmError::ProviderError { .. } => "provider error",
@@ -340,6 +341,14 @@ mod tests {
     fn llm_error_class_labels_an_unsupported_parameter() {
         let err = LlmError::unsupported_parameter("reasoning_effort", "high", "p", "m", "why");
         assert_eq!(llm_error_class(&err), "unsupported parameter");
+    }
+
+    /// Phase 66 D-04, T-66-10: a possibly-billed failure has its own fixed class label and the
+    /// label never carries the detail text.
+    #[test]
+    fn llm_error_class_labels_a_post_send_failure() {
+        let err = LlmError::post_send_failure("openai", "m", "sensitive vendor text");
+        assert_eq!(llm_error_class(&err), "post-send failure");
     }
 
     fn make_evaluator(llm: Arc<dyn LlmPort>) -> LlmDecisionEvaluator {

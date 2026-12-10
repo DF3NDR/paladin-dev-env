@@ -558,6 +558,19 @@ no price is ever invented. What that means depends on the path:
   agents provisioned at runtime, or agent-kind assistants or versions created after boot, and it
   does not refuse workflow assistants; see the [Treasurer guide](../architecture/treasurer.md#pricing-as-the-cost-source).
 
+**The OpenAI pro-tier models.** With the Treasurer active and a principal that has a ceiling, an
+agent run on a model with no price row is refused before it starts; this covers `gpt-5.5-pro`,
+`gpt-5.4-pro`, `gpt-5.2-pro` and `gpt-5-pro`, which run over OpenAI's Responses wire. A caller
+using the adapter directly with no price table, a principal without a ceiling, and, until
+Phase 67, a model reached only through a workflow-graph node are not refused: the call returns
+`cost: None` with a one-time warning. The refusal happens at Treasurer admission, which is keyed
+on the model id; the OpenAI adapter itself does not refuse an unpriced model. No price ships with
+Paladin, and the shipped example has no row for the four pro ids: dated rows, copied from OpenAI's
+published price sheet and attested by the project owner, are added to it after the Phase 66 live
+probe. Until you add a row for one of these ids to your own `treasurer.pricing`, a metered
+principal's runs on it are refused. See
+[OpenAI Responses wire](../user-guides/switching-providers.md#openai-responses-wire).
+
 ### Treasurer allowances
 
 `treasurer.allowance` caps how much an API key or a tenant may spend, enforced when a run is

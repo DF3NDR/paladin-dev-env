@@ -544,10 +544,12 @@ the probe's result.
   without a ceiling, and, until Phase 67, a model reached only through a workflow-graph node are
   not refused: the call returns `cost: None` with a one-time warning. Phase 67 is planned to
   report such a graph model when the graph is registered; that is a report, not a refusal. The
-  adapter itself does not refuse an unpriced model, and nothing here should be read as the adapter
-  failing closed. The four pro ids carry no price row in the shipped example configuration: the
-  owner adds dated rows from OpenAI's price sheet after the probe, and until a row exists a metered
-  principal's runs on them are refused as above. Paladin invents no price. See
+  refusal happens at Treasurer admission, keyed on the model id; the OpenAI adapter itself does not
+  refuse an unpriced model. The four pro ids carry no price row in the shipped example
+  configuration: dated rows, copied from OpenAI's price sheet and attested by the project owner,
+  are added after the probe, and until you add a row for one of them to your own
+  `treasurer.pricing`, a metered principal's runs on it are refused as above. Paladin invents no
+  price. See
   [Treasurer pricing](../getting-started/configuration.md#treasurer-pricing).
 - **Tools and the output cap.** Arsenal tools reach a Responses-wire model as prompt text, exactly
   as they reach a model on every other adapter; the request body carries no `tools`,

@@ -516,7 +516,9 @@ have to be chosen together:
   budget at or above `max_tokens`.
 - **Timeout** (`timeout_seconds`) must outlast the slowest thing the effort can do. A seeded
   reasoning model defaults to **300 s**; an unseeded model keeps its provider's shorter default
-  (60 s for Kimi).
+  (60 s for Kimi). A model on OpenAI's Responses wire gets at least **1800 s** instead, which is an
+  unmeasured placeholder, and `llm.openai.models.<id>.timeout_seconds` sets it per model; see
+  [the timeout rule](switching-providers.md#openai-responses-wire).
 
 ### What the measurements show
 
@@ -614,6 +616,24 @@ Asking for an effort does not ask the vendor to show its reasoning. Paladin fill
 Completions never does, Anthropic's thinking text defaults to omitted on current models, and
 Gemini returns thought parts only with `includeThoughts`, which the adapter does not send.
 
+OpenAI's Responses wire (the pro-tier ids; see
+[OpenAI Responses wire](switching-providers.md#openai-responses-wire)) can return a reasoning
+summary, and Paladin asks for one only on an explicit per-model opt-in,
+`llm.openai.models.<id>.reasoning_summary`. A model with no such key sends no `reasoning.summary`,
+and a summary OpenAI sends anyway is dropped. With the opt-in, the summary text lands in
+`LlmResponse.reasoning` and, on a streamed call, in the `reasoning` fragments of the stream.
+
+If OpenAI rejects a request that opted in as invalid (the `InvalidPrompt` error), the error keeps
+its message and gains a closing sentence that names
+`llm.openai.models.<id>.reasoning_summary` as the setting to remove. The request is never re-sent.
+An authentication or rate-limit answer keeps its own error without that sentence.
+
+**No summary level can be set from configuration yet.** Paladin passes the level to OpenAI exactly
+as spelt (`auto`, `concise` and `detailed` are the three it knows), and which levels OpenAI accepts
+has not been measured. Until the Phase 66 live probe has recorded the accepted levels, a
+`reasoning_summary` key is refused when the configuration loads, with an error that names the level
+and says none is accepted yet.
+
 ### Sampling parameters can change meaning with effort
 
 The probe sent `high` together with `temperature: 0.5` and the vendor refused (400) on all 17
@@ -624,7 +644,11 @@ sampling parameters are sent. If you set an effort on one of those models, leave
 
 ### Not covered
 
-- The OpenAI **Responses API** is not used; the mapping is Chat Completions `reasoning_effort` only.
+- Models on OpenAI's Responses wire (the four pro-tier ids by default) carry the effort as
+  `reasoning.effort` with the same spellings as `reasoning_effort` on Chat Completions; every other
+  OpenAI model keeps the Chat Completions field. A pro id has no seeded effort row before the
+  probe, so an explicit effort on it is refused until your own `effort` override declares what it
+  takes (see [Unmeasured models and the override](#unmeasured-models-and-the-override)).
 - The `paladin` command-line tool's own agent YAML (`src/application/cli/config/paladin_config.rs`)
   has no effort key, and agents provisioned through the facade's `AgentSpec` carry none.
 - Levels and bounds are not discovered from a vendor's model listing; they come from the dated

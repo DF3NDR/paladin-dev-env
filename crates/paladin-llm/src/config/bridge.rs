@@ -1119,6 +1119,50 @@ mod tests {
             assert_eq!(config.context_window, Some(9_999));
         }
 
+        /// Phase 66 (D-01, D-09): the per-model `wire` and `timeout_seconds` keys written under
+        /// `llm.openai.models.<id>` reach `OpenAIConfig.model_overrides` unchanged, typed.
+        /// `reasoning_summary` is deliberately absent: every level is refused at load until the
+        /// probe has accepted one (D-14), which `config::layers` tests cover.
+        #[test]
+        fn openai_model_override_keys_reach_the_adapter_config() {
+            use crate::registry::OpenAiWire;
+
+            let yaml = r#"
+llm:
+  openai:
+    api_key: "sk-block"
+    models:
+      gpt-5.5-pro-2026-04-23:
+        wire: responses
+        timeout_seconds: 1200
+      gpt-5.5-pro:
+        wire: chat
+"#;
+            let llm = config::Config::builder()
+                .add_source(config::File::from_str(yaml, config::FileFormat::Yaml))
+                .build()
+                .expect("the YAML must parse")
+                .get::<crate::config::llm::LlmConfig>("llm")
+                .expect("the llm section must deserialize");
+            let block = llm.openai.expect("the openai block");
+            let config = openai_from_layers(Some(&block), None, &env_of(&[])).unwrap();
+
+            let dated = config
+                .model_overrides
+                .get("gpt-5.5-pro-2026-04-23")
+                .expect("the dated override");
+            assert_eq!(dated.wire, Some(OpenAiWire::Responses));
+            assert_eq!(dated.timeout_seconds, Some(1200));
+            assert_eq!(dated.reasoning_summary, None);
+
+            let alias = config
+                .model_overrides
+                .get("gpt-5.5-pro")
+                .expect("the alias override");
+            assert_eq!(alias.wire, Some(OpenAiWire::Chat));
+            assert_eq!(alias.timeout_seconds, None);
+        }
+
         #[test]
         fn openai_model_argument_becomes_the_default_model_and_is_shape_checked() {
             let env = env_of(&[("OPENAI_API_KEY", "sk-env")]);

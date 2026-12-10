@@ -57,7 +57,13 @@ use paladin_ports::output::llm_port::{ReasoningEffort, ReasoningFallback};
 
 use crate::config::llm::LlmProviderConfig;
 use crate::reasoning::{ReasoningWire, SELF_HOSTED_PROVIDERS};
-use crate::registry::{ModelOverride, REASONING_DEFAULT_TIMEOUT_SECONDS};
+use crate::registry::{
+    ModelOverride, OPENAI_PROBED_SUMMARY_LEVELS, REASONING_DEFAULT_TIMEOUT_SECONDS,
+};
+
+/// The one provider that reads the per-model `wire`, `reasoning_summary` and `timeout_seconds`
+/// keys (Phase 66).
+const OPENAI_PROVIDER: &str = "openai";
 
 /// The longest model id construction accepts, in characters.
 pub(crate) const MAX_MODEL_ID_CHARS: usize = 256;
@@ -500,6 +506,57 @@ fn resolve(
         ));
     }
 
+    // Responses wire keys (Phase 66, D-01, D-09, D-13, D-14): only the `openai` provider reads a
+    // per-model `wire`, `reasoning_summary` or `timeout_seconds`. `ModelOverride` is shared by
+    // every provider, so its `deny_unknown_fields` no longer rejects them elsewhere; refuse them
+    // here instead of letting a typo under `llm.kimi.models.x` load and do nothing.
+    if let Some(block) = block {
+        for (model_id, over) in &block.models {
+            let subject_text = subject(provider, Some(model_id));
+            let present = [
+                ("wire", over.wire.is_some()),
+                ("reasoning_summary", over.reasoning_summary.is_some()),
+                ("timeout_seconds", over.timeout_seconds.is_some()),
+            ];
+            if provider != OPENAI_PROVIDER {
+                for (key, _) in present.iter().filter(|(_, set)| *set) {
+                    problems.push(format!(
+                        "{subject_text}: `llm.{provider}.models.<model>.{key}` is only read by the \
+                         `{OPENAI_PROVIDER}` provider; remove it or move it under `llm.openai`"
+                    ));
+                }
+                continue;
+            }
+            // An invalid override (a zero `timeout_seconds` among others) is refused at load
+            // rather than at adapter construction.
+            if let Err(reason) = over.validate() {
+                problems.push(format!(
+                    "{subject_text}: `llm.{provider}.models.<model>` is invalid: {reason}"
+                ));
+            }
+            // D-14: only a level the dated probe saw accepted may be configured. The list is
+            // empty until plan 66-15 fills it from the probe.
+            if let Some(level) = over.reasoning_summary
+                && !OPENAI_PROBED_SUMMARY_LEVELS.contains(&level)
+            {
+                let accepted = if OPENAI_PROBED_SUMMARY_LEVELS.is_empty() {
+                    "none yet".to_string()
+                } else {
+                    OPENAI_PROBED_SUMMARY_LEVELS
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                };
+                problems.push(format!(
+                    "{subject_text}: `llm.{provider}.models.<model>.reasoning_summary` level \
+                     `{level}` is not accepted; accepted levels: {accepted}. Accepted levels come \
+                     from the dated probe in 66-SEED-PROBE.md (D-14)"
+                ));
+            }
+        }
+    }
+
     let layered = Layered {
         api_key,
         base_url,
@@ -587,6 +644,7 @@ pub(crate) fn resolve_layers_lenient(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::registry::{OpenAiWire, ReasoningSummary};
 
     /// A map-backed environment: no `std::env` access anywhere in this module's tests.
     fn env_of<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
@@ -1286,6 +1344,123 @@ mod tests {
             &never_reasoning,
         );
         assert_eq!(empty.api_key, "");
+    }
+
+    // ── Phase 66: the Responses wire's per-model keys ───────────────────────────
+
+    /// A `ProviderEnv` for `provider`, with no key variable so the tests need no credentials.
+    fn keyless(provider: &'static str) -> ProviderEnv {
+        ProviderEnv {
+            provider,
+            key: None,
+            ..ENV
+        }
+    }
+
+    fn resolve_for(provider: &'static str, block: &LlmProviderConfig) -> Result<Layered, String> {
+        resolve_layers(
+            Some(block),
+            None,
+            &keyless(provider),
+            &DEFAULTS,
+            &never_reasoning,
+            &env_of(&[]),
+        )
+    }
+
+    fn block_with(model: &str, over: ModelOverride) -> LlmProviderConfig {
+        LlmProviderConfig::new("").with_models(BTreeMap::from([(model.to_string(), over)]))
+    }
+
+    /// T-66-11: `wire`, `reasoning_summary` and a per-model `timeout_seconds` are read only by
+    /// `openai`; under any other provider each one is a problem line naming the provider, the
+    /// model and the key. Under `openai` the wire and the timeout load.
+    #[test]
+    fn openai_responses_keys_are_refused_outside_openai() {
+        let wire = ModelOverride {
+            wire: Some(OpenAiWire::Responses),
+            ..ModelOverride::default()
+        };
+        let summary = ModelOverride {
+            reasoning_summary: Some(ReasoningSummary::Auto),
+            ..ModelOverride::default()
+        };
+        let timeout = ModelOverride {
+            timeout_seconds: Some(900),
+            ..ModelOverride::default()
+        };
+        for provider in ["kimi", "anthropic", "acme"] {
+            for (key, over) in [
+                ("wire", &wire),
+                ("reasoning_summary", &summary),
+                ("timeout_seconds", &timeout),
+            ] {
+                let block = block_with("model-x", over.clone());
+                let error = resolve_for(provider, &block)
+                    .expect_err("a Responses key outside openai must be refused");
+                assert!(error.contains(&format!("provider '{provider}'")), "{error}");
+                assert!(error.contains("model 'model-x'"), "{error}");
+                assert!(error.contains(&format!(".{key}`")), "{error}");
+                assert!(
+                    error.contains("only read by the `openai` provider"),
+                    "{error}"
+                );
+            }
+        }
+
+        let both = ModelOverride {
+            wire: Some(OpenAiWire::Responses),
+            timeout_seconds: Some(1200),
+            ..ModelOverride::default()
+        };
+        let layered = resolve_for("openai", &block_with("gpt-5.5-pro", both.clone()))
+            .expect("openai reads wire and timeout_seconds");
+        assert_eq!(layered.model_overrides.get("gpt-5.5-pro"), Some(&both));
+    }
+
+    /// D-14, T-66-12: before the probe no summary level is accepted, so every level is refused
+    /// at load, naming the level, the accepted list (`none yet`) and the evidence file.
+    #[test]
+    fn an_unprobed_reasoning_summary_level_is_refused_at_load() {
+        assert!(
+            OPENAI_PROBED_SUMMARY_LEVELS.is_empty(),
+            "plan 66-15 fills the accepted list from the probe; until then it ships empty"
+        );
+        for level in [
+            ReasoningSummary::Auto,
+            ReasoningSummary::Concise,
+            ReasoningSummary::Detailed,
+        ] {
+            let over = ModelOverride {
+                reasoning_summary: Some(level),
+                ..ModelOverride::default()
+            };
+            let error = resolve_for("openai", &block_with("gpt-5.5-pro", over))
+                .expect_err("no level is probe-accepted yet");
+            assert!(error.contains(&format!("`{level}`")), "{error}");
+            assert!(error.contains("none yet"), "{error}");
+            assert!(error.contains("66-SEED-PROBE.md"), "{error}");
+            assert!(error.contains("reasoning_summary"), "{error}");
+        }
+        // Unset stays loadable.
+        resolve_for(
+            "openai",
+            &block_with("gpt-5.5-pro", ModelOverride::default()),
+        )
+        .expect("no summary is the default");
+    }
+
+    /// T-66-13: a zero per-model timeout is refused at load, naming the field.
+    #[test]
+    fn a_zero_per_model_timeout_is_refused_at_load() {
+        let over = ModelOverride {
+            timeout_seconds: Some(0),
+            ..ModelOverride::default()
+        };
+        let error = resolve_for("openai", &block_with("gpt-5.5-pro", over))
+            .expect_err("a zero timeout is refused");
+        assert!(error.contains("timeout_seconds"), "{error}");
+        assert!(error.contains("model 'gpt-5.5-pro'"), "{error}");
     }
 
     #[test]

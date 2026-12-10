@@ -366,7 +366,11 @@ pub(crate) use config_knob_builders;
 /// let mut over = ModelOverride::default();
 /// over.temperature = Some(ParamSupport::Fixed(1.0));
 /// over.max_output_tokens = Some(8192);
+/// over.timeout_seconds = Some(1200);
 /// assert!(over.validate().is_ok());
+///
+/// over.timeout_seconds = Some(0);
+/// assert!(over.validate().is_err());
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -404,7 +408,153 @@ pub struct ModelOverride {
     /// `1 <= min <= max`. The adapter still sends only what its wire can carry: a form the wire
     /// lacks is removed from the profile the adapter reports, never sent.
     pub effort: Option<EffortSupport>,
+    /// Which OpenAI wire serves this model (Phase 66, D-09). YAML key
+    /// `llm.openai.models.<model-id>.wire`, `chat` or `responses`.
+    ///
+    /// Overrides the built-in list of Responses-only models in either direction: `responses`
+    /// moves a model onto the Responses wire, `chat` keeps (or returns) it on Chat Completions.
+    /// Read only by the `openai` provider; any other provider's block that sets it is refused at
+    /// config load. This is not a profile field, so [`apply_to`](Self::apply_to) ignores it.
+    pub wire: Option<OpenAiWire>,
+    /// The reasoning-summary level to request on the Responses wire (Phase 66, D-13). YAML key
+    /// `llm.openai.models.<model-id>.reasoning_summary`.
+    ///
+    /// Off unless set. From configuration only a level the dated probe saw accepted loads (D-14);
+    /// any other level is refused at load. Read only by the `openai` provider. This is not a
+    /// profile field, so [`apply_to`](Self::apply_to) ignores it.
+    pub reasoning_summary: Option<ReasoningSummary>,
+    /// The request timeout, in seconds, for this model (Phase 66, D-01). YAML key
+    /// `llm.openai.models.<model-id>.timeout_seconds`.
+    ///
+    /// A long-running model needs longer than the adapter-wide `timeout_seconds`; this replaces
+    /// it for this model only. Must be at least 1. Read only by the `openai` provider; any other
+    /// provider's block that sets it is refused at config load. This is not a profile field, so
+    /// [`apply_to`](Self::apply_to) ignores it.
+    pub timeout_seconds: Option<u64>,
 }
+
+/// Which OpenAI wire serves a model (Phase 66, D-09): the Chat Completions wire or the Responses
+/// wire.
+///
+/// Set per model through the YAML key `llm.openai.models.<model-id>.wire` (see
+/// [`ModelOverride::wire`]). The spelling in YAML is the lower-case variant name, which is also
+/// what [`Display`](std::fmt::Display) writes; any other spelling fails at load with an error
+/// naming the valid ones.
+///
+/// # Examples
+///
+/// ```
+/// use paladin_llm::registry::OpenAiWire;
+///
+/// assert_eq!(OpenAiWire::Responses.to_string(), "responses");
+/// assert_eq!(OpenAiWire::Chat.to_string(), "chat");
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum OpenAiWire {
+    /// The Chat Completions wire (`/chat/completions`).
+    Chat,
+    /// The Responses wire (`/responses`).
+    Responses,
+}
+
+/// Deserializes from the lower-case spelling. Written by hand (not derived) so a misspelling
+/// fails with an error naming the valid spellings through every deserializer, including the
+/// `config` crate's, whose derived-enum error omits them.
+impl<'de> Deserialize<'de> for OpenAiWire {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let text = String::deserialize(deserializer)?;
+        match text.as_str() {
+            "chat" => Ok(Self::Chat),
+            "responses" => Ok(Self::Responses),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                &["chat", "responses"],
+            )),
+        }
+    }
+}
+
+impl std::fmt::Display for OpenAiWire {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Chat => "chat",
+            Self::Responses => "responses",
+        })
+    }
+}
+
+/// The reasoning-summary level asked of the Responses wire (Phase 66, D-13, D-14).
+///
+/// Set per model through the YAML key `llm.openai.models.<model-id>.reasoning_summary` (see
+/// [`ModelOverride::reasoning_summary`]). Each variant is passed to the vendor with exactly its
+/// spelling (`auto`, `concise`, `detailed`), which is also what
+/// [`Display`](std::fmt::Display) writes. Only a level the dated probe saw accepted loads from
+/// configuration; a vendor level outside these three would be added as a new variant through a
+/// follow-up plan, not by editing this phase's code.
+///
+/// # Examples
+///
+/// ```
+/// use paladin_llm::registry::ReasoningSummary;
+///
+/// assert_eq!(ReasoningSummary::Concise.to_string(), "concise");
+/// assert_eq!(ReasoningSummary::Auto.to_string(), "auto");
+/// assert_eq!(ReasoningSummary::Detailed.to_string(), "detailed");
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ReasoningSummary {
+    /// Let the vendor choose the summary's level of detail.
+    Auto,
+    /// A short summary.
+    Concise,
+    /// A long summary.
+    Detailed,
+}
+
+/// Deserializes from the lower-case spelling. Written by hand (not derived) so a misspelling
+/// fails with an error naming the valid spellings through every deserializer, including the
+/// `config` crate's, whose derived-enum error omits them.
+impl<'de> Deserialize<'de> for ReasoningSummary {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let text = String::deserialize(deserializer)?;
+        match text.as_str() {
+            "auto" => Ok(Self::Auto),
+            "concise" => Ok(Self::Concise),
+            "detailed" => Ok(Self::Detailed),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                &["auto", "concise", "detailed"],
+            )),
+        }
+    }
+}
+
+impl std::fmt::Display for ReasoningSummary {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Auto => "auto",
+            Self::Concise => "concise",
+            Self::Detailed => "detailed",
+        })
+    }
+}
+
+/// The reasoning-summary levels the dated Phase 66 probe saw the vendor accept (D-14).
+///
+/// Empty until plan 66-15 fills it from `66-SEED-PROBE.md`. `config::layers` reads it at load: a
+/// `reasoning_summary` level outside this list is refused, so no unprobed level can be
+/// configured.
+pub(crate) const OPENAI_PROBED_SUMMARY_LEVELS: &[ReasoningSummary] = &[];
 
 impl ModelOverride {
     /// Check this override on its own.
@@ -412,7 +562,8 @@ impl ModelOverride {
     /// Rejects: a zero context window; a zero maximum output; a maximum output above the context
     /// window (when both are set here); a `Range` with `lo > hi`; any non-finite bound or fixed
     /// value; `Supported { max: Some(0) }` stop sequences; and an `effort` whose levels are
-    /// unsorted, repeated, overlap the coerced list or carry an invalid budget span.
+    /// unsorted, repeated, overlap the coerced list or carry an invalid budget span; and a zero
+    /// `timeout_seconds`.
     ///
     /// # Errors
     ///
@@ -435,6 +586,9 @@ impl ModelOverride {
         }
         if let Some(effort) = &self.effort {
             validate_effort(effort)?;
+        }
+        if self.timeout_seconds == Some(0) {
+            return Err("timeout_seconds must be at least 1".to_string());
         }
         Ok(())
     }
@@ -1003,6 +1157,90 @@ mod tests {
     fn model_override_rejects_a_window_past_u32_naming_the_field() {
         let error = parse("context_window: 4294967296\n").expect_err("past u32::MAX");
         assert!(error.to_string().contains("context_window"), "{error}");
+    }
+
+    /// Phase 66 (D-09, D-13, D-14): both enums round trip through serde with the vendor-facing
+    /// snake_case spelling, and `Display` writes the same spelling.
+    #[test]
+    fn the_wire_and_summary_enums_round_trip_through_serde() {
+        for (wire, text) in [
+            (OpenAiWire::Chat, "chat"),
+            (OpenAiWire::Responses, "responses"),
+        ] {
+            assert_eq!(wire.to_string(), text);
+            let json = serde_json::to_string(&wire).expect("serialises");
+            assert_eq!(json, format!("\"{text}\""));
+            assert_eq!(serde_json::from_str::<OpenAiWire>(&json).unwrap(), wire);
+        }
+        for (level, text) in [
+            (ReasoningSummary::Auto, "auto"),
+            (ReasoningSummary::Concise, "concise"),
+            (ReasoningSummary::Detailed, "detailed"),
+        ] {
+            assert_eq!(level.to_string(), text);
+            let json = serde_json::to_string(&level).expect("serialises");
+            assert_eq!(json, format!("\"{text}\""));
+            assert_eq!(
+                serde_json::from_str::<ReasoningSummary>(&json).unwrap(),
+                level
+            );
+        }
+    }
+
+    /// A misspelt wire or summary level fails at load, and the error names the valid spellings.
+    #[test]
+    fn a_misspelt_wire_or_summary_level_names_the_valid_spellings() {
+        let wire = parse("wire: response").expect_err("`response` is not a wire");
+        let wire = wire.to_string();
+        assert!(
+            wire.contains("chat") && wire.contains("responses"),
+            "must name the valid wires: {wire}"
+        );
+
+        let level = parse("reasoning_summary: verbose").expect_err("`verbose` is not a level");
+        let level = level.to_string();
+        assert!(
+            level.contains("auto") && level.contains("concise") && level.contains("detailed"),
+            "must name the valid levels: {level}"
+        );
+
+        let parsed = parse("wire: responses\nreasoning_summary: concise\ntimeout_seconds: 7")
+            .expect("the three keys parse");
+        assert_eq!(parsed.wire, Some(OpenAiWire::Responses));
+        assert_eq!(parsed.reasoning_summary, Some(ReasoningSummary::Concise));
+        assert_eq!(parsed.timeout_seconds, Some(7));
+    }
+
+    /// T-66-13: a zero per-model timeout is refused naming the field; one second is accepted.
+    #[test]
+    fn a_zero_per_model_timeout_is_refused_naming_the_field() {
+        let zero = ModelOverride {
+            timeout_seconds: Some(0),
+            ..ModelOverride::default()
+        };
+        let error = zero.validate().expect_err("zero is refused");
+        assert!(error.contains("timeout_seconds"), "{error}");
+        let one = ModelOverride {
+            timeout_seconds: Some(1),
+            ..ModelOverride::default()
+        };
+        assert!(one.validate().is_ok());
+    }
+
+    /// None of the three Phase 66 keys is a profile field, so `apply_to` ignores them.
+    #[test]
+    fn apply_to_ignores_the_wire_summary_and_timeout_keys() {
+        let bare = ModelOverride {
+            context_window: Some(900),
+            ..ModelOverride::default()
+        };
+        let full = ModelOverride {
+            wire: Some(OpenAiWire::Responses),
+            reasoning_summary: Some(ReasoningSummary::Detailed),
+            timeout_seconds: Some(1200),
+            ..bare.clone()
+        };
+        assert_eq!(full.apply_to(fallback()), bare.apply_to(fallback()));
     }
 
     #[test]

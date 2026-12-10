@@ -202,17 +202,31 @@ pub(crate) fn finish(
         usage,
         vendor_total,
         reasoning,
+        refusal,
+        unplaced_cache_write,
     } = parse::outcome(parsed, model, api_key)?;
 
-    classify_completion(OPENAI_PROVIDER, model, &text, &finish_reason, None, api_key)
-        .map_err(|err| bill(err, &served_model, usage.clone()))?;
+    classify_completion(
+        OPENAI_PROVIDER,
+        model,
+        &text,
+        &finish_reason,
+        refusal.as_deref(),
+        api_key,
+    )
+    .map_err(|err| bill(err, &served_model, usage.clone()))?;
 
     // A body that reported no usage maps to the all-zero usage, as the Gemini adapter does for an
-    // absent `usageMetadata`; plan 66-07 refines how a missing report is surfaced.
+    // absent `usageMetadata`. This is not flagged yet: it remains an open item (see the plan 66-07
+    // summary), because the metadata contract has no finding for it.
     let usage = usage.unwrap_or_default();
-    let unreconciled = adapter
-        .usage_log
-        .record(OPENAI_PROVIDER, model, &usage, vendor_total);
+    let unreconciled = adapter.usage_log.record_with_unplaced(
+        OPENAI_PROVIDER,
+        model,
+        &usage,
+        vendor_total,
+        unplaced_cache_write,
+    );
 
     let mut response = LlmResponse::new(request_id, served_model, text, finish_reason, usage);
     if let Some(reasoning) = reasoning {
@@ -755,6 +769,308 @@ mod tests {
             "{:?}",
             response.metadata
         );
+    }
+
+    // ---- Plan 66-07 Task 2: the rest of the outcome table ----
+
+    /// A `message` item with one `output_text` part.
+    fn message(text: &str) -> Value {
+        json!({"type": "message", "content": [{"type": "output_text", "text": text}]})
+    }
+
+    /// Run one buffered pro call against a body the vendor answers once, with retries on.
+    async fn call_with(body: Value) -> Result<LlmResponse, LlmError> {
+        let mut server = Server::new_async().await;
+        let mock = answering(&mut server, body).await;
+        let result = adapter_at(&server.url(), 3)
+            .generate(request_for(PRO))
+            .await;
+        mock.assert_async().await;
+        result
+    }
+
+    fn incomplete_with(reason: Option<&str>, output: Vec<Value>) -> Value {
+        let details = reason.map_or(json!({}), |reason| json!({"reason": reason}));
+        json!({
+            "status": "incomplete",
+            "incomplete_details": details,
+            "model": "gpt-5.5-pro-2026-04-23",
+            "output": output,
+            "usage": {"input_tokens": 10, "output_tokens": 64, "total_tokens": 74}
+        })
+    }
+
+    #[tokio::test]
+    async fn an_incomplete_answer_maps_each_reason_and_never_stops() {
+        let response = call_with(incomplete_with(
+            Some("content_filter"),
+            vec![message("Some")],
+        ))
+        .await
+        .unwrap();
+        assert!(matches!(
+            response.finish_reason,
+            FinishReason::ContentFilter
+        ));
+
+        let response = call_with(incomplete_with(Some("max_messages"), vec![message("Some")]))
+            .await
+            .unwrap();
+        assert!(
+            matches!(&response.finish_reason, FinishReason::Error(text) if text == "incomplete: max_messages"),
+            "{:?}",
+            response.finish_reason
+        );
+
+        let response = call_with(incomplete_with(None, vec![message("Some")]))
+            .await
+            .unwrap();
+        assert!(
+            matches!(&response.finish_reason, FinishReason::Error(text) if text == "incomplete: unspecified"),
+            "{:?}",
+            response.finish_reason
+        );
+    }
+
+    #[tokio::test]
+    async fn an_incomplete_answer_with_no_text_is_an_empty_completion_with_the_bill() {
+        let error = call_with(incomplete_with(
+            Some("max_output_tokens"),
+            vec![json!({"type": "reasoning", "summary": []})],
+        ))
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(error, LlmError::EmptyCompletion { .. }),
+            "{error:?}"
+        );
+        let billed = error.billed_usage().expect("the bill rides on the error");
+        assert_eq!(billed.model, "gpt-5.5-pro-2026-04-23");
+        assert_eq!(billed.usage.prompt_tokens, 10);
+        assert_eq!(billed.usage.completion_tokens, 64);
+        assert_eq!(billed.usage.total_tokens, 74);
+    }
+
+    fn failed_detail_of(error: &LlmError) -> &str {
+        match error {
+            LlmError::PostSendFailure { detail, .. } => detail,
+            other => panic!("expected PostSendFailure, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_response_carries_the_vendor_code_and_its_bill() {
+        let error = call_with(json!({
+            "status": "failed",
+            "model": "gpt-5.5-pro-2026-04-23",
+            "error": {"code": "server_error", "message": "the model hit an internal fault"},
+            "usage": {"input_tokens": 2, "output_tokens": 3}
+        }))
+        .await
+        .unwrap_err();
+        let detail = failed_detail_of(&error);
+        assert!(detail.contains("server_error"), "{detail}");
+        assert!(
+            detail.contains("the model hit an internal fault"),
+            "{detail}"
+        );
+        assert!(!detail.contains("Usage was not reported"), "{detail}");
+        let billed = error.billed_usage().expect("the vendor reported usage");
+        assert_eq!(billed.usage.total_tokens, 5);
+    }
+
+    #[tokio::test]
+    async fn a_failed_response_with_null_usage_has_no_bill_and_says_so() {
+        let error = call_with(json!({
+            "status": "failed",
+            "error": {"code": "server_error", "message": "boom"},
+            "usage": null
+        }))
+        .await
+        .unwrap_err();
+        let detail = failed_detail_of(&error);
+        assert!(detail.contains("Usage was not reported"), "{detail}");
+        assert!(detail.contains("may have been billed"), "{detail}");
+        assert!(
+            error.billed_usage().is_none(),
+            "no usage reported means no bill, never a zero"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_detail_never_carries_the_api_key() {
+        let error = call_with(json!({
+            "status": "failed",
+            "error": {"code": "invalid_prompt sk-test-key", "message": "echo sk-test-key done"},
+            "usage": {"input_tokens": 1, "output_tokens": 1}
+        }))
+        .await
+        .unwrap_err();
+        let detail = failed_detail_of(&error);
+        assert!(!detail.contains("sk-test-key"), "{detail}");
+        assert!(!error.to_string().contains("sk-test-key"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_status_that_is_not_finished_is_never_ok() {
+        for status in [
+            json!("cancelled"),
+            json!("queued"),
+            json!("in_progress"),
+            Value::Null,
+        ] {
+            let error = call_with(json!({
+                "status": status,
+                "output": [message("looks like an answer")],
+                "usage": {"input_tokens": 1, "output_tokens": 1}
+            }))
+            .await
+            .unwrap_err();
+            assert!(
+                matches!(error, LlmError::PostSendFailure { .. }),
+                "status {status}: {error:?}"
+            );
+        }
+        let error = call_with(json!({"output": [message("no status key at all")]}))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(error, LlmError::PostSendFailure { .. }),
+            "{error:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refusal_part_is_a_refusal_carrying_the_bill() {
+        let error = call_with(json!({
+            "status": "completed",
+            "model": "gpt-5.5-pro-2026-04-23",
+            "output": [{"type": "message", "content": [
+                {"type": "output_text", "text": "partial words"},
+                {"type": "refusal", "refusal": "I can't help with that."}
+            ]}],
+            "usage": {"input_tokens": 4, "output_tokens": 5}
+        }))
+        .await
+        .unwrap_err();
+        assert!(matches!(error, LlmError::Refusal { .. }), "{error:?}");
+        assert!(error.to_string().contains("I can't help with that."));
+        assert_eq!(error.billed_usage().map(|b| b.usage.total_tokens), Some(9));
+    }
+
+    #[tokio::test]
+    async fn every_message_text_is_returned_whatever_its_phase() {
+        let response = call_with(json!({
+            "status": "completed",
+            "output": [
+                {"type": "message", "phase": "commentary",
+                 "content": [{"type": "output_text", "text": "Working. "}]},
+                {"type": "message", "phase": "final_answer",
+                 "content": [{"type": "output_text", "text": "Answer"}]}
+            ],
+            "usage": {"input_tokens": 1, "output_tokens": 1}
+        }))
+        .await
+        .unwrap();
+        assert_eq!(response.content, "Working. Answer");
+
+        let response = call_with(json!({
+            "status": "completed",
+            "output": [message("Working. "), message("Answer")],
+            "usage": {"input_tokens": 1, "output_tokens": 1}
+        }))
+        .await
+        .unwrap();
+        assert_eq!(response.content, "Working. Answer");
+    }
+
+    #[tokio::test]
+    async fn a_disagreeing_vendor_total_is_flagged_never_repaired() {
+        let response = call_with(json!({
+            "status": "completed",
+            "output": [message("x")],
+            "usage": {"input_tokens": 10, "output_tokens": 64, "total_tokens": 9999}
+        }))
+        .await
+        .unwrap();
+        assert_eq!(
+            response.usage.total_tokens, 74,
+            "the vendor total is not copied"
+        );
+        let flag = response.metadata[USAGE_UNRECONCILED_METADATA_KEY].as_str();
+        assert_eq!(flag, "total:vendor=9999,mapped=74");
+    }
+
+    #[tokio::test]
+    async fn reasoning_beyond_output_is_flagged_and_never_added() {
+        let response = call_with(json!({
+            "status": "completed",
+            "output": [message("x")],
+            "usage": {
+                "input_tokens": 10,
+                "output_tokens": 64,
+                "output_tokens_details": {"reasoning_tokens": 70},
+                "total_tokens": 74
+            }
+        }))
+        .await
+        .unwrap();
+        assert_eq!(response.usage.total_tokens, 74);
+        let flag = response.metadata[USAGE_UNRECONCILED_METADATA_KEY].as_str();
+        assert_eq!(flag, "reasoning:reasoning=70,completion=64");
+    }
+
+    #[tokio::test]
+    async fn a_reported_cache_write_count_is_flagged_not_placed() {
+        let response = call_with(json!({
+            "status": "completed",
+            "output": [message("x")],
+            "usage": {
+                "input_tokens": 100,
+                "input_tokens_details": {"cache_write_tokens": 12},
+                "output_tokens": 20,
+                "total_tokens": 120
+            }
+        }))
+        .await
+        .unwrap();
+        assert_eq!(response.usage.prompt_tokens, 100, "not folded into input");
+        assert_eq!(
+            response.usage.cache_write_tokens, None,
+            "no sub-count is set"
+        );
+        assert_eq!(response.usage.total_tokens, 120);
+        let flag = response.metadata[USAGE_UNRECONCILED_METADATA_KEY].as_str();
+        assert_eq!(flag, "cache_write:reported=12,placement=unmeasured");
+    }
+
+    #[tokio::test]
+    async fn a_zero_or_absent_cache_write_count_adds_no_finding() {
+        for details in [
+            json!({"cache_write_tokens": 0}),
+            json!({"cached_tokens": 3}),
+            json!({}),
+        ] {
+            let response = call_with(json!({
+                "status": "completed",
+                "output": [message("x")],
+                "usage": {
+                    "input_tokens": 100,
+                    "input_tokens_details": details,
+                    "output_tokens": 20,
+                    "total_tokens": 120
+                }
+            }))
+            .await
+            .unwrap();
+            assert!(
+                !response
+                    .metadata
+                    .contains_key(USAGE_UNRECONCILED_METADATA_KEY),
+                "{:?}",
+                response.metadata
+            );
+        }
     }
 
     // ---- Task 2: never re-sent after send, retried only before send, its own timeout ----

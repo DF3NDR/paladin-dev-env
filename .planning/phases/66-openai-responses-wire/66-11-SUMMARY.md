@@ -47,7 +47,7 @@ coverage:
     requirement: RESP-02
     verification:
       - kind: unit
-        ref: "cargo test -p paladin-llm --all-features --lib conformance: 287 passed, 0 failed; `responses_conformance_suite` 26 ok without features (the 25 cases plus the golden pin), 29 ok with `--all-features`"
+        ref: "cargo test -p paladin-llm --all-features --lib conformance: 287 passed, 0 failed; `responses_conformance_suite` 28 ok without features (the 25 cases, the golden pin and two composition tests), 29 ok with `--all-features`"
         status: pass
     human_judgment: false
   - id: C2

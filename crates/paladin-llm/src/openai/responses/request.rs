@@ -11,6 +11,7 @@ use paladin_ports::output::llm_port::{
 use serde::Serialize;
 
 use crate::reasoning;
+use crate::registry::ReasoningSummary;
 use crate::sampling::{self, RequestNotes};
 
 use super::super::adapter::{OPENAI_PROVIDER, OpenAIAdapter, map_reasoning};
@@ -24,12 +25,18 @@ pub(crate) struct ResponsesInputMessage {
     pub(crate) content: String,
 }
 
-/// The `reasoning` object of a Responses request: only the effort, and only when one is set.
+/// The `reasoning` object of a Responses request: the effort and the summary level, each only
+/// when set. The object itself is sent only when at least one of them is (D-13, D-14).
 #[derive(Debug, Serialize)]
 pub(crate) struct ResponsesReasoning {
     /// A listed level, or `none` for an effort of off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) effort: Option<&'static str>,
+    /// The summary level the operator opted into for this model
+    /// (`llm.openai.models.<id>.reasoning_summary`), in the enum's own spelling (`auto`,
+    /// `concise`, `detailed`). Absent unless configured: a summary is never requested by default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) summary: Option<ReasoningSummary>,
 }
 
 /// The `text.format` object of a Responses request, in the Responses wire's own flat shape.
@@ -86,6 +93,13 @@ pub(crate) struct ResponsesText {
 /// Every `Option` is skipped when `None`, so an unset parameter is absent from the bytes. `store`
 /// is always present and always `false`: OpenAI keeps a stored response server-side for 30 days
 /// by default, and this adapter never wants that (D-05).
+///
+/// The type has no field for tools, tool choice, chaining (`previous_response_id`,
+/// `conversation`), `background`, stream options or stop, so none of those can be serialized.
+/// That is how the plan's "no wire-level tools" truth holds by construction (D-12 as ruled by
+/// D-18): `LlmRequest` carries no tool definitions, an Arsenal's tools reach a Responses-wire
+/// model as prompt text exactly as they do on every other adapter (ADR-0042), and there is
+/// nothing to refuse and nothing to drop. Sending tools as wire-level definitions is RESP-12.
 #[derive(Debug, Serialize)]
 pub(crate) struct ResponsesRequest {
     /// The model id, exactly as the caller named it.
@@ -152,8 +166,8 @@ const MIN_OUTPUT_TOKENS: u32 = 16;
 /// # Errors
 ///
 /// [`LlmError::UnsupportedParameter`] naming `max_output_tokens` for a `max_tokens` below 16;
-/// [`LlmError::InvalidPrompt`] for a `max_tokens` above the model's maximum output, and the
-/// effort refusals [`reasoning::admit`] and the reasoning mapper return.
+/// [`LlmError::InvalidPrompt`] for a `max_tokens` above the model's maximum output and for a turn
+/// whose role is not `system`, `user` or `assistant`; and the effort refusals [`reasoning::admit`] and the reasoning mapper return.
 pub(crate) fn build(
     adapter: &OpenAIAdapter,
     request: &LlmRequest,
@@ -176,6 +190,20 @@ pub(crate) fn build(
     }
 
     let messages = adapter.convert_to_messages(&request.prompt, &request.attachments)?;
+    // The Responses `input` takes `system`, `user` and `assistant` turns. The chat `function`
+    // role has no equivalent here, and remapping it would change what the model is told, so any
+    // other role is refused by name before HTTP.
+    if let Some(message) = messages
+        .iter()
+        .find(|message| !matches!(message.role.as_str(), "system" | "user" | "assistant"))
+    {
+        return Err(LlmError::InvalidPrompt(format!(
+            "model '{}' on provider '{OPENAI_PROVIDER}' is served over the Responses wire, whose \
+             input takes only system, user and assistant turns; a '{}'-role message is not \
+             accepted. Send the content as a user or assistant turn",
+            request.model, message.role
+        )));
+    }
     let profile = responses_profile(adapter, &request.model);
 
     // D-20: the request's own cap only. The configured `max_tokens` of 4096 is a chat default.
@@ -222,6 +250,14 @@ pub(crate) fn build(
         .note_unprofiled(&request.model)
         .then(|| request.model.clone());
 
+    // D-13: a summary is requested only when the operator set one for this model; D-14 keeps an
+    // unprobed level out of configuration, so what is read here is always a probed spelling.
+    let summary = adapter
+        .config
+        .model_overrides
+        .get(&request.model)
+        .and_then(|over| over.reasoning_summary);
+
     let body = ResponsesRequest {
         model: request.model.clone(),
         input: messages
@@ -236,9 +272,8 @@ pub(crate) fn build(
         max_output_tokens,
         temperature: applied.temperature,
         top_p: applied.top_p,
-        reasoning: effort.map(|level| ResponsesReasoning {
-            effort: Some(level),
-        }),
+        reasoning: (effort.is_some() || summary.is_some())
+            .then_some(ResponsesReasoning { effort, summary }),
         text: effective_format.as_ref().map(|format| ResponsesText {
             format: ResponsesFormat::from_effective(format),
         }),
@@ -259,10 +294,13 @@ mod tests {
     use super::*;
     use crate::openai::adapter::{OPENAI_DEFAULT_MODEL, OpenAIConfig};
     use crate::registry::ModelOverride;
+    use crate::registry::ReasoningSummary;
     use crate::sampling::RESPONSE_FORMAT_ADJUSTED_METADATA_KEY;
     use mockito::Server;
-    use paladin_core::platform::container::prompt::{PromptItem, PromptType, UserPrompt};
-    use paladin_ports::output::llm_port::{ReasoningEffort, ResponseFormat};
+    use paladin_core::platform::container::prompt::{
+        FunctionPrompt, PromptItem, PromptRole, PromptType, TextPrompt, UserPrompt,
+    };
+    use paladin_ports::output::llm_port::{LlmPort, ReasoningEffort, ResponseFormat};
     use paladin_ports::output::model_profile::{EffortLevels, EffortSupport, ParamSupport};
     use serde_json::{Value, json};
     use std::collections::BTreeMap;
@@ -756,5 +794,223 @@ mod tests {
         assert_eq!(body["reasoning"]["effort"], "high", "{body}");
         assert_eq!(notes.reasoning_requested.as_deref(), Some("high"));
         assert_eq!(notes.reasoning_effective.as_deref(), Some("high"));
+    }
+
+    // ---- Task 3: reasoning summary, roles, and the absence of wire-level tools ----
+
+    fn summary_override(summary: Option<ReasoningSummary>, effort: bool) -> ModelOverride {
+        ModelOverride {
+            reasoning_summary: summary,
+            effort: effort.then(|| {
+                EffortSupport::Supported(EffortLevels::new([
+                    ReasoningEffort::Low,
+                    ReasoningEffort::High,
+                ]))
+            }),
+            ..ModelOverride::default()
+        }
+    }
+
+    #[test]
+    fn a_configured_summary_reaches_the_body_beside_the_effort() {
+        for (level, spelling) in [
+            (ReasoningSummary::Auto, "auto"),
+            (ReasoningSummary::Concise, "concise"),
+            (ReasoningSummary::Detailed, "detailed"),
+        ] {
+            let adapter = offline_adapter(override_for(PRO, summary_override(Some(level), true)));
+            let request = bare_request(PRO).with_reasoning(ReasoningEffort::High);
+            let (body, _) = built(&adapter, &request).unwrap();
+            assert_eq!(body["reasoning"]["summary"], spelling, "{body}");
+            assert_eq!(body["reasoning"]["effort"], "high", "{body}");
+        }
+    }
+
+    #[test]
+    fn a_summary_with_no_effort_sends_only_the_summary() {
+        let adapter = offline_adapter(override_for(
+            PRO,
+            summary_override(Some(ReasoningSummary::Concise), false),
+        ));
+        let (body, _) = built(&adapter, &bare_request(PRO)).unwrap();
+        assert_eq!(body["reasoning"], json!({"summary": "concise"}), "{body}");
+    }
+
+    #[test]
+    fn an_effort_with_no_summary_sends_no_summary_key() {
+        let adapter = offline_adapter(override_for(PRO, summary_override(None, true)));
+        let request = bare_request(PRO).with_reasoning(ReasoningEffort::Low);
+        let (body, _) = built(&adapter, &request).unwrap();
+        assert_eq!(body["reasoning"], json!({"effort": "low"}), "{body}");
+    }
+
+    #[test]
+    fn neither_effort_nor_summary_sends_no_reasoning_key() {
+        let adapter = offline_adapter(BTreeMap::new());
+        let (body, _) = built(&adapter, &bare_request(PRO)).unwrap();
+        assert!(body.get("reasoning").is_none(), "{body}");
+    }
+
+    #[test]
+    fn a_summary_belongs_to_its_own_model_only() {
+        let adapter = offline_adapter(override_for(
+            PRO,
+            summary_override(Some(ReasoningSummary::Detailed), false),
+        ));
+        let (body, _) = built(&adapter, &bare_request("gpt-5.4-pro")).unwrap();
+        assert!(body.get("reasoning").is_none(), "{body}");
+    }
+
+    fn text_request(role: PromptRole) -> LlmRequest {
+        let mut request = bare_request(PRO);
+        request.prompt = PromptItem::new(PromptType::Text(TextPrompt {
+            content: "turn text".to_string(),
+            role,
+        }))
+        .expect("a text prompt must build");
+        request.prompt.entity.data.parameters.max_tokens = None;
+        request
+    }
+
+    #[test]
+    fn system_user_and_assistant_roles_reach_input_unchanged() {
+        let adapter = offline_adapter(BTreeMap::new());
+        for (role, name) in [
+            (PromptRole::System, "system"),
+            (PromptRole::User, "user"),
+            (PromptRole::Assistant, "assistant"),
+        ] {
+            let (body, _) = built(&adapter, &text_request(role)).unwrap();
+            assert_eq!(body["input"][0]["role"], name, "{body}");
+            assert_eq!(body["input"][0]["content"], "turn text", "{body}");
+        }
+    }
+
+    #[test]
+    fn a_function_role_turn_is_refused_before_http_naming_the_role() {
+        let adapter = offline_adapter(BTreeMap::new());
+
+        let err = built(&adapter, &text_request(PromptRole::Function))
+            .expect_err("the Responses input does not take the chat `function` role");
+        match &err {
+            LlmError::InvalidPrompt(message) => {
+                assert!(message.contains("function"), "{message}");
+                assert!(message.contains(PRO), "{message}");
+            }
+            other => panic!("expected InvalidPrompt, got {other:?}"),
+        }
+
+        let mut function_prompt = bare_request(PRO);
+        function_prompt.prompt = PromptItem::new(PromptType::Function(FunctionPrompt {
+            function_name: "lookup".to_string(),
+            arguments: BTreeMap::new(),
+            description: None,
+        }))
+        .expect("a function prompt must build");
+        let err = built(&adapter, &function_prompt).expect_err("a function prompt is refused too");
+        assert!(matches!(err, LlmError::InvalidPrompt(_)), "{err:?}");
+    }
+
+    const FORBIDDEN_KEYS: [&str; 9] = [
+        "tools",
+        "tool_choice",
+        "parallel_tool_calls",
+        "function_call",
+        "previous_response_id",
+        "conversation",
+        "background",
+        "stream_options",
+        "stop",
+    ];
+
+    #[test]
+    fn no_body_this_builder_produces_carries_a_forbidden_key() {
+        let schema = ResponseFormat::JsonSchema {
+            name: "n".to_string(),
+            schema: json!({"type": "object"}),
+            strict: true,
+        };
+        let adapter = offline_adapter(override_for(
+            PRO,
+            summary_override(Some(ReasoningSummary::Auto), true),
+        ));
+        let mut stopping = bare_request(PRO);
+        stopping.prompt.entity.data.parameters.stop_sequences = Some(vec!["END".to_string()]);
+
+        let requests = [
+            bare_request(PRO),
+            bare_request(PRO).with_response_format(ResponseFormat::JsonObject),
+            bare_request(PRO).with_response_format(schema),
+            bare_request(PRO).with_reasoning(ReasoningEffort::High),
+            with_sampling(PRO, 0.5, 0.9),
+            with_max_tokens(PRO, 64),
+            stopping,
+        ];
+        for stream in [false, true] {
+            for request in &requests {
+                let (body, _) = build(&adapter, request, stream).unwrap();
+                let body = serde_json::to_value(&body).unwrap();
+                for key in FORBIDDEN_KEYS {
+                    assert!(
+                        body.get(key).is_none(),
+                        "{key} must never reach a Responses body (stream = {stream}): {body}"
+                    );
+                }
+                assert_eq!(body["store"], false, "{body}");
+                assert_eq!(body["stream"], stream, "{body}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn the_body_on_the_wire_carries_no_forbidden_key() {
+        let mut server = Server::new_async().await;
+        let (mock, captured) = capturing_mock(&mut server, "hi", 1).await;
+        let adapter = adapter_at(&server.url());
+
+        generate(&adapter, with_sampling(PRO, 0.5, 0.9))
+            .await
+            .unwrap();
+
+        mock.assert_async().await;
+        let body = sent_body(&captured);
+        for key in FORBIDDEN_KEYS {
+            assert!(body.get(key).is_none(), "{key} reached the wire: {body}");
+        }
+    }
+
+    #[test]
+    fn a_responses_model_reports_no_tool_or_function_calling() {
+        let adapter = offline_adapter(BTreeMap::new());
+
+        let capabilities = adapter.get_capabilities();
+        assert!(!capabilities.supports_tool_calling);
+        assert!(!capabilities.supports_function_calling);
+        // The profile has no tool field at all; reading it must still work for a pro id.
+        assert!(adapter.model_profile(PRO).is_some());
+    }
+
+    #[test]
+    fn an_arsenal_is_never_a_reason_to_refuse_the_request() {
+        // Arsenal tools travel as prompt text (ADR-0042, D-18): a prompt that carries a tool
+        // envelope is an ordinary user turn, and the body has nowhere to put a tool definition.
+        let adapter = offline_adapter(BTreeMap::new());
+        let mut request = bare_request(PRO);
+        request.prompt = PromptItem::new(PromptType::User(UserPrompt {
+            query: "Use the tool.\n<tool_call>{\"name\": \"search\"}</tool_call>".to_string(),
+            context: None,
+        }))
+        .expect("a user prompt must build");
+        request.prompt.entity.data.parameters.max_tokens = None;
+
+        let (body, _) = built(&adapter, &request).unwrap();
+
+        assert!(
+            body["input"][0]["content"]
+                .as_str()
+                .unwrap()
+                .contains("tool_call")
+        );
+        assert!(body.get("tools").is_none(), "{body}");
     }
 }

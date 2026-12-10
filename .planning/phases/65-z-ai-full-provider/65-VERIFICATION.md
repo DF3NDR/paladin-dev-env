@@ -1,20 +1,23 @@
 ---
 phase: 65-z-ai-full-provider
 verified: 2026-12-09T23:59:00Z
-status: human_needed
+status: passed
 score: 5/5 roadmap success criteria verified (SC5 via recorded owner override on the quota-body clause)
 behavior_unverified: 0
 overrides_applied: 1
 overrides:
+
   - must_have: "ZAI-05 / SC5: a dated live probe records the quota-body shapes"
     reason: "The 140-call probe drew no 429, so no quota body was captured (quota-capture method (a), none, was approved in plan 65-09). The 14-code quota mapping stays owner-accepted unverified (precedent R-2), is labelled unverified in code docs, MIGRATION M-B-63, both CHANGELOGs, README and switching-providers, and is unit-tested against scripted bodies."
     accepted_by: "owner (rulings recorded in 65-09-SUMMARY.md and 65-10-SUMMARY.md, ruling 4 'Quota mapping')"
     accepted_at: "2026-12-09"
 gaps: []
 human_verification:
+
   - test: "Confirm the CI `coverage` job on this branch is at or above the 82% workspace line floor (ADR-0006), and read the figure for crates/paladin-llm/src/zai/adapter.rs"
     expected: "cargo llvm-cov --fail-under-lines passes; adapter.rs figure recorded"
     why_human: "cargo-llvm-cov is not installed in the local environment and the plan forbids a second instrumented tree; 65-12-SUMMARY records coverage as pending CI"
+
   - test: "Owner triage of review warnings WR-01 and WR-02 (65-REVIEW.md): fix now, or record as accepted"
     expected: "WR-01: empty context-window / network_error finishes keep their name in the EmptyCompletion detail (and the empty network_error retry question is decided); WR-02: config.example.yml billing sentence narrowed to what docs.z.ai says"
     why_human: "Both are quality findings that do not fail a success criterion (see Findings), but the owner decides whether they ship in v0.12.0"

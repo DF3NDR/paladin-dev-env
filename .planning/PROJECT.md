@@ -1578,8 +1578,8 @@ Requirement IDs are minted in `.planning/REQUIREMENTS.md`; the scope is *Current
       `cancel_tests`, F-58-03, FIXES-04) — done, Phase 61.
 - [ ] The remaining Phase 58 re-home register items (hygiene, gate scripts, semver re-pin,
       base-layer retirement, model-id sweep, docs).
-- [ ] Provider completion: PROV-05 OpenAI Responses API, z.ai full config integration, the
-      reasoning-budget hint.
+- [ ] Provider completion: PROV-05 OpenAI Responses API, ~~z.ai full config integration~~ (done,
+      Phase 65), the reasoning-budget hint.
 - [ ] Local embedding adapter from PR #68 behind `local-embeddings`.
 - [ ] Maintainer items (R-72, R-73, bare-host coverage walk) and the `v0.12.0` release.
 
@@ -2631,6 +2631,20 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
+*Last updated: 2026-12-10 after **Phase 65: z.ai Full Provider** completed and verified — 12 plans;
+ZAI-01..ZAI-06 validated (VERIFICATION 5/5 `passed`, SC5 by recorded owner override on the
+quota-body clause; UAT 2/2; SECURITY 41/41 closed, 3 accepted risks). z.ai is configured through an
+`llm.zai` block (`LlmConfig.zai`, the deliberate 0.12.0 semver break, registered in MIGRATION 12.2 with
+a crate-wide `constructible_struct_adds_field` allow for paladin-llm only, retired at the 0.12.0
+re-pin), joins the provider swap matrix, maps `sensitive` and `model_context_window_exceeded`
+explicitly, and splits 429 quota/balance walls (`UsageLimitExceeded`, ignored by Cadence) from
+transient rate limits. A dated 140-call owner-run probe (2026-12-09, ADR-0061) seeded `seeded::ZAI`
+for glm-5..glm-5.4 and the effort profile; default model is now `glm-5.4` by owner choice. The probe
+drew no 429, so the 14-code quota mapping stays owner-accepted unverified. Code review advisory:
+0 critical / 2 warnings — WR-01 (empty context-window / network_error finishes lose their name in the
+`EmptyCompletion` detail) and WR-02 (config.example.yml billing sentence wider than docs.z.ai) were
+accepted by the owner at UAT, not fixed. Next: Phase 66 OpenAI Responses wire.*
+
 *Last updated: 2026-12-09 after **Phase 64: utoipa Trio & Advisory Register Close-Out** completed and
 verified — 7 plans; SEC-13, SEC-14, SEC-15, SEC-16, SEC-17, SEC-19 and SEC-20 validated (VERIFICATION
 5/5 `passed`, UAT 2/2, SECURITY 28/28 closed). `paladin-web` moved to `utoipa` 6 / `utoipa-axum` 0.3 /

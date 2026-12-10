@@ -2,13 +2,13 @@
 gsd_state_version: 1.0
 milestone: v0.12.0
 milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-71) — in progress
-current_phase: 65
-current_phase_name: z.ai Full Provider
-status: verifying
-stopped_at: Completed 65-12-PLAN.md
-last_updated: "2026-12-09T23:40:49.293Z"
-last_activity: 2026-12-09
-last_activity_desc: Phase 65 execution started
+current_phase: 66
+current_phase_name: OpenAI Responses Wire
+status: planning
+stopped_at: Phase 65 complete, ready to plan Phase 66
+last_updated: "2026-12-10T00:11:38.900Z"
+last_activity: 2026-12-10
+last_activity_desc: Phase 65 complete, transitioned to Phase 66
 progress:
   total_phases: 7
   completed_phases: 7
@@ -20,12 +20,12 @@ progress:
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-09 after Phase 64)
+See: .planning/PROJECT.md (updated 2026-12-10 after Phase 65)
 
 **Core value:** A Rust developer can compose and run multi-agent workflows against any supported
 LLM provider through stable port abstractions — without their own domain code depending on a
 provider, transport, or storage implementation.
-**Current focus:** Phase 65 — z.ai Full Provider
+**Current focus:** Phase 66 — OpenAI Responses Wire
 created from the 47 pending todos, PR #68 and `.planning/research/SUMMARY.md`: 13 phases (59-71),
 92/92 requirements mapped. Next: Phase 59 (Owner Decisions & Gate Repair). Owner decisions at
 scoping: MSRV 1.94, base-layer Option C, PR #68 Linux-only with the researched gaps closed.
@@ -53,10 +53,10 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 ## Current Position
 
-Phase: 65 (z.ai Full Provider) — EXECUTING
-Plan: 12 of 12
-Status: Phase complete — ready for verification
-Last activity: 2026-12-09 — Phase 65 execution started
+Phase: 66 — OpenAI Responses Wire
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-12-10 — Phase 65 complete, transitioned to Phase 66
 
 Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete
 
@@ -64,7 +64,7 @@ Progress: [████████████████████] 25/25 p
 
 **Velocity:**
 
-- Total plans completed: 719
+- Total plans completed: 731
 - Average duration: —
 - Total execution time: —
 
@@ -138,6 +138,7 @@ Progress: [████████████████████] 25/25 p
 | 62 | 8 | - | - |
 | 63 | 6 | - | - |
 | 64 | 7 | - | - |
+| 65 | 12 | - | - |
 
 *Updated after each plan completion*
 
@@ -657,6 +658,12 @@ Treasurer price losing digits, the DeepSeek reasoning-budget hint). By owner: 33
 
 ### Blockers/Concerns
 
+- ⚠️ [Phase 65] Review warnings accepted at UAT, not fixed (65-REVIEW.md): WR-01 — an empty
+  `model_context_window_exceeded` / `network_error` finish loses its name in the `EmptyCompletion`
+  detail, and whether an empty `network_error` should be retried is undecided; WR-02 — the
+  `config.example.yml` z.ai billing sentence says more than docs.z.ai. The 14-code z.ai quota
+  mapping remains owner-accepted unverified (no 429 drawn by the 2026-12-09 probe).
+
 - ⚠️ [Phase 64] 13 CodeQL alerts raised on PR #71 are open on `main` (7 `rust/cleartext-logging` in
   `src/config/treasurer.rs` tests, 2 deserialization in `crates/paladin-web/src/thread_controller.rs`,
   4 deserialization in `tests/integration/mcp_streamable_http_test.rs`). Triaged as false positives;
@@ -1171,8 +1178,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-09T23:40:49.274Z
-Stopped at: Completed 65-12-PLAN.md
+Last session: 2026-12-10T00:12:06.000Z
+Stopped at: Phase 65 complete, ready to plan Phase 66
 Resume file: None
 
 ## Operator Next Steps

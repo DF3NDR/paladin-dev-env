@@ -102,7 +102,7 @@ These land before any of them.
 
 - [ ] **PROV-05**: A developer can call an OpenAI pro-tier model through the existing OpenAI adapter with `generate`, over the Responses wire
 - [ ] **RESP-01**: The wire is chosen per model by an operator override and a built-in list of Responses-only ids; requests for every existing chat model are byte-identical to before
-- [ ] **RESP-02**: A developer can stream a pro-tier response with `generate_stream`; a stream that ends without a terminal event is an error
+- [x] **RESP-02**: A developer can stream a pro-tier response with `generate_stream`; a stream that ends without a terminal event is an error
 - [ ] **RESP-03**: Requests send `store:false` by default and never use `previous_response_id`
 - [ ] **RESP-04**: Usage is settled once on `completed`, `incomplete` and `failed`, with reasoning tokens not double-counted, so the Treasurer charges a pro call exactly once
 - [ ] **RESP-05**: A pro-tier call has a longer per-model timeout and is never automatically retried after a timeout
@@ -258,7 +258,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | ZAI-06 | Phase 65 | Complete |
 | PROV-05 | Phase 66 | Pending |
 | RESP-01 | Phase 66 | Pending |
-| RESP-02 | Phase 66 | Pending |
+| RESP-02 | Phase 66 | Complete |
 | RESP-03 | Phase 66 | Pending |
 | RESP-04 | Phase 66 | Pending |
 | RESP-05 | Phase 66 | Pending |

@@ -673,7 +673,7 @@ Plans:
 
 **Wave 4** *(blocked on Wave 3 completion)*
 
-- [ ] 66-10-PLAN.md — Tracer: `generate_stream` over `/responses`: one terminal item, every broken stream a post-send failure (RESP-02, RESP-04, RESP-08) (wave 4)
+- [x] 66-10-PLAN.md — Tracer: `generate_stream` over `/responses`: one terminal item, every broken stream a post-send failure (RESP-02, RESP-04, RESP-08) (wave 4)
 
 **Wave 5** *(blocked on Wave 4 completion; disjoint files)*
 

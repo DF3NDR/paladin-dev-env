@@ -106,7 +106,7 @@ These land before any of them.
 - [ ] **RESP-03**: Requests send `store:false` by default and never use `previous_response_id`
 - [ ] **RESP-04**: Usage is settled once on `completed`, `incomplete` and `failed`, with reasoning tokens not double-counted, so the Treasurer charges a pro call exactly once
 - [ ] **RESP-05**: A pro-tier call has a longer per-model timeout and is never automatically retried after a timeout
-- [ ] **RESP-06**: Calling a Responses-only model on the chat wire returns a typed error that names the fix
+- [x] **RESP-06**: Calling a Responses-only model on the chat wire returns a typed error that names the fix
 - [ ] **RESP-07**: A developer can send vision inputs and a structured `response_format` over the Responses wire
 - [ ] **RESP-08**: A developer can opt in to reasoning summaries on the Responses wire
 - [ ] **RESP-09**: A dated live probe with a spend ceiling is recorded first, and pro-tier model rows and price rows are seeded from it; until then the pro ids fail closed on pricing (operator-gated, ADR-0061)
@@ -262,7 +262,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | RESP-03 | Phase 66 | Pending |
 | RESP-04 | Phase 66 | Pending |
 | RESP-05 | Phase 66 | Pending |
-| RESP-06 | Phase 66 | Pending |
+| RESP-06 | Phase 66 | Complete |
 | RESP-07 | Phase 66 | Pending |
 | RESP-08 | Phase 66 | Pending |
 | RESP-09 | Phase 66 | Pending |

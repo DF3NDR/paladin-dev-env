@@ -37,31 +37,465 @@ Filled by plan 66-13 from the harness's `--dry-run` output, before any key is re
 no key is present and no network call is made. Nothing in this section is a measurement: every number is a planned call
 count or a cap read from the harness.
 
-To record: the HEAD hash (short and full) at the time of the dry-run and the rule that the transcript's `commit:` line is
-read against ("`git diff --stat <planned hash> HEAD` lists `.planning/` paths only", not a string equal to the hash); the
-key-free commands, each starting from the repository root with the example's full feature list
-`openai,anthropic,deepseek,kimi,qwen,grok,ollama,gemini,zai,openai-compatible`:
+These are the two plans plan 66-13 proposes to the owner. The owner may change the candidate list, the control model,
+the optional items and the ceiling at the `## Owner approvals` checkpoint; if the plan changes, the dry run is re-run and
+this section is updated with the new counts before any live run.
+
+- Date: 2026-12-10 (the dry runs were made on this date; the vendor spec's announced `gpt-5-pro` shutdown date is
+  2026-12-11, the day after)
+- Commit: `a7376e5` (full hash `a7376e55911ef71a56e2e8fff4e5f68573b36521`), branch `claude/inspiring-rubin-pf3kvg`, the
+  finished tree of plans 66-01 to 66-12. Rule the transcript's `commit:` line is read against: the line must name a commit
+  for which `git diff --stat a7376e5 <that commit>` lists `.planning/` paths only (this plan's own documentation commits
+  follow `a7376e5`), not a string equal to the hash.
+- Candidates (proposed; owner decides): `gpt-5.5-pro`, `gpt-5.4-pro`, `gpt-5.2-pro`, `gpt-5-pro`
+- Control model: plan (a) none; plan (b) `gpt-5.4-nano` (a measurement aid for P-16, P-17 and P-19 only, never a seeding
+  candidate)
+- Per-call client timeout: 1800 s (the D-02 placeholder; `--timeout-seconds` overrides it)
+- Planned calls per item and in total:
+
+| item | plan (a): 4 candidates, `--long-call-cap 8192`, no control, no optional | plan (b): plan (a) plus control `gpt-5.4-nano` and `--optional P-14,P-17,P-19` |
+|------|-----|-----|
+| P-01 | 4 | 4 |
+| P-02 | 8 | 8 |
+| P-03 | 4 | 4 |
+| P-04 | 8 | 8 |
+| P-05 | 32 | 32 |
+| P-07 | 8 | 8 |
+| P-08 | 20 | 20 |
+| P-09 | 32 | 32 |
+| P-10 | 8 | 8 |
+| P-11 | 8 | 8 |
+| P-13 | 4 | 4 |
+| P-14 | 0 (not selected) | 4 |
+| P-15 | 4 | 4 |
+| P-16 | 0 (no control model) | 1 |
+| P-17 | 0 (not selected) | 2 |
+| P-19 | 0 (not selected) | 1 |
+| **total** | **140** | **148** |
+
+  P-06, P-12 and P-18 send no call of their own (read off other rows). Other counts from the same harness at this commit:
+  35 calls per candidate in plan (a) (105 for three candidates, so dropping one candidate saves 35); 136 for the four
+  candidates without `--long-call-cap` (P-13 left out); plan (b) adds 36 per candidate (P-13 and P-14 included) plus the 4
+  control-model calls.
+- Call ceiling check by the harness (`--dry-run` with `--max-calls`, no key, nothing sent): plan (a) with
+  `--max-calls 139` WOULD REFUSE (the plan has 140 calls but `--max-calls` is 139); plan (a) with `--max-calls 140` is
+  within it and would run; plan (b) with `--max-calls 147` WOULD REFUSE (148 against 147); plan (b) with
+  `--max-calls 148` is within it and would run. The ceiling must be at least the chosen plan's total.
+- Per-call output caps, by item (the `max_output_tokens` each call sends, read from the dry-run table; a cap bounds output
+  including reasoning tokens): P-01 512; P-02 16 and 64; P-03 1024; P-04 16 (buffered and streamed); P-05 512; P-07 15
+  and 16; P-08 512; P-09 1024; P-10 512; P-11 512; P-13 the `--long-call-cap` (8192 proposed); P-14 2048; P-15 16 (chat
+  endpoint, a 404 is expected and unbilled); P-16, P-17, P-19 256 (control model).
+- Upper bound of output tokens implied by those caps (arithmetic over the caps above, not a measurement and not a price):
+  26,783 per candidate in plan (a), so 107,132 for four candidates; plan (b) 28,831 per candidate (adds P-14's 2048), so
+  115,324 for four candidates plus 1,024 for the four control-model calls, 116,348 in all. Input tokens are not bounded
+  by a cap and are small (the prompt is one short sentence; P-11 adds a 1x1 image).
+- Key-free live commands, each starting from the repository root. `<ceiling>` is the value the owner fills at the
+  checkpoint (at least the plan's total above); the raw transcript is redirected to a file outside the repository working
+  tree, and the key is set only in the shell that runs it:
 
 ```text
-env -u OPENAI_API_KEY cargo run -p paladin-llm --example live_vendor_smoke \
+# plan (a)
+cargo run -p paladin-llm --example live_vendor_smoke \
   --features openai,anthropic,deepseek,kimi,qwen,grok,ollama,gemini,zai,openai-compatible -- \
-  --responses --dry-run --models openai=<ids> [--control-model <id>] [--long-call-cap <n>] \
-  [--optional P-14,P-17,P-19] [--max-calls <n>] [--timeout-seconds <s>]
+  --responses --models openai=gpt-5.5-pro,gpt-5.4-pro,gpt-5.2-pro,gpt-5-pro \
+  --long-call-cap 8192 --max-calls <ceiling> > <raw-transcript-path-outside-the-repo>
+
+# plan (b)
+cargo run -p paladin-llm --example live_vendor_smoke \
+  --features openai,anthropic,deepseek,kimi,qwen,grok,ollama,gemini,zai,openai-compatible -- \
+  --responses --models openai=gpt-5.5-pro,gpt-5.4-pro,gpt-5.2-pro,gpt-5-pro \
+  --long-call-cap 8192 --control-model gpt-5.4-nano --optional P-14,P-17,P-19 \
+  --max-calls <ceiling> > <raw-transcript-path-outside-the-repo>
 ```
 
-and the candidates, the control model or `none`, the planned call count per item and in total, the per-call output caps
-and the per-call client timeout.
-
-- Date: _to be filled_
-- Commit: _to be filled_
-- Candidates: _to be filled_
-- Control model: _to be filled_
-- Planned calls per item and in total: _to be filled_
-- Per-call output caps and timeout: _to be filled_
+  The dry-run commands that produced the output below are the same two commands with `--dry-run` in place of
+  `--max-calls <ceiling> > ...` and `env -u OPENAI_API_KEY` in front.
 
 ### Dry-run output
 
-_To be pasted verbatim by plan 66-13._
+Plan (a), verbatim (`env -u OPENAI_API_KEY cargo run -q -p paladin-llm --example live_vendor_smoke --features
+openai,anthropic,deepseek,kimi,qwen,grok,ollama,gemini,zai,openai-compatible -- --responses --dry-run --models
+openai=gpt-5.5-pro,gpt-5.4-pro,gpt-5.2-pro,gpt-5-pro --long-call-cap 8192`, exit 0):
+
+````text
+# Live vendor Responses-wire probe plan (--responses --dry-run)
+
+- no network access was made and no credential was read
+- candidates (the ids named with `--models openai=`): `gpt-5.5-pro`, `gpt-5.4-pro`, `gpt-5.2-pro`, `gpt-5-pro`
+- control model: none
+- per-call client timeout: 1800 s
+- every `/responses` body carries `store: false` and never `previous_response_id`, `conversation`, `tools` or `tool_choice`
+
+## Planned calls
+
+| # | item | model | delivery | endpoint | output cap | body mutation |
+|---|---|---|---|---|---|---|
+| 1 | P-01 | `gpt-5.5-pro` | buffered | `/responses` | 512 | baseline, no effort |
+| 2 | P-02 | `gpt-5.5-pro` | buffered | `/responses` | 16 | output cap 16 |
+| 3 | P-02 | `gpt-5.5-pro` | buffered | `/responses` | 64 | output cap 64 |
+| 4 | P-03 | `gpt-5.5-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium |
+| 5 | P-04 | `gpt-5.5-pro` | buffered | `/responses` | 16 | reasoning.effort=medium, forcing incomplete |
+| 6 | P-04 | `gpt-5.5-pro` | streamed | `/responses` | 16 | reasoning.effort=medium, forcing incomplete |
+| 7 | P-05 | `gpt-5.5-pro` | buffered | `/responses` | 512 | reasoning.effort=none |
+| 8 | P-05 | `gpt-5.5-pro` | buffered | `/responses` | 512 | reasoning.effort=minimal |
+| 9 | P-05 | `gpt-5.5-pro` | buffered | `/responses` | 512 | reasoning.effort=low |
+| 10 | P-05 | `gpt-5.5-pro` | buffered | `/responses` | 512 | reasoning.effort=medium |
+| 11 | P-05 | `gpt-5.5-pro` | buffered | `/responses` | 512 | reasoning.effort=high |
+| 12 | P-05 | `gpt-5.5-pro` | buffered | `/responses` | 512 | reasoning.effort=xhigh |
+| 13 | P-05 | `gpt-5.5-pro` | buffered | `/responses` | 512 | reasoning.effort=max |
+| 14 | P-05 | `gpt-5.5-pro` | buffered | `/responses` | 512 | reasoning.effort=bogus-effort-66 |
+| 15 | P-07 | `gpt-5.5-pro` | buffered | `/responses` | 15 | output cap 15 |
+| 16 | P-07 | `gpt-5.5-pro` | buffered | `/responses` | 16 | output cap 16 |
+| 17 | P-08 | `gpt-5.5-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, temperature=0.00 |
+| 18 | P-08 | `gpt-5.5-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, temperature=0.50 |
+| 19 | P-08 | `gpt-5.5-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, temperature=1.00 |
+| 20 | P-08 | `gpt-5.5-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, temperature=1.01 |
+| 21 | P-08 | `gpt-5.5-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, top_p=0.50 |
+| 22 | P-09 | `gpt-5.5-pro` | buffered | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=auto |
+| 23 | P-09 | `gpt-5.5-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=auto |
+| 24 | P-09 | `gpt-5.5-pro` | buffered | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=concise |
+| 25 | P-09 | `gpt-5.5-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=concise |
+| 26 | P-09 | `gpt-5.5-pro` | buffered | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=detailed |
+| 27 | P-09 | `gpt-5.5-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=detailed |
+| 28 | P-09 | `gpt-5.5-pro` | buffered | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=bogus-summary-66 |
+| 29 | P-09 | `gpt-5.5-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=bogus-summary-66 |
+| 30 | P-10 | `gpt-5.5-pro` | buffered | `/responses` | 512 | text.format=json_object |
+| 31 | P-10 | `gpt-5.5-pro` | buffered | `/responses` | 512 | text.format=json_schema (flat, strict) |
+| 32 | P-11 | `gpt-5.5-pro` | buffered | `/responses` | 512 | input_image detail=auto |
+| 33 | P-11 | `gpt-5.5-pro` | buffered | `/responses` | 512 | input_image detail=low |
+| 34 | P-13 | `gpt-5.5-pro` | streamed | `/responses` | 8192 | reasoning.effort=high, long call |
+| 35 | P-15 | `gpt-5.5-pro` | chat endpoint | `/chat/completions` | 16 | the same id on /chat/completions |
+| 36 | P-01 | `gpt-5.4-pro` | buffered | `/responses` | 512 | baseline, no effort |
+| 37 | P-02 | `gpt-5.4-pro` | buffered | `/responses` | 16 | output cap 16 |
+| 38 | P-02 | `gpt-5.4-pro` | buffered | `/responses` | 64 | output cap 64 |
+| 39 | P-03 | `gpt-5.4-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium |
+| 40 | P-04 | `gpt-5.4-pro` | buffered | `/responses` | 16 | reasoning.effort=medium, forcing incomplete |
+| 41 | P-04 | `gpt-5.4-pro` | streamed | `/responses` | 16 | reasoning.effort=medium, forcing incomplete |
+| 42 | P-05 | `gpt-5.4-pro` | buffered | `/responses` | 512 | reasoning.effort=none |
+| 43 | P-05 | `gpt-5.4-pro` | buffered | `/responses` | 512 | reasoning.effort=minimal |
+| 44 | P-05 | `gpt-5.4-pro` | buffered | `/responses` | 512 | reasoning.effort=low |
+| 45 | P-05 | `gpt-5.4-pro` | buffered | `/responses` | 512 | reasoning.effort=medium |
+| 46 | P-05 | `gpt-5.4-pro` | buffered | `/responses` | 512 | reasoning.effort=high |
+| 47 | P-05 | `gpt-5.4-pro` | buffered | `/responses` | 512 | reasoning.effort=xhigh |
+| 48 | P-05 | `gpt-5.4-pro` | buffered | `/responses` | 512 | reasoning.effort=max |
+| 49 | P-05 | `gpt-5.4-pro` | buffered | `/responses` | 512 | reasoning.effort=bogus-effort-66 |
+| 50 | P-07 | `gpt-5.4-pro` | buffered | `/responses` | 15 | output cap 15 |
+| 51 | P-07 | `gpt-5.4-pro` | buffered | `/responses` | 16 | output cap 16 |
+| 52 | P-08 | `gpt-5.4-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, temperature=0.00 |
+| 53 | P-08 | `gpt-5.4-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, temperature=0.50 |
+| 54 | P-08 | `gpt-5.4-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, temperature=1.00 |
+| 55 | P-08 | `gpt-5.4-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, temperature=1.01 |
+| 56 | P-08 | `gpt-5.4-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, top_p=0.50 |
+| 57 | P-09 | `gpt-5.4-pro` | buffered | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=auto |
+| 58 | P-09 | `gpt-5.4-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=auto |
+| 59 | P-09 | `gpt-5.4-pro` | buffered | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=concise |
+| 60 | P-09 | `gpt-5.4-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=concise |
+| 61 | P-09 | `gpt-5.4-pro` | buffered | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=detailed |
+| 62 | P-09 | `gpt-5.4-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=detailed |
+| 63 | P-09 | `gpt-5.4-pro` | buffered | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=bogus-summary-66 |
+| 64 | P-09 | `gpt-5.4-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=bogus-summary-66 |
+| 65 | P-10 | `gpt-5.4-pro` | buffered | `/responses` | 512 | text.format=json_object |
+| 66 | P-10 | `gpt-5.4-pro` | buffered | `/responses` | 512 | text.format=json_schema (flat, strict) |
+| 67 | P-11 | `gpt-5.4-pro` | buffered | `/responses` | 512 | input_image detail=auto |
+| 68 | P-11 | `gpt-5.4-pro` | buffered | `/responses` | 512 | input_image detail=low |
+| 69 | P-13 | `gpt-5.4-pro` | streamed | `/responses` | 8192 | reasoning.effort=high, long call |
+| 70 | P-15 | `gpt-5.4-pro` | chat endpoint | `/chat/completions` | 16 | the same id on /chat/completions |
+| 71 | P-01 | `gpt-5.2-pro` | buffered | `/responses` | 512 | baseline, no effort |
+| 72 | P-02 | `gpt-5.2-pro` | buffered | `/responses` | 16 | output cap 16 |
+| 73 | P-02 | `gpt-5.2-pro` | buffered | `/responses` | 64 | output cap 64 |
+| 74 | P-03 | `gpt-5.2-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium |
+| 75 | P-04 | `gpt-5.2-pro` | buffered | `/responses` | 16 | reasoning.effort=medium, forcing incomplete |
+| 76 | P-04 | `gpt-5.2-pro` | streamed | `/responses` | 16 | reasoning.effort=medium, forcing incomplete |
+| 77 | P-05 | `gpt-5.2-pro` | buffered | `/responses` | 512 | reasoning.effort=none |
+| 78 | P-05 | `gpt-5.2-pro` | buffered | `/responses` | 512 | reasoning.effort=minimal |
+| 79 | P-05 | `gpt-5.2-pro` | buffered | `/responses` | 512 | reasoning.effort=low |
+| 80 | P-05 | `gpt-5.2-pro` | buffered | `/responses` | 512 | reasoning.effort=medium |
+| 81 | P-05 | `gpt-5.2-pro` | buffered | `/responses` | 512 | reasoning.effort=high |
+| 82 | P-05 | `gpt-5.2-pro` | buffered | `/responses` | 512 | reasoning.effort=xhigh |
+| 83 | P-05 | `gpt-5.2-pro` | buffered | `/responses` | 512 | reasoning.effort=max |
+| 84 | P-05 | `gpt-5.2-pro` | buffered | `/responses` | 512 | reasoning.effort=bogus-effort-66 |
+| 85 | P-07 | `gpt-5.2-pro` | buffered | `/responses` | 15 | output cap 15 |
+| 86 | P-07 | `gpt-5.2-pro` | buffered | `/responses` | 16 | output cap 16 |
+| 87 | P-08 | `gpt-5.2-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, temperature=0.00 |
+| 88 | P-08 | `gpt-5.2-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, temperature=0.50 |
+| 89 | P-08 | `gpt-5.2-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, temperature=1.00 |
+| 90 | P-08 | `gpt-5.2-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, temperature=1.01 |
+| 91 | P-08 | `gpt-5.2-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, top_p=0.50 |
+| 92 | P-09 | `gpt-5.2-pro` | buffered | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=auto |
+| 93 | P-09 | `gpt-5.2-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=auto |
+| 94 | P-09 | `gpt-5.2-pro` | buffered | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=concise |
+| 95 | P-09 | `gpt-5.2-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=concise |
+| 96 | P-09 | `gpt-5.2-pro` | buffered | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=detailed |
+| 97 | P-09 | `gpt-5.2-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=detailed |
+| 98 | P-09 | `gpt-5.2-pro` | buffered | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=bogus-summary-66 |
+| 99 | P-09 | `gpt-5.2-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=bogus-summary-66 |
+| 100 | P-10 | `gpt-5.2-pro` | buffered | `/responses` | 512 | text.format=json_object |
+| 101 | P-10 | `gpt-5.2-pro` | buffered | `/responses` | 512 | text.format=json_schema (flat, strict) |
+| 102 | P-11 | `gpt-5.2-pro` | buffered | `/responses` | 512 | input_image detail=auto |
+| 103 | P-11 | `gpt-5.2-pro` | buffered | `/responses` | 512 | input_image detail=low |
+| 104 | P-13 | `gpt-5.2-pro` | streamed | `/responses` | 8192 | reasoning.effort=high, long call |
+| 105 | P-15 | `gpt-5.2-pro` | chat endpoint | `/chat/completions` | 16 | the same id on /chat/completions |
+| 106 | P-01 | `gpt-5-pro` | buffered | `/responses` | 512 | baseline, no effort |
+| 107 | P-02 | `gpt-5-pro` | buffered | `/responses` | 16 | output cap 16 |
+| 108 | P-02 | `gpt-5-pro` | buffered | `/responses` | 64 | output cap 64 |
+| 109 | P-03 | `gpt-5-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium |
+| 110 | P-04 | `gpt-5-pro` | buffered | `/responses` | 16 | reasoning.effort=medium, forcing incomplete |
+| 111 | P-04 | `gpt-5-pro` | streamed | `/responses` | 16 | reasoning.effort=medium, forcing incomplete |
+| 112 | P-05 | `gpt-5-pro` | buffered | `/responses` | 512 | reasoning.effort=none |
+| 113 | P-05 | `gpt-5-pro` | buffered | `/responses` | 512 | reasoning.effort=minimal |
+| 114 | P-05 | `gpt-5-pro` | buffered | `/responses` | 512 | reasoning.effort=low |
+| 115 | P-05 | `gpt-5-pro` | buffered | `/responses` | 512 | reasoning.effort=medium |
+| 116 | P-05 | `gpt-5-pro` | buffered | `/responses` | 512 | reasoning.effort=high |
+| 117 | P-05 | `gpt-5-pro` | buffered | `/responses` | 512 | reasoning.effort=xhigh |
+| 118 | P-05 | `gpt-5-pro` | buffered | `/responses` | 512 | reasoning.effort=max |
+| 119 | P-05 | `gpt-5-pro` | buffered | `/responses` | 512 | reasoning.effort=bogus-effort-66 |
+| 120 | P-07 | `gpt-5-pro` | buffered | `/responses` | 15 | output cap 15 |
+| 121 | P-07 | `gpt-5-pro` | buffered | `/responses` | 16 | output cap 16 |
+| 122 | P-08 | `gpt-5-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, temperature=0.00 |
+| 123 | P-08 | `gpt-5-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, temperature=0.50 |
+| 124 | P-08 | `gpt-5-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, temperature=1.00 |
+| 125 | P-08 | `gpt-5-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, temperature=1.01 |
+| 126 | P-08 | `gpt-5-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, top_p=0.50 |
+| 127 | P-09 | `gpt-5-pro` | buffered | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=auto |
+| 128 | P-09 | `gpt-5-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=auto |
+| 129 | P-09 | `gpt-5-pro` | buffered | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=concise |
+| 130 | P-09 | `gpt-5-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=concise |
+| 131 | P-09 | `gpt-5-pro` | buffered | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=detailed |
+| 132 | P-09 | `gpt-5-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=detailed |
+| 133 | P-09 | `gpt-5-pro` | buffered | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=bogus-summary-66 |
+| 134 | P-09 | `gpt-5-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=bogus-summary-66 |
+| 135 | P-10 | `gpt-5-pro` | buffered | `/responses` | 512 | text.format=json_object |
+| 136 | P-10 | `gpt-5-pro` | buffered | `/responses` | 512 | text.format=json_schema (flat, strict) |
+| 137 | P-11 | `gpt-5-pro` | buffered | `/responses` | 512 | input_image detail=auto |
+| 138 | P-11 | `gpt-5-pro` | buffered | `/responses` | 512 | input_image detail=low |
+| 139 | P-13 | `gpt-5-pro` | streamed | `/responses` | 8192 | reasoning.effort=high, long call |
+| 140 | P-15 | `gpt-5-pro` | chat endpoint | `/chat/completions` | 16 | the same id on /chat/completions |
+
+## Calls per item
+
+| item | calls | measures |
+|---|---|---|
+| P-01 | 4 | buffered baseline |
+| P-02 | 8 | tiny output caps (16, 64) |
+| P-03 | 4 | streamed, effort medium |
+| P-04 | 8 | forced incomplete, buffered and streamed (usage on incomplete) |
+| P-05 | 32 | effort sweep and one invalid value |
+| P-07 | 8 | output-cap floor (15, 16) |
+| P-08 | 20 | temperature and top_p acceptance |
+| P-09 | 32 | reasoning.summary levels, buffered and streamed |
+| P-10 | 8 | text.format json_object and json_schema |
+| P-11 | 8 | input_image data URL (auto, low) |
+| P-13 | 4 | one long streamed high-effort call |
+| P-15 | 4 | the same id on the chat endpoint |
+
+## Items with no call in this plan
+
+- P-06 (stream recorder fields of every streamed row): derived from other rows, no call of its own
+- P-12 (message `phase` values seen): derived from other rows, no call of its own
+- P-14 (streamed call aborted client-side (owner attests billing)): left out: optional, not in `--optional`
+- P-16 (control model on /responses): left out: no `--control-model` was given
+- P-17 (same Idempotency-Key twice (control model)): left out: optional, not in `--optional`
+- P-18 (output_tokens against the cap (from the incomplete and long-call rows)): derived from other rows, no call of its own
+- P-19 (background: true with store: false (control model)): left out: optional, not in `--optional`
+
+- total planned calls: 140
+- call ceiling: not set (a live run requires `--max-calls <n>`)
+````
+
+Plan (b), verbatim (the same command plus `--control-model gpt-5.4-nano --optional P-14,P-17,P-19`, exit 0):
+
+````text
+# Live vendor Responses-wire probe plan (--responses --dry-run)
+
+- no network access was made and no credential was read
+- candidates (the ids named with `--models openai=`): `gpt-5.5-pro`, `gpt-5.4-pro`, `gpt-5.2-pro`, `gpt-5-pro`
+- control model: `gpt-5.4-nano`
+- per-call client timeout: 1800 s
+- every `/responses` body carries `store: false` and never `previous_response_id`, `conversation`, `tools` or `tool_choice`
+
+## Planned calls
+
+| # | item | model | delivery | endpoint | output cap | body mutation |
+|---|---|---|---|---|---|---|
+| 1 | P-01 | `gpt-5.5-pro` | buffered | `/responses` | 512 | baseline, no effort |
+| 2 | P-02 | `gpt-5.5-pro` | buffered | `/responses` | 16 | output cap 16 |
+| 3 | P-02 | `gpt-5.5-pro` | buffered | `/responses` | 64 | output cap 64 |
+| 4 | P-03 | `gpt-5.5-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium |
+| 5 | P-04 | `gpt-5.5-pro` | buffered | `/responses` | 16 | reasoning.effort=medium, forcing incomplete |
+| 6 | P-04 | `gpt-5.5-pro` | streamed | `/responses` | 16 | reasoning.effort=medium, forcing incomplete |
+| 7 | P-05 | `gpt-5.5-pro` | buffered | `/responses` | 512 | reasoning.effort=none |
+| 8 | P-05 | `gpt-5.5-pro` | buffered | `/responses` | 512 | reasoning.effort=minimal |
+| 9 | P-05 | `gpt-5.5-pro` | buffered | `/responses` | 512 | reasoning.effort=low |
+| 10 | P-05 | `gpt-5.5-pro` | buffered | `/responses` | 512 | reasoning.effort=medium |
+| 11 | P-05 | `gpt-5.5-pro` | buffered | `/responses` | 512 | reasoning.effort=high |
+| 12 | P-05 | `gpt-5.5-pro` | buffered | `/responses` | 512 | reasoning.effort=xhigh |
+| 13 | P-05 | `gpt-5.5-pro` | buffered | `/responses` | 512 | reasoning.effort=max |
+| 14 | P-05 | `gpt-5.5-pro` | buffered | `/responses` | 512 | reasoning.effort=bogus-effort-66 |
+| 15 | P-07 | `gpt-5.5-pro` | buffered | `/responses` | 15 | output cap 15 |
+| 16 | P-07 | `gpt-5.5-pro` | buffered | `/responses` | 16 | output cap 16 |
+| 17 | P-08 | `gpt-5.5-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, temperature=0.00 |
+| 18 | P-08 | `gpt-5.5-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, temperature=0.50 |
+| 19 | P-08 | `gpt-5.5-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, temperature=1.00 |
+| 20 | P-08 | `gpt-5.5-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, temperature=1.01 |
+| 21 | P-08 | `gpt-5.5-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, top_p=0.50 |
+| 22 | P-09 | `gpt-5.5-pro` | buffered | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=auto |
+| 23 | P-09 | `gpt-5.5-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=auto |
+| 24 | P-09 | `gpt-5.5-pro` | buffered | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=concise |
+| 25 | P-09 | `gpt-5.5-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=concise |
+| 26 | P-09 | `gpt-5.5-pro` | buffered | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=detailed |
+| 27 | P-09 | `gpt-5.5-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=detailed |
+| 28 | P-09 | `gpt-5.5-pro` | buffered | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=bogus-summary-66 |
+| 29 | P-09 | `gpt-5.5-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=bogus-summary-66 |
+| 30 | P-10 | `gpt-5.5-pro` | buffered | `/responses` | 512 | text.format=json_object |
+| 31 | P-10 | `gpt-5.5-pro` | buffered | `/responses` | 512 | text.format=json_schema (flat, strict) |
+| 32 | P-11 | `gpt-5.5-pro` | buffered | `/responses` | 512 | input_image detail=auto |
+| 33 | P-11 | `gpt-5.5-pro` | buffered | `/responses` | 512 | input_image detail=low |
+| 34 | P-13 | `gpt-5.5-pro` | streamed | `/responses` | 8192 | reasoning.effort=high, long call |
+| 35 | P-14 | `gpt-5.5-pro` | streamed | `/responses` | 2048 | reasoning.effort=high, aborted client-side |
+| 36 | P-15 | `gpt-5.5-pro` | chat endpoint | `/chat/completions` | 16 | the same id on /chat/completions |
+| 37 | P-01 | `gpt-5.4-pro` | buffered | `/responses` | 512 | baseline, no effort |
+| 38 | P-02 | `gpt-5.4-pro` | buffered | `/responses` | 16 | output cap 16 |
+| 39 | P-02 | `gpt-5.4-pro` | buffered | `/responses` | 64 | output cap 64 |
+| 40 | P-03 | `gpt-5.4-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium |
+| 41 | P-04 | `gpt-5.4-pro` | buffered | `/responses` | 16 | reasoning.effort=medium, forcing incomplete |
+| 42 | P-04 | `gpt-5.4-pro` | streamed | `/responses` | 16 | reasoning.effort=medium, forcing incomplete |
+| 43 | P-05 | `gpt-5.4-pro` | buffered | `/responses` | 512 | reasoning.effort=none |
+| 44 | P-05 | `gpt-5.4-pro` | buffered | `/responses` | 512 | reasoning.effort=minimal |
+| 45 | P-05 | `gpt-5.4-pro` | buffered | `/responses` | 512 | reasoning.effort=low |
+| 46 | P-05 | `gpt-5.4-pro` | buffered | `/responses` | 512 | reasoning.effort=medium |
+| 47 | P-05 | `gpt-5.4-pro` | buffered | `/responses` | 512 | reasoning.effort=high |
+| 48 | P-05 | `gpt-5.4-pro` | buffered | `/responses` | 512 | reasoning.effort=xhigh |
+| 49 | P-05 | `gpt-5.4-pro` | buffered | `/responses` | 512 | reasoning.effort=max |
+| 50 | P-05 | `gpt-5.4-pro` | buffered | `/responses` | 512 | reasoning.effort=bogus-effort-66 |
+| 51 | P-07 | `gpt-5.4-pro` | buffered | `/responses` | 15 | output cap 15 |
+| 52 | P-07 | `gpt-5.4-pro` | buffered | `/responses` | 16 | output cap 16 |
+| 53 | P-08 | `gpt-5.4-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, temperature=0.00 |
+| 54 | P-08 | `gpt-5.4-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, temperature=0.50 |
+| 55 | P-08 | `gpt-5.4-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, temperature=1.00 |
+| 56 | P-08 | `gpt-5.4-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, temperature=1.01 |
+| 57 | P-08 | `gpt-5.4-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, top_p=0.50 |
+| 58 | P-09 | `gpt-5.4-pro` | buffered | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=auto |
+| 59 | P-09 | `gpt-5.4-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=auto |
+| 60 | P-09 | `gpt-5.4-pro` | buffered | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=concise |
+| 61 | P-09 | `gpt-5.4-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=concise |
+| 62 | P-09 | `gpt-5.4-pro` | buffered | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=detailed |
+| 63 | P-09 | `gpt-5.4-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=detailed |
+| 64 | P-09 | `gpt-5.4-pro` | buffered | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=bogus-summary-66 |
+| 65 | P-09 | `gpt-5.4-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=bogus-summary-66 |
+| 66 | P-10 | `gpt-5.4-pro` | buffered | `/responses` | 512 | text.format=json_object |
+| 67 | P-10 | `gpt-5.4-pro` | buffered | `/responses` | 512 | text.format=json_schema (flat, strict) |
+| 68 | P-11 | `gpt-5.4-pro` | buffered | `/responses` | 512 | input_image detail=auto |
+| 69 | P-11 | `gpt-5.4-pro` | buffered | `/responses` | 512 | input_image detail=low |
+| 70 | P-13 | `gpt-5.4-pro` | streamed | `/responses` | 8192 | reasoning.effort=high, long call |
+| 71 | P-14 | `gpt-5.4-pro` | streamed | `/responses` | 2048 | reasoning.effort=high, aborted client-side |
+| 72 | P-15 | `gpt-5.4-pro` | chat endpoint | `/chat/completions` | 16 | the same id on /chat/completions |
+| 73 | P-01 | `gpt-5.2-pro` | buffered | `/responses` | 512 | baseline, no effort |
+| 74 | P-02 | `gpt-5.2-pro` | buffered | `/responses` | 16 | output cap 16 |
+| 75 | P-02 | `gpt-5.2-pro` | buffered | `/responses` | 64 | output cap 64 |
+| 76 | P-03 | `gpt-5.2-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium |
+| 77 | P-04 | `gpt-5.2-pro` | buffered | `/responses` | 16 | reasoning.effort=medium, forcing incomplete |
+| 78 | P-04 | `gpt-5.2-pro` | streamed | `/responses` | 16 | reasoning.effort=medium, forcing incomplete |
+| 79 | P-05 | `gpt-5.2-pro` | buffered | `/responses` | 512 | reasoning.effort=none |
+| 80 | P-05 | `gpt-5.2-pro` | buffered | `/responses` | 512 | reasoning.effort=minimal |
+| 81 | P-05 | `gpt-5.2-pro` | buffered | `/responses` | 512 | reasoning.effort=low |
+| 82 | P-05 | `gpt-5.2-pro` | buffered | `/responses` | 512 | reasoning.effort=medium |
+| 83 | P-05 | `gpt-5.2-pro` | buffered | `/responses` | 512 | reasoning.effort=high |
+| 84 | P-05 | `gpt-5.2-pro` | buffered | `/responses` | 512 | reasoning.effort=xhigh |
+| 85 | P-05 | `gpt-5.2-pro` | buffered | `/responses` | 512 | reasoning.effort=max |
+| 86 | P-05 | `gpt-5.2-pro` | buffered | `/responses` | 512 | reasoning.effort=bogus-effort-66 |
+| 87 | P-07 | `gpt-5.2-pro` | buffered | `/responses` | 15 | output cap 15 |
+| 88 | P-07 | `gpt-5.2-pro` | buffered | `/responses` | 16 | output cap 16 |
+| 89 | P-08 | `gpt-5.2-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, temperature=0.00 |
+| 90 | P-08 | `gpt-5.2-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, temperature=0.50 |
+| 91 | P-08 | `gpt-5.2-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, temperature=1.00 |
+| 92 | P-08 | `gpt-5.2-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, temperature=1.01 |
+| 93 | P-08 | `gpt-5.2-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, top_p=0.50 |
+| 94 | P-09 | `gpt-5.2-pro` | buffered | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=auto |
+| 95 | P-09 | `gpt-5.2-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=auto |
+| 96 | P-09 | `gpt-5.2-pro` | buffered | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=concise |
+| 97 | P-09 | `gpt-5.2-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=concise |
+| 98 | P-09 | `gpt-5.2-pro` | buffered | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=detailed |
+| 99 | P-09 | `gpt-5.2-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=detailed |
+| 100 | P-09 | `gpt-5.2-pro` | buffered | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=bogus-summary-66 |
+| 101 | P-09 | `gpt-5.2-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=bogus-summary-66 |
+| 102 | P-10 | `gpt-5.2-pro` | buffered | `/responses` | 512 | text.format=json_object |
+| 103 | P-10 | `gpt-5.2-pro` | buffered | `/responses` | 512 | text.format=json_schema (flat, strict) |
+| 104 | P-11 | `gpt-5.2-pro` | buffered | `/responses` | 512 | input_image detail=auto |
+| 105 | P-11 | `gpt-5.2-pro` | buffered | `/responses` | 512 | input_image detail=low |
+| 106 | P-13 | `gpt-5.2-pro` | streamed | `/responses` | 8192 | reasoning.effort=high, long call |
+| 107 | P-14 | `gpt-5.2-pro` | streamed | `/responses` | 2048 | reasoning.effort=high, aborted client-side |
+| 108 | P-15 | `gpt-5.2-pro` | chat endpoint | `/chat/completions` | 16 | the same id on /chat/completions |
+| 109 | P-01 | `gpt-5-pro` | buffered | `/responses` | 512 | baseline, no effort |
+| 110 | P-02 | `gpt-5-pro` | buffered | `/responses` | 16 | output cap 16 |
+| 111 | P-02 | `gpt-5-pro` | buffered | `/responses` | 64 | output cap 64 |
+| 112 | P-03 | `gpt-5-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium |
+| 113 | P-04 | `gpt-5-pro` | buffered | `/responses` | 16 | reasoning.effort=medium, forcing incomplete |
+| 114 | P-04 | `gpt-5-pro` | streamed | `/responses` | 16 | reasoning.effort=medium, forcing incomplete |
+| 115 | P-05 | `gpt-5-pro` | buffered | `/responses` | 512 | reasoning.effort=none |
+| 116 | P-05 | `gpt-5-pro` | buffered | `/responses` | 512 | reasoning.effort=minimal |
+| 117 | P-05 | `gpt-5-pro` | buffered | `/responses` | 512 | reasoning.effort=low |
+| 118 | P-05 | `gpt-5-pro` | buffered | `/responses` | 512 | reasoning.effort=medium |
+| 119 | P-05 | `gpt-5-pro` | buffered | `/responses` | 512 | reasoning.effort=high |
+| 120 | P-05 | `gpt-5-pro` | buffered | `/responses` | 512 | reasoning.effort=xhigh |
+| 121 | P-05 | `gpt-5-pro` | buffered | `/responses` | 512 | reasoning.effort=max |
+| 122 | P-05 | `gpt-5-pro` | buffered | `/responses` | 512 | reasoning.effort=bogus-effort-66 |
+| 123 | P-07 | `gpt-5-pro` | buffered | `/responses` | 15 | output cap 15 |
+| 124 | P-07 | `gpt-5-pro` | buffered | `/responses` | 16 | output cap 16 |
+| 125 | P-08 | `gpt-5-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, temperature=0.00 |
+| 126 | P-08 | `gpt-5-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, temperature=0.50 |
+| 127 | P-08 | `gpt-5-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, temperature=1.00 |
+| 128 | P-08 | `gpt-5-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, temperature=1.01 |
+| 129 | P-08 | `gpt-5-pro` | buffered | `/responses` | 512 | reasoning.effort=medium, top_p=0.50 |
+| 130 | P-09 | `gpt-5-pro` | buffered | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=auto |
+| 131 | P-09 | `gpt-5-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=auto |
+| 132 | P-09 | `gpt-5-pro` | buffered | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=concise |
+| 133 | P-09 | `gpt-5-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=concise |
+| 134 | P-09 | `gpt-5-pro` | buffered | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=detailed |
+| 135 | P-09 | `gpt-5-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=detailed |
+| 136 | P-09 | `gpt-5-pro` | buffered | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=bogus-summary-66 |
+| 137 | P-09 | `gpt-5-pro` | streamed | `/responses` | 1024 | reasoning.effort=medium, reasoning.summary=bogus-summary-66 |
+| 138 | P-10 | `gpt-5-pro` | buffered | `/responses` | 512 | text.format=json_object |
+| 139 | P-10 | `gpt-5-pro` | buffered | `/responses` | 512 | text.format=json_schema (flat, strict) |
+| 140 | P-11 | `gpt-5-pro` | buffered | `/responses` | 512 | input_image detail=auto |
+| 141 | P-11 | `gpt-5-pro` | buffered | `/responses` | 512 | input_image detail=low |
+| 142 | P-13 | `gpt-5-pro` | streamed | `/responses` | 8192 | reasoning.effort=high, long call |
+| 143 | P-14 | `gpt-5-pro` | streamed | `/responses` | 2048 | reasoning.effort=high, aborted client-side |
+| 144 | P-15 | `gpt-5-pro` | chat endpoint | `/chat/completions` | 16 | the same id on /chat/completions |
+| 145 | P-16 | `gpt-5.4-nano` | buffered | `/responses` | 256 | control model on /responses |
+| 146 | P-17 | `gpt-5.4-nano` | buffered | `/responses` | 256 | same Idempotency-Key header |
+| 147 | P-17 | `gpt-5.4-nano` | buffered | `/responses` | 256 | same Idempotency-Key header |
+| 148 | P-19 | `gpt-5.4-nano` | buffered | `/responses` | 256 | background=true with store=false |
+
+## Calls per item
+
+| item | calls | measures |
+|---|---|---|
+| P-01 | 4 | buffered baseline |
+| P-02 | 8 | tiny output caps (16, 64) |
+| P-03 | 4 | streamed, effort medium |
+| P-04 | 8 | forced incomplete, buffered and streamed (usage on incomplete) |
+| P-05 | 32 | effort sweep and one invalid value |
+| P-07 | 8 | output-cap floor (15, 16) |
+| P-08 | 20 | temperature and top_p acceptance |
+| P-09 | 32 | reasoning.summary levels, buffered and streamed |
+| P-10 | 8 | text.format json_object and json_schema |
+| P-11 | 8 | input_image data URL (auto, low) |
+| P-13 | 4 | one long streamed high-effort call |
+| P-14 | 4 | streamed call aborted client-side (owner attests billing) |
+| P-15 | 4 | the same id on the chat endpoint |
+| P-16 | 1 | control model on /responses |
+| P-17 | 2 | same Idempotency-Key twice (control model) |
+| P-19 | 1 | background: true with store: false (control model) |
+
+## Items with no call in this plan
+
+- P-06 (stream recorder fields of every streamed row): derived from other rows, no call of its own
+- P-12 (message `phase` values seen): derived from other rows, no call of its own
+- P-18 (output_tokens against the cap (from the incomplete and long-call rows)): derived from other rows, no call of its own
+
+- total planned calls: 148
+- call ceiling: not set (a live run requires `--max-calls <n>`)
+````
 
 ## Owner approvals
 

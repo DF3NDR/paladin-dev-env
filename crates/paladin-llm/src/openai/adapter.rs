@@ -11,17 +11,13 @@ use paladin_ports::output::llm_port::{
     FinishReason, LlmError, LlmPort, LlmRequest, LlmResponse, ModelProfile, ParamSupport,
     ProviderCapabilities, ResponseFormat, StopSupport, StreamingResponse, TokenUsage,
 };
-use rand::Rng;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::env;
 use std::pin::Pin;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
-use crate::backoff::exponential_backoff;
-use crate::http_status::map_http_status_with_hints;
-use crate::rate_limit_headers::{RateLimitHeaderFamily, hints_from_headers};
 use crate::reasoning::{self, SubstitutionLog, WireCaps, mask_effort};
 use crate::redaction::RedactedKey;
 use crate::registry::{
@@ -35,9 +31,11 @@ use paladin_ports::output::llm_port::{ReasoningEffort, ReasoningFallback};
 use paladin_ports::output::model_profile::ResolvedEffort;
 use paladin_ports::output::rate_limit_hints::RateLimitHints;
 
+use super::http::{authed_post, map_status_error, run_with_retries, snapshot_rate_limit_hints};
+
 /// The provider name this adapter reports through [`LlmPort::get_provider_name`]
 /// and stamps on every [`LlmError::ProviderError`] it emits.
-const OPENAI_PROVIDER: &str = "openai";
+pub(super) const OPENAI_PROVIDER: &str = "openai";
 
 /// The `max_tokens` [`OpenAIConfig::new`] and [`OpenAIConfig::from_env`] configure: a compiled
 /// default, not a fabricated sampling value (ADR-0061 permits a documented configuration
@@ -70,47 +68,6 @@ pub const OPENAI_DEFAULT_BASE_URL: &str = "https://api.openai.com/v1";
 /// `maxItems: 4` in the openai-openapi specification). A longer list is omitted and recorded,
 /// never truncated (ADR-0061 (a)).
 const OPENAI_MAX_STOP_SEQUENCES: u32 = 4;
-
-/// The OpenAI error identifier of an account-level quota wall, carried as `error.code` (and, on
-/// some responses, `error.type`).
-///
-/// Verified against <https://platform.openai.com/docs/guides/error-codes> on 2026-10-09 (plan 43-12; evidence:
-/// .planning/phases/43-rate-pacing/43-PROVIDER-HEADER-EVIDENCE.md): the operator confirmed that a
-/// quota/billing 429 carries the code `insufficient_quota`. Were the string ever to change, the
-/// mapping would simply stop firing and the 429 would be paced and bounded by `max_backoff_ms`.
-const INSUFFICIENT_QUOTA: &str = "insufficient_quota";
-
-/// Whether a `429` body identifies an exhausted quota rather than a transient rate limit.
-///
-/// Compares only the short `error.code` / `error.type` identifiers of the parsed JSON; it never
-/// renders or stores any body text, and a body that is not JSON (or has no such field) is simply
-/// "not a quota error".
-fn signals_insufficient_quota(body: &str) -> bool {
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(body) else {
-        return false;
-    };
-    let Some(error) = value.get("error") else {
-        return false;
-    };
-    ["code", "type"]
-        .iter()
-        .any(|field| error.get(field).and_then(|v| v.as_str()) == Some(INSUFFICIENT_QUOTA))
-}
-
-/// Parse a `429` response's rate-limit headers. Must run BEFORE `response.text()` consumes the
-/// response (research Pitfall 2). Only a 429 is parsed: no other status carries hints, and no
-/// credential header is read.
-fn snapshot_rate_limit_hints(
-    status: reqwest::StatusCode,
-    headers: &reqwest::header::HeaderMap,
-) -> Option<RateLimitHints> {
-    if status != reqwest::StatusCode::TOO_MANY_REQUESTS {
-        return None;
-    }
-    hints_from_headers(RateLimitHeaderFamily::OpenAi, SystemTime::now(), |name| {
-        headers.get(name).and_then(|v| v.to_str().ok())
-    })
-}
 
 /// Configuration for the OpenAI adapter.
 ///
@@ -807,31 +764,7 @@ impl OpenAIAdapter {
         body: &str,
         hints: Option<RateLimitHints>,
     ) -> LlmError {
-        match status {
-            300..=399 => LlmError::ProviderError {
-                provider: OPENAI_PROVIDER.to_string(),
-                status,
-                message: format!(
-                    "the configured base URL responded with a redirect (HTTP {status}), which \
-                     this client refuses to follow because doing so would forward the \
-                     credential header to a different, potentially attacker-influenced host. \
-                     Correct the configured base-URL setting to point directly at the intended \
-                     endpoint. Response excerpt: {}",
-                    crate::redaction::diagnostic_excerpt(body, &self.config.api_key)
-                ),
-            },
-            429 if signals_insufficient_quota(body) => LlmError::UsageLimitExceeded {
-                provider: OPENAI_PROVIDER.to_string(),
-                regain_hint: None,
-            },
-            _ => map_http_status_with_hints(
-                OPENAI_PROVIDER,
-                status,
-                body,
-                &self.config.api_key,
-                hints,
-            ),
-        }
+        map_status_error(&self.config.api_key, status, body, hints)
     }
 
     /// Create an adapter by loading configuration from environment variables.
@@ -999,47 +932,19 @@ impl OpenAIAdapter {
         &self,
         request: &OpenAIRequest,
     ) -> Result<OpenAIResponse, LlmError> {
-        let mut last_error = None;
-
-        for attempt in 0..=self.config.max_retries {
-            match self.make_single_request(request).await {
-                Ok(response) => return Ok(response),
-                Err(e) => {
-                    last_error = Some(e.clone());
-
-                    // Surfaced on the first attempt, with no sleep and no further request
-                    // (D-02, PACE-02): a rate limit or a spend cap cannot be cured by
-                    // re-asking within seconds, and retrying it here would multiply the
-                    // attempts `RetryPolicy` and `FallbackLlmAdapter` count above this
-                    // adapter. The Cadence decorator paces the NEXT call instead.
-                    if matches!(
-                        e,
-                        LlmError::AuthenticationError(_)
-                            | LlmError::RateLimitExceeded { .. }
-                            | LlmError::UsageLimitExceeded { .. }
-                    ) {
-                        return Err(e);
-                    }
-
-                    if attempt < self.config.max_retries {
-                        let base_delay = Duration::from_secs(1);
-                        let max_delay = Duration::from_secs(10);
-                        let delay = exponential_backoff(base_delay, attempt, max_delay);
-
-                        let jitter_ms = {
-                            let mut rng = rand::thread_rng();
-                            rng.gen_range(0..=(delay.as_millis() / 5)) as u64
-                        };
-                        let total_delay = delay + Duration::from_millis(jitter_ms);
-
-                        tokio::time::sleep(total_delay).await;
-                    }
-                }
-            }
-        }
-
-        Err(last_error
-            .unwrap_or_else(|| LlmError::ProcessingError("Maximum retries exceeded".to_string())))
+        run_with_retries(
+            self.config.max_retries,
+            || self.make_single_request(request),
+            |e| {
+                !matches!(
+                    e,
+                    LlmError::AuthenticationError(_)
+                        | LlmError::RateLimitExceeded { .. }
+                        | LlmError::UsageLimitExceeded { .. }
+                )
+            },
+        )
+        .await
     }
 
     async fn make_single_request(
@@ -1048,21 +953,16 @@ impl OpenAIAdapter {
     ) -> Result<OpenAIResponse, LlmError> {
         let url = format!("{}/chat/completions", self.config.base_url);
 
-        let mut req = self
-            .client
-            .post(&url)
-            .header("Authorization", format!("Bearer {}", self.config.api_key))
-            .header("Content-Type", "application/json");
-
-        if let Some(org) = &self.config.organization {
-            req = req.header("OpenAI-Organization", org);
-        }
-
-        let response = req
-            .json(request)
-            .send()
-            .await
-            .map_err(|e| LlmError::NetworkError(format!("Request failed: {}", e)))?;
+        let response = authed_post(
+            &self.client,
+            &url,
+            &self.config.api_key,
+            self.config.organization.as_deref(),
+        )
+        .json(request)
+        .send()
+        .await
+        .map_err(|e| LlmError::NetworkError(format!("Request failed: {}", e)))?;
 
         let status = response.status();
         // Snapshot the 429 headers BEFORE `.text()` consumes the response (research Pitfall 2).
@@ -1091,21 +991,16 @@ impl OpenAIAdapter {
     {
         let url = format!("{}/chat/completions", self.config.base_url);
 
-        let mut req = self
-            .client
-            .post(&url)
-            .header("Authorization", format!("Bearer {}", self.config.api_key))
-            .header("Content-Type", "application/json");
-
-        if let Some(org) = &self.config.organization {
-            req = req.header("OpenAI-Organization", org);
-        }
-
-        let response = req
-            .json(request)
-            .send()
-            .await
-            .map_err(|e| LlmError::NetworkError(format!("Request failed: {}", e)))?;
+        let response = authed_post(
+            &self.client,
+            &url,
+            &self.config.api_key,
+            self.config.organization.as_deref(),
+        )
+        .json(request)
+        .send()
+        .await
+        .map_err(|e| LlmError::NetworkError(format!("Request failed: {}", e)))?;
 
         if !response.status().is_success() {
             let status = response.status();

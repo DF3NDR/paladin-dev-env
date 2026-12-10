@@ -7,6 +7,7 @@
 //! `OpenAIEmbeddingAdapter`.
 
 pub mod adapter;
+mod http;
 
 #[cfg(feature = "openai-embeddings")]
 pub mod embedding;

@@ -157,6 +157,28 @@ fn collect_reasoning(output: &[Value]) -> Option<String> {
     (!pieces.is_empty()).then(|| pieces.join("\n\n"))
 }
 
+/// The finish reason of an `incomplete` response, from `incomplete_details.reason`.
+///
+/// `max_output_tokens` is [`FinishReason::Length`] and `content_filter` is
+/// [`FinishReason::ContentFilter`]. Any other reason, or none, is
+/// `FinishReason::Error("incomplete: <reason or unspecified>")`: never `Stop`, because the answer
+/// is not whole, and never dropped, because the caller should see why it stopped. The reason is
+/// vendor text, so it is redacted against `api_key` and bounded before it is embedded.
+fn incomplete_finish_reason(details: Option<&Value>, api_key: &str) -> FinishReason {
+    match details
+        .and_then(|details| details.get("reason"))
+        .and_then(Value::as_str)
+    {
+        Some("max_output_tokens") => FinishReason::Length,
+        Some("content_filter") => FinishReason::ContentFilter,
+        Some(other) => FinishReason::Error(format!(
+            "incomplete: {}",
+            diagnostic_excerpt(other, api_key)
+        )),
+        None => FinishReason::Error("incomplete: unspecified".to_string()),
+    }
+}
+
 /// Settle a parsed Responses body.
 ///
 /// A `completed` response yields its text with finish reason `Stop`. Every other or missing
@@ -188,6 +210,20 @@ pub(crate) fn outcome(
         }
         None => (None, None),
     };
+
+    // An `incomplete` answer is a usable, labelled one: the model stopped before it finished, and
+    // what it produced is returned with the reason it stopped (RESP-04). The shared guard still
+    // decides whether there is any visible text.
+    if body.status.as_deref() == Some("incomplete") {
+        return Ok(Outcome {
+            served_model,
+            text: collect_text(&body.output),
+            finish_reason: incomplete_finish_reason(body.incomplete_details.as_ref(), api_key),
+            usage,
+            vendor_total,
+            reasoning: collect_reasoning(&body.output),
+        });
+    }
 
     if body.status.as_deref() != Some("completed") {
         let status = body.status.as_deref().unwrap_or("missing");
@@ -320,7 +356,7 @@ mod tests {
 
     #[test]
     fn a_non_completed_status_is_a_post_send_failure_carrying_its_bill_redacted() {
-        for status in [json!("failed"), json!("incomplete"), json!(null)] {
+        for status in [json!("failed"), json!("queued"), json!(null)] {
             let error = outcome(
                 body(json!({
                     "model": "gpt-5.5-pro-2026-04-23",

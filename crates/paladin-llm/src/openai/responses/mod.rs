@@ -695,6 +695,68 @@ mod tests {
         assert_eq!(error.billed_usage().map(|b| b.usage.total_tokens), Some(5));
     }
 
+    // ---- Plan 66-07 Task 1: an incomplete answer settles once as a length finish ----
+
+    /// A `/responses` mock answering `body` once with HTTP 200.
+    async fn answering(server: &mut Server, body: Value) -> mockito::Mock {
+        server
+            .mock("POST", "/responses")
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body(body.to_string())
+            .expect(1)
+            .create_async()
+            .await
+    }
+
+    #[tokio::test]
+    async fn an_incomplete_pro_answer_with_text_is_ok_with_length() {
+        let mut server = Server::new_async().await;
+        let mock = answering(
+            &mut server,
+            json!({
+                "status": "incomplete",
+                "incomplete_details": {"reason": "max_output_tokens"},
+                "model": "gpt-5.5-pro-2026-04-23",
+                "output": [
+                    {"type": "reasoning", "summary": []},
+                    {"type": "message", "content": [{"type": "output_text", "text": "Partial"}]}
+                ],
+                "usage": {
+                    "input_tokens": 10,
+                    "output_tokens": 64,
+                    "output_tokens_details": {"reasoning_tokens": 40},
+                    "total_tokens": 74
+                }
+            }),
+        )
+        .await;
+
+        let response = adapter_at(&server.url(), 3)
+            .generate(request_for(PRO))
+            .await
+            .expect("a cut-off answer with text is Ok");
+
+        mock.assert_async().await;
+        assert!(
+            matches!(response.finish_reason, FinishReason::Length),
+            "{:?}",
+            response.finish_reason
+        );
+        assert_eq!(response.content, "Partial");
+        assert_eq!(response.usage.prompt_tokens, 10);
+        assert_eq!(response.usage.completion_tokens, 64);
+        assert_eq!(response.usage.reasoning_tokens, Some(40));
+        assert_eq!(response.usage.total_tokens, 74);
+        assert!(
+            !response
+                .metadata
+                .contains_key(USAGE_UNRECONCILED_METADATA_KEY),
+            "{:?}",
+            response.metadata
+        );
+    }
+
     // ---- Task 2: never re-sent after send, retried only before send, its own timeout ----
 
     #[tokio::test]

@@ -576,16 +576,75 @@ Interpretation (the assistant's reading of the reply, not the owner's words; the
 ## Live run record
 
 Filled by plan 66-13 after the owner ran the approved probe. This section records only that the run happened, where the
-raw file is and whether it stayed inside the approved bounds. It holds no measured value and no curated evidence:
-reading, scrubbing and seeding the transcript belong to plan 66-14. The raw transcript never enters the tree.
+raw file is and whether it stayed inside the approved bounds, with a short neutral list of what the run produced (counts
+and verdicts, no rulings). It holds no curated evidence: reading, scrubbing, ruling on and seeding the transcript belong
+to plan 66-14. The raw transcript never enters the tree.
 
-- Owner's report, verbatim, with its date: _to be filled_
-- Raw transcript location (on the owner's machine, outside the repository): _to be filled_
-- Exit statuses as reported: _to be filled_
-- Runs, as printed on each run's `date (UTC):` and `commit:` lines: _to be filled_
-- Spend against the approved ceiling: _to be filled_
-- Checks after the run (`git status --short` shows no transcript file; a key-shape grep over the session copy;
-  `./scripts/check-key-shapes.sh` exits 0): _to be filled_
+- Owner's report, 2026-12-10 (the owner's words as relayed to this plan; the owner pasted the whole transcript into the
+  session): the owner ran, on their own machine, from a checkout at `4b6daf4`, the approved command
+  `cargo run -p paladin-llm --example live_vendor_smoke --features openai,anthropic,deepseek,kimi,qwen,grok,ollama,gemini,zai,openai-compatible -- --responses --models openai=gpt-5.5-pro,gpt-5.4-pro,gpt-5.2-pro --long-call-cap 8192 --max-calls 105 > ~/paladin-probe/66-openai-raw-transcript.md`.
+  This is the three-candidate plan approved under `## Owner approvals`: no control model, no optional item, `--max-calls`
+  equal to the approved ceiling of 105. No ceiling refusal was reported and the owner reported nothing else unusual.
+- Raw transcript location (on the owner's machine, outside the repository): `~/paladin-probe/66-openai-raw-transcript.md`
+  (outside the owner's repository working tree). The session copy used for the checks below is a transcription of the
+  owner's paste, not a byte copy of the owner's file; it was saved verbatim by the orchestrator outside this repository
+  (in the session scratchpad, 137 lines) and was never copied into the tree, never staged and never committed by this plan.
+  Plan 66-14 reads, scrubs and curates it.
+- Exit statuses as reported: not captured (the owner ran another command before reading `$?`). Nothing is inferred from
+  its absence; the transcript's own closing line reads "105 of 105 planned calls completed an HTTP exchange".
+- Runs, as printed on each run's `date (UTC):` and `commit:` lines: one run. `date (UTC): 2026-12-10 22:18:56Z`;
+  `commit: 4b6daf44`. Read against the rule in `### Approved reduced plan (2026-12-10)`: `git diff --stat a7376e5 4b6daf44`
+  lists only `.planning/phases/66-openai-responses-wire/66-SEED-PROBE.md`, and `4b6daf4` (the commit recording the
+  approval) equals the printed commit, so `git diff --stat 4b6daf4 4b6daf44` is empty and the same holds from `4b6daf4` to
+  this plan's current HEAD before this section was written. The probe therefore ran the code of `a7376e5`.
+- Checkout observation (owner's report): the owner's checkout showed one uncommitted local modification, to
+  `.devcontainer/Dockerfile.dev`. That file is not part of the cargo build of this example; recorded as an observation
+  only, with no bearing on the commit rule above.
+- Spend against the approved ceiling: 105 of 105 planned calls completed an HTTP exchange (the transcript's closing line),
+  at the approved `--max-calls 105`. Counting the rows of the session copy gives 105 (`^| P-` lines), 35 under each of
+  `gpt-5.5-pro`, `gpt-5.4-pro` and `gpt-5.2-pro`, and no other id; per id, 22 rows answered HTTP 200, 12 answered 400 and 1
+  answered 404, so 66, 36 and 3 in all. No P-14, P-16, P-17 or P-19 row exists, as approved. No currency figure is
+  recorded here: the owner stated no currency ceiling and none is read from the transcript.
+- Checks after the run (made by this plan against the session copy):
+  - the session copy is outside the working tree: `git ls-files --error-unmatch <path>` fails (exit 128, "outside
+    repository"); `git status --short` is empty before and after this edit apart from this file, and no tracked path
+    contains "transcript";
+  - header: it prints credential variable NAMES only (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`,
+    `MOONSHOT_API_KEY`, `DASHSCOPE_API_KEY`, `XAI_API_KEY`, `GEMINI_API_KEY`); a grep of the session copy for the shapes
+    `check-key-shapes.sh` knows (AWS, `sk-`, GitHub, Slack, Google, PEM, JWT, bearer) finds no hit;
+  - `./scripts/check-key-shapes.sh` over the tracked tree exits 0 (`STATUS: OK`, 5320 files scanned, 0 key shapes);
+  - the per-id sections are exactly `gpt-5.5-pro`, `gpt-5.4-pro`, `gpt-5.2-pro`.
+
+### What the run produced (orientation for plan 66-14; counts and verdicts read off the session copy, no rulings)
+
+These are neutral readings of the session copy, listed so plan 66-14 starts from them. They are not curated evidence,
+not scrubbed and not seeded, and each is re-read by plan 66-14 from the curated copy before any ruling.
+
+- Served models: `gpt-5.5-pro-2026-04-23`, `gpt-5.4-pro-2026-03-05`, `gpt-5.2-pro-2025-12-11`.
+- P-13 (the long call, cap 8192): completed in 5.0 to 7.5 s with 24 to 44 output tokens on all three ids
+  (`exceeded_300s=no` on all three). It did not exercise a long call, so it carries no evidence about the 1800 s
+  placeholder.
+- P-04 (forcing incomplete): the buffered rows and the streamed rows of `gpt-5.5-pro` and `gpt-5.4-pro` ended
+  `incomplete` (`max_output_tokens`, streamed terminal `response.incomplete`). The `gpt-5.2-pro` streamed row ended with
+  an `error` event then `response.failed` (`terminal=error`, `terminal_usage=n/a`, `frames_after_terminal=1`), while its
+  buffered P-04 ended `incomplete`.
+- P-05 (effort): `medium`, `high` and `xhigh` answered 200 on all three ids; `none`, `minimal`, `low` and `max` were
+  refused 400 `unsupported_value` on all three; the bogus value was refused 400 `invalid_value`.
+- P-07 (output floor): 15 refused (400, minimum 16); 16 accepted (200, `incomplete`) on all three.
+- P-08 (sampling): only `temperature=1.00` was accepted; `temperature` 0.00, 0.50 and 1.01 and `top_p=0.50` were refused
+  400 `unsupported_parameter`, on all three ids.
+- P-09 (summary levels): `auto`, `concise` and `detailed` were accepted (200) buffered and streamed on all three ids; the
+  bogus level was refused 400 `invalid_value` buffered and streamed. A reasoning summary came back for `concise` on all
+  three ids, for `detailed` only on `gpt-5.2-pro`, and for `auto` on none.
+- P-10 (JSON modes): `json_object` and the flat strict `json_schema` both answered 200 with output that parses as JSON on
+  all three ids; `gpt-5.2-pro` returned no reasoning item for them.
+- P-11 (image input): accepted (200) at detail `auto` and `low` on all three ids.
+- P-12 (message `phase`): `final_answer` on `gpt-5.5-pro` and `gpt-5.4-pro`; none on `gpt-5.2-pro`.
+- P-15 (chat endpoint): 404 on all three ids, with the vendor message "This is not a chat model and thus not supported in
+  the v1/chat/completions endpoint".
+- Usage: on every 200 row that carried usage (65 of 66; the `gpt-5.2-pro` streamed P-04 row has none), the total minus
+  input minus output is 0; cached and cache-write counts are 0 on every such row.
+- Not in this run, by the approved bounds: P-14, P-16, P-17, P-19, and `gpt-5-pro`.
 
 ## Probe items
 

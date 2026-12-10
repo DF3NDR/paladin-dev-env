@@ -908,17 +908,94 @@ recalls or estimates a price, and the probe does not measure one. Each price is 
 (the owner prices the default tier only), the source the owner read it from and the date it was read. A model with no
 owner-attested row stays unpriced and the admission refusal for an unpriced model applies to it.
 
+**None supplied on 2026-12-10.** At the post-probe checkpoint the owner approved the recommendation that no price is
+supplied now ("approve recommendations", see `## Owner rulings`, item 3). `gpt-5.5-pro`, `gpt-5.4-pro` and
+`gpt-5.2-pro` therefore have no price row: each is refused under a Treasurer ceiling (the unpriced-model admission
+refusal) and carries `cost: None` when an adapter is called directly. No figure was supplied, fetched, recalled or
+estimated by any agent.
+
 | Model id | Input | Cached input | Output | Unit | Tier | Source (owner) | Date read |
 |----------|-------|--------------|--------|------|------|----------------|-----------|
-| _to be filled by the owner_ | | | | | | | |
+| gpt-5.5-pro | none supplied | none supplied | none supplied | n/a | n/a | none supplied on 2026-12-10 | n/a |
+| gpt-5.4-pro | none supplied | none supplied | none supplied | n/a | n/a | none supplied on 2026-12-10 | n/a |
+| gpt-5.2-pro | none supplied | none supplied | none supplied | n/a | n/a | none supplied on 2026-12-10 | n/a |
 
 ## Owner rulings
 
-Filled by plan 66-14's owner checkpoint (Task 2), from the rules in . Record the owner's reply verbatim
-with its date and the resolved terms, one numbered ruling per rule, then which later plan applies each. Nothing is applied
-in the plan that records it.
+Recorded by plan 66-14's owner checkpoint (Task 2) on 2026-12-10. Nothing below is applied in the plan that records it;
+plan 66-15 applies the code-bearing rulings and plan 66-16 the docs ones.
 
-_Pending: Task 2 (the owner's checkpoint). No ruling is recorded or assumed here; the owner's own words go here, dated._
+### The owner's reply
+
+On 2026-12-10 the orchestrator presented the 18 items of `## Intake notes` and the checkpoint's 13 rules, with a
+recommended answer for each. The owner's reply, verbatim:
+
+> approve recommendations
+
+That reply adopts the orchestrator's recommended answers listed below. These are the recommendations the owner approved,
+not answers the owner composed item by item: the owner named no value of their own on any item, and every value below
+(1800 s, the three levels, the three ids, the phrases, 32 MiB) is the recommendation's. Where an item says
+"owner-accepted unverified", the owner accepted that the probe could not provoke the case and keeps the matching
+pre-probe neutral reading.
+
+The owner also accepted the change made in commit `086774b` to
+`crates/paladin-llm/tests/golden/reasoning_unset/openai-responses.json` (the Responses request golden no longer carries
+the refused `temperature` 0.7 and `top_p` 1.0 for the seeded pro ids).
+
+### The 18 rulings, and which plan applies each
+
+| # | Item | Ruling (the recommendation the owner approved, 2026-12-10) | Applied by | Code? |
+|---|------|------------------------------------------------------------|------------|-------|
+| 1 | D-02 default timeout | Keep 1800 s. The probe has no long-call evidence (longest call 30.3 s; the long streamed call produced 24 to 44 output tokens), so the value stays documented as not measured by a long call. | 66-15 Task 1 (comment only: "owner kept the placeholder", test name unchanged) | no change to the value |
+| 2 | D-14 accepted summary levels | All three: `auto`, `concise`, `detailed` (P-09: each answered 200 buffered and streamed on all three ids). | 66-15 Task 1: `OPENAI_PROBED_SUMMARY_LEVELS` (now empty) becomes `[Auto, Concise, Detailed]`, the YAML-to-wire test for each level, the commented `reasoning_summary` example in `config.example.yml` and the full fixture | **yes** |
+| 3 | D-08 prices | None supplied on 2026-12-10. The three seeded pro ids stay unpriced (refused under a Treasurer ceiling; `cost: None` adapter-direct). See `## Prices (owner-attested, D-08)`. | 66-16 (price rows: none; docs say so) | no |
+| 4 | Context window and maximum output | Leave unset for all three ids. | 66-15 Task 2 item 4: no change | no |
+| 5 | D-10 Responses-only list | Keep all four ids (`gpt-5.5-pro`, `gpt-5.4-pro`, `gpt-5.2-pro`, `gpt-5-pro`). | 66-15 Task 2 item 5: no change | no |
+| 6 | D-11 chat 404 phrases | Keep both phrases in the matcher. | 66-15 Task 2 item 6: no change | no |
+| 7 | D-15 summary refusal | Owner-accepted unverified (no organisation refusal was provoked): keep the generic mapping with the setting sentence. | 66-15 Task 3 item 7: add the ruling and date to the doc comment only | comment only |
+| 8 | FA-02 sampling on unprofiled ids | Add a `NotSent` mask for `temperature` and `top_p` on unprofiled Responses-wire ids (P-08: the vendor refused both on all three ids). | 66-15 Task 3 item 8 | **yes** |
+| 9 | FA-03 stream line cap | Keep 32 MiB (largest observed `data:` line 4,806 bytes; long-output line sizes unmeasured). | 66-15 Task 3 item 9: keep label, add the ruling to the comment | comment only |
+| 10 | FA-07 message phases | Keep returning every message's text; no `final_answer` filter (P-12: `gpt-5.2-pro` messages carry no `phase`, so a filter would return no text for it). | 66-15 Task 3 item 10: add the P-12 citation to the doc comment | comment only |
+| 11 | RESP-04 usage on `incomplete` | Confirm the mapping (P-04: usage populated on `incomplete`, buffered on all three, streamed on two). | 66-15 Task 3 item 11: add the P-04 citation | comment only |
+| 12 | P-14 billing wording | Owner-accepted unverified (P-14 not run): keep the "possibly billed" wording. | 66-16 docs task | docs wording unchanged |
+| 13 | FA-08 cache-write placement | Owner-accepted unverified (`cache_write_tokens` was 0 on every row): keep the unplaced count and its `cache_write` finding. | 66-15 Task 3 item 13: add the P-04 citation to the FA-08 doc comment | comment only |
+| 14 | Seed `auto` effort on the three pro rows | **Seed it.** Evidence: P-01 (no effort sent) answered 200 on all three ids, with 27, 18 and 24 reasoning tokens, the same observation the other OpenAI rows seed `auto` from. | **66-15 must apply this; it is not in 66-15-PLAN.md.** See below | **yes** |
+| 15 | Absent `usage` on a `completed` body | Keep unflagged (no completed body without usage was seen). | none | no |
+| 16 | Default `max_tokens` 1000 against reasoning calls (P-18) | No code change in Phase 66. Open a Phase 67 follow-up. | Recorded: `.planning/todos/pending/2026-12-10-default-max-tokens-1000-vs-pro-tier-reasoning.md` (`resolves_phase: 67`) | no |
+| 17 | `gpt-5.2-pro` failed stream (`response.failed`, no usage) | Keep the current mapping: a non-retried `PostSendFailure`, with the possibly-billed detail when usage is absent. | none | no |
+| 18 | `sse.rs` bounded-reader items dead in a `deepseek`-only build | **Fix in plan 66-15.** From `deferred-items.md` (found by plan 66-11). | **66-15 must apply this; it is not in 66-15-PLAN.md.** See below | **yes** |
+
+### What plan 66-15 must apply in code
+
+The code-bearing rulings are items 2, 8, 14 and 18. Items 1, 7, 9, 10, 11 and 13 add a ruling or citation to an existing
+doc comment and change no behaviour. Items 3, 4, 5, 6, 12, 15, 16 and 17 change nothing in 66-15.
+
+Plan 66-15's own text covers items 1, 2 (Task 1) and 4 to 11 and 13 (Tasks 2 and 3). It does **not** list items 14 or 18,
+nor 15 or 17 (those two need no change). Items 14 and 18 are owner rulings and the executor of 66-15 applies them as part
+of Task 2 or Task 3, or as an added task, without waiting for another decision:
+
+- **Item 14 (seed `auto` effort).** In `crates/paladin-llm/src/registry/seeded.rs`, add `.with_auto(true)` to the
+  `EffortLevels` of `gpt_5_5_pro`, `gpt_5_4_pro` and `gpt_5_2_pro` (the levels stay `medium, high, xhigh`, off stays
+  refused), and replace each row's "Auto: not seeded" comment with the P-01 evidence (default call answered 200 with
+  27, 18 and 24 reasoning tokens). Extend `openai_pro_seed_matches_the_transcript` in `registry/mod.rs` to pin `auto`.
+  The docs tables derive from the seeded rows (`switching_page_tests`, `reasoning_page_tests`), so
+  `docs/src/user-guides/switching-providers.md` and `docs/src/user-guides/reasoning-effort.md` (neither is in
+  66-15's `files_modified`) must change in the same commit for the drift tests to stay green; the golden for
+  `reasoning_unset` and the conformance fixtures need a re-check.
+- **Item 18 (`sse.rs` dead code).** In `crates/paladin-llm/src/sse.rs` (not in 66-15's `files_modified`), gate
+  `LineTooLong`, `SseLines.max_line_bytes`, `with_max_line_bytes` and `push_checked` with `#[cfg(feature = "openai")]`
+  or `cfg_attr(not(feature = "openai"), allow(dead_code))`, the pattern already used on `send_buffered` and `finish`.
+  Verify with `cargo clippy -p paladin-llm --all-targets --no-default-features --features deepseek -- -D warnings`
+  plus the project gates (no features, `--features vision`, `--all-features`). It adds no public item.
+
+Neither needs a new public item, a new `LlmError` variant or a new `ReasoningSummary` variant (item 2 uses the three
+existing levels), so none of the 66-15 prohibitions is touched. Item 8's mask is set in `responses_profile`
+(`openai/responses/request.rs`), as 66-15 Task 3 describes.
+
+### Follow-up items
+
+- Item 16: the Phase 67 todo above.
+- No ruling needs a new public item, so there is no gap-plan item.
 
 ---
 

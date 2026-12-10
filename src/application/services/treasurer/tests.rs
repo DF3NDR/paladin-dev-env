@@ -2023,6 +2023,100 @@ async fn no_price_table_at_all_refuses_a_ceilinged_principal_as_unpriced() {
     );
 }
 
+// -- pro-tier models fail closed on pricing (Phase 66 plan 09, D-05, D-19) -----------
+//
+// Admission is keyed on the model id and knows nothing of which wire a model resolves to, so
+// every model the adapter sends over the Responses wire is covered here without this layer
+// importing the LLM adapter crate (D-19). Workflow-graph nodes are NOT covered by this
+// refusal until Phase 67 adds a pricing check at graph registration. The rates below are
+// synthetic test fixtures, not vendor prices (D-08).
+
+/// A test-local price table: the `dear` row and a synthetic `gpt-5.5-pro` row whose dearest
+/// axis (completion) is 30 USD per 1M tokens.
+fn prices_with_a_pro_row() -> Arc<PriceTable> {
+    Arc::new(
+        PriceTable::new(usd())
+            .with_row(
+                "dear",
+                PriceRow::new(1_000_000_000, DEAR).expect("valid row"),
+            )
+            .with_row(
+                "gpt-5.5-pro",
+                PriceRow::new(5_000_000_000, 30_000_000_000).expect("valid row"),
+            ),
+    )
+}
+
+#[tokio::test]
+async fn an_unpriced_pro_model_is_refused_at_admission_under_a_ceiling() {
+    // D-05/D-19: a principal with a ceiling cannot spend on a model with no price row, so the
+    // pro id is refused before any call is made. Graph nodes are not covered until Phase 67.
+    let ledger = FakeLedger::new(at(NOW));
+    let treasurer = priced(derive_policy(1_000_000_000), &ledger);
+
+    let result = admit_model(&treasurer, "gpt-5.5-pro").await;
+
+    match result {
+        Err(AdmissionError::ModelUnpriced { model }) => assert_eq!(model, "gpt-5.5-pro"),
+        other => panic!("expected ModelUnpriced, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_priced_pro_model_is_admitted_with_a_derived_budget() {
+    // D-05/D-19: once the operator adds a row the same id is admitted, with a budget derived
+    // from the remaining allowance at the dearest axis: 1e9 * 1e6 / 3e10 = 33_333 tokens.
+    let ledger = FakeLedger::new(at(NOW));
+    let treasurer =
+        treasurer(derive_policy(1_000_000_000), &ledger).with_pricing(prices_with_a_pro_row());
+
+    let admission = admit_model(&treasurer, "gpt-5.5-pro")
+        .await
+        .expect("a priced pro model is admitted");
+
+    assert!(admission.derived_budget().is_some());
+    assert_eq!(
+        admission.derived_budget().map(|b| b.max_tokens),
+        Some(33_333)
+    );
+}
+
+#[tokio::test]
+async fn a_model_moved_onto_the_responses_wire_is_refused_the_same_way() {
+    // D-06: an operator override can move a model onto the Responses wire. Admission is keyed
+    // on the model id, so the wire is irrelevant: the id has no row, so it is refused exactly
+    // as `gpt-5.5-pro` is, with nothing here that knows about wires. Graph nodes are not
+    // covered until Phase 67 (D-19).
+    let ledger = FakeLedger::new(at(NOW));
+    let treasurer = priced(derive_policy(1_000_000_000), &ledger);
+
+    let result = admit_model(&treasurer, "gpt-5.5-pro-2026-04-23").await;
+
+    match result {
+        Err(AdmissionError::ModelUnpriced { model }) => {
+            assert_eq!(model, "gpt-5.5-pro-2026-04-23");
+        }
+        other => panic!("expected ModelUnpriced, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn an_unpriced_pro_model_without_a_ceiling_is_admitted() {
+    // D-05 scoping: the refusal applies only to a principal with a ceiling. svc-b has no
+    // entry, so an unpriced pro id is admitted, as for any unpriced model today; nothing is
+    // derived and no ledger is read.
+    let ledger = FakeLedger::new(at(NOW));
+    let treasurer = priced(key_policy(), &ledger);
+
+    let admission = treasurer
+        .admit_for_model(&subject("acme", "svc-b"), None, "gpt-5.5-pro")
+        .await
+        .expect("a principal with no ceiling is admitted");
+
+    assert!(admission.derived_budget().is_none());
+    assert_eq!(ledger.store_now_calls(), 0);
+}
+
 #[tokio::test]
 async fn an_exhausted_ceiling_is_refused_by_admit_for_model_with_the_exhausted_figures() {
     let ledger = FakeLedger::new(at(NOW)).with_row("acme", "svc-a", at(WS), C);

@@ -1637,16 +1637,19 @@ mod seeded_tests {
     }
 
     /// The UTC dates of the operator probe transcripts every row comes from: `50-SEED-PROBE.md`
-    /// (2026-10-15), `50.1-SEED-PROBE.md` (2026-10-20) and Phase 65's `65-SEED-PROBE.md` with its
-    /// sibling `65-EFFORT-PROBE.md` (2026-12-09, the z.ai rows). An entry's `verified_on` names
-    /// the transcript its values are from.
-    const PROBE_DATES: [&str; 3] = ["2026-10-15", "2026-10-20", "2026-12-09"];
+    /// (2026-10-15), `50.1-SEED-PROBE.md` (2026-10-20), Phase 65's `65-SEED-PROBE.md` with its
+    /// sibling `65-EFFORT-PROBE.md` (2026-12-09, the z.ai rows) and Phase 66's `66-SEED-PROBE.md`
+    /// (2026-12-10, the OpenAI pro-tier rows over the Responses wire). An entry's `verified_on`
+    /// names the transcript its values are from. A new run's date is appended; no earlier date is
+    /// ever removed.
+    const PROBE_DATES: [&str; 4] = ["2026-10-15", "2026-10-20", "2026-12-09", "2026-12-10"];
 
     #[test]
     fn every_entry_carries_a_recorded_probe_date() {
         // Each probe run seeds its tables from one transcript: 50-SEED-PROBE.md (2026-10-15),
-        // 50.1-SEED-PROBE.md (2026-10-20) and 65-SEED-PROBE.md (2026-12-09). A date outside this
-        // list means a value came from a source other than a recorded transcript.
+        // 50.1-SEED-PROBE.md (2026-10-20), 65-SEED-PROBE.md (2026-12-09) and 66-SEED-PROBE.md
+        // (2026-12-10). A date outside this list means a value came from a source other than a
+        // recorded transcript.
         for (provider, table) in tables() {
             for entry in table {
                 assert!(
@@ -1675,11 +1678,10 @@ mod seeded_tests {
             "gemini-2.5-pro",
             "gemini-2.5-flash",
             "gemini-2.5-flash-lite",
-            // OpenAI: the pro tier answered the default call 404 on `/v1/chat/completions`
-            // (50.1-SEED-PROBE.md, run 1); it needs the Responses API, a deferred todo.
-            "gpt-5.5-pro",
-            "gpt-5.4-pro",
-            "gpt-5.2-pro",
+            // OpenAI: `gpt-5-pro` answered the default call 404 on `/v1/chat/completions`
+            // (50.1-SEED-PROBE.md, run 1) and was not run in the Phase 66 Responses-wire probe
+            // (owner decision 2026-12-10), so nothing was measured for it. The other three pro
+            // ids are seeded from 66-SEED-PROBE.md.
             "gpt-5-pro",
             // Kimi: every probe was rejected for the thinking mode.
             "kimi-k2.7-code",
@@ -1763,6 +1765,54 @@ mod seeded_tests {
         // The adapter's request type carries no penalty field, so none is admitted.
         assert_eq!(p.frequency_penalty, ParamSupport::NotSent);
         assert_eq!(p.presence_penalty, ParamSupport::NotSent);
+    }
+
+    /// The three OpenAI pro-tier rows added by Phase 66, each value pinned to the transcript
+    /// below the `---` rule of `66-SEED-PROBE.md` (one run, 2026-12-10, commit `4b6daf44`): P-08
+    /// for sampling, P-10 for the JSON modes, P-05 for the effort levels and P-01 for the
+    /// reasoning flag. No window and no maximum output are asserted because none was measured or
+    /// owner-attested; asserting `None` keeps one from being slipped in from documentation.
+    #[cfg(feature = "openai")]
+    #[test]
+    fn openai_pro_seed_matches_the_transcript() {
+        use paladin_ports::output::llm_port::ReasoningEffort::{High, Medium, XHigh};
+        use paladin_ports::output::model_profile::{EffortLevels, EffortSupport};
+
+        for model in ["gpt-5.5-pro", "gpt-5.4-pro", "gpt-5.2-pro"] {
+            let p = entry(seeded::OPENAI, model);
+            // P-08: only `temperature` 1.00 accepted (0.00, 0.50 and 1.01 answered 400
+            // `unsupported_parameter`).
+            assert_eq!(p.temperature, ParamSupport::Fixed(1.0), "{model}");
+            // P-08: `top_p` 0.50 answered 400 `unsupported_parameter`.
+            assert_eq!(p.top_p, ParamSupport::NotSent, "{model}");
+            // Not probed (P-08 sends `temperature` and `top_p` only) and the Responses wire has no
+            // penalty field and no `stop` field.
+            assert_eq!(p.frequency_penalty, ParamSupport::NotSent, "{model}");
+            assert_eq!(p.presence_penalty, ParamSupport::NotSent, "{model}");
+            assert_eq!(p.stop_sequences, StopSupport::NotSent, "{model}");
+            // Neither is measured by the probe, and no owner-attested figure is recorded.
+            assert_eq!(p.context_window, None, "{model}");
+            assert_eq!(p.max_output_tokens, None, "{model}");
+            // P-01: `summary_len=0`, so the default call returned no reasoning text.
+            assert!(!p.reasoning, "{model}");
+            // P-10: `json_object` and the flat strict `json_schema` answered 200.
+            assert!(p.json_object && p.json_schema, "{model}");
+            // P-05: `medium`, `high` and `xhigh` answered 200; `none`, `minimal`, `low` and `max`
+            // answered 400 `unsupported_value`. Off is therefore refused, and auto is not seeded
+            // (the plan's rule seeds the P-05 levels and off only).
+            assert_eq!(
+                p.effort,
+                EffortSupport::Supported(EffortLevels::new([Medium, High, XHigh])),
+                "{model}"
+            );
+            // The run's UTC date, on the row and on its effort data.
+            assert_eq!(p.verified_on.as_deref(), Some("2026-12-10"), "{model}");
+            assert_eq!(
+                p.effort_verified_on.as_deref(),
+                Some("2026-12-10"),
+                "{model}"
+            );
+        }
     }
 
     /// The OpenAI rows added by Phase 50.1, each pinned to its own `### Probes:` table in
@@ -1866,13 +1916,21 @@ mod seeded_tests {
                 "{model}"
             );
         }
-        for model in ["gpt-5.5-pro", "gpt-5.4-pro", "gpt-5.2-pro", "gpt-5-pro"] {
+        for model in ["gpt-5.5-pro", "gpt-5.4-pro", "gpt-5.2-pro"] {
             assert_eq!(
                 registry.resolve(model).1,
-                ProfileOrigin::AdapterDefault,
-                "{model}: the default call was rejected on chat completions, nothing was measured"
+                ProfileOrigin::Seeded {
+                    verified_on: "2026-12-10"
+                },
+                "{model}: measured over the Responses wire on 2026-12-10 (66-SEED-PROBE.md)"
             );
         }
+        assert_eq!(
+            registry.resolve("gpt-5-pro").1,
+            ProfileOrigin::AdapterDefault,
+            "gpt-5-pro: the default call was rejected on chat completions and it was not run in \
+             the Phase 66 probe, so nothing was measured"
+        );
     }
 
     #[cfg(feature = "anthropic")]

@@ -1,1 +1,1 @@
-{"model":"gpt-5.5-pro","input":[{"role":"user","content":"Hello"}],"store":false,"stream":false,"max_output_tokens":1000,"temperature":0.7,"top_p":1.0}
+{"model":"gpt-5.5-pro","input":[{"role":"user","content":"Hello"}],"store":false,"stream":false,"max_output_tokens":1000}

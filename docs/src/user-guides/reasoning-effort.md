@@ -353,7 +353,7 @@ an operator declares what it takes (D-02), and `unverified` means the provider s
 
 | Provider | Model | Wire field | Verified on |
 |----------|-------|------------|-------------|
-| openai | (declared wire) | `reasoning_effort` | 2026-10-22 |
+| openai | (declared wire) | `reasoning_effort` | 2026-12-10 |
 | anthropic | (declared wire) | `output_config.effort` | 2026-10-22 |
 | deepseek | (declared wire) | `reasoning_effort` | 2026-10-22 |
 | kimi | (declared wire) | `thinking.effort` | 2026-10-22 |
@@ -363,6 +363,10 @@ an operator declares what it takes (D-02), and `unverified` means the provider s
 | ollama | (declared wire) | unverified: no default wire; the 2026-10-22 probe skipped it (no daemon configured) and only the operator knows the field the endpoint parses, so declare it with `llm.ollama.reasoning_wire` | unverified |
 | openai-compatible | (declared wire) | unverified: no default wire; the 2026-10-22 probe skipped it (no endpoint configured) and only the operator knows the field the endpoint parses, so declare it with `llm.openai-compatible.reasoning_wire` | unverified |
 | zai | (declared wire) | `reasoning_effort` | 2026-12-09 |
+
+The OpenAI row's date is the latest effort probe of any seeded OpenAI row: the three pro-tier rows
+(2026-12-10, measured over the Responses wire, where the field is `reasoning.effort`). The Chat
+Completions rows, which carry `reasoning_effort`, were measured on 2026-10-22.
 
 ### Effort per model
 
@@ -375,10 +379,13 @@ an operator declares what it takes (D-02), and `unverified` means the provider s
 | openai | `gpt-5-nano` | refused | exact | exact | exact | exact | exact | refused | refused | refused | 2026-10-22 |
 | openai | `gpt-5.1` | exact | refused | refused | exact | exact | exact | refused | refused | refused | 2026-10-22 |
 | openai | `gpt-5.2` | exact | refused | refused | exact | exact | exact | exact | refused | refused | 2026-10-22 |
+| openai | `gpt-5.2-pro` | refused | refused | refused | refused | exact | exact | exact | refused | refused | 2026-12-10 |
 | openai | `gpt-5.4` | exact | refused | refused | exact | exact | exact | exact | refused | refused | 2026-10-22 |
 | openai | `gpt-5.4-mini` | exact | refused | refused | exact | exact | exact | exact | refused | refused | 2026-10-22 |
 | openai | `gpt-5.4-nano` | exact | refused | refused | exact | exact | exact | exact | refused | refused | 2026-10-22 |
+| openai | `gpt-5.4-pro` | refused | refused | refused | refused | exact | exact | exact | refused | refused | 2026-12-10 |
 | openai | `gpt-5.5` | exact | exact | refused | exact | exact | exact | exact | refused | refused | 2026-10-22 |
+| openai | `gpt-5.5-pro` | refused | refused | refused | refused | exact | exact | exact | refused | refused | 2026-12-10 |
 | openai | `gpt-5.6-luna` | exact | exact | refused | exact | exact | exact | exact | refused | refused | 2026-10-22 |
 | openai | `gpt-5.6-sol` | exact | refused | refused | exact | exact | exact | exact | refused | refused | 2026-10-22 |
 | openai | `gpt-5.6-terra` | exact | exact | refused | exact | exact | exact | exact | refused | refused | 2026-10-22 |
@@ -646,9 +653,11 @@ sampling parameters are sent. If you set an effort on one of those models, leave
 
 - Models on OpenAI's Responses wire (the four pro-tier ids by default) carry the effort as
   `reasoning.effort` with the same spellings as `reasoning_effort` on Chat Completions; every other
-  OpenAI model keeps the Chat Completions field. A pro id has no seeded effort row before the
-  probe, so an explicit effort on it is refused until your own `effort` override declares what it
-  takes (see [Unmeasured models and the override](#unmeasured-models-and-the-override)).
+  OpenAI model keeps the Chat Completions field. `gpt-5.5-pro`, `gpt-5.4-pro` and `gpt-5.2-pro`
+  have a seeded effort row from the 2026-12-10 probe (`medium`, `high` and `xhigh` accepted; `none`,
+  `minimal`, `low` and `max` refused by the vendor), and `gpt-5-pro`, which that run did not
+  cover, has none, so an explicit effort on it is refused until your own `effort` override declares
+  what it takes (see [Unmeasured models and the override](#unmeasured-models-and-the-override)).
 - The `paladin` command-line tool's own agent YAML (`src/application/cli/config/paladin_config.rs`)
   has no effort key, and agents provisioned through the facade's `AgentSpec` carry none.
 - Levels and bounds are not discovered from a vendor's model listing; they come from the dated

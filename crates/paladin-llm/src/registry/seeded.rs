@@ -618,9 +618,15 @@ mod openai_table {
     /// `gpt-5.6-sol`, `gpt-5.6-luna`, `gpt-5.6-terra`, `gpt-5.5`, `gpt-5.4`, `gpt-5.4-mini`,
     /// `gpt-5.2`, `gpt-5.1`, `gpt-5`, `gpt-5-mini`, `gpt-5-nano`, `chat-latest` and `o3`. The
     /// four pro-tier ids (`gpt-5.5-pro`, `gpt-5.4-pro`, `gpt-5.2-pro`, `gpt-5-pro`) answered the
-    /// default call 404 on `/v1/chat/completions` (they need the Responses API, a pending todo),
-    /// so nothing was measured for them and they are not seeded. `chat-latest` is a moving alias:
-    /// its row is true on its `verified_on` date only.
+    /// default call 404 on `/v1/chat/completions` (they need the Responses API), so the 50.1
+    /// probe measured nothing for them. Three of them, `gpt-5.5-pro`, `gpt-5.4-pro` and
+    /// `gpt-5.2-pro`, were then measured over the Responses wire on 2026-12-10 (`66-SEED-PROBE.md`,
+    /// one run, commit `4b6daf44`): their three rows are the last in this table, each preceded by
+    /// a `// Source: 66-SEED-PROBE.md` comment naming the probe items it is read from, and each
+    /// carries no window and no maximum output because the probe measures neither and no
+    /// owner-attested figure has been recorded for them. `gpt-5-pro` was not run (owner decision
+    /// 2026-12-10) and is not seeded. `chat-latest` is a moving alias: its row is true on its
+    /// `verified_on` date only.
     ///
     /// Two sampling shapes were measured. The *fixed* group (`gpt-6.1-sol`, `gpt-6-sol`,
     /// `gpt-6-luna`, `gpt-6-astra`, `gpt-5.6-*`, `gpt-5.5`, `gpt-5`, `gpt-5-mini`, `gpt-5-nano`,
@@ -646,6 +652,10 @@ mod openai_table {
     /// - no default call returned reasoning text (Chat Completions never does), so `reasoning`
     ///   is `false` for every OpenAI row; a model that hides its reasoning can still return an
     ///   empty answer under a small output cap (MIGRATION section 10.8).
+    /// - the three pro rows also answered the default call with no reasoning text (`summary_len=0`
+    ///   on P-01), so `reasoning` is `false` for them too; a `reasoning` item carrying only
+    ///   `encrypted_content` is not text. All three accepted `temperature` 1.00 only and refused
+    ///   `top_p` (P-08), so they sit in the fixed group.
     pub(crate) static OPENAI: &[SeededProfile] = &[
         SeededProfile {
             model: "gpt-5.4-nano",
@@ -741,6 +751,21 @@ mod openai_table {
             model: "o3",
             verified_on: "2026-10-20",
             build: o3,
+        },
+        SeededProfile {
+            model: "gpt-5.5-pro",
+            verified_on: "2026-12-10",
+            build: gpt_5_5_pro,
+        },
+        SeededProfile {
+            model: "gpt-5.4-pro",
+            verified_on: "2026-12-10",
+            build: gpt_5_4_pro,
+        },
+        SeededProfile {
+            model: "gpt-5.2-pro",
+            verified_on: "2026-12-10",
+            build: gpt_5_2_pro,
         },
     ];
 
@@ -1520,6 +1545,123 @@ mod openai_table {
                 Low, Medium, High, XHigh,
             ])))
             .with_effort_verified_on("2026-10-22")
+    }
+
+    // Source: 66-SEED-PROBE.md, run 2026-12-10 (commit 4b6daf44), `gpt-5.5-pro` rows P-01 (default
+    // call), P-05 (effort sweep), P-08 (sampling) and P-10 (JSON modes); the Responses wire.
+    fn gpt_5_5_pro() -> ModelProfile {
+        ModelProfile::new()
+            // P-08: `temperature` 0.00, 0.50 and 1.01 answered 400 `unsupported_parameter`
+            // ("'temperature' is not supported with this model"); 1.00 answered 200. Only 1.00
+            // was accepted.
+            .with_temperature(ParamSupport::Fixed(1.0))
+            // P-08: `top_p` 0.50 answered 400 `unsupported_parameter` ("'top_p' is not supported
+            // with this model").
+            .with_top_p(ParamSupport::NotSent)
+            // Not probed: P-08 sends `temperature` and `top_p` only, and the adapter's Responses
+            // request body has no penalty field.
+            .with_frequency_penalty(ParamSupport::NotSent)
+            .with_presence_penalty(ParamSupport::NotSent)
+            // The Responses wire has no `stop` field, so none can be sent.
+            .with_stop_sequences(StopSupport::NotSent)
+            // No window and no maximum output: the probe measures neither and the owner has
+            // recorded no evidence for them.
+            //
+            // P-01 (the default call) carried no reasoning text (`summary_len=0`); its
+            // `reasoning` item holds `encrypted_content` only.
+            .with_reasoning(false)
+            // P-10: `json_object` and the flat strict `json_schema` both answered 200 with
+            // output that parses as JSON.
+            .with_json_object(true)
+            .with_json_schema(true)
+            // Source for the effort data: 66-SEED-PROBE.md, run 2026-12-10, P-05 rows. Levels
+            // accepted (200): medium, high, xhigh. `none`, `minimal`, `low` and `max` answered
+            // 400 `unsupported_value` ("Supported values are: 'medium', 'high', and 'xhigh'"),
+            // so off is not seeded and refuses. Auto: not seeded (this plan's rule seeds the P-05
+            // levels and off only; the default call's reasoning tokens are put to the owner). No
+            // budget field on the wire; no documented coercion.
+            .with_effort(EffortSupport::Supported(EffortLevels::new([
+                Medium, High, XHigh,
+            ])))
+            .with_effort_verified_on("2026-12-10")
+    }
+
+    // Source: 66-SEED-PROBE.md, run 2026-12-10 (commit 4b6daf44), `gpt-5.4-pro` rows P-01 (default
+    // call), P-05 (effort sweep), P-08 (sampling) and P-10 (JSON modes); the Responses wire.
+    fn gpt_5_4_pro() -> ModelProfile {
+        ModelProfile::new()
+            // P-08: `temperature` 0.00, 0.50 and 1.01 answered 400 `unsupported_parameter`
+            // ("'temperature' is not supported with this model"); 1.00 answered 200. Only 1.00
+            // was accepted.
+            .with_temperature(ParamSupport::Fixed(1.0))
+            // P-08: `top_p` 0.50 answered 400 `unsupported_parameter` ("'top_p' is not supported
+            // with this model").
+            .with_top_p(ParamSupport::NotSent)
+            // Not probed: P-08 sends `temperature` and `top_p` only, and the adapter's Responses
+            // request body has no penalty field.
+            .with_frequency_penalty(ParamSupport::NotSent)
+            .with_presence_penalty(ParamSupport::NotSent)
+            // The Responses wire has no `stop` field, so none can be sent.
+            .with_stop_sequences(StopSupport::NotSent)
+            // No window and no maximum output: the probe measures neither and the owner has
+            // recorded no evidence for them.
+            //
+            // P-01 (the default call) carried no reasoning text (`summary_len=0`); its
+            // `reasoning` item holds `encrypted_content` only.
+            .with_reasoning(false)
+            // P-10: `json_object` and the flat strict `json_schema` both answered 200 with
+            // output that parses as JSON.
+            .with_json_object(true)
+            .with_json_schema(true)
+            // Source for the effort data: 66-SEED-PROBE.md, run 2026-12-10, P-05 rows. Levels
+            // accepted (200): medium, high, xhigh. `none`, `minimal`, `low` and `max` answered
+            // 400 `unsupported_value` ("Supported values are: 'medium', 'high', and 'xhigh'"),
+            // so off is not seeded and refuses. Auto: not seeded (this plan's rule seeds the P-05
+            // levels and off only; the default call's reasoning tokens are put to the owner). No
+            // budget field on the wire; no documented coercion.
+            .with_effort(EffortSupport::Supported(EffortLevels::new([
+                Medium, High, XHigh,
+            ])))
+            .with_effort_verified_on("2026-12-10")
+    }
+
+    // Source: 66-SEED-PROBE.md, run 2026-12-10 (commit 4b6daf44), `gpt-5.2-pro` rows P-01 (default
+    // call), P-05 (effort sweep), P-08 (sampling) and P-10 (JSON modes); the Responses wire.
+    fn gpt_5_2_pro() -> ModelProfile {
+        ModelProfile::new()
+            // P-08: `temperature` 0.00, 0.50 and 1.01 answered 400 `unsupported_parameter`
+            // ("'temperature' is not supported with this model"); 1.00 answered 200. Only 1.00
+            // was accepted.
+            .with_temperature(ParamSupport::Fixed(1.0))
+            // P-08: `top_p` 0.50 answered 400 `unsupported_parameter` ("'top_p' is not supported
+            // with this model").
+            .with_top_p(ParamSupport::NotSent)
+            // Not probed: P-08 sends `temperature` and `top_p` only, and the adapter's Responses
+            // request body has no penalty field.
+            .with_frequency_penalty(ParamSupport::NotSent)
+            .with_presence_penalty(ParamSupport::NotSent)
+            // The Responses wire has no `stop` field, so none can be sent.
+            .with_stop_sequences(StopSupport::NotSent)
+            // No window and no maximum output: the probe measures neither and the owner has
+            // recorded no evidence for them.
+            //
+            // P-01 (the default call) carried no reasoning text (`summary_len=0`); its
+            // `reasoning` item holds `encrypted_content` only.
+            .with_reasoning(false)
+            // P-10: `json_object` and the flat strict `json_schema` both answered 200 with
+            // output that parses as JSON.
+            .with_json_object(true)
+            .with_json_schema(true)
+            // Source for the effort data: 66-SEED-PROBE.md, run 2026-12-10, P-05 rows. Levels
+            // accepted (200): medium, high, xhigh. `none`, `minimal`, `low` and `max` answered
+            // 400 `unsupported_value` ("Supported values are: 'medium', 'high', and 'xhigh'"),
+            // so off is not seeded and refuses. Auto: not seeded (this plan's rule seeds the P-05
+            // levels and off only; the default call's reasoning tokens are put to the owner). No
+            // budget field on the wire; no documented coercion.
+            .with_effort(EffortSupport::Supported(EffortLevels::new([
+                Medium, High, XHigh,
+            ])))
+            .with_effort_verified_on("2026-12-10")
     }
 }
 #[cfg(feature = "openai")]

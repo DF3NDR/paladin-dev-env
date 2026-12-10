@@ -304,10 +304,13 @@ list.
 | openai | `gpt-5-nano` | 2026-10-20 | 400,000 [d] | 128,000 [d] | only 1.0 | not sent | not sent | not sent | no [h] | object, schema |
 | openai | `gpt-5.1` | 2026-10-20 | 400,000 [d] | 128,000 [d] | 0.0 to 1.0 [a] | 0.0 to 1.0 [c] | not sent [e] | not sent | no | object, schema |
 | openai | `gpt-5.2` | 2026-10-20 | 400,000 [d] | 128,000 [d] | 0.0 to 1.0 [a] | 0.0 to 1.0 [c] | not sent [e] | not sent | no | object, schema |
+| openai | `gpt-5.2-pro` | 2026-12-10 [k] | not set | not set | only 1.0 | not sent | not sent | not sent | no | object, schema |
 | openai | `gpt-5.4` | 2026-10-20 | 1,050,000 [d] | 128,000 [d] | 0.0 to 1.0 [a] | 0.0 to 1.0 [c] | not sent [e] | not sent | no | object, schema |
 | openai | `gpt-5.4-mini` | 2026-10-20 | 400,000 [d] | 128,000 [d] | 0.0 to 1.0 [a] | 0.0 to 1.0 [c] | not sent [e] | not sent | no | object, schema |
 | openai | `gpt-5.4-nano` | 2026-10-15 | 400,000 [d] | 128,000 [d] | 0.0 to 1.0 [a] | 0.0 to 1.0 [c] | not sent [e] | not sent | no | object, schema |
+| openai | `gpt-5.4-pro` | 2026-12-10 [k] | not set | not set | only 1.0 | not sent | not sent | not sent | no | object, schema |
 | openai | `gpt-5.5` | 2026-10-20 | 1,050,000 [d] | 128,000 [d] | only 1.0 | not sent | not sent | not sent | no | object, schema |
+| openai | `gpt-5.5-pro` | 2026-12-10 [k] | not set | not set | only 1.0 | not sent | not sent | not sent | no | object, schema |
 | openai | `gpt-5.6-luna` | 2026-10-20 | 1,050,000 [d] | 128,000 [d] | only 1.0 | not sent | not sent | not sent | no | object, schema |
 | openai | `gpt-5.6-sol` | 2026-10-20 | 1,050,000 [d] | 128,000 [d] | only 1.0 | not sent | not sent | not sent | no | object, schema |
 | openai | `gpt-5.6-terra` | 2026-10-20 | 1,050,000 [d] | 128,000 [d] | only 1.0 | not sent | not sent | not sent | no | object, schema |
@@ -438,6 +441,14 @@ window of `not set` is not a statement that the model has none.
   `glm-5.2` honoured two and four stop sequences and rejected five (the vendor's text: "A maximum
   of 4 stop words is allowed"). No Z.ai window or maximum output is set: the models listing
   carries no limit field.
+- **[k]** The three OpenAI pro-tier ids (`gpt-5.5-pro`, `gpt-5.4-pro`, `gpt-5.2-pro`) were measured over the
+  Responses wire in one run on 2026-12-10 (`66-SEED-PROBE.md` in the Phase 66 planning directory, commit `4b6daf44`).
+  All three accepted `temperature` 1.00 only (0.00, 0.50 and 1.01 answered 400) and refused `top_p` 0.5, so they are in
+  the fixed group. The penalties were not probed and the Responses wire has no penalty field, so the cell reads `not sent`;
+  the Responses wire has no `stop` field either. The probe measures no window and no maximum output, and no owner-attested
+  figure is recorded yet, so both cells read `not set`. The default call returned no reasoning text (the column reads `no`),
+  although the vendor's `reasoning` item is present with encrypted content only. `json_object` and the flat strict
+  `json_schema` both answered 200.
 
 **DeepSeek model ids (as of 2026-10-24, from the downstream consumer's live `/models` check, not
 re-run by Paladin).** The consumer, web3sec, reported that DeepSeek's `/models` listing contains
@@ -450,10 +461,10 @@ the consumer's finding on that date, and re-run a probe before relying on it.
 (`claude-3-*`, `claude-2.*`, `claude-instant-1.2`, all HTTP 404) and the other Claude ids in the
 live listing (the 4.5 generation; not candidates, not probed); `gemini-2.5-pro`, `gemini-2.5-flash`
 and `gemini-2.5-flash-lite` (the default call answered HTTP 404, "no longer available to new
-users", so nothing was measured); `gpt-5.5-pro`, `gpt-5.4-pro`, `gpt-5.2-pro` and `gpt-5-pro` (the default call answered HTTP 404 on
-chat completions, so nothing else was measured for them; the adapter serves these four ids over
-the Responses wire, described in [OpenAI Responses wire](#openai-responses-wire), and they run on
-the adapter-wide fallback profile until the Phase 66 probe seeds them);
+users", so nothing was measured); `gpt-5-pro` (the default call answered HTTP 404 on chat completions, so nothing else was
+measured for it, and it was not run in the 2026-12-10 Responses-wire probe; the adapter serves it
+over the Responses wire, described in [OpenAI Responses wire](#openai-responses-wire), and it runs
+on the adapter-wide fallback profile; the other three pro ids are seeded in the table above);
 `deepseek-chat` and `deepseek-coder` (answered 200 but are undocumented aliases);
 `kimi-k2.7-code` and `kimi-k2.7-code-highspeed` (every probe was rejected); `qwen-turbo` (rate-limited on every probe, nothing measured) and `qwen3-max` (HTTP 404
 on the International endpoint); the other Grok chat ids (`grok-4.20-multi-agent`,
@@ -562,17 +573,19 @@ the probe's result.
   explicitly on a reasoning-heavy pro call. Whether that default should change for pro-tier calls
   is an open decision, not a settled one. Stop sequences are not sent on this wire: they are
   omitted and recorded in `paladin.params_omitted`.
-- **Sampling and effort on an unprofiled pro id.** None of the four pro ids has a seeded profile
-  yet, so each runs on the adapter-wide fallback profile with one `paladin.unprofiled_model`
-  warning per model. `temperature` and `top_p` follow that fallback, as they do for any unprofiled
-  id: they are sent when the request sets them, and a framework default may be sent too (an unset
-  request on an unseeded pro id carries `temperature` 0.7 and `top_p` 1.0). Whether a pro model
-  accepts them is **unmeasured**. If OpenAI refuses one, the call fails once without a re-send;
-  set `llm.openai.models.<id>.temperature: not_sent` (or `top_p: not_sent`) to omit it until the
-  probe seeds the row. An explicit reasoning effort is refused for these ids until the probe, or
-  your own `effort` override, declares what they take; see
-  [Reasoning Effort](reasoning-effort.md#reasoning-text-is-not-requested) for the effort and
-  reasoning-summary settings on this wire.
+- **Sampling and effort on a pro id.** `gpt-5.5-pro`, `gpt-5.4-pro` and `gpt-5.2-pro` have a seeded
+  profile from the 2026-12-10 probe (the table above, footnote [k]): `temperature` is `only 1.0`
+  and `top_p` is `not sent`, because the vendor refused every other `temperature` and `top_p` in
+  the probe, so a framework default of `temperature` 0.7 or `top_p` 1.0 is omitted and recorded in
+  `paladin.params_omitted` rather than sent. Their effort row takes `medium`, `high` and `xhigh`
+  (see [Reasoning Effort](reasoning-effort.md)). `gpt-5-pro`, which that run did not cover, is
+  unprofiled: it runs on the adapter-wide fallback profile with one `paladin.unprofiled_model`
+  warning, `temperature` and `top_p` follow that fallback (an unset request carries `temperature`
+  0.7 and `top_p` 1.0, which the probed pro ids refuse), and an explicit reasoning effort is
+  refused until your own `effort` override declares what it takes. Set
+  `llm.openai.models.<id>.temperature: not_sent` (or `top_p: not_sent`) on such an id to omit
+  them; see [Reasoning Effort](reasoning-effort.md#reasoning-text-is-not-requested) for the effort
+  and reasoning-summary settings on this wire.
 
 ## Responses
 

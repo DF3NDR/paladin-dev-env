@@ -307,6 +307,9 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     const PRO: &str = "gpt-5.5-pro";
+    /// A pro id on the Responses-only list that the 2026-12-10 probe did not run, so it has no
+    /// seeded profile: the fixture for what an unprofiled Responses id does.
+    const UNPROFILED_PRO: &str = "gpt-5-pro";
 
     type Captured = Arc<Mutex<Vec<String>>>;
 
@@ -640,10 +643,11 @@ mod tests {
 
     #[test]
     fn unprofiled_responses_sampling_follows_the_adapter_fallback() {
-        // FA-02: no Responses-specific mask before the probe. An unprofiled id gets the
-        // adapter-wide fallback, which admits both, exactly as an unprofiled chat id does.
+        // FA-02: no Responses-specific mask before the owner's ruling. An unprofiled id (here
+        // `gpt-5-pro`, which the probe did not run) gets the adapter-wide fallback, which admits
+        // both, exactly as an unprofiled chat id does.
         let adapter = offline_adapter(BTreeMap::new());
-        let (body, notes) = built(&adapter, &with_sampling(PRO, 0.5, 0.9)).unwrap();
+        let (body, notes) = built(&adapter, &with_sampling(UNPROFILED_PRO, 0.5, 0.9)).unwrap();
         assert_eq!(body["temperature"], 0.5, "{body}");
         assert!(
             body["top_p"]
@@ -655,13 +659,13 @@ mod tests {
 
         // An override `not_sent` omits the value and records it.
         let adapter = offline_adapter(override_for(
-            PRO,
+            UNPROFILED_PRO,
             ModelOverride {
                 temperature: Some(ParamSupport::NotSent),
                 ..ModelOverride::default()
             },
         ));
-        let (body, notes) = built(&adapter, &with_sampling(PRO, 0.5, 0.9)).unwrap();
+        let (body, notes) = built(&adapter, &with_sampling(UNPROFILED_PRO, 0.5, 0.9)).unwrap();
         assert!(body.get("temperature").is_none(), "{body}");
         assert!(body.get("top_p").is_some(), "top_p is untouched: {body}");
         let omitted = notes.params_omitted.expect("the omission is recorded");
@@ -670,16 +674,16 @@ mod tests {
 
         // An override range admits a value inside it and omits one outside it.
         let adapter = offline_adapter(override_for(
-            PRO,
+            UNPROFILED_PRO,
             ModelOverride {
                 temperature: Some(ParamSupport::Range(0.0, 1.0)),
                 ..ModelOverride::default()
             },
         ));
-        let (body, notes) = built(&adapter, &with_sampling(PRO, 0.5, 0.9)).unwrap();
+        let (body, notes) = built(&adapter, &with_sampling(UNPROFILED_PRO, 0.5, 0.9)).unwrap();
         assert_eq!(body["temperature"], 0.5, "{body}");
         assert_eq!(notes.params_omitted, None);
-        let (body, notes) = built(&adapter, &with_sampling(PRO, 1.5, 0.9)).unwrap();
+        let (body, notes) = built(&adapter, &with_sampling(UNPROFILED_PRO, 1.5, 0.9)).unwrap();
         assert!(body.get("temperature").is_none(), "{body}");
         assert!(notes.params_omitted.is_some());
     }
@@ -763,9 +767,78 @@ mod tests {
     }
 
     #[test]
+    fn a_seeded_pro_id_sends_only_the_probed_sampling() {
+        // 66-SEED-PROBE.md P-08: only `temperature` 1.00 was accepted and `top_p` was refused, on
+        // all three probed pro ids. The seeded row (`Fixed(1.0)`, `NotSent`) therefore omits a
+        // caller's 0.5 and 0.9 and records both, where an unprofiled id would send them.
+        let adapter = offline_adapter(BTreeMap::new());
+        for model in [PRO, "gpt-5.4-pro", "gpt-5.2-pro"] {
+            let (body, notes) = built(&adapter, &with_sampling(model, 0.5, 0.9)).unwrap();
+            assert!(body.get("temperature").is_none(), "{model}: {body}");
+            assert!(body.get("top_p").is_none(), "{model}: {body}");
+            let omitted = notes.params_omitted.expect("the omissions are recorded");
+            assert!(omitted.contains("temperature"), "{model}: {omitted}");
+            assert!(omitted.contains("top_p"), "{model}: {omitted}");
+
+            // The framework's own defaults (`temperature` 0.7, `top_p` 1.0) are omitted and
+            // recorded too: the probe shows the vendor refuses both on these ids.
+            let defaults = LlmRequest::new(
+                model,
+                PromptItem::new(PromptType::User(UserPrompt {
+                    query: "Hello".to_string(),
+                    context: None,
+                }))
+                .expect("a user prompt must build"),
+            );
+            let (body, notes) = built(&adapter, &defaults).unwrap();
+            assert!(body.get("temperature").is_none(), "{model}: {body}");
+            assert!(body.get("top_p").is_none(), "{model}: {body}");
+            assert!(notes.params_omitted.is_some(), "{model}");
+
+            // The one measured value is sent as asked.
+            let mut request = bare_request(model);
+            request.prompt.entity.data.parameters.temperature = Some(1.0);
+            let (body, notes) = built(&adapter, &request).unwrap();
+            assert_eq!(body["temperature"], 1.0, "{model}: {body}");
+            assert_eq!(notes.params_omitted, None, "{model}");
+        }
+    }
+
+    #[test]
+    fn a_seeded_pro_id_admits_only_the_probed_efforts() {
+        // 66-SEED-PROBE.md P-05: `medium`, `high` and `xhigh` answered 200; `none`, `minimal`,
+        // `low` and `max` answered 400 `unsupported_value`.
+        let adapter = offline_adapter(BTreeMap::new());
+        for model in [PRO, "gpt-5.4-pro", "gpt-5.2-pro"] {
+            for (effort, wire) in [
+                (ReasoningEffort::Medium, "medium"),
+                (ReasoningEffort::High, "high"),
+                (ReasoningEffort::XHigh, "xhigh"),
+            ] {
+                let (body, _) =
+                    built(&adapter, &bare_request(model).with_reasoning(effort)).unwrap();
+                assert_eq!(body["reasoning"]["effort"], wire, "{model}: {body}");
+            }
+            for effort in [
+                ReasoningEffort::Off,
+                ReasoningEffort::Minimal,
+                ReasoningEffort::Low,
+                ReasoningEffort::Max,
+            ] {
+                let err = built(&adapter, &bare_request(model).with_reasoning(effort))
+                    .expect_err("a level the probe saw refused is refused before HTTP");
+                assert!(
+                    matches!(err, LlmError::UnsupportedParameter { .. }),
+                    "{model} {effort:?}: {err:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn an_explicit_effort_on_an_unprofiled_pro_id_is_refused_before_http() {
         let adapter = offline_adapter(BTreeMap::new());
-        let request = bare_request(PRO).with_reasoning(ReasoningEffort::High);
+        let request = bare_request(UNPROFILED_PRO).with_reasoning(ReasoningEffort::High);
 
         let err = built(&adapter, &request).expect_err("exact-or-refuse (ADR-0062)");
 

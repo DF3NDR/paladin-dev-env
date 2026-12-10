@@ -124,16 +124,23 @@ mod tests {
     }
 
     /// The invariant test of the assumption-delta decision: with no overrides exactly the four
-    /// measured ids are on the Responses wire and every seeded OpenAI id is on chat, so a seed
-    /// or list change that moves a model between wires fails loudly.
+    /// listed ids are on the Responses wire and every other seeded OpenAI id is on chat. The
+    /// list decides the wire, never the seeded table: seeding a pro id (66-SEED-PROBE.md,
+    /// 2026-12-10) must not move it onto chat, and a seed or list change that moves a model
+    /// between wires fails loudly.
     #[test]
     fn seeded_ids_are_chat_and_exactly_the_listed_ids_are_responses() {
         let none = BTreeMap::new();
         for row in seeded::OPENAI {
+            let want = if RESPONSES_ONLY_MODELS.contains(&row.model) {
+                OpenAiWire::Responses
+            } else {
+                OpenAiWire::Chat
+            };
             assert_eq!(
                 wire_for(&none, row.model),
-                OpenAiWire::Chat,
-                "seeded id {} must stay on chat",
+                want,
+                "seeded id {} is on the wrong wire",
                 row.model
             );
         }

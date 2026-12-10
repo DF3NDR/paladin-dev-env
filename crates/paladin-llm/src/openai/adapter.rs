@@ -3829,6 +3829,289 @@ mod tests {
             assert!(body.get("max_completion_tokens").is_none(), "{body}");
             assert!(body.get("max_tokens").is_none(), "{body}");
         }
+
+        // ---- Composition across the request, response and stream plans (66-06, 66-07, 66-08,
+        // 66-10): the pieces each plan tested alone, run end to end through the public port. ----
+
+        use futures::StreamExt;
+        use mockito::Server;
+        use paladin_core::platform::container::prompt::{PromptItem, PromptType, UserPrompt};
+        use paladin_ports::output::llm_port::StreamingResponse;
+        use std::sync::Mutex as StdMutex;
+
+        const PRO: &str = "gpt-5.5-pro";
+
+        /// An adapter at `base_url` with `max_retries: 3`, so a second request would show, and
+        /// `overrides` as its per-model table.
+        fn adapter_with(
+            base_url: &str,
+            overrides: BTreeMap<String, ModelOverride>,
+        ) -> OpenAIAdapter {
+            OpenAIAdapter::new(OpenAIConfig {
+                api_key: "test-key".to_string(),
+                base_url: base_url.to_string(),
+                organization: None,
+                timeout_seconds: 5,
+                max_retries: 3,
+                max_tokens: Some(4096),
+                context_window: None,
+                model: OPENAI_DEFAULT_MODEL.to_string(),
+                model_overrides: overrides,
+                reasoning_effort: None,
+                reasoning_fallback: None,
+            })
+            .expect("test config must build a valid adapter")
+        }
+
+        fn request_for(model: &str) -> LlmRequest {
+            LlmRequest::new(
+                model,
+                PromptItem::new(PromptType::User(UserPrompt {
+                    query: "Hello".to_string(),
+                    context: None,
+                }))
+                .expect("a user prompt must build"),
+            )
+        }
+
+        type Captured = Arc<StdMutex<Vec<String>>>;
+
+        /// A `/responses` mock answering `body` with `content_type`, recording every request
+        /// body, expected to be hit exactly `expect` times.
+        async fn responses_mock(
+            server: &mut mockito::ServerGuard,
+            content_type: &str,
+            body: String,
+            expect: usize,
+        ) -> (mockito::Mock, Captured) {
+            let captured: Captured = Arc::new(StdMutex::new(Vec::new()));
+            let writer = Arc::clone(&captured);
+            let mock = server
+                .mock("POST", "/responses")
+                .with_status(200)
+                .with_header("content-type", content_type)
+                .with_body_from_request(move |req| {
+                    writer
+                        .lock()
+                        .expect("capture lock")
+                        .push(req.utf8_lossy_body().unwrap_or_default().into_owned());
+                    body.clone().into_bytes()
+                })
+                .expect(expect)
+                .create_async()
+                .await;
+            (mock, captured)
+        }
+
+        async fn no_chat(server: &mut mockito::ServerGuard) -> mockito::Mock {
+            server
+                .mock("POST", "/chat/completions")
+                .with_status(200)
+                .expect(0)
+                .create_async()
+                .await
+        }
+
+        fn only_body(captured: &Captured) -> serde_json::Value {
+            let bodies = captured.lock().expect("capture lock");
+            assert_eq!(bodies.len(), 1, "exactly one request: {bodies:?}");
+            serde_json::from_str(&bodies[0]).expect("the captured body is JSON")
+        }
+
+        fn summary_overrides() -> BTreeMap<String, ModelOverride> {
+            BTreeMap::from([(
+                PRO.to_string(),
+                ModelOverride {
+                    reasoning_summary: Some(crate::registry::ReasoningSummary::Auto),
+                    ..ModelOverride::default()
+                },
+            )])
+        }
+
+        /// RESP-08 across plans 66-06 (the request carries `reasoning.summary`), 66-07 (the
+        /// buffered summary reaches `LlmResponse.reasoning`) and 66-10 (a streamed summary
+        /// reaches `StreamingResponse.reasoning`), end to end through `generate` and
+        /// `generate_stream`.
+        #[tokio::test]
+        async fn a_summary_opt_in_round_trips_buffered_and_streamed() {
+            // Buffered: the summary text of the `reasoning` item comes back typed.
+            let buffered_body = json!({
+                "id": "resp_1",
+                "object": "response",
+                "status": "completed",
+                "model": PRO,
+                "output": [
+                    {"type": "reasoning", "summary": [
+                        {"type": "summary_text", "text": "Weighed two readings."}
+                    ]},
+                    {"type": "message", "role": "assistant", "content": [
+                        {"type": "output_text", "text": "Hi there"}
+                    ]}
+                ],
+                "usage": {"input_tokens": 5, "output_tokens": 3, "total_tokens": 8}
+            })
+            .to_string();
+            let mut server = Server::new_async().await;
+            let (mock, captured) =
+                responses_mock(&mut server, "application/json", buffered_body, 1).await;
+            let chat = no_chat(&mut server).await;
+
+            let response = adapter_with(&server.url(), summary_overrides())
+                .generate(request_for(PRO))
+                .await
+                .expect("an opted-in buffered call succeeds");
+
+            mock.assert_async().await;
+            chat.assert_async().await;
+            assert_eq!(only_body(&captured)["reasoning"]["summary"], "auto");
+            assert_eq!(response.content, "Hi there");
+            assert_eq!(response.reasoning.as_deref(), Some("Weighed two readings."));
+
+            // Streamed: two summary deltas in order, then the text, then the terminal item.
+            let stream_body = [
+                event(json!({"type": "response.created",
+                    "response": {"status": "in_progress", "usage": null}})),
+                event(json!({"type": "response.reasoning_summary_text.delta",
+                    "delta": "Weighed "})),
+                event(json!({"type": "response.reasoning_summary_text.delta",
+                    "delta": "two readings."})),
+                text_delta("Hi there"),
+                event(json!({"type": "response.completed", "response": {
+                    "status": "completed",
+                    "model": PRO,
+                    "output": [],
+                    "usage": {"input_tokens": 5, "output_tokens": 3, "total_tokens": 8}
+                }})),
+            ]
+            .concat();
+            let mut server = Server::new_async().await;
+            let (mock, captured) =
+                responses_mock(&mut server, "text/event-stream", stream_body, 1).await;
+            let chat = no_chat(&mut server).await;
+
+            let stream = adapter_with(&server.url(), summary_overrides())
+                .generate_stream(request_for(PRO))
+                .await
+                .expect("an opted-in stream opens");
+            let items: Vec<Result<StreamingResponse, LlmError>> =
+                Box::into_pin(stream).collect().await;
+
+            mock.assert_async().await;
+            chat.assert_async().await;
+            assert_eq!(only_body(&captured)["reasoning"]["summary"], "auto");
+            let chunks: Vec<&StreamingResponse> = items
+                .iter()
+                .map(|item| item.as_ref().expect("no stream item is an error"))
+                .collect();
+            let fragments: Vec<&str> = chunks
+                .iter()
+                .filter_map(|chunk| chunk.reasoning.as_deref())
+                .collect();
+            assert_eq!(fragments, ["Weighed ", "two readings."]);
+            let text: String = chunks.iter().map(|chunk| chunk.delta.as_str()).collect();
+            assert_eq!(text, "Hi there");
+        }
+
+        /// D-10: the four measured pro ids reach `/responses` once, buffered and streamed, with
+        /// no override at all, and never reach `/chat/completions`.
+        #[tokio::test]
+        async fn the_pro_ids_never_reach_chat_without_an_override() {
+            for id in crate::openai::wire::RESPONSES_ONLY_MODELS {
+                let mut server = Server::new_async().await;
+                let (mock, _) =
+                    responses_mock(&mut server, "application/json", completed_body(), 1).await;
+                let chat = no_chat(&mut server).await;
+                adapter_with(&server.url(), BTreeMap::new())
+                    .generate(request_for(id))
+                    .await
+                    .unwrap_or_else(|error| panic!("{id}: buffered call failed: {error:?}"));
+                mock.assert_async().await;
+                chat.assert_async().await;
+
+                let mut server = Server::new_async().await;
+                let body = [
+                    event(json!({"type": "response.created",
+                        "response": {"status": "in_progress", "usage": null}})),
+                    text_delta("Hi"),
+                    event(json!({"type": "response.completed", "response": {
+                        "status": "completed",
+                        "output": [],
+                        "usage": {"input_tokens": 5, "output_tokens": 3, "total_tokens": 8}
+                    }})),
+                ]
+                .concat();
+                let (mock, _) = responses_mock(&mut server, "text/event-stream", body, 1).await;
+                let chat = no_chat(&mut server).await;
+                let stream = adapter_with(&server.url(), BTreeMap::new())
+                    .generate_stream(request_for(id))
+                    .await
+                    .unwrap_or_else(|error| panic!("{id}: the stream must open: {error:?}"));
+                let items: Vec<Result<StreamingResponse, LlmError>> =
+                    Box::into_pin(stream).collect().await;
+                assert!(items.iter().all(Result::is_ok), "{id}: {items:?}");
+                mock.assert_async().await;
+                chat.assert_async().await;
+            }
+        }
+
+        /// Plan 66-08's vision path settles through the shared `finish` and plan 66-07's refusal
+        /// handling: a `refusal` content part is a `Refusal` that carries what the call billed,
+        /// never an `Ok` answer.
+        #[cfg(feature = "vision")]
+        #[tokio::test]
+        async fn a_responses_vision_refusal_carries_its_bill() {
+            use paladin_core::platform::container::token_usage::TokenUsage;
+            use paladin_core::platform::container::vision::{
+                ImageDetail, VisionContent, VisionRequest,
+            };
+            use paladin_ports::output::vision_llm_port::VisionCapableLlm;
+
+            let body = json!({
+                "id": "resp_v",
+                "object": "response",
+                "status": "completed",
+                "model": "gpt-5.5-pro-2026-04-23",
+                "output": [{"type": "message", "role": "assistant", "content": [
+                    {"type": "refusal", "refusal": "I can't describe that image."}
+                ]}],
+                "usage": {
+                    "input_tokens": 81,
+                    "input_tokens_details": {"cached_tokens": 40},
+                    "output_tokens": 20,
+                    "output_tokens_details": {"reasoning_tokens": 12},
+                    "total_tokens": 101
+                }
+            })
+            .to_string();
+            let mut server = Server::new_async().await;
+            let (mock, _) = responses_mock(&mut server, "application/json", body, 1).await;
+            let chat = no_chat(&mut server).await;
+            let vision = VisionRequest::new(
+                "What is shown?".to_string(),
+                vec![VisionContent::ImageUrl {
+                    url: "https://example.com/a.png".to_string(),
+                    detail: ImageDetail::Auto,
+                }],
+            )
+            .expect("a valid vision request");
+
+            let error = adapter_with(&server.url(), BTreeMap::new())
+                .generate_with_vision(request_for(PRO), vision)
+                .await
+                .expect_err("a refusal is never an Ok answer");
+
+            mock.assert_async().await;
+            chat.assert_async().await;
+            assert!(matches!(error, LlmError::Refusal { .. }), "{error:?}");
+            let billed = error.billed_usage().expect("the bill rides on the refusal");
+            assert_eq!(
+                billed.usage,
+                TokenUsage::new(81, 20)
+                    .with_cache_read(40)
+                    .with_reasoning(12)
+            );
+            assert_eq!(billed.model, "gpt-5.5-pro-2026-04-23");
+        }
     }
 
     /// PARITY-05: refusal, empty output and `tool_calls` on the buffered and streaming paths,

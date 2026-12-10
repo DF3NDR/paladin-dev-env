@@ -658,7 +658,7 @@ Plans:
 - [x] 66-01-PLAN.md — Tracer: offline probe plan: `live_vendor_smoke --responses` (dry-run counts, `--max-calls` ceiling, stream recorder, items P-01 to P-19) and the 66-SEED-PROBE.md template (RESP-09) (wave 1)
 - [x] 66-02-PLAN.md — Tracer: golden pin of every seeded OpenAI chat request, then the no-behaviour extraction into `openai/http.rs` (RESP-01) (wave 1)
 - [x] 66-03-PLAN.md — Tracer: `LlmError::PostSendFailure` (Permanent, bill-carrying) through the fallback chain, Aegis retry and labels (RESP-04, RESP-05) (wave 1)
-- [ ] 66-04-PLAN.md — Tracer: `llm.openai.models.<id>.{wire, timeout_seconds, reasoning_summary}` to `OpenAIConfig`, with config-load refusals (RESP-01, RESP-05, RESP-08) (wave 1)
+- [x] 66-04-PLAN.md — Tracer: `llm.openai.models.<id>.{wire, timeout_seconds, reasoning_summary}` to `OpenAIConfig`, with config-load refusals (RESP-01, RESP-05, RESP-08) (wave 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 

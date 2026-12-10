@@ -32,6 +32,9 @@ use paladin_ports::output::model_profile::ResolvedEffort;
 use paladin_ports::output::rate_limit_hints::RateLimitHints;
 
 use super::http::{authed_post, map_status_error, run_with_retries, snapshot_rate_limit_hints};
+use super::responses;
+use super::wire::wire_for;
+use crate::registry::OpenAiWire;
 
 /// The provider name this adapter reports through [`LlmPort::get_provider_name`]
 /// and stamps on every [`LlmError::ProviderError`] it emits.
@@ -334,7 +337,10 @@ const OPENAI_REASONING_WIRE: WireCaps = WireCaps {
 /// # Errors
 ///
 /// [`LlmError::UnsupportedParameter`] for an effort with no wire form here (a budget).
-fn map_reasoning(model: &str, resolved: &ResolvedEffort) -> Result<Option<&'static str>, LlmError> {
+pub(super) fn map_reasoning(
+    model: &str,
+    resolved: &ResolvedEffort,
+) -> Result<Option<&'static str>, LlmError> {
     if !resolved.on_wire {
         return Ok(None);
     }
@@ -406,10 +412,13 @@ fn to_openai_response_format(format: &ResponseFormat) -> OpenAIResponseFormat {
 }
 
 /// A message on the REQUEST path: always a role and a plain string.
+///
+/// `pub(super)` so the Responses wire (`openai/responses/`) reads the same converted turn the
+/// chat builder does, rather than converting a prompt a second way.
 #[derive(Debug, Serialize)]
-struct OpenAIMessage {
-    role: String,
-    content: String,
+pub(super) struct OpenAIMessage {
+    pub(super) role: String,
+    pub(super) content: String,
 }
 
 /// The assistant message on the RESPONSE path.
@@ -525,17 +534,17 @@ pub struct OpenAIAdapter {
     pub(crate) config: OpenAIConfig,
     pub(crate) client: Client,
     /// Resolves the request model to the profile that decides what reaches the wire (ADR-0061).
-    model_registry: ModelRegistry,
+    pub(super) model_registry: ModelRegistry,
     /// Which (model, parameter) omissions this instance has already warned about.
-    omissions: OmissionLog,
+    pub(super) omissions: OmissionLog,
     /// Which (model, adjustment) `response_format` changes this instance has already warned
     /// about.
     format_log: FormatLog,
     /// Which (model, check) usage findings this instance has already warned about (G-50-5a).
-    usage_log: UsageLog,
+    pub(super) usage_log: UsageLog,
     /// Which (model, requested, effective) effort substitutions this instance has already warned
     /// about (Phase 51, D-06).
-    substitutions: SubstitutionLog,
+    pub(super) substitutions: SubstitutionLog,
 }
 
 /// What this adapter's request builder carries today, stated once so [`OpenAIAdapter::new`]'s
@@ -631,10 +640,22 @@ impl OpenAIAdapter {
     /// The request model's profile as this adapter's wire can honour it: the effort data has
     /// whatever OpenAI's body cannot carry removed ([`OPENAI_REASONING_WIRE`]), so a caller
     /// reading [`LlmPort::model_profile`] judges exactly what `build_request` will send.
-    fn wire_profile(&self, model: &str) -> ModelProfile {
+    pub(super) fn wire_profile(&self, model: &str) -> ModelProfile {
         let mut profile = self.model_registry.profile(model);
         profile.effort = mask_effort(std::mem::take(&mut profile.effort), OPENAI_REASONING_WIRE);
         profile
+    }
+
+    /// The profile of `model` on the wire that will serve it: the Responses profile (no stop
+    /// sequences) for a Responses-wire model, [`wire_profile`](Self::wire_profile) otherwise.
+    /// What [`LlmPort::model_profile`] and [`LlmPort::check_reasoning`] judge, so both agree with
+    /// the builder of the wire the call actually takes.
+    fn profile_on_its_wire(&self, model: &str) -> ModelProfile {
+        if wire_for(&self.config.model_overrides, model) == OpenAiWire::Responses {
+            responses::request::responses_profile(self, model)
+        } else {
+            self.wire_profile(model)
+        }
     }
 
     /// Build the outgoing request body for `request`, plus the notes the buffered path records
@@ -773,7 +794,7 @@ impl OpenAIAdapter {
     }
 
     /// Convert a [`PromptItem`] and optional attachments into OpenAI messages.
-    fn convert_to_messages(
+    pub(super) fn convert_to_messages(
         &self,
         prompt: &PromptItem,
         attachments: &[ContentItem],
@@ -1149,6 +1170,12 @@ impl OpenAIAdapter {
 #[async_trait]
 impl LlmPort for OpenAIAdapter {
     async fn generate(&self, request: LlmRequest) -> Result<LlmResponse, LlmError> {
+        // The wire is a per-model decision (Phase 66, D-09, D-10): the operator's `wire` override,
+        // else the measured Responses-only list, else chat. The chat branch below is the
+        // pre-Phase-66 body, untouched.
+        if wire_for(&self.config.model_overrides, &request.model) == OpenAiWire::Responses {
+            return responses::generate(self, request).await;
+        }
         let (openai_request, notes) = self.build_request(&request, false)?;
 
         let response = self.make_request_with_retries(&openai_request).await?;
@@ -1283,7 +1310,7 @@ impl LlmPort for OpenAIAdapter {
     }
 
     fn model_profile(&self, model: &str) -> Option<ModelProfile> {
-        Some(self.wire_profile(model))
+        Some(self.profile_on_its_wire(model))
     }
 
     /// The pre-judging twin of the send-time `in_force` + `admit` in `build_request`:
@@ -1298,7 +1325,7 @@ impl LlmPort for OpenAIAdapter {
         reasoning::check(
             OPENAI_PROVIDER,
             model,
-            || self.wire_profile(model),
+            || self.profile_on_its_wire(model),
             effort,
             fallback,
             self.config.reasoning_effort,
@@ -4360,6 +4387,9 @@ mod tests {
                 .iter()
                 .map(|row| row.model)
                 .chain(std::iter::once(UNPROFILED))
+                // The golden files pin the chat wire; an id the selector sends elsewhere has no
+                // chat body to pin (all of them are chat today, see `wire::tests`).
+                .filter(|id| wire_for(&BTreeMap::new(), id) == OpenAiWire::Chat)
                 .collect();
             let mut failures = Vec::new();
 

@@ -1,0 +1,660 @@
+//! The OpenAI Responses wire (`POST <base>/responses`), buffered.
+//!
+//! A pro-tier model such as `gpt-5.5-pro` is served only here. A call can run for many minutes
+//! and, once its bytes may have reached OpenAI, may already be billed, so this wire is built
+//! around three rules (Phase 66):
+//!
+//! - **Never re-sent after it may have been sent** (D-03, D-04, RESP-05). The one failure this
+//!   adapter retries is one that provably happened before sending: a connection that could not be
+//!   made ([`reqwest::Error::is_connect`] and not `is_timeout`). A timeout, an HTTP 408 or 5xx, a
+//!   body cut off mid-read and an unparsable 2xx body each return
+//!   [`LlmError::PostSendFailure`], which is `Permanent`, so neither the retry loop here, the
+//!   Aegis retry policy nor the fallback chain sends the request again.
+//! - **Never retained and never chained** (RESP-03). Every body carries `store: false` and the
+//!   request type has no chaining field, so the adapter keeps no response id between calls.
+//! - **Bounded by its own timeout** (D-01, D-02): see [`super::wire::responses_timeout`].
+//!
+//! The pieces: [`request`] builds the body, [`send_buffered`] sends it and classifies a failure
+//! as before or after the send, [`finish`] settles the raw body into an
+//! [`LlmResponse`], and [`generate`] chains the three.
+
+pub(crate) mod parse;
+pub(crate) mod request;
+
+use paladin_ports::output::llm_port::{LlmError, LlmResponse};
+use uuid::Uuid;
+
+use crate::redaction::diagnostic_excerpt;
+use crate::response_guards::{bill, classify_completion};
+use crate::sampling::RequestNotes;
+use crate::usage_reconcile::USAGE_UNRECONCILED_METADATA_KEY;
+
+use super::adapter::{OPENAI_PROVIDER, OpenAIAdapter};
+use super::http::{authed_post, map_status_error, snapshot_rate_limit_hints};
+use parse::{Outcome, ResponsesBody};
+use request::ResponsesRequest;
+
+/// Classify a transport failure of the send itself.
+///
+/// Only a failure that provably happened before any byte was sent is retryable: the connection
+/// could not be established (`is_connect`) and was not a timeout (a connect timeout is ambiguous
+/// to a proxy in the path, so it is treated as possibly sent). Everything else, a timeout, a
+/// reset, a TLS failure mid-flight, is a [`LlmError::PostSendFailure`].
+///
+/// The URL is stripped from the error text (`without_url`): it is operator configuration and
+/// never belongs in an error message.
+fn classify_send_error(model: &str, err: reqwest::Error) -> LlmError {
+    let err = err.without_url();
+    if err.is_connect() && !err.is_timeout() {
+        LlmError::NetworkError(format!("the connection could not be made: {err}"))
+    } else {
+        LlmError::post_send_failure(
+            OPENAI_PROVIDER,
+            model,
+            format!("the request failed after it may have been sent: {err}"),
+        )
+    }
+}
+
+/// One send of `body` to `url`, with the per-request `timeout`.
+async fn send_once(
+    adapter: &OpenAIAdapter,
+    model: &str,
+    url: &str,
+    body: &ResponsesRequest,
+) -> Result<String, LlmError> {
+    let api_key = &adapter.config.api_key;
+    let response = authed_post(
+        &adapter.client,
+        url,
+        api_key,
+        adapter.config.organization.as_deref(),
+    )
+    .json(body)
+    .send()
+    .await
+    .map_err(|err| classify_send_error(model, err))?;
+
+    let status = response.status();
+    // Snapshot the 429 headers BEFORE `.text()` consumes the response.
+    let hints = snapshot_rate_limit_hints(status, response.headers());
+    let text = response.text().await.map_err(|err| {
+        LlmError::post_send_failure(
+            OPENAI_PROVIDER,
+            model,
+            format!(
+                "the response body could not be read in full: {}",
+                err.without_url()
+            ),
+        )
+    })?;
+
+    let code = status.as_u16();
+    if code == 408 || (500..=599).contains(&code) {
+        // The server accepted the request and failed or gave up on it: it may have run, so it is
+        // never sent again (D-03). Redact before truncating.
+        return Err(LlmError::post_send_failure(
+            OPENAI_PROVIDER,
+            model,
+            format!("HTTP {code}: {}", diagnostic_excerpt(&text, api_key)),
+        ));
+    }
+    if !status.is_success() {
+        return Err(map_status_error(api_key, code, &text, hints));
+    }
+    Ok(text)
+}
+
+/// Send `body` to `<base>/responses` and return the raw 2xx body text.
+///
+/// The only failure retried, up to `max_retries` times with the shared back-off, is one the
+/// classifier proved happened before sending (a refused connection). Everything else returns at
+/// once: a [`LlmError::PostSendFailure`] for a timeout, an HTTP 408 or 5xx and a body cut off
+/// mid-read; a mapped error for any other non-2xx status, so a 429 is surfaced once as
+/// `RateLimitExceeded` (or `UsageLimitExceeded` for an insufficient-quota body).
+///
+/// The request carries its own total timeout ([`responses_timeout`]), covering the response
+/// body, so a hung call ends.
+///
+/// # Errors
+///
+/// As described above; every message is redacted against the adapter's key and carries no URL.
+pub(crate) async fn send_buffered(
+    adapter: &OpenAIAdapter,
+    model: &str,
+    body: &ResponsesRequest,
+) -> Result<String, LlmError> {
+    let url = format!("{}/responses", adapter.config.base_url);
+    send_once(adapter, model, &url, body).await
+}
+
+/// Settle a raw Responses body into an [`LlmResponse`]: the whole post-send half of a buffered
+/// call, so every buffered path settles the same way.
+///
+/// Parses the body (a failure is a [`LlmError::PostSendFailure`]), maps it with
+/// [`parse::outcome`], applies the shared empty-completion guard (an empty answer is an
+/// `EmptyCompletion` carrying the bill), reconciles usage against the vendor's own total
+/// (recording [`USAGE_UNRECONCILED_METADATA_KEY`] on `Ok` only) and stamps the request notes
+/// into the response metadata. `cost` is left `None` for a pricing decorator.
+///
+/// `request_id` is the originating [`LlmRequest::id`](paladin_ports::output::llm_port::LlmRequest)
+/// for correlation; `model` is the requested model id.
+///
+/// # Errors
+///
+/// [`LlmError::PostSendFailure`] for an unparsable body or a status other than `completed`;
+/// the guard's error for an empty answer.
+pub(crate) fn finish(
+    adapter: &OpenAIAdapter,
+    request_id: Uuid,
+    model: &str,
+    raw: &str,
+    notes: RequestNotes,
+) -> Result<LlmResponse, LlmError> {
+    let api_key = &adapter.config.api_key;
+    let parsed: ResponsesBody = serde_json::from_str(raw).map_err(|err| {
+        LlmError::post_send_failure(
+            OPENAI_PROVIDER,
+            model,
+            format!(
+                "the response body could not be parsed: {}",
+                diagnostic_excerpt(&err.to_string(), api_key)
+            ),
+        )
+    })?;
+    let Outcome {
+        served_model,
+        text,
+        finish_reason,
+        usage,
+        vendor_total,
+        reasoning,
+    } = parse::outcome(parsed, model, api_key)?;
+
+    classify_completion(OPENAI_PROVIDER, model, &text, &finish_reason, None, api_key)
+        .map_err(|err| bill(err, &served_model, usage.clone()))?;
+
+    // A body that reported no usage maps to the all-zero usage, as the Gemini adapter does for an
+    // absent `usageMetadata`; plan 66-07 refines how a missing report is surfaced.
+    let usage = usage.unwrap_or_default();
+    let unreconciled = adapter
+        .usage_log
+        .record(OPENAI_PROVIDER, model, &usage, vendor_total);
+
+    let mut response = LlmResponse::new(request_id, served_model, text, finish_reason, usage);
+    if let Some(reasoning) = reasoning {
+        response = response.with_reasoning(reasoning);
+    }
+    response.metadata = notes.into_metadata();
+    if let Some(value) = unreconciled {
+        response
+            .metadata
+            .insert(USAGE_UNRECONCILED_METADATA_KEY.to_string(), value);
+    }
+    Ok(response)
+}
+
+/// A buffered Responses-wire call: build the body, send it once (retrying only before send),
+/// settle the answer.
+///
+/// # Errors
+///
+/// Whatever [`request::build`], [`send_buffered`] and [`finish`] return.
+pub(crate) async fn generate(
+    adapter: &OpenAIAdapter,
+    request: paladin_ports::output::llm_port::LlmRequest,
+) -> Result<LlmResponse, LlmError> {
+    let (body, notes) = request::build(adapter, &request, false)?;
+    let raw = send_buffered(adapter, &request.model, &body).await?;
+    finish(adapter, request.id, &request.model, &raw, notes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::adapter::{OPENAI_DEFAULT_MODEL, OpenAIConfig};
+    use super::*;
+    use crate::registry::{ModelOverride, OpenAiWire};
+    use mockito::{Matcher, Server};
+    use paladin_core::platform::container::prompt::{PromptItem, PromptType, UserPrompt};
+    use paladin_ports::output::llm_port::{FinishReason, LlmPort, LlmRequest};
+    use serde_json::{Value, json};
+    use std::collections::BTreeMap;
+    use std::sync::{Arc, Mutex};
+
+    const PRO: &str = "gpt-5.5-pro";
+
+    fn config_at(base_url: &str, max_retries: u32) -> OpenAIConfig {
+        let mut config = OpenAIConfig::new("sk-test-key".to_string(), OPENAI_DEFAULT_MODEL.into());
+        config.base_url = base_url.to_string();
+        config.timeout_seconds = 5;
+        config.max_retries = max_retries;
+        config
+    }
+
+    fn adapter_with(config: OpenAIConfig) -> OpenAIAdapter {
+        OpenAIAdapter::new(config).expect("the test config builds an adapter")
+    }
+
+    fn adapter_at(base_url: &str, max_retries: u32) -> OpenAIAdapter {
+        adapter_with(config_at(base_url, max_retries))
+    }
+
+    fn override_for(model: &str, entry: ModelOverride) -> BTreeMap<String, ModelOverride> {
+        BTreeMap::from([(model.to_string(), entry)])
+    }
+
+    fn request_for(model: &str) -> LlmRequest {
+        LlmRequest::new(
+            model,
+            PromptItem::new(PromptType::User(UserPrompt {
+                query: "Hello".to_string(),
+                context: None,
+            }))
+            .expect("a user prompt must build"),
+        )
+    }
+
+    /// A request whose own parameters are all unset: no output cap, no temperature, no `top_p`.
+    /// A default `PromptParameters` carries `max_tokens` 1000, `temperature` 0.7 and `top_p` 1.0,
+    /// so the tests of what the adapter itself adds or withholds start from this one.
+    fn bare_request(model: &str) -> LlmRequest {
+        let mut request = request_for(model);
+        let params = &mut request.prompt.entity.data.parameters;
+        params.max_tokens = None;
+        params.temperature = None;
+        params.top_p = None;
+        request
+    }
+
+    /// The tracer's completed body: one message item, the served snapshot id and the 81/1035/832
+    /// usage the plan names.
+    fn completed_body() -> String {
+        json!({
+            "id": "resp_1",
+            "object": "response",
+            "status": "completed",
+            "model": "gpt-5.5-pro-2026-04-23",
+            "output": [
+                {"type": "reasoning", "summary": []},
+                {"type": "message", "role": "assistant", "content": [
+                    {"type": "output_text", "text": "Hello"}
+                ]}
+            ],
+            "usage": {
+                "input_tokens": 81,
+                "output_tokens": 1035,
+                "output_tokens_details": {"reasoning_tokens": 832},
+                "total_tokens": 1116
+            }
+        })
+        .to_string()
+    }
+
+    fn chat_body(model: &str) -> String {
+        json!({
+            "id": "cmpl-1",
+            "model": model,
+            "choices": [{
+                "index": 0,
+                "message": {"role": "assistant", "content": "chat"},
+                "finish_reason": "stop"
+            }],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}
+        })
+        .to_string()
+    }
+
+    type Captured = Arc<Mutex<Vec<String>>>;
+
+    /// A `/responses` mock answering `completed_body()` and recording every request body text.
+    async fn capturing_responses_mock(
+        server: &mut Server,
+        expect: usize,
+    ) -> (mockito::Mock, Captured) {
+        let captured: Captured = Arc::new(Mutex::new(Vec::new()));
+        let writer = Arc::clone(&captured);
+        let mock = server
+            .mock("POST", "/responses")
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body_from_request(move |req| {
+                writer
+                    .lock()
+                    .expect("capture lock")
+                    .push(req.utf8_lossy_body().unwrap_or_default().into_owned());
+                completed_body().into_bytes()
+            })
+            .expect(expect)
+            .create_async()
+            .await;
+        (mock, captured)
+    }
+
+    fn body_json(text: &str) -> Value {
+        serde_json::from_str(text).expect("the captured body is JSON")
+    }
+
+    // ---- Task 1: the tracer and the selector truths ----
+
+    #[tokio::test]
+    async fn gpt_5_5_pro_generate_goes_over_the_responses_wire() {
+        let mut server = Server::new_async().await;
+        let (responses, captured) = capturing_responses_mock(&mut server, 1).await;
+        let chat = server
+            .mock("POST", "/chat/completions")
+            .expect(0)
+            .create_async()
+            .await;
+        let adapter = adapter_at(&server.url(), 0);
+
+        let response = adapter.generate(bare_request(PRO)).await.unwrap();
+
+        responses.assert_async().await;
+        chat.assert_async().await;
+        assert_eq!(response.content, "Hello");
+        assert_eq!(response.model, "gpt-5.5-pro-2026-04-23");
+        assert!(matches!(response.finish_reason, FinishReason::Stop));
+        assert_eq!(response.usage.prompt_tokens, 81);
+        assert_eq!(response.usage.completion_tokens, 1035);
+        assert_eq!(response.usage.reasoning_tokens, Some(832));
+        assert_eq!(
+            response.usage.total_tokens, 1116,
+            "reasoning is a sub-count of output, never added again"
+        );
+        assert!(
+            !response
+                .metadata
+                .contains_key(USAGE_UNRECONCILED_METADATA_KEY),
+            "{:?}",
+            response.metadata
+        );
+        assert_eq!(response.cost, None);
+
+        let body = body_json(&captured.lock().unwrap()[0]);
+        assert_eq!(body["model"], PRO);
+        assert_eq!(body["store"], false, "{body}");
+        assert_eq!(body["stream"], false, "{body}");
+        let input = body["input"].as_array().expect("input is an array");
+        assert_eq!(input.len(), 1);
+        assert_eq!(input[0]["role"], "user");
+        assert!(input[0]["content"].as_str().unwrap().contains("Hello"));
+        assert!(
+            body.get("max_output_tokens").is_none(),
+            "the configured 4096 chat default never reaches this wire: {body}"
+        );
+        for key in ["max_tokens", "max_completion_tokens", "messages", "stop"] {
+            assert!(
+                body.get(key).is_none(),
+                "{key} must not be on the wire: {body}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn max_output_tokens_is_sent_only_when_the_request_sets_max_tokens() {
+        let mut server = Server::new_async().await;
+        let (mock, captured) = capturing_responses_mock(&mut server, 1).await;
+        let adapter = adapter_at(&server.url(), 0);
+        let mut request = bare_request(PRO);
+        request.prompt.entity.data.parameters.max_tokens = Some(2000);
+
+        adapter.generate(request).await.unwrap();
+
+        mock.assert_async().await;
+        let body = body_json(&captured.lock().unwrap()[0]);
+        assert_eq!(body["max_output_tokens"], 2000, "{body}");
+    }
+
+    /// RESP-01 concurrency edge and RESP-03 concurrency edge: two calls on one shared adapter
+    /// each reach only their own endpoint, once, and the Responses body is not stored.
+    #[tokio::test]
+    async fn concurrent_calls_on_one_adapter_reach_only_their_own_endpoint() {
+        let mut server = Server::new_async().await;
+        let (responses, captured) = capturing_responses_mock(&mut server, 1).await;
+        let chat = server
+            .mock("POST", "/chat/completions")
+            .with_status(200)
+            .with_body(chat_body("gpt-4o"))
+            .expect(1)
+            .create_async()
+            .await;
+        let adapter = Arc::new(adapter_at(&server.url(), 0));
+
+        let (pro, chat_response) = tokio::join!(
+            {
+                let adapter = Arc::clone(&adapter);
+                async move { adapter.generate(request_for(PRO)).await }
+            },
+            {
+                let adapter = Arc::clone(&adapter);
+                async move { adapter.generate(request_for("gpt-4o")).await }
+            }
+        );
+
+        assert_eq!(pro.unwrap().content, "Hello");
+        assert_eq!(chat_response.unwrap().content, "chat");
+        responses.assert_async().await;
+        chat.assert_async().await;
+        let body = body_json(&captured.lock().unwrap()[0]);
+        assert_eq!(body["store"], false);
+    }
+
+    /// RESP-03 concurrency edge: two simultaneous Responses calls both carry `store: false`.
+    #[tokio::test]
+    async fn two_concurrent_responses_calls_both_send_store_false() {
+        let mut server = Server::new_async().await;
+        let (mock, captured) = capturing_responses_mock(&mut server, 2).await;
+        let adapter = Arc::new(adapter_at(&server.url(), 0));
+
+        let (a, b) = tokio::join!(
+            {
+                let adapter = Arc::clone(&adapter);
+                async move { adapter.generate(request_for(PRO)).await }
+            },
+            {
+                let adapter = Arc::clone(&adapter);
+                async move { adapter.generate(request_for("gpt-5.4-pro")).await }
+            }
+        );
+        a.unwrap();
+        b.unwrap();
+
+        mock.assert_async().await;
+        let bodies = captured.lock().unwrap();
+        assert_eq!(bodies.len(), 2);
+        for text in bodies.iter() {
+            assert_eq!(body_json(text)["store"], false, "{text}");
+        }
+    }
+
+    /// RESP-03 idempotency edge: two consecutive calls with the same request send byte-identical
+    /// bodies, and no body carries a chaining or background key.
+    #[tokio::test]
+    async fn consecutive_calls_send_identical_bodies_with_no_chaining_state() {
+        let mut server = Server::new_async().await;
+        let (mock, captured) = capturing_responses_mock(&mut server, 2).await;
+        let adapter = adapter_at(&server.url(), 0);
+
+        adapter.generate(request_for(PRO)).await.unwrap();
+        adapter.generate(request_for(PRO)).await.unwrap();
+
+        mock.assert_async().await;
+        let bodies = captured.lock().unwrap();
+        assert_eq!(bodies.len(), 2);
+        assert_eq!(
+            bodies[0], bodies[1],
+            "the adapter keeps no state between calls"
+        );
+        for text in bodies.iter() {
+            let body = body_json(text);
+            for key in ["previous_response_id", "conversation", "background"] {
+                assert!(body.get(key).is_none(), "{key} must never be sent: {body}");
+            }
+            assert_eq!(body["store"], false);
+        }
+    }
+
+    #[tokio::test]
+    async fn an_override_moves_a_chat_model_onto_the_responses_wire() {
+        let mut server = Server::new_async().await;
+        let (responses, _) = capturing_responses_mock(&mut server, 1).await;
+        let chat = server
+            .mock("POST", "/chat/completions")
+            .expect(0)
+            .create_async()
+            .await;
+        let mut config = config_at(&server.url(), 0);
+        config.model_overrides = override_for(
+            "gpt-4o",
+            ModelOverride {
+                wire: Some(OpenAiWire::Responses),
+                ..ModelOverride::default()
+            },
+        );
+
+        adapter_with(config)
+            .generate(request_for("gpt-4o"))
+            .await
+            .unwrap();
+
+        responses.assert_async().await;
+        chat.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn an_override_keeps_a_listed_model_on_chat() {
+        let mut server = Server::new_async().await;
+        let responses = server
+            .mock("POST", "/responses")
+            .expect(0)
+            .create_async()
+            .await;
+        let chat = server
+            .mock("POST", "/chat/completions")
+            .with_status(200)
+            .with_body(chat_body(PRO))
+            .expect(1)
+            .create_async()
+            .await;
+        let mut config = config_at(&server.url(), 0);
+        config.model_overrides = override_for(
+            PRO,
+            ModelOverride {
+                wire: Some(OpenAiWire::Chat),
+                ..ModelOverride::default()
+            },
+        );
+
+        adapter_with(config)
+            .generate(request_for(PRO))
+            .await
+            .unwrap();
+
+        responses.assert_async().await;
+        chat.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn the_dated_snapshot_id_goes_to_chat() {
+        let mut server = Server::new_async().await;
+        let responses = server
+            .mock("POST", "/responses")
+            .expect(0)
+            .create_async()
+            .await;
+        let chat = server
+            .mock("POST", "/chat/completions")
+            .with_status(200)
+            .with_body(chat_body("gpt-5.5-pro-2026-04-23"))
+            .expect(1)
+            .create_async()
+            .await;
+
+        adapter_at(&server.url(), 0)
+            .generate(request_for("gpt-5.5-pro-2026-04-23"))
+            .await
+            .unwrap();
+
+        responses.assert_async().await;
+        chat.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn the_credential_and_content_type_headers_are_sent() {
+        let mut server = Server::new_async().await;
+        let mock = server
+            .mock("POST", "/responses")
+            .match_header("authorization", "Bearer sk-test-key")
+            .match_header("content-type", Matcher::Regex("application/json".into()))
+            .with_status(200)
+            .with_body(completed_body())
+            .expect(1)
+            .create_async()
+            .await;
+
+        adapter_at(&server.url(), 0)
+            .generate(request_for(PRO))
+            .await
+            .unwrap();
+        mock.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn an_empty_answer_is_an_empty_completion_carrying_the_bill() {
+        let mut server = Server::new_async().await;
+        let body = json!({
+            "status": "completed",
+            "model": "gpt-5.5-pro-2026-04-23",
+            "output": [{"type": "message", "content": [{"type": "output_text", "text": ""}]}],
+            "usage": {"input_tokens": 5, "output_tokens": 6}
+        });
+        server
+            .mock("POST", "/responses")
+            .with_status(200)
+            .with_body(body.to_string())
+            .expect(1)
+            .create_async()
+            .await;
+
+        let error = adapter_at(&server.url(), 3)
+            .generate(request_for(PRO))
+            .await
+            .unwrap_err();
+
+        assert!(
+            matches!(error, LlmError::EmptyCompletion { .. }),
+            "{error:?}"
+        );
+        let billed = error.billed_usage().expect("the bill rides on the error");
+        assert_eq!(billed.model, "gpt-5.5-pro-2026-04-23");
+        assert_eq!(billed.usage.total_tokens, 11);
+    }
+
+    #[tokio::test]
+    async fn a_failed_status_is_a_post_send_failure_after_one_request() {
+        let mut server = Server::new_async().await;
+        let mock = server
+            .mock("POST", "/responses")
+            .with_status(200)
+            .with_body(
+                json!({"status": "failed", "error": {"message": "server_error"},
+                       "usage": {"input_tokens": 2, "output_tokens": 3}})
+                .to_string(),
+            )
+            .expect(1)
+            .create_async()
+            .await;
+
+        let error = adapter_at(&server.url(), 3)
+            .generate(request_for(PRO))
+            .await
+            .unwrap_err();
+
+        mock.assert_async().await;
+        assert!(
+            matches!(error, LlmError::PostSendFailure { .. }),
+            "{error:?}"
+        );
+        assert_eq!(error.billed_usage().map(|b| b.usage.total_tokens), Some(5));
+    }
+}

@@ -1806,11 +1806,12 @@ mod seeded_tests {
             // P-10: `json_object` and the flat strict `json_schema` answered 200.
             assert!(p.json_object && p.json_schema, "{model}");
             // P-05: `medium`, `high` and `xhigh` answered 200; `none`, `minimal`, `low` and `max`
-            // answered 400 `unsupported_value`. Off is therefore refused, and auto is not seeded
-            // (the plan's rule seeds the P-05 levels and off only).
+            // answered 400 `unsupported_value`. Off is therefore refused. Auto is seeded on the
+            // owner's ruling (2026-12-10, `## Owner rulings` item 14): P-01 sent no effort and
+            // answered 200 on all three ids.
             assert_eq!(
                 p.effort,
-                EffortSupport::Supported(EffortLevels::new([Medium, High, XHigh])),
+                EffortSupport::Supported(EffortLevels::new([Medium, High, XHigh]).with_auto(true)),
                 "{model}"
             );
             // The run's UTC date, on the row and on its effort data.

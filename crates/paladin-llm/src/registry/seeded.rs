@@ -1577,12 +1577,13 @@ mod openai_table {
             // Source for the effort data: 66-SEED-PROBE.md, run 2026-12-10, P-05 rows. Levels
             // accepted (200): medium, high, xhigh. `none`, `minimal`, `low` and `max` answered
             // 400 `unsupported_value` ("Supported values are: 'medium', 'high', and 'xhigh'"),
-            // so off is not seeded and refuses. Auto: not seeded (this plan's rule seeds the P-05
-            // levels and off only; the default call's reasoning tokens are put to the owner). No
-            // budget field on the wire; no documented coercion.
-            .with_effort(EffortSupport::Supported(EffortLevels::new([
-                Medium, High, XHigh,
-            ])))
+            // so off is not seeded and refuses. Auto: the default call (P-01, no effort sent)
+            // answered 200 and reported 27 reasoning tokens, so auto is seeded (owner ruling
+            // 2026-12-10, `## Owner rulings` item 14). No budget field on the wire; no documented
+            // coercion.
+            .with_effort(EffortSupport::Supported(
+                EffortLevels::new([Medium, High, XHigh]).with_auto(true),
+            ))
             .with_effort_verified_on("2026-12-10")
     }
 
@@ -1616,12 +1617,13 @@ mod openai_table {
             // Source for the effort data: 66-SEED-PROBE.md, run 2026-12-10, P-05 rows. Levels
             // accepted (200): medium, high, xhigh. `none`, `minimal`, `low` and `max` answered
             // 400 `unsupported_value` ("Supported values are: 'medium', 'high', and 'xhigh'"),
-            // so off is not seeded and refuses. Auto: not seeded (this plan's rule seeds the P-05
-            // levels and off only; the default call's reasoning tokens are put to the owner). No
-            // budget field on the wire; no documented coercion.
-            .with_effort(EffortSupport::Supported(EffortLevels::new([
-                Medium, High, XHigh,
-            ])))
+            // so off is not seeded and refuses. Auto: the default call (P-01, no effort sent)
+            // answered 200 and reported 18 reasoning tokens, so auto is seeded (owner ruling
+            // 2026-12-10, `## Owner rulings` item 14). No budget field on the wire; no documented
+            // coercion.
+            .with_effort(EffortSupport::Supported(
+                EffortLevels::new([Medium, High, XHigh]).with_auto(true),
+            ))
             .with_effort_verified_on("2026-12-10")
     }
 
@@ -1655,12 +1657,13 @@ mod openai_table {
             // Source for the effort data: 66-SEED-PROBE.md, run 2026-12-10, P-05 rows. Levels
             // accepted (200): medium, high, xhigh. `none`, `minimal`, `low` and `max` answered
             // 400 `unsupported_value` ("Supported values are: 'medium', 'high', and 'xhigh'"),
-            // so off is not seeded and refuses. Auto: not seeded (this plan's rule seeds the P-05
-            // levels and off only; the default call's reasoning tokens are put to the owner). No
-            // budget field on the wire; no documented coercion.
-            .with_effort(EffortSupport::Supported(EffortLevels::new([
-                Medium, High, XHigh,
-            ])))
+            // so off is not seeded and refuses. Auto: the default call (P-01, no effort sent)
+            // answered 200 and reported 24 reasoning tokens, so auto is seeded (owner ruling
+            // 2026-12-10, `## Owner rulings` item 14). No budget field on the wire; no documented
+            // coercion.
+            .with_effort(EffortSupport::Supported(
+                EffortLevels::new([Medium, High, XHigh]).with_auto(true),
+            ))
             .with_effort_verified_on("2026-12-10")
     }
 }

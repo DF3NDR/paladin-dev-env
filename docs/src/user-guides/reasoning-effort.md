@@ -379,13 +379,13 @@ Completions rows, which carry `reasoning_effort`, were measured on 2026-10-22.
 | openai | `gpt-5-nano` | refused | exact | exact | exact | exact | exact | refused | refused | refused | 2026-10-22 |
 | openai | `gpt-5.1` | exact | refused | refused | exact | exact | exact | refused | refused | refused | 2026-10-22 |
 | openai | `gpt-5.2` | exact | refused | refused | exact | exact | exact | exact | refused | refused | 2026-10-22 |
-| openai | `gpt-5.2-pro` | refused | refused | refused | refused | exact | exact | exact | refused | refused | 2026-12-10 |
+| openai | `gpt-5.2-pro` | refused | exact | refused | refused | exact | exact | exact | refused | refused | 2026-12-10 |
 | openai | `gpt-5.4` | exact | refused | refused | exact | exact | exact | exact | refused | refused | 2026-10-22 |
 | openai | `gpt-5.4-mini` | exact | refused | refused | exact | exact | exact | exact | refused | refused | 2026-10-22 |
 | openai | `gpt-5.4-nano` | exact | refused | refused | exact | exact | exact | exact | refused | refused | 2026-10-22 |
-| openai | `gpt-5.4-pro` | refused | refused | refused | refused | exact | exact | exact | refused | refused | 2026-12-10 |
+| openai | `gpt-5.4-pro` | refused | exact | refused | refused | exact | exact | exact | refused | refused | 2026-12-10 |
 | openai | `gpt-5.5` | exact | exact | refused | exact | exact | exact | exact | refused | refused | 2026-10-22 |
-| openai | `gpt-5.5-pro` | refused | refused | refused | refused | exact | exact | exact | refused | refused | 2026-12-10 |
+| openai | `gpt-5.5-pro` | refused | exact | refused | refused | exact | exact | exact | refused | refused | 2026-12-10 |
 | openai | `gpt-5.6-luna` | exact | exact | refused | exact | exact | exact | exact | refused | refused | 2026-10-22 |
 | openai | `gpt-5.6-sol` | exact | refused | refused | exact | exact | exact | exact | refused | refused | 2026-10-22 |
 | openai | `gpt-5.6-terra` | exact | exact | refused | exact | exact | exact | exact | refused | refused | 2026-10-22 |
@@ -654,7 +654,8 @@ sampling parameters are sent. If you set an effort on one of those models, leave
 - Models on OpenAI's Responses wire (the four pro-tier ids by default) carry the effort as
   `reasoning.effort` with the same spellings as `reasoning_effort` on Chat Completions; every other
   OpenAI model keeps the Chat Completions field. `gpt-5.5-pro`, `gpt-5.4-pro` and `gpt-5.2-pro`
-  have a seeded effort row from the 2026-12-10 probe (`medium`, `high` and `xhigh` accepted; `none`,
+  have a seeded effort row from the 2026-12-10 probe (`medium`, `high` and `xhigh` accepted, and the
+  default call with no effort accepted and reporting reasoning tokens, so `auto` is accepted; `none`,
   `minimal`, `low` and `max` refused by the vendor), and `gpt-5-pro`, which that run did not
   cover, has none, so an explicit effort on it is refused until your own `effort` override declares
   what it takes (see [Unmeasured models and the override](#unmeasured-models-and-the-override)).

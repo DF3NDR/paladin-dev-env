@@ -577,7 +577,8 @@ the probe's result.
   profile from the 2026-12-10 probe (the table above, footnote [k]): `temperature` is `only 1.0`
   and `top_p` is `not sent`, because the vendor refused every other `temperature` and `top_p` in
   the probe, so a framework default of `temperature` 0.7 or `top_p` 1.0 is omitted and recorded in
-  `paladin.params_omitted` rather than sent. Their effort row takes `medium`, `high` and `xhigh`
+  `paladin.params_omitted` rather than sent. Their effort row takes `medium`, `high` and `xhigh`, and
+  `auto` (no effort sent), which answered 200 with reasoning tokens on all three ids
   (see [Reasoning Effort](reasoning-effort.md)). `gpt-5-pro`, which that run did not cover, is
   unprofiled: it runs on the adapter-wide fallback profile with one `paladin.unprofiled_model`
   warning, `temperature` and `top_p` follow that fallback (an unset request carries `temperature`

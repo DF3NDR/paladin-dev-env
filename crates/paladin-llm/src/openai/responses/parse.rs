@@ -248,6 +248,9 @@ fn failed_detail(error: Option<&Value>, usage_reported: bool, api_key: &str) -> 
 /// # Errors
 ///
 /// As [`outcome_with_summaries`].
+// Kept at its plan 66-05 signature for the stream settlement (plan 66-10) and, through `finish`,
+// the vision path (plan 66-08); `finish_with_summaries` calls `outcome_with_summaries` directly.
+#[allow(dead_code)]
 pub(crate) fn outcome(
     body: ResponsesBody,
     requested_model: &str,

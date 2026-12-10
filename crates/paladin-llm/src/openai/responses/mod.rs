@@ -14,9 +14,10 @@
 //!   request type has no chaining field, so the adapter keeps no response id between calls.
 //! - **Bounded by its own timeout** (D-01, D-02): see [`super::wire::responses_timeout`].
 //!
-//! The pieces: [`request`] builds the body, [`send_buffered`] sends it and classifies a failure
-//! as before or after the send, [`finish`] settles the raw body into an
-//! [`LlmResponse`], and [`generate`] chains the three.
+//! The pieces: [`request`] builds the body, [`send_buffered_with_summary`] (or [`send_buffered`]
+//! for a call with no summary) sends it and classifies a failure as before or after the send,
+//! [`finish_with_summaries`] (or [`finish`]) settles the raw body into an [`LlmResponse`], and
+//! [`generate`] chains the three.
 
 pub(crate) mod parse;
 pub(crate) mod request;
@@ -25,6 +26,7 @@ use paladin_ports::output::llm_port::{LlmError, LlmResponse};
 use uuid::Uuid;
 
 use crate::redaction::diagnostic_excerpt;
+use crate::registry::ReasoningSummary;
 use crate::response_guards::{bill, classify_completion};
 use crate::sampling::RequestNotes;
 use crate::usage_reconcile::USAGE_UNRECONCILED_METADATA_KEY;
@@ -129,6 +131,16 @@ async fn send_once(
     Ok(text)
 }
 
+/// The sentence an opted-in call's refused request gains (D-15). Fixed text plus the model id:
+/// no vendor text, no guess at why OpenAI refused.
+fn summary_setting_note(model: &str) -> String {
+    format!(
+        "This call requested reasoning summaries (llm.openai.models.{model}.reasoning_summary); \
+         if OpenAI refused them for this model or organisation, remove that setting to call \
+         without them (D-15)."
+    )
+}
+
 /// Send `body` to `<base>/responses` and return the raw 2xx body text.
 ///
 /// The only failure retried, up to `max_retries` times with the shared back-off, is one the
@@ -140,49 +152,109 @@ async fn send_once(
 /// The request carries its own total timeout ([`responses_timeout`]), covering the response
 /// body, so a hung call ends.
 ///
+/// This is [`send_buffered_with_summary`] for a call that requested no reasoning summary; its
+/// signature is shared with the vision path.
+///
 /// # Errors
 ///
 /// As described above; every message is redacted against the adapter's key and carries no URL.
+// Kept at its plan 66-05 signature for the vision path (plan 66-08); `generate` now calls
+// `send_buffered_with_summary`, so until that plan lands nothing else calls it.
+#[allow(dead_code)]
 pub(crate) async fn send_buffered(
     adapter: &OpenAIAdapter,
     model: &str,
     body: &ResponsesRequest,
+) -> Result<String, LlmError> {
+    send_buffered_with_summary(adapter, model, body, None).await
+}
+
+/// [`send_buffered`] for a call that may have requested a reasoning summary (`summary`).
+///
+/// The request is sent exactly as [`send_buffered`] sends it, and never re-sent without the
+/// summary. A non-2xx answer is mapped exactly as [`send_buffered`] maps it; then, only when a
+/// summary was requested and that mapping is [`LlmError::InvalidPrompt`], the message gains one
+/// fixed sentence naming `llm.openai.models.<id>.reasoning_summary` as the opted-in setting to
+/// remove if the refusal concerns summaries (D-15). No status, `error.param` or phrase is matched
+/// to decide that the refusal is about summaries: its shape is unmeasured (RESEARCH S-02, probe
+/// P-09), so every refusal of an opted-in call keeps its shared variant and only the sentence is
+/// added.
+///
+/// # Errors
+///
+/// As [`send_buffered`].
+pub(crate) async fn send_buffered_with_summary(
+    adapter: &OpenAIAdapter,
+    model: &str,
+    body: &ResponsesRequest,
+    summary: Option<ReasoningSummary>,
 ) -> Result<String, LlmError> {
     let (timeout, source) = responses_timeout(&adapter.config, model);
     if source == TimeoutSource::BuiltInDefault {
         warn_default_timeout_once(adapter, model);
     }
     let url = format!("{}/responses", adapter.config.base_url);
-    run_with_retries(
+    let sent = run_with_retries(
         adapter.config.max_retries,
         || send_once(adapter, model, &url, timeout, body),
         |error| matches!(error, LlmError::NetworkError(_)),
     )
-    .await
+    .await;
+    match sent {
+        Err(LlmError::InvalidPrompt(message)) if summary.is_some() => Err(LlmError::InvalidPrompt(
+            format!("{message} {}", summary_setting_note(model)),
+        )),
+        other => other,
+    }
 }
 
-/// Settle a raw Responses body into an [`LlmResponse`]: the whole post-send half of a buffered
-/// call, so every buffered path settles the same way.
+/// Settle a raw Responses body into an [`LlmResponse`], with reasoning summaries off.
 ///
-/// Parses the body (a failure is a [`LlmError::PostSendFailure`]), maps it with
-/// [`parse::outcome`], applies the shared empty-completion guard (an empty answer is an
-/// `EmptyCompletion` carrying the bill), reconciles usage against the vendor's own total
-/// (recording [`USAGE_UNRECONCILED_METADATA_KEY`] on `Ok` only) and stamps the request notes
-/// into the response metadata. `cost` is left `None` for a pricing decorator.
-///
-/// `request_id` is the originating [`LlmRequest::id`](paladin_ports::output::llm_port::LlmRequest)
-/// for correlation; `model` is the requested model id.
+/// [`finish_with_summaries`] with `summaries: false`; its signature is shared with the vision
+/// path.
 ///
 /// # Errors
 ///
-/// [`LlmError::PostSendFailure`] for an unparsable body or a status other than `completed`;
-/// the guard's error for an empty answer.
+/// As [`finish_with_summaries`].
+// Kept at its plan 66-05 signature for the vision path (plan 66-08); `generate` now calls
+// `finish_with_summaries`, so until that plan lands nothing else calls it.
+#[allow(dead_code)]
 pub(crate) fn finish(
     adapter: &OpenAIAdapter,
     request_id: Uuid,
     model: &str,
     raw: &str,
     notes: RequestNotes,
+) -> Result<LlmResponse, LlmError> {
+    finish_with_summaries(adapter, request_id, model, raw, notes, false)
+}
+
+/// Settle a raw Responses body into an [`LlmResponse`]: the whole post-send half of a buffered
+/// call, so every buffered path settles the same way.
+///
+/// Parses the body (a failure is a [`LlmError::PostSendFailure`]), maps it with
+/// [`parse::outcome_with_summaries`], applies the shared guard (a refusal is a `Refusal` and an
+/// empty answer an `EmptyCompletion`, each carrying the bill), reconciles usage against the
+/// vendor's own total, flags a reported cache-write count that is not placed (recording
+/// [`USAGE_UNRECONCILED_METADATA_KEY`] on `Ok` only) and stamps the request notes into the
+/// response metadata. `cost` is left `None` for a pricing decorator.
+///
+/// `request_id` is the originating [`LlmRequest::id`](paladin_ports::output::llm_port::LlmRequest)
+/// for correlation; `model` is the requested model id; `summaries` is whether the call opted into
+/// reasoning summaries, and only then does [`LlmResponse::reasoning`] carry the summary text
+/// (D-16). Summary text goes nowhere else: not into metadata, not into a log line.
+///
+/// # Errors
+///
+/// [`LlmError::PostSendFailure`] for an unparsable body or a status other than `completed` and
+/// `incomplete`; the guard's error for a refusal or an empty answer.
+pub(crate) fn finish_with_summaries(
+    adapter: &OpenAIAdapter,
+    request_id: Uuid,
+    model: &str,
+    raw: &str,
+    notes: RequestNotes,
+    summaries: bool,
 ) -> Result<LlmResponse, LlmError> {
     let api_key = &adapter.config.api_key;
     let parsed: ResponsesBody = serde_json::from_str(raw).map_err(|err| {
@@ -204,7 +276,7 @@ pub(crate) fn finish(
         reasoning,
         refusal,
         unplaced_cache_write,
-    } = parse::outcome(parsed, model, api_key)?;
+    } = parse::outcome_with_summaries(parsed, model, api_key, summaries)?;
 
     classify_completion(
         OPENAI_PROVIDER,
@@ -246,14 +318,27 @@ pub(crate) fn finish(
 ///
 /// # Errors
 ///
-/// Whatever [`request::build`], [`send_buffered`] and [`finish`] return.
+/// Whatever [`request::build`], [`send_buffered_with_summary`] and [`finish_with_summaries`]
+/// return.
 pub(crate) async fn generate(
     adapter: &OpenAIAdapter,
     request: paladin_ports::output::llm_port::LlmRequest,
 ) -> Result<LlmResponse, LlmError> {
     let (body, notes) = request::build(adapter, &request, false)?;
-    let raw = send_buffered(adapter, &request.model, &body).await?;
-    finish(adapter, request.id, &request.model, &raw, notes)
+    // What the body asked for is what the call opted into.
+    let summary = body
+        .reasoning
+        .as_ref()
+        .and_then(|reasoning| reasoning.summary);
+    let raw = send_buffered_with_summary(adapter, &request.model, &body, summary).await?;
+    finish_with_summaries(
+        adapter,
+        request.id,
+        &request.model,
+        &raw,
+        notes,
+        summary.is_some(),
+    )
 }
 
 #[cfg(test)]
@@ -262,7 +347,7 @@ mod tests {
     use super::*;
     use crate::fallback::FallbackLlmAdapter;
     use crate::mock::MockLlmAdapter;
-    use crate::registry::{ModelOverride, OpenAiWire};
+    use crate::registry::{ModelOverride, OpenAiWire, ReasoningSummary};
     use mockito::{Matcher, Server};
     use paladin_core::platform::container::prompt::{PromptItem, PromptType, UserPrompt};
     use paladin_core::platform::container::transience::Transience;
@@ -1069,6 +1154,194 @@ mod tests {
                     .contains_key(USAGE_UNRECONCILED_METADATA_KEY),
                 "{:?}",
                 response.metadata
+            );
+        }
+    }
+
+    // ---- Plan 66-07 Task 3: opted-in summaries and the D-15 sentence ----
+
+    /// An adapter whose `gpt-5.5-pro` override opts into a reasoning summary. The YAML loader
+    /// refuses every level until the probe fills the probed list, so the opt-in is set in code.
+    fn summary_adapter(base_url: &str, summary: Option<ReasoningSummary>) -> OpenAIAdapter {
+        let mut config = config_at(base_url, 3);
+        config.model_overrides = override_for(
+            PRO,
+            ModelOverride {
+                reasoning_summary: summary,
+                ..ModelOverride::default()
+            },
+        );
+        adapter_with(config)
+    }
+
+    fn body_with_summaries() -> Value {
+        json!({
+            "status": "completed",
+            "output": [
+                {"type": "reasoning", "summary": [
+                    {"type": "summary_text", "text": "A"},
+                    {"type": "summary_text", "text": "B"}
+                ], "encrypted_content": "opaque-blob"},
+                {"type": "reasoning", "summary": [{"type": "summary_text", "text": "C"}]},
+                message("Answer")
+            ],
+            "usage": {"input_tokens": 1, "output_tokens": 1}
+        })
+    }
+
+    #[tokio::test]
+    async fn an_opted_in_summary_reaches_the_typed_reasoning_field_in_wire_order() {
+        let mut server = Server::new_async().await;
+        let mock = answering(&mut server, body_with_summaries()).await;
+
+        let response = summary_adapter(&server.url(), Some(ReasoningSummary::Auto))
+            .generate(request_for(PRO))
+            .await
+            .unwrap();
+
+        mock.assert_async().await;
+        assert_eq!(response.reasoning.as_deref(), Some("A\n\nB\n\nC"));
+        assert_eq!(response.content, "Answer");
+        for value in response.metadata.values() {
+            for secret in ["A", "B", "C", "opaque-blob"] {
+                assert_ne!(value, secret, "summary text must stay out of metadata");
+                assert!(!value.contains("opaque-blob"), "{value}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn without_an_opt_in_the_summary_text_is_dropped_and_the_response_is_unchanged() {
+        let mut server = Server::new_async().await;
+        let mock = answering(&mut server, body_with_summaries()).await;
+
+        let response = summary_adapter(&server.url(), None)
+            .generate(request_for(PRO))
+            .await
+            .unwrap();
+
+        mock.assert_async().await;
+        assert_eq!(response.reasoning, None);
+        let serialized = serde_json::to_value(&response).unwrap();
+        assert!(
+            serialized.get("reasoning").is_none(),
+            "a serialized response is unchanged: {serialized}"
+        );
+        assert!(!serialized.to_string().contains("opaque-blob"));
+    }
+
+    const SUMMARY_SENTENCE: &str = "This call requested reasoning summaries \
+        (llm.openai.models.gpt-5.5-pro.reasoning_summary); if OpenAI refused them for this model \
+        or organisation, remove that setting to call without them (D-15).";
+
+    /// The three 400 bodies a refused summary might plausibly take. No field or phrase of any of
+    /// them decides anything before the probe: all three get the same treatment.
+    fn refusal_bodies() -> Vec<String> {
+        vec![
+            json!({"error": {"message": "Unsupported parameter", "param": "reasoning.summary",
+                             "type": "invalid_request_error"}})
+            .to_string(),
+            json!({"error": {"message": "Your organization must be verified to generate \
+                              reasoning summaries.", "type": "invalid_request_error"}})
+            .to_string(),
+            json!({"error": {"message": "Unknown parameter: 'foo'.", "param": "foo",
+                             "type": "invalid_request_error"}})
+            .to_string(),
+        ]
+    }
+
+    #[tokio::test]
+    async fn a_400_on_an_opted_in_call_keeps_its_variant_names_the_setting_and_is_sent_once() {
+        for refused in refusal_bodies() {
+            let mut server = Server::new_async().await;
+            let mock = server
+                .mock("POST", "/responses")
+                .with_status(400)
+                .with_body(refused.clone())
+                .expect(1)
+                .create_async()
+                .await;
+
+            let error = summary_adapter(&server.url(), Some(ReasoningSummary::Concise))
+                .generate(request_for(PRO))
+                .await
+                .unwrap_err();
+
+            mock.assert_async().await;
+            let shared = map_status_error("sk-test-key", 400, &refused, None);
+            let (LlmError::InvalidPrompt(message), LlmError::InvalidPrompt(shared_message)) =
+                (&error, &shared)
+            else {
+                panic!("expected InvalidPrompt twice, got {error:?} and {shared:?}");
+            };
+            assert_eq!(message, &format!("{shared_message} {SUMMARY_SENTENCE}"));
+            assert!(message.ends_with(SUMMARY_SENTENCE), "{message}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_same_400s_without_an_opt_in_keep_todays_message_byte_for_byte() {
+        for refused in refusal_bodies() {
+            let mut server = Server::new_async().await;
+            let mock = server
+                .mock("POST", "/responses")
+                .with_status(400)
+                .with_body(refused.clone())
+                .expect(1)
+                .create_async()
+                .await;
+
+            let error = summary_adapter(&server.url(), None)
+                .generate(request_for(PRO))
+                .await
+                .unwrap_err();
+
+            mock.assert_async().await;
+            let shared = map_status_error("sk-test-key", 400, &refused, None);
+            let (LlmError::InvalidPrompt(message), LlmError::InvalidPrompt(shared_message)) =
+                (&error, &shared)
+            else {
+                panic!("expected InvalidPrompt twice, got {error:?} and {shared:?}");
+            };
+            assert_eq!(message, shared_message);
+            assert!(!message.contains("reasoning_summary"), "{message}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_401_and_a_429_on_an_opted_in_call_keep_their_own_variants_without_the_sentence() {
+        for (status, body) in [
+            (
+                401_usize,
+                json!({"error": {"message": "bad key"}}).to_string(),
+            ),
+            (429, json!({"error": {"message": "slow down"}}).to_string()),
+        ] {
+            let mut server = Server::new_async().await;
+            let mock = server
+                .mock("POST", "/responses")
+                .with_status(status)
+                .with_body(body.clone())
+                .expect(1)
+                .create_async()
+                .await;
+
+            let error = summary_adapter(&server.url(), Some(ReasoningSummary::Detailed))
+                .generate(request_for(PRO))
+                .await
+                .unwrap_err();
+
+            mock.assert_async().await;
+            assert!(!matches!(error, LlmError::InvalidPrompt(_)), "{error:?}");
+            assert!(!error.to_string().contains("reasoning_summary"), "{error}");
+            assert_eq!(
+                std::mem::discriminant(&error),
+                std::mem::discriminant(&map_status_error(
+                    "sk-test-key",
+                    status as u16,
+                    &body,
+                    None
+                ))
             );
         }
     }

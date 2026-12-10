@@ -39,22 +39,46 @@ created: 2026-12-10
 
 ## Per-Task Verification Map
 
-Task IDs, plans and waves are assigned by the planner. The rows below are the requirement-level contract each task row must trace to.
+Task IDs follow `<plan>-T<task>`. Waves come from the plans' `depends_on` (wave 1: 66-01 to 66-04; 2: 66-05; 3: 66-06 to 66-09; 4: 66-10; 5: 66-11, 66-12; 6: 66-13 owner gate; 7 to 9: evidence-gated tail 66-14 to 66-16).
 
 | Task ID | Plan | Wave | Requirement | Threat Ref | Secure Behavior | Test Type | Automated Command | File Exists | Status |
 |---------|------|------|-------------|------------|-----------------|-----------|-------------------|-------------|--------|
-| TBD | TBD | 0 | RESP-01 | — | Chat request bytes unchanged for all seeded ids plus an unprofiled id, stream and non-stream; selector truth table | golden + unit | `cargo test -p paladin-llm --lib openai::wire openai::adapter::golden` | ❌ W0 | ⬜ pending |
-| TBD | TBD | TBD | PROV-05 | — | `generate` over `/responses` returns text, served model and usage once | mockito | `cargo test -p paladin-llm --lib openai::responses::generate` | ❌ W0 | ⬜ pending |
-| TBD | TBD | TBD | RESP-02 | — | One terminal event per stream; EOF without terminal, `error` event, malformed frame and over-long line are errors, never a truncated success | mockito chunked body | `cargo test -p paladin-llm --lib openai::responses::stream` | ❌ W0 | ⬜ pending |
-| TBD | TBD | TBD | RESP-03 | TBD | Body has `store:false` and no `previous_response_id`, `conversation`, `background` or tool keys; applies to vision too | unit | `cargo test -p paladin-llm --lib openai::responses::request` | ❌ W0 | ⬜ pending |
-| TBD | TBD | TBD | RESP-04 | TBD | Usage mapped once, reasoning tokens not added again, a billed error priced and settled exactly once | unit + integration | `cargo test -p paladin-llm --lib openai::responses::usage`; `cargo test -p paladin-ai --test provider_swap_matrix` | partial | ⬜ pending |
-| TBD | TBD | TBD | RESP-05 | TBD | Post-send failure sends exactly one request; only pre-send failures retry; per-model and default timeout applied; Aegis and fallback do not retry or hop | mockito + core/fallback tests | `cargo test -p paladin-llm --lib openai::responses::retry fallback::` | ❌ W0 | ⬜ pending |
-| TBD | TBD | TBD | RESP-06 | — | Typed error names `llm.openai.models.<id>.wire: responses`; the D-09/D-11 reading is pinned | unit | `cargo test -p paladin-llm --lib openai::adapter::wire_error` | ❌ W0 | ⬜ pending |
-| TBD | TBD | TBD | RESP-07 | — | Vision dispatch on the Responses wire; flat `json_schema`; `detail` always sent | unit (`--features vision`) | `cargo test -p paladin-llm --features vision --lib openai::vision` | partial | ⬜ pending |
-| TBD | TBD | TBD | RESP-08 | — | Summary opt-in sets the body field and fills `reasoning`; off leaves it `None`; unknown level refused at config load; vendor refusal is a typed error | unit + config | `cargo test -p paladin-llm --lib registry:: config::layers::` | ❌ W0 | ⬜ pending |
-| TBD | TBD | TBD | RESP-09 | TBD | Probe record sections and key-shape scan; seeded rows match the transcript; Treasurer refuses an unpriced pro id and admits a priced one; adapter-direct call returns `cost: None` | script + unit | `./scripts/check-key-shapes.sh`; `cargo test -p paladin-llm --lib registry::`; `cargo test -p paladin-ai --lib treasurer::` | ❌ W0 / tail plan | ⬜ pending |
-| TBD | TBD | TBD | RESP-10 | — | Docs cover the wire, the `store` default and timeout behaviour; no stale sentences; drift tests pass | docs gates | `make check-doc-config`; `cargo test -p paladin-llm --lib registry::switching_page_tests registry::reasoning_page_tests` | partial | ⬜ pending |
-| TBD | TBD | TBD | (cross) | — | Conformance suite instantiated for the Responses wire; new error variant's transience, billed carriage and labels | conformance + unit | `cargo test -p paladin-llm --lib conformance`; `cargo test -p paladin-ports --lib llm_port`; `cargo test -p paladin-battalion --lib llm_failure llm_decision` | ❌ W0 | ⬜ pending |
+| 66-01-T1 | 66-01 | 1 | RESP-09 | T-66-01, T-66-04 | Live run refuses past `--max-calls`; every probe body has `store: false` | example unit | `make test-llm-examples` | ❌ W0 | ⬜ pending |
+| 66-01-T2 | 66-01 | 1 | RESP-09 | T-66-02 | Stream recorder and rows never print content | example unit | `make test-llm-examples` | ❌ W0 | ⬜ pending |
+| 66-01-T3 | 66-01 | 1 | RESP-09 | — | Probe record template with ten sections and 19 items | script | `./scripts/check-key-shapes.sh` | ❌ W0 | ⬜ pending |
+| 66-02-T1 | 66-02 | 1 | RESP-01 | T-66-05 | Chat request bytes pinned for every seeded id plus an unprofiled id, buffered and streamed, before any production edit | golden | `cargo test -p paladin-llm --lib openai::adapter::tests::golden` | ❌ W0 | ⬜ pending |
+| 66-02-T2 | 66-02 | 1 | RESP-01 | T-66-06, T-66-07 | Plumbing extracted with no behaviour change; test module byte-identical | unit | `cargo test -p paladin-llm --all-features --lib openai::` | ✅ existing | ⬜ pending |
+| 66-03-T1 | 66-03 | 1 | RESP-04, RESP-05 | T-66-08, T-66-09 | `PostSendFailure` is Permanent, carries its bill, no fallback hop, one LLM call through the retry middleware | unit | `cargo test -p paladin-ports --lib llm_port`; `cargo test -p paladin-llm --lib fallback::`; `cargo test -p paladin-ai --lib middleware::resilience` | ❌ W0 | ⬜ pending |
+| 66-03-T2 | 66-03 | 1 | RESP-04 | T-66-10 | Labels render a fixed string, never the payload; surface gates pass | unit + gate | `cargo test -p paladin-battalion --lib llm_`; `make api-surface` | ❌ W0 | ⬜ pending |
+| 66-04-T1 | 66-04 | 1 | RESP-01, RESP-05 | — | `wire` and `timeout_seconds` reach `OpenAIConfig.model_overrides` | unit | `cargo test -p paladin-llm --lib config::bridge` | ❌ W0 | ⬜ pending |
+| 66-04-T2 | 66-04 | 1 | RESP-08 | T-66-11, T-66-12, T-66-13 | Keys refused outside `openai`; unprobed summary level refused at load; zero timeout refused | unit + config | `cargo test -p paladin-llm --all-features --lib config::` | ❌ W0 | ⬜ pending |
+| 66-05-T1 | 66-05 | 2 | PROV-05, RESP-01, RESP-03 | T-66-15, T-66-16 | `generate` over `/responses` with usage once; selector truth table; `store: false`; no chaining keys | mockito | `cargo test -p paladin-llm --lib openai::responses`; `cargo test -p paladin-llm --lib openai::wire` | ❌ W0 | ⬜ pending |
+| 66-05-T2 | 66-05 | 2 | RESP-05 | T-66-14, T-66-17, T-66-18 | Exactly one request on every post-send failure; pre-send retried; per-model and default timeout; no fallback hop | mockito + paused clock | `cargo test -p paladin-llm --lib openai::responses`; `cargo test -p paladin-llm --lib fallback::` | ❌ W0 | ⬜ pending |
+| 66-06-T1 | 66-06 | 3 | RESP-07 | — | Flat `text.format` for JSON schema and JSON object | mockito | `cargo test -p paladin-llm --lib openai::responses` | ❌ W0 | ⬜ pending |
+| 66-06-T2 | 66-06 | 3 | RESP-03 (D-20) | T-66-19, T-66-20 | Floor of 16 refused before HTTP; unprofiled sampling masked and recorded; stop never sent | unit | `cargo test -p paladin-llm --lib openai::responses::request` | ❌ W0 | ⬜ pending |
+| 66-06-T3 | 66-06 | 3 | RESP-08 | T-66-21, T-66-22 | Summary field on opt-in; no tool, chaining, background or stop keys in any body | unit | `cargo test -p paladin-llm --lib openai::responses::request` | ❌ W0 | ⬜ pending |
+| 66-07-T1 | 66-07 | 3 | RESP-04 | T-66-23 | `incomplete` with text is `Ok(Length)` with usage once | mockito | `cargo test -p paladin-llm --lib openai::responses` | ❌ W0 | ⬜ pending |
+| 66-07-T2 | 66-07 | 3 | RESP-04 | T-66-24, T-66-25 | Status table; failed carries its bill; disagreeing total flagged; key never echoed | mockito | `cargo test -p paladin-llm --lib openai::responses::parse` | ❌ W0 | ⬜ pending |
+| 66-07-T3 | 66-07 | 3 | RESP-08 | T-66-26 | Summaries only in `reasoning` when opted in; refusal names the setting; never re-sent | mockito | `cargo test -p paladin-llm --all-features --lib openai::` | ❌ W0 | ⬜ pending |
+| 66-08-T1 | 66-08 | 3 | RESP-06 | T-66-27 | `wire: chat` honoured; measured 404 bodies give the typed error naming the fix; near-misses stay `ModelNotAvailable` | mockito | `cargo test -p paladin-llm --lib openai::` | ❌ W0 | ⬜ pending |
+| 66-08-T2 | 66-08 | 3 | RESP-07, RESP-03 | T-66-28, T-66-29, T-66-30 | Vision over `/responses` with `detail` and `store: false`; chat vision bytes pinned | mockito (`vision`) | `cargo test -p paladin-llm --features vision --lib openai::vision` | ❌ W0 | ⬜ pending |
+| 66-09-T1 | 66-09 | 3 | RESP-09, RESP-04 | T-66-32 | Adapter-direct pro call `cost: None` with warn-once; priced once; billed error priced once | mockito | `cargo test -p paladin-llm --lib pricing::` | ❌ W0 | ⬜ pending |
+| 66-09-T2 | 66-09 | 3 | RESP-09 | T-66-31, T-66-33 | Treasurer refuses an unpriced pro id under a ceiling and admits a priced one | unit | `cargo test -p paladin-ai --lib treasurer::` | ❌ W0 | ⬜ pending |
+| 66-10-T1 | 66-10 | 4 | RESP-02, RESP-04 | — | Deltas in order, one terminal item with usage once; chat stream unchanged | mockito | `cargo test -p paladin-llm --lib openai::responses::stream`; `cargo test -p paladin-llm --lib sse::` | ❌ W0 | ⬜ pending |
+| 66-10-T2 | 66-10 | 4 | RESP-02, RESP-08 | T-66-34, T-66-35, T-66-36, T-66-37, T-66-38 | No terminal, `error` event, malformed frame, cut body, stall, over-long line: `PostSendFailure` after one request | mockito chunked body | `cargo test -p paladin-llm --all-features --lib` | ❌ W0 | ⬜ pending |
+| 66-11-T1 | 66-11 | 5 | RESP-02, RESP-03, RESP-04, RESP-05 | T-66-39, T-66-40, T-66-41 | Conformance suite on the Responses wire incl. credential redaction and no-redirect | conformance | `cargo test -p paladin-llm --all-features --lib conformance` | ❌ W0 | ⬜ pending |
+| 66-11-T2 | 66-11 | 5 | RESP-08 | — | Summary opt-in round trip buffered and streamed; pro ids never reach chat | mockito | `cargo test -p paladin-llm --lib responses_conformance_suite` | ❌ W0 | ⬜ pending |
+| 66-12-T1 | 66-12 | 5 | RESP-10 | T-66-43, T-66-44 | Wire section, `store` default, timeout, interrupted-call guarantee; example config loads | docs gates | `make check-doc-config`; `cargo test -p paladin-ai --test config_example_roundtrip`; `cargo test -p paladin-llm --all-features --lib registry::switching_page_tests` | partial | ⬜ pending |
+| 66-12-T2 | 66-12 | 5 | RESP-10 | T-66-42 | Pricing statement honest; registers complete | gates | `./scripts/check-migration-allowlist.sh`; `make check-changelogs`; `cargo test -p paladin-llm --all-features --lib registry::reasoning_page_tests` | partial | ⬜ pending |
+| 66-13-T1..T3 | 66-13 | 6 | RESP-09 | T-66-45, T-66-46, T-66-47, T-66-48 | Planned runs recorded; owner approves bounds; owner-run probe, transcript outside the tree | script + manual | `./scripts/check-key-shapes.sh` | manual | ⬜ pending |
+| 66-14-T1 | 66-14 | 7 | RESP-09 | T-66-49, T-66-50 | Scrubbed transcript is the seed source; pro rows pinned to it | script + unit | `./scripts/check-key-shapes.sh`; `cargo test -p paladin-llm --all-features --lib registry::` | tail plan | ⬜ pending |
+| 66-14-T2 | 66-14 | 7 | RESP-09 | T-66-51 | Owner rulings and prices recorded verbatim with source and date | manual | — | manual | ⬜ pending |
+| 66-15-T1 | 66-15 | 8 | RESP-05, RESP-08 | T-66-52, T-66-53 | Ruled timeout and summary levels, YAML to wire | unit | `cargo test -p paladin-llm --all-features --lib openai::wire`; `cargo test -p paladin-llm --all-features --lib config::` | tail plan | ⬜ pending |
+| 66-15-T2 | 66-15 | 8 | RESP-09 | T-66-52 | Seeded-row window and output, Responses-only list, 404 phrases per ruling | unit | `cargo test -p paladin-llm --all-features --lib registry::`; `cargo test -p paladin-llm --all-features --lib openai::` | tail plan | ⬜ pending |
+| 66-15-T3 | 66-15 | 8 | RESP-09 | T-66-52, T-66-54 | Summary matcher, sampling mask, line cap, final-answer rule, incomplete usage per ruling | unit | `cargo test -p paladin-llm --all-features --lib` | tail plan | ⬜ pending |
+| 66-16-T1 | 66-16 | 9 | RESP-09 | T-66-55 | Owner-attested price rows load byte for byte; nothing compiled in | integration | `cargo test -p paladin-ai --test config_example_roundtrip` | tail plan | ⬜ pending |
+| 66-16-T2 | 66-16 | 9 | RESP-10 | T-66-56 | Post-probe docs and registers | gates | `make check-changelogs`; `./scripts/check-migration-allowlist.sh` | tail plan | ⬜ pending |
+| 66-16-T3 | 66-16 | 9 | (all) | T-66-57 | Every phase gate on the final tree; manual credential review | gates | `make security && make check-gates && make api-surface && cargo test --workspace` | tail plan | ⬜ pending |
 
 *Status: ⬜ pending · ✅ green · ❌ red · ⚠️ flaky*
 
@@ -62,13 +86,13 @@ Task IDs, plans and waves are assigned by the planner. The rows below are the re
 
 ## Wave 0 Requirements
 
-- [ ] Golden chat-request pins captured before any source edit: every seeded id plus one unprofiled id, stream false and true (RESP-01)
-- [ ] `openai/wire.rs` selector tests; `openai/responses.rs` request, parse, stream, usage, retry and timeout test modules
-- [ ] Conformance fixture for the Responses wire
-- [ ] `paladin-ports` unit tests and `# Examples` for the new `LlmError` variant; `paladin-battalion` label/origin arms
-- [ ] `config::layers` tests for the three new keys on a non-openai provider and for YAML parse errors
-- [ ] Treasurer `ModelUnpriced` test for a pro id; adapter-direct `cost: None` test
-- [ ] `66-SEED-PROBE.md` template and the Responses probe mode of `live_vendor_smoke` with dry-run tests
+- [ ] Golden chat-request pins captured before any source edit: every seeded id plus one unprofiled id, stream false and true (RESP-01) — plan 66-02 Task 1
+- [ ] `openai/wire.rs` selector tests; `openai/responses/` request, parse, stream, usage, retry and timeout test modules — plans 66-05, 66-06, 66-07, 66-10
+- [ ] Conformance fixture for the Responses wire — plan 66-11
+- [ ] `paladin-ports` unit tests and `# Examples` for the new `LlmError` variant; `paladin-battalion` label/origin arms — plan 66-03
+- [ ] `config::layers` tests for the three new keys on a non-openai provider and for YAML parse errors — plan 66-04
+- [ ] Treasurer `ModelUnpriced` test for a pro id; adapter-direct `cost: None` test — plan 66-09
+- [ ] `66-SEED-PROBE.md` template and the Responses probe mode of `live_vendor_smoke` with dry-run tests — plan 66-01
 
 No new framework install is needed.
 

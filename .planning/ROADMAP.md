@@ -650,7 +650,45 @@ Plans:
   4. A developer can send vision inputs and a structured `response_format` over the Responses wire and opt in to reasoning summaries, and the switching-providers and reasoning-effort docs cover the wire, its `store` default and its timeout behaviour.
   5. Operator-gated: a dated live probe under a spend ceiling is recorded first, and the pro-tier model rows and price rows are seeded from it (ADR-0061); until then the pro ids fail closed on pricing.
 
-**Plans**: TBD
+**Plans**: 16 plans
+
+Plans:
+**Wave 1** *(disjoint files)*
+
+- [ ] 66-01-PLAN.md — Tracer: offline probe plan: `live_vendor_smoke --responses` (dry-run counts, `--max-calls` ceiling, stream recorder, items P-01 to P-19) and the 66-SEED-PROBE.md template (RESP-09) (wave 1)
+- [ ] 66-02-PLAN.md — Tracer: golden pin of every seeded OpenAI chat request, then the no-behaviour extraction into `openai/http.rs` (RESP-01) (wave 1)
+- [ ] 66-03-PLAN.md — Tracer: `LlmError::PostSendFailure` (Permanent, bill-carrying) through the fallback chain, Aegis retry and labels (RESP-04, RESP-05) (wave 1)
+- [ ] 66-04-PLAN.md — Tracer: `llm.openai.models.<id>.{wire, timeout_seconds, reasoning_summary}` to `OpenAIConfig`, with config-load refusals (RESP-01, RESP-05, RESP-08) (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [ ] 66-05-PLAN.md — Tracer: pro-tier `generate` over `/responses`: selector, `store:false`, usage once, never re-sent after send, per-model timeout (PROV-05, RESP-01, RESP-03, RESP-05) (wave 2)
+
+**Wave 3** *(blocked on Wave 2 completion; disjoint files)*
+
+- [ ] 66-06-PLAN.md — Tracer: request shaping: flat `text.format`, summary field, 16-token floor, sampling mask, no wire-level tools (RESP-03, RESP-07, RESP-08) (wave 3)
+- [ ] 66-07-PLAN.md — Tracer: buffered outcomes for completed, incomplete and failed with usage once; summaries in `reasoning`; summary refusal names the setting (RESP-04, RESP-08) (wave 3)
+- [ ] 66-08-PLAN.md — Tracer: `wire: chat` honoured and the Responses-only 404 named; vision over `/responses` (RESP-06, RESP-07, RESP-03) (wave 3)
+- [ ] 66-09-PLAN.md — Tracer: prove Treasurer refusal of unpriced pro ids and adapter-direct `cost: None` (RESP-09, RESP-04) (wave 3)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+
+- [ ] 66-10-PLAN.md — Tracer: `generate_stream` over `/responses`: one terminal item, every broken stream a post-send failure (RESP-02, RESP-04, RESP-08) (wave 4)
+
+**Wave 5** *(blocked on Wave 4 completion; disjoint files)*
+
+- [ ] 66-11-PLAN.md — Tracer: the adapter conformance suite on the Responses wire, and composition tests (RESP-02 to RESP-05, RESP-08) (wave 5)
+- [ ] 66-12-PLAN.md — Tracer: switching-providers and reasoning-effort docs, example config, MIGRATION and CHANGELOG rows (RESP-10, RESP-09) (wave 5)
+
+**Wave 6** *(operator gate; blocked on Wave 5 completion)*
+
+- [ ] 66-13-PLAN.md — Tracer: planned runs and call counts, owner `checkpoint:decision` on candidates and spend ceiling, owner-run live probe with `OPENAI_API_KEY` (RESP-09) (wave 6)
+
+**Wave 7-9** *(evidence-gated tail; each blocked on the previous)*
+
+- [ ] 66-14-PLAN.md — Tracer: scrub and curate the transcript, seed the pro rows from it, owner `checkpoint:decision` on timeout, summary levels, prices and the pre-probe readings (RESP-09) (wave 7)
+- [ ] 66-15-PLAN.md — Tracer: apply the owner's rulings in code (RESP-09, RESP-05, RESP-08) (wave 8)
+- [ ] 66-16-PLAN.md — Tracer: dated owner-attested price rows, post-probe docs and registers, every phase gate on the final tree (RESP-09, RESP-10) (wave 9)
 **Scope notes**:
 
 - **Human gate (RESP-09):** needs an OpenAI key with pro-tier access and an owner-set spend ceiling. The probe is the first plan; the wire code, config and scripted-vendor tests proceed without it, unprofiled, and the seeded rows are a separate human-gated tail plan. Many Responses details are [M] or [L] confidence in research (streaming payloads for `response.incomplete` and `response.failed`, `incomplete_details.reason` values, usage fields beyond the OpenAPI snapshot, summary availability and organisation verification, idempotency-key honouring, whether `background:true` needs `store:true`, pro-tier efforts and whether pro calls exceed 300 s); none becomes an assumption before the probe runs.

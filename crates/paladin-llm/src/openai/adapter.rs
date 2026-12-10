@@ -4243,6 +4243,259 @@ mod tests {
             assert!(body.get("max_tokens").is_none(), "{body}");
         }
     }
+
+    // ── Phase 66 plan 66-02 (RESP-01): the pre-Responses chat request bytes ──
+    //
+    // Pins, byte for byte, the Chat Completions body this adapter sends for every id in
+    // `seeded::OPENAI` plus one unprofiled id, on both delivery paths, and a structured-output
+    // body for two ids. The files were captured from the adapter as it stood before the shared
+    // HTTP plumbing moved into `openai/http.rs` and before any Responses code existed. The
+    // comparison is on the raw body text, so a reordered or reformatted serialization fails it.
+    mod golden {
+        use super::*;
+        use mockito::Server;
+        use paladin_core::platform::container::prompt::{
+            PromptItem, PromptParameters, PromptType, SystemPrompt, UserPrompt,
+        };
+        use serde_json::json;
+        use std::path::{Path, PathBuf};
+        use std::sync::{Arc, Mutex};
+
+        /// An id no seeded table lists: the wire body the adapter-wide fallback profile yields.
+        const UNPROFILED: &str = "golden-unprofiled-model";
+
+        /// The two ids that also pin a structured-output (`response_format`) body.
+        const FORMAT_IDS: [&str; 2] = ["gpt-5.4-nano", UNPROFILED];
+
+        /// The switch that writes the golden files instead of comparing against them.
+        const BLESS_SWITCH: &str = "UPDATE_OPENAI_CHAT_GOLDEN";
+
+        fn golden_dir() -> PathBuf {
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/openai_chat_requests")
+        }
+
+        /// The conformance fixture's config shape: the shape every other wire test in this file
+        /// builds, with the base URL pointing at the mock.
+        fn adapter_at(base_url: &str) -> OpenAIAdapter {
+            OpenAIAdapter::new(OpenAIConfig {
+                api_key: "test-key".to_string(),
+                base_url: base_url.to_string(),
+                organization: None,
+                timeout_seconds: 5,
+                max_retries: 0,
+                max_tokens: Some(4096),
+                context_window: None,
+                model: OPENAI_DEFAULT_MODEL.to_string(),
+                model_overrides: BTreeMap::new(),
+                reasoning_effort: None,
+                reasoning_fallback: None,
+            })
+            .expect("test config must build a valid adapter")
+        }
+
+        /// Shape A: a user turn (query plus context) carrying temperature, top-p and one stop
+        /// sequence, with no output cap of its own and no `response_format`.
+        fn shape_a(model: &str) -> LlmRequest {
+            let mut request = LlmRequest::new(
+                model,
+                PromptItem::new(PromptType::User(UserPrompt {
+                    query: "Summarise the garrison report.".to_string(),
+                    context: Some("The report covers three battalions.".to_string()),
+                }))
+                .expect("a user prompt must build"),
+            );
+            request.prompt.entity.data.parameters = PromptParameters {
+                max_tokens: None,
+                temperature: Some(0.5),
+                top_p: Some(0.9),
+                frequency_penalty: None,
+                presence_penalty: None,
+                stop_sequences: Some(vec!["END".to_string()]),
+            };
+            request
+        }
+
+        /// Shape B: a system turn (instructions plus constraints), shape A's parameters with an
+        /// output cap of 256, and a JSON-schema `response_format`.
+        fn shape_b(model: &str) -> LlmRequest {
+            let mut request = LlmRequest::new(
+                model,
+                PromptItem::new(PromptType::System(SystemPrompt {
+                    instructions: "Answer as a JSON object.".to_string(),
+                    constraints: Some(vec!["Keep it short.".to_string()]),
+                }))
+                .expect("a system prompt must build"),
+            )
+            .with_response_format(ResponseFormat::JsonSchema {
+                name: "answer_schema".to_string(),
+                schema: json!({
+                    "type": "object",
+                    "properties": {"answer": {"type": "string"}},
+                    "required": ["answer"],
+                    "additionalProperties": false
+                }),
+                strict: true,
+            });
+            request.prompt.entity.data.parameters = PromptParameters {
+                max_tokens: Some(256),
+                temperature: Some(0.5),
+                top_p: Some(0.9),
+                frequency_penalty: None,
+                presence_penalty: None,
+                stop_sequences: Some(vec!["END".to_string()]),
+            };
+            request
+        }
+
+        fn chat_success() -> Vec<u8> {
+            json!({
+                "id": "cmpl-golden",
+                "model": "golden",
+                "choices": [{
+                    "index": 0,
+                    "message": {"role": "assistant", "content": "ok"},
+                    "finish_reason": "stop"
+                }],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}
+            })
+            .to_string()
+            .into_bytes()
+        }
+
+        fn stream_success() -> Vec<u8> {
+            concat!(
+                "data: {\"id\":\"1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},",
+                "\"finish_reason\":\"stop\"}]}\n\n",
+                "data: [DONE]\n\n",
+            )
+            .as_bytes()
+            .to_vec()
+        }
+
+        /// The exact UTF-8 request body one `generate` call puts on `POST /chat/completions`.
+        async fn capture_buffered(request: LlmRequest) -> String {
+            let mut server = Server::new_async().await;
+            let slot: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+            let writer = Arc::clone(&slot);
+            server
+                .mock("POST", "/chat/completions")
+                .with_status(200)
+                .with_header("content-type", "application/json")
+                .with_body_from_request(move |req| {
+                    *writer.lock().expect("the capture slot is never poisoned") =
+                        Some(req.utf8_lossy_body().unwrap_or_default().into_owned());
+                    chat_success()
+                })
+                .create_async()
+                .await;
+
+            let model = request.model.clone();
+            adapter_at(&server.url())
+                .generate(request)
+                .await
+                .unwrap_or_else(|error| panic!("{model}: generate must succeed: {error:?}"));
+            let body = slot
+                .lock()
+                .expect("the capture slot is never poisoned")
+                .take();
+            body.unwrap_or_else(|| panic!("{model}: the adapter sent no request body"))
+        }
+
+        /// The exact UTF-8 request body one `generate_stream` call puts on the wire; the stream
+        /// is drained so the request has certainly been made and answered.
+        async fn capture_stream(request: LlmRequest) -> String {
+            let mut server = Server::new_async().await;
+            let slot: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+            let writer = Arc::clone(&slot);
+            server
+                .mock("POST", "/chat/completions")
+                .with_status(200)
+                .with_header("content-type", "text/event-stream")
+                .with_body_from_request(move |req| {
+                    *writer.lock().expect("the capture slot is never poisoned") =
+                        Some(req.utf8_lossy_body().unwrap_or_default().into_owned());
+                    stream_success()
+                })
+                .create_async()
+                .await;
+
+            let model = request.model.clone();
+            let stream = adapter_at(&server.url())
+                .generate_stream(request)
+                .await
+                .unwrap_or_else(|error| panic!("{model}: the stream must open: {error:?}"));
+            let mut stream = Box::into_pin(stream);
+            while let Some(chunk) = stream.next().await {
+                chunk.unwrap_or_else(|error| panic!("{model}: a stream chunk failed: {error:?}"));
+            }
+            let body = slot
+                .lock()
+                .expect("the capture slot is never poisoned")
+                .take();
+            body.unwrap_or_else(|| panic!("{model}: the adapter sent no request body"))
+        }
+
+        /// Compare `actual` with the golden file `file`, or write it under the bless switch.
+        /// One trailing newline in the file is ignored (the end-of-file hook adds one).
+        fn check(file: &str, actual: &str, failures: &mut Vec<String>) {
+            let path = golden_dir().join(file);
+            if std::env::var(BLESS_SWITCH).is_ok_and(|v| v == "1") {
+                std::fs::create_dir_all(golden_dir()).expect("create the golden directory");
+                std::fs::write(&path, format!("{actual}\n")).expect("write the golden body");
+                return;
+            }
+            let golden = match std::fs::read_to_string(&path) {
+                Ok(text) => text,
+                Err(error) => {
+                    failures.push(format!("{file}: cannot read {}: {error}", path.display()));
+                    return;
+                }
+            };
+            let golden = golden.strip_suffix('\n').unwrap_or(&golden);
+            if actual != golden {
+                failures.push(format!(
+                    "{file}: the chat request body changed.\n  golden: {golden}\n  actual: {actual}"
+                ));
+            }
+        }
+
+        #[tokio::test]
+        async fn chat_request_bytes_match_the_pre_phase_66_golden_files() {
+            let ids: Vec<&str> = seeded::OPENAI
+                .iter()
+                .map(|row| row.model)
+                .chain(std::iter::once(UNPROFILED))
+                .collect();
+            let mut failures = Vec::new();
+
+            for id in &ids {
+                let buffered = capture_buffered(shape_a(id)).await;
+                check(&format!("{id}.buffered.json"), &buffered, &mut failures);
+
+                let streamed = capture_stream(shape_a(id).with_stream(true)).await;
+                check(&format!("{id}.stream.json"), &streamed, &mut failures);
+
+                if FORMAT_IDS.contains(id) {
+                    let formatted = capture_buffered(shape_b(id)).await;
+                    check(
+                        &format!("{id}.format.buffered.json"),
+                        &formatted,
+                        &mut failures,
+                    );
+                }
+            }
+
+            assert!(
+                failures.is_empty(),
+                "{} golden file(s) differ (RESP-01: no existing chat model's request may change). \
+                 Golden directory {} (bless switch {BLESS_SWITCH}=1, allowed only from an \
+                 unmodified adapter, never to make this test pass after an edit):\n{}",
+                failures.len(),
+                golden_dir().display(),
+                failures.join("\n")
+            );
+        }
+    }
 }
 
 /// The PARITY-03 knobs on `OpenAIConfig` (plan 50-08, D-12): each one is read by the adapter.

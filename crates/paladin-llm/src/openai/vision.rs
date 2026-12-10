@@ -541,6 +541,105 @@ mod tests {
         OpenAIAdapter::new(config).unwrap()
     }
 
+    /// The switch that writes the golden file instead of comparing against it (the same one the
+    /// chat golden table in `adapter.rs` uses).
+    const BLESS_SWITCH: &str = "UPDATE_OPENAI_CHAT_GOLDEN";
+
+    /// The exact UTF-8 request body one `generate_with_vision` call to `model` puts on
+    /// `POST /chat/completions`.
+    async fn capture_chat_vision_body(model: &str) -> String {
+        use std::sync::{Arc, Mutex};
+
+        let mut server = mockito::Server::new_async().await;
+        let slot: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+        let writer = Arc::clone(&slot);
+        server
+            .mock("POST", "/chat/completions")
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body_from_request(move |req| {
+                *writer.lock().expect("the capture slot is never poisoned") =
+                    Some(req.utf8_lossy_body().unwrap_or_default().into_owned());
+                serde_json::json!({
+                    "id": "cmpl-vision-golden",
+                    "model": "golden",
+                    "choices": [{
+                        "message": {"role": "assistant", "content": "ok"},
+                        "finish_reason": "stop"
+                    }],
+                    "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}
+                })
+                .to_string()
+                .into_bytes()
+            })
+            .create_async()
+            .await;
+
+        let mut config = OpenAIConfig::new(
+            "test-key".to_string(),
+            crate::openai::adapter::OPENAI_DEFAULT_MODEL.to_string(),
+        );
+        config.base_url = server.url();
+        config.timeout_seconds = 5;
+        let adapter = OpenAIAdapter::new(config).expect("the test config builds an adapter");
+
+        let prompt = paladin_core::platform::container::prompt::PromptItem::new(
+            paladin_core::platform::container::prompt::PromptType::User(
+                paladin_core::platform::container::prompt::UserPrompt {
+                    query: "Describe the banner.".to_string(),
+                    context: None,
+                },
+            ),
+        )
+        .expect("a user prompt must build");
+        let vision = VisionRequest::new(
+            "Describe the banner.".to_string(),
+            vec![VisionContent::ImageUrl {
+                url: "https://example.com/banner.png".to_string(),
+                detail: ImageDetail::Low,
+            }],
+        )
+        .expect("a valid vision request");
+
+        adapter
+            .generate_with_vision(LlmRequest::new(model, prompt), vision)
+            .await
+            .unwrap_or_else(|error| {
+                panic!("{model}: generate_with_vision must succeed: {error:?}")
+            });
+        let body = slot
+            .lock()
+            .expect("the capture slot is never poisoned")
+            .take();
+        body.unwrap_or_else(|| panic!("{model}: the adapter sent no request body"))
+    }
+
+    /// RESP-01 on the vision surface: the chat vision request for `gpt-4o` is byte-identical to the
+    /// golden file captured before the Responses dispatch was added to this file. Bless switch
+    /// `UPDATE_OPENAI_CHAT_GOLDEN=1` is for an unmodified chat vision path only, never to make this
+    /// test pass after an edit.
+    #[tokio::test]
+    async fn chat_vision_request_bytes_match_the_golden_file() {
+        let body = capture_chat_vision_body("gpt-4o").await;
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/golden/openai_chat_requests");
+        let path = dir.join("vision.gpt-4o.buffered.json");
+
+        if std::env::var(BLESS_SWITCH).is_ok_and(|v| v == "1") {
+            std::fs::create_dir_all(&dir).expect("create the golden directory");
+            std::fs::write(&path, format!("{body}\n")).expect("write the golden body");
+            return;
+        }
+        let golden = std::fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
+        let golden = golden.strip_suffix('\n').unwrap_or(&golden);
+        assert_eq!(
+            body, golden,
+            "the chat vision request body changed (RESP-01: bless switch {BLESS_SWITCH}=1 is \
+             allowed only from an unmodified chat vision path)"
+        );
+    }
+
     #[test]
     fn vision_request_carries_max_completion_tokens() {
         let request = OpenAIVisionApiRequest {

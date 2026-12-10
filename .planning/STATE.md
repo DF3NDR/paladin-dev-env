@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 66
 current_phase_name: OpenAI Responses Wire
 status: executing
-stopped_at: Completed 66-13-PLAN.md
-last_updated: "2026-12-10T22:38:51.893Z"
+stopped_at: Completed 66-14-PLAN.md
+last_updated: "2026-12-10T23:28:35.223Z"
 last_activity: 2026-12-10
 last_activity_desc: Phase 66 execution started
 progress:
   total_phases: 8
   completed_phases: 7
   total_plans: 74
-  completed_plans: 71
+  completed_plans: 72
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 66 (OpenAI Responses Wire) — EXECUTING
-Plan: 14 of 16
+Plan: 15 of 16
 Status: Ready to execute
 Last activity: 2026-12-10 — Phase 66 execution started
 
-Progress: [████████████████████] 25/25 plans ([██████████] 96%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([██████████] 97%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -525,6 +525,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 66 P11 | 40min | 2 tasks | 4 files |
 | Phase 66 P12 | 30min | 2 tasks | 8 files |
 | Phase 66 P13 | owner-gated | 3 tasks | 1 files |
+| Phase 66 P14 | owner-gated | 2 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -675,6 +676,7 @@ kept here:
 - [Phase ?]: 66-12: pricing statement never says the adapter fails closed; refusal is at Treasurer admission keyed on model id; Phase 67 is a graph-registration report, not a refusal
 - [Phase ?]: 66-12: docs state default max_output_tokens 1000 (PromptParameters default) as an open owner decision, and the 1800 s timeout as an unmeasured placeholder
 - [Phase ?]: 66-13: owner approved the three-candidate Responses-wire probe (gpt-5.5-pro, gpt-5.4-pro, gpt-5.2-pro; ceiling 105); ran 105 of 105 calls at commit 4b6daf44; exit status not captured; raw transcript stays outside the repo for 66-14
+- [Phase ?]: 66-14: owner approved the recommended answers to all 18 post-probe items on 2026-12-10 (no prices supplied; 1800 s timeout kept; levels auto/concise/detailed; seed auto effort on the pro rows and fix sse.rs dead code in 66-15)
 
 ### Pending Todos
 
@@ -1211,8 +1213,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-10T22:38:51.869Z
-Stopped at: Completed 66-13-PLAN.md
+Last session: 2026-12-10T23:28:35.197Z
+Stopped at: Completed 66-14-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

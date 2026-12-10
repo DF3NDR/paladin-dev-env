@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 66
 current_phase_name: OpenAI Responses Wire
 status: executing
-stopped_at: Completed 66-05-PLAN.md
-last_updated: "2026-12-10T15:49:23.702Z"
+stopped_at: Completed 66-06-PLAN.md
+last_updated: "2026-12-10T16:15:39.547Z"
 last_activity: 2026-12-10
 last_activity_desc: Phase 66 execution started
 progress:
   total_phases: 8
   completed_phases: 7
   total_plans: 74
-  completed_plans: 63
+  completed_plans: 64
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 66 (OpenAI Responses Wire) — EXECUTING
-Plan: 6 of 16
+Plan: 7 of 16
 Status: Ready to execute
 Last activity: 2026-12-10 — Phase 66 execution started
 
-Progress: [████████████████████] 25/25 plans ([█████████░] 85%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([█████████░] 86%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -517,6 +517,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 66 P03 | 30min | 2 tasks | 7 files |
 | Phase 66 P04 | 25min | 2 tasks | 4 files |
 | Phase 66 P05 | 70min | 2 tasks | 6 files |
+| Phase 66 P06 | 45min | 3 tasks | 2 files |
 
 ## Accumulated Context
 
@@ -652,6 +653,8 @@ kept here:
 - [Phase ?]: 66-03: LlmError::PostSendFailure is Permanent and bill-carrying, so Aegis retry and FallbackLlmAdapter never re-send a possibly-billed call; billed None is the unreconciled-usage flag
 - [Phase ?]: 66-04: OpenAiWire and ReasoningSummary deserialize by hand so a misspelling names the valid spellings through the config crate; the probe-accepted summary list ships empty (FA-04)
 - [Phase ?]: 66-05: finish() takes the request id; a connect timeout counts as possibly sent (PostSendFailure); Responses timeout is max(adapter-wide, 1800 s unmeasured placeholder) unless the model overrides it
+- [Phase ?]: 66-06: no Responses-specific sampling mask before the probe (FA-02); sampling follows the chat profile chain, operator uses models.<id>.temperature: not_sent on a vendor refusal
+- [Phase ?]: 66-06: Responses max_output_tokens below 16 refused before HTTP with UnsupportedParameter (D-20, FA-11); stop omitted and recorded (FA-05); function-role turns refused, never remapped
 
 ### Pending Todos
 
@@ -1188,8 +1191,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-10T15:49:23.677Z
-Stopped at: Completed 66-05-PLAN.md
+Last session: 2026-12-10T16:15:39.518Z
+Stopped at: Completed 66-06-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

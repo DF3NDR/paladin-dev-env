@@ -9,7 +9,7 @@
 pub mod adapter;
 mod http;
 mod responses;
-mod wire;
+pub(crate) mod wire;
 
 #[cfg(feature = "openai-embeddings")]
 pub mod embedding;

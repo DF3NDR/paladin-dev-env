@@ -3673,6 +3673,164 @@ mod tests {
         crate::llm_conformance_suite!(OpenAiFixture);
     }
 
+    // ── Shared conformance suite on the Responses wire (Phase 66, plan 66-11) ──
+    //
+    // The same fixed case list as `conformance_suite`, with the adapter's seeded ids, the suite's
+    // request model and its unprofiled id all moved onto the Responses wire by a `wire:
+    // responses` override, so every case is measured against `/responses` rather than silently
+    // re-measuring the chat wire. The per-wire expectations (post-send statuses are `Permanent`,
+    // a frame past the terminal event is never read, the unset body is its own golden file) are
+    // stated in `conformance.rs` against `Wire::OpenAiResponses`, never skipped.
+    mod responses_conformance_suite {
+        use super::*;
+        use crate::registry::{ModelOverride, seeded};
+        use serde_json::json;
+        use std::sync::Arc;
+
+        struct OpenAiResponsesFixture;
+
+        /// The Responses body every non-streaming case answers: `"Hi there"` with usage 5/3/8.
+        fn completed_body() -> String {
+            json!({
+                "id": "resp_1",
+                "object": "response",
+                "status": "completed",
+                "model": "gpt-5.5-pro",
+                "output": [{"type": "message", "role": "assistant", "content": [
+                    {"type": "output_text", "text": "Hi there"}
+                ]}],
+                "usage": {"input_tokens": 5, "output_tokens": 3, "total_tokens": 8}
+            })
+            .to_string()
+        }
+
+        /// One SSE event as the vendor frames it: `event:` then `data:` carrying the same `type`.
+        fn event(data: serde_json::Value) -> String {
+            let name = data["type"].as_str().unwrap_or("unknown").to_string();
+            format!("event: {name}\ndata: {data}\n\n")
+        }
+
+        fn text_delta(text: &str) -> String {
+            event(json!({
+                "type": "response.output_text.delta",
+                "output_index": 0,
+                "delta": text
+            }))
+        }
+
+        impl crate::conformance::ConformanceFixture for OpenAiResponsesFixture {
+            const WIRE: crate::conformance::Wire = crate::conformance::Wire::OpenAiResponses;
+
+            /// The level sits at `reasoning.effort` on this wire.
+            fn effort_wire_value(body: &serde_json::Value) -> Option<String> {
+                body.get("reasoning")
+                    .and_then(|reasoning| reasoning.get("effort"))
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_string)
+            }
+
+            /// A pro model: served over `/responses` with no override at all.
+            fn default_model() -> &'static str {
+                "gpt-5.5-pro"
+            }
+
+            fn provider_name() -> &'static str {
+                "openai"
+            }
+
+            /// The Responses wire's unset-effort body is its own golden file; `openai.json` pins
+            /// the chat wire and is never touched.
+            fn golden_name() -> &'static str {
+                "openai-responses"
+            }
+
+            /// The parser stops reading at the terminal event (plan 66-10), so a malformed frame
+            /// appended to a complete stream is past the end, not an error.
+            fn malformed_frame() -> crate::conformance::MalformedFrame {
+                crate::conformance::MalformedFrame::IgnoredAfterTerminal
+            }
+
+            fn adapter(base_url: &str) -> Arc<dyn LlmPort> {
+                let responses = ModelOverride {
+                    wire: Some(OpenAiWire::Responses),
+                    ..ModelOverride::default()
+                };
+                let model_overrides: BTreeMap<String, ModelOverride> = seeded::OPENAI
+                    .iter()
+                    .map(|row| row.model)
+                    .chain([
+                        crate::conformance::REQUEST_MODEL,
+                        crate::conformance::UNPROFILED_MODEL,
+                    ])
+                    .map(|id| (id.to_string(), responses.clone()))
+                    .collect();
+                Arc::new(
+                    OpenAIAdapter::new(OpenAIConfig {
+                        api_key: "test-key".to_string(),
+                        base_url: base_url.to_string(),
+                        organization: None,
+                        timeout_seconds: 5,
+                        max_retries: 0,
+                        max_tokens: Some(4096),
+                        context_window: None,
+                        model: OPENAI_DEFAULT_MODEL.to_string(),
+                        model_overrides,
+                        reasoning_effort: None,
+                        reasoning_fallback: None,
+                    })
+                    .expect("test config must build a valid adapter"),
+                )
+            }
+
+            fn success_body() -> String {
+                completed_body()
+            }
+
+            fn stream_body() -> String {
+                // D-19: the terminal event carries the SAME usage figures (5/3/8) as
+                // `success_body()` -- the shared parity case asserts equality.
+                [
+                    event(json!({"type": "response.created",
+                        "response": {"status": "in_progress", "usage": null}})),
+                    text_delta("Hel"),
+                    text_delta("lo "),
+                    text_delta("world"),
+                    event(json!({"type": "response.completed", "response": {
+                        "status": "completed",
+                        "model": "gpt-5.5-pro",
+                        "output": [],
+                        "usage": {"input_tokens": 5, "output_tokens": 3, "total_tokens": 8}
+                    }})),
+                ]
+                .concat()
+            }
+
+            fn error_body(status: u16) -> String {
+                json!({"error": {"message": format!("mock error for status {status}"), "type": "mock_error"}})
+                    .to_string()
+            }
+        }
+
+        crate::llm_conformance_suite!(OpenAiResponsesFixture);
+
+        /// The Responses wire's unset-effort golden body is pinned: it asks the vendor not to
+        /// store the response, carries no `reasoning` key (no effort was requested), and carries
+        /// the request's own output cap under the Responses name -- never the chat wire's name and
+        /// never the adapter-wide 4096 default (D-20).
+        #[test]
+        fn the_unset_golden_carries_store_false_the_requests_cap_and_no_reasoning() {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/golden/reasoning_unset/openai-responses.json");
+            let text = std::fs::read_to_string(&path).expect("the Responses golden body exists");
+            assert_eq!(text.matches("\"store\":false").count(), 1, "{text}");
+            let body: serde_json::Value = serde_json::from_str(&text).expect("the golden is JSON");
+            assert!(body.get("reasoning").is_none(), "{body}");
+            assert_eq!(body["max_output_tokens"], 1000, "{body}");
+            assert!(body.get("max_completion_tokens").is_none(), "{body}");
+            assert!(body.get("max_tokens").is_none(), "{body}");
+        }
+    }
+
     /// PARITY-05: refusal, empty output and `tool_calls` on the buffered and streaming paths,
     /// all decided by the shared `classify_completion` (D-09, D-11a).
     mod response_guard_wiring {

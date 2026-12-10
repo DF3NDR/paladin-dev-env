@@ -40,6 +40,16 @@ llm:
     default_temperature: 0.7
     timeout_seconds: 300
     max_retries: 3
+    # Optional per-model keys (commented out so this file behaves exactly as its defaults).
+    # `gpt-5.5-pro`, `gpt-5.4-pro`, `gpt-5.2-pro` and `gpt-5-pro` are served over OpenAI's
+    # Responses wire by default; a Responses call has its own timeout and is never re-sent once
+    # it may have been sent (docs: user-guides/switching-providers.md, "OpenAI Responses wire").
+    #   models:
+    #     gpt-5.5-pro:
+    #       timeout_seconds: 1800    # per-request timeout; the built-in 1800 s is an unmeasured
+    #                                # placeholder, so choose your own
+    #     gpt-5.5-pro-2026-04-23:    # a dated snapshot is not on the built-in list: name it to
+    #       wire: responses          # send it to the Responses wire (`chat` forces chat)
 
   anthropic:
     api_key: "${ANTHROPIC_API_KEY}"

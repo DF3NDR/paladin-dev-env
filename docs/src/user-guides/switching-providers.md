@@ -451,14 +451,126 @@ the consumer's finding on that date, and re-run a probe before relying on it.
 live listing (the 4.5 generation; not candidates, not probed); `gemini-2.5-pro`, `gemini-2.5-flash`
 and `gemini-2.5-flash-lite` (the default call answered HTTP 404, "no longer available to new
 users", so nothing was measured); `gpt-5.5-pro`, `gpt-5.4-pro`, `gpt-5.2-pro` and `gpt-5-pro` (the default call answered HTTP 404 on
-chat completions; they are served by the Responses API, which this adapter does not call, and are
-tracked in `.planning/todos/pending/2026-10-20-openai-responses-api-for-pro-tier.md`);
+chat completions, so nothing else was measured for them; the adapter serves these four ids over
+the Responses wire, described in [OpenAI Responses wire](#openai-responses-wire), and they run on
+the adapter-wide fallback profile until the Phase 66 probe seeds them);
 `deepseek-chat` and `deepseek-coder` (answered 200 but are undocumented aliases);
 `kimi-k2.7-code` and `kimi-k2.7-code-highspeed` (every probe was rejected); `qwen-turbo` (rate-limited on every probe, nothing measured) and `qwen3-max` (HTTP 404
 on the International endpoint); the other Grok chat ids (`grok-4.20-multi-agent`,
 `grok-build-0.1`; not probed). A seeded row matches its model id exactly: the dated
 `grok-4.20-0309-*` ids and every other alias of a seeded model run on the fallback, and so does
 any other Qwen or OpenAI id in a live listing.
+
+## OpenAI Responses wire
+
+OpenAI serves its pro-tier models only on the Responses endpoint (`/responses`); a Chat
+Completions call to them is refused. The `openai` provider speaks both endpoints: one `llm.openai`
+block, one credential and one provider name, with the endpoint chosen per model. An agent on
+`gpt-5.5-pro` needs no configuration beyond the one an agent on any other OpenAI model needs.
+
+This section describes the wire as it stands before the dated live probe of Phase 66 has run
+(`.planning/phases/66-openai-responses-wire/66-SEED-PROBE.md`). Where a value below is called
+**unmeasured**, it is a placeholder chosen to be safe, not a measurement, and it will be replaced by
+the probe's result.
+
+- **Which ids use the wire.** By default exactly four: `gpt-5.5-pro`, `gpt-5.4-pro`,
+  `gpt-5.2-pro` and `gpt-5-pro`. They are the four ids that answered a default Chat Completions
+  call with HTTP 404 in the live measurement of 2026-10-20 (the Phase 50.1 probe), so the list
+  comes from a measurement, not from a documentation page. Matching is exact: no id is matched by
+  prefix or suffix, and a dated snapshot such as `gpt-5.5-pro-2026-04-23`, an id that differs in
+  case and an id with a trailing space are different ids that go to Chat Completions, where OpenAI
+  refuses them. To put such an id on the Responses wire, name it:
+
+  ```yaml
+  llm:
+    openai:
+      models:
+        gpt-5.5-pro:
+          timeout_seconds: 1800                # per-request timeout; see the timeout rule below
+        gpt-5.5-pro-2026-04-23:                # a dated snapshot is not on the built-in list
+          wire: responses
+  ```
+
+- **`wire: chat` is honoured.** `llm.openai.models.<id>.wire: chat` sends a listed id to Chat
+  Completions anyway, as an escape hatch if the built-in list is ever wrong. If OpenAI answers that
+  call with one of the two Responses-only 404 bodies measured on 2026-10-20 (`not a chat model` or
+  `only supported in v1/responses`), the adapter returns `LlmError::UnsupportedParameter` with
+  `param` `wire`, `value` `chat`, the provider and the model, and a reason that names the fix:
+  `llm.openai.models.<id>.wire: responses`. It is `Permanent`, so it is sent once and never retried.
+  Any other 404 is still `ModelNotAvailable`. Vision follows the wire too: with the `vision`
+  feature, a Responses-wire model's image request goes once to `/responses`, and the chat vision
+  path refuses a model whose wire is Responses before any request.
+- **Nothing is retained, and nothing is chained.** Every Responses request, a vision request
+  included, sends `store: false`. OpenAI's own default for `store` is on, and its API reference
+  says a stored response is kept for at least 30 days; that default is OpenAI's, quoted here and
+  not re-measured by Paladin, and Paladin never relies on it. A request also never carries
+  `previous_response_id`, `conversation` or `background`: every call sends the whole conversation,
+  so no state of yours lives on OpenAI's side between calls.
+- **The timeout rule.** A Responses call runs for a long time, so it does not inherit the 300 s
+  that suits chat. A model's own `llm.openai.models.<id>.timeout_seconds` wins outright, even when
+  it is shorter than the adapter-wide value (you asked for it). Without one, the call gets the
+  larger of the adapter-wide `llm.openai.timeout_seconds` and a built-in 1800 s. **That 1800 s is
+  unmeasured.** It is a placeholder, and the adapter logs one warning per model per adapter
+  instance on `paladin::openai` when it applies, naming the key to set. The timeout bounds the whole
+  call, a streamed one included, so a stalled stream ends at it. The same
+  `timeout_seconds` key is honoured for a chat-wire model when set; with none set a chat request is
+  built exactly as before.
+- **What an interrupted call guarantees.** A Responses call that fails after the request may have
+  reached OpenAI (a timeout, a dropped connection, an HTTP 408 or 5xx, a response body cut off
+  part-way, or a stream that ends without its terminal event) is returned **once** as
+  `LlmError::PostSendFailure`. It is `Permanent`: the adapter's retry loop, the Aegis retry policy
+  and a fallback chain all leave it alone, so it is not sent a second time and does not move to the
+  next provider. **The call may already have been billed**; when OpenAI reported usage before the
+  failure, the error carries it (`LlmError::billed_usage()`), and it is priced and settled once.
+  Only a connection that could not be made at all (refused, unresolvable) is retried, under
+  `max_retries` with the usual back-off, because nothing was sent. A connect timeout is not
+  retried, because it cannot be shown that nothing was sent. A 429 is OpenAI declining the call
+  before running it; the adapter returns it once, as `RateLimitExceeded` (or
+  `UsageLimitExceeded` for an exhausted quota), and the layers above treat it as they do on every
+  adapter. A failure OpenAI reports inside a `failed` response is also a `PostSendFailure`, with the
+  usage it reported as the bill.
+- **How an answer ends.** A `completed` answer is `Ok` with `FinishReason::Stop`. An `incomplete`
+  answer with text is `Ok`, never `Stop`, with its usage counted once: `FinishReason::Length` when
+  OpenAI names the output cap, `FinishReason::ContentFilter` when it names a content filter, and
+  `FinishReason::Error("incomplete: <reason>")` for any other reason. With no text it is
+  `LlmError::EmptyCompletion` carrying the bill. A refusal is `LlmError::Refusal`. Reasoning tokens
+  are a sub-count of the output tokens, as on the other adapters, and are never added to them.
+  A call that reports cache-write tokens carries a `paladin.usage_unreconciled` finding
+  (`cache_write:reported=<n>,placement=unmeasured`) because where OpenAI counts them is
+  **unmeasured**; they are not priced as a separate axis until the probe rules.
+- **Pricing: who is refused and who is not.** With the Treasurer active and a principal that has a
+  ceiling, an agent run on a model with no price row is refused before it starts
+  (`422 model_unpriced`). A caller using the adapter directly with no price table, a principal
+  without a ceiling, and, until Phase 67, a model reached only through a workflow-graph node are
+  not refused: the call returns `cost: None` with a one-time warning. Phase 67 is planned to
+  report such a graph model when the graph is registered; that is a report, not a refusal. The
+  adapter itself does not refuse an unpriced model, and nothing here should be read as the adapter
+  failing closed. The four pro ids carry no price row in the shipped example configuration: the
+  owner adds dated rows from OpenAI's price sheet after the probe, and until a row exists a metered
+  principal's runs on them are refused as above. Paladin invents no price. See
+  [Treasurer pricing](../getting-started/configuration.md#treasurer-pricing).
+- **Tools and the output cap.** Arsenal tools reach a Responses-wire model as prompt text, exactly
+  as they reach a model on every other adapter; the request body carries no `tools`,
+  `tool_choice` or `parallel_tool_calls`, and wire-level tool calling on this wire is future work
+  (RESP-12). `max_output_tokens` is sent only when the request sets `max_tokens`, never from the
+  adapter's configured chat default, and a value under 16 is refused before any request. OpenAI
+  counts reasoning tokens inside it, so a cap that is too small ends the call as `Length` or as
+  an empty completion. Note that the framework's own default prompt parameters set `max_tokens` to
+  1000, so a request built with defaults sends `max_output_tokens: 1000`; set `max_tokens`
+  explicitly on a reasoning-heavy pro call. Whether that default should change for pro-tier calls
+  is an open decision, not a settled one. Stop sequences are not sent on this wire: they are
+  omitted and recorded in `paladin.params_omitted`.
+- **Sampling and effort on an unprofiled pro id.** None of the four pro ids has a seeded profile
+  yet, so each runs on the adapter-wide fallback profile with one `paladin.unprofiled_model`
+  warning per model. `temperature` and `top_p` follow that fallback, as they do for any unprofiled
+  id: they are sent when the request sets them, and a framework default may be sent too (an unset
+  request on an unseeded pro id carries `temperature` 0.7 and `top_p` 1.0). Whether a pro model
+  accepts them is **unmeasured**. If OpenAI refuses one, the call fails once without a re-send;
+  set `llm.openai.models.<id>.temperature: not_sent` (or `top_p: not_sent`) to omit it until the
+  probe seeds the row. An explicit reasoning effort is refused for these ids until the probe, or
+  your own `effort` override, declares what they take; see
+  [Reasoning Effort](reasoning-effort.md#reasoning-text-is-not-requested) for the effort and
+  reasoning-summary settings on this wire.
 
 ## Responses
 

@@ -682,7 +682,7 @@ Plans:
 
 **Wave 6** *(operator gate; blocked on Wave 5 completion)*
 
-- [ ] 66-13-PLAN.md — Tracer: planned runs and call counts, owner `checkpoint:decision` on candidates and spend ceiling, owner-run live probe with `OPENAI_API_KEY` (RESP-09) (wave 6)
+- [x] 66-13-PLAN.md — Tracer: planned runs and call counts, owner `checkpoint:decision` on candidates and spend ceiling, owner-run live probe with `OPENAI_API_KEY` (RESP-09) (wave 6)
 
 **Wave 7-9** *(evidence-gated tail; each blocked on the previous)*
 

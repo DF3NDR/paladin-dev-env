@@ -497,20 +497,81 @@ Plan (b), verbatim (the same command plus `--control-model gpt-5.4-nano --option
 - call ceiling: not set (a live run requires `--max-calls <n>`)
 ````
 
+### Approved reduced plan (2026-12-10)
+
+Written after the owner approved plan (a) with `gpt-5-pro` removed (see `## Owner approvals`). The dry run was re-run for
+the reduced plan, as plan 66-13 requires for a changed plan, with `env -u OPENAI_API_KEY` (no key, no network). The
+plan (a) and plan (b) records above stay as the proposals the owner saw.
+
+- Measured at commit: `9aa38b0` (full hash `9aa38b0b6a7549d72ed4cd23c5cbdb735c1518e3`), the HEAD at the time of the
+  re-run. `git diff --stat a7376e5 9aa38b0` lists only `66-SEED-PROBE.md` under `.planning/`, so the code the probe runs is
+  the code of `a7376e5` above. Rule for the transcript's `commit:` line (replaces the plan (a)/(b) wording above for this
+  run): it must name a commit for which `git diff --stat <commit recording this approval> <that commit>` lists
+  `.planning/` paths only, and the same holds against `a7376e5`; a string equal to a particular hash is not required.
+- Candidates: `gpt-5.5-pro`, `gpt-5.4-pro`, `gpt-5.2-pro`. Control model: none. Optional items: none (P-14, P-17, P-19
+  out). `--long-call-cap 8192` (P-13 stays in). Per-call client timeout 1800 s. Per-call output caps as recorded above.
+- Planned calls per item (from the harness's `## Calls per item` table), three candidates:
+
+| item | calls |
+|------|-------|
+| P-01 | 3 |
+| P-02 | 6 |
+| P-03 | 3 |
+| P-04 | 6 |
+| P-05 | 24 |
+| P-07 | 6 |
+| P-08 | 15 |
+| P-09 | 24 |
+| P-10 | 6 |
+| P-11 | 6 |
+| P-13 | 3 |
+| P-15 | 3 |
+| P-14, P-16, P-17, P-19 | 0 (not selected, no control model) |
+| **total** | **105** |
+
+  That is 35 calls per candidate times three. Upper bound of output tokens implied by the caps (arithmetic over the caps,
+  not a measurement and not a price): 26,783 per candidate, 80,349 for three candidates.
+- Ceiling check by the harness (`--dry-run` with `--max-calls`, no key, nothing sent), the last two lines of each output,
+  verbatim:
+
+```text
+# --max-calls 105
+- total planned calls: 105
+- call ceiling `--max-calls 105`: the plan is within it and would run
+
+# --max-calls 104
+- total planned calls: 105
+- call ceiling `--max-calls 104`: WOULD REFUSE (the plan has 105 calls but --max-calls is 104; nothing was sent)
+```
+
+- The dry-run commands: `env -u OPENAI_API_KEY cargo run -q -p paladin-llm --example live_vendor_smoke --features
+  openai,anthropic,deepseek,kimi,qwen,grok,ollama,gemini,zai,openai-compatible -- --responses --models
+  openai=gpt-5.5-pro,gpt-5.4-pro,gpt-5.2-pro --long-call-cap 8192 --dry-run --max-calls 105` (and the same with
+  `--max-calls 104`); both exit 0. The planned-calls table is the three-candidate subset of the plan (a) table above
+  (rows 1 to 105, with the `gpt-5-pro` rows 106 to 140 removed).
+
 ## Owner approvals
 
 Filled by plan 66-13 at its `checkpoint:decision`. No live run starts before every line below is filled by the owner's
 own words. Record the owner's reply verbatim with its date, then the terms as adopted.
 
-- Candidate list (the four pro ids of D-10; `gpt-5-pro` carries an announced vendor shutdown of 2026-12-11 in the vendor
-  spec, so the owner decides whether it is still probed): _to be filled_
-- Whether to add a cheap already-seeded control model for the endpoint-level items (P-16, and P-17 and P-19 when opted
-  in): _to be filled_
-- Call ceiling (`--max-calls`) and output-token ceiling: _to be filled_
-- Currency ceiling, if any: _to be filled_
-- The optional items P-14, P-17 and P-19, each in or out: _to be filled_
-- The long call (P-13): its `--long-call-cap`, or out: _to be filled_
-- Who runs it: _to be filled_
+The owner's reply, verbatim, given 2026-12-10:
+
+> approve plan (a), drop gpt-5-pro, ceiling 105, I'll run it
+
+Interpretation (the assistant's reading of the reply, not the owner's words; the quote above governs if they differ):
+
+- Candidate list: option `approve-reduced`, which is plan (a) with `gpt-5-pro` removed: `gpt-5.5-pro`, `gpt-5.4-pro`,
+  `gpt-5.2-pro` (three of the four pro ids of D-10; `gpt-5-pro`, with its announced vendor shutdown of 2026-12-11, is not
+  probed and stays unprofiled).
+- Control model: none. P-16 is out.
+- Call ceiling (`--max-calls`): 105, equal to the reduced plan's total (see `### Approved reduced plan (2026-12-10)`
+  above). The per-call output caps recorded in this section stand; the owner set no separate output-token ceiling.
+- Currency ceiling: none stated by the owner.
+- The optional items P-14, P-17 and P-19: all out (plan (a) selects none of them).
+- The long call (P-13): in, with `--long-call-cap 8192`, as recorded in plan (a).
+- Who runs it: the owner, on their own machine with their own `OPENAI_API_KEY`; no assistant runs it and no key is used in
+  the planning sandbox.
 
 ## Live run record
 

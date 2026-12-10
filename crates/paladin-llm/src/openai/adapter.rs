@@ -4012,6 +4012,77 @@ mod tests {
             assert_eq!(text, "Hi there");
         }
 
+        /// D-14 (owner ruling, 2026-12-10, 66-SEED-PROBE.md P-09): each probe-accepted level,
+        /// written as `llm.openai.models.gpt-5.5-pro.reasoning_summary` in YAML, loads through
+        /// `openai_from_layers` and reaches the wire as `reasoning.summary` on a mock
+        /// `/responses`, buffered and streamed.
+        #[tokio::test]
+        async fn a_yaml_summary_level_loads_and_reaches_the_wire() {
+            for level in ["auto", "concise", "detailed"] {
+                let yaml = format!(
+                    "llm:\n  openai:\n    api_key: \"sk-block\"\n    models:\n      {PRO}:\n        \
+                     reasoning_summary: {level}\n"
+                );
+                let llm = config::Config::builder()
+                    .add_source(config::File::from_str(&yaml, config::FileFormat::Yaml))
+                    .build()
+                    .expect("the YAML must parse")
+                    .get::<crate::config::llm::LlmConfig>("llm")
+                    .expect("the llm section must deserialize");
+                let block = llm.openai.expect("the openai block");
+                let mut config = crate::config::bridge::openai_from_layers(
+                    Some(&block),
+                    Some(PRO),
+                    &|_: &str| None,
+                )
+                .unwrap_or_else(|error| panic!("{level}: the level must load: {error}"));
+
+                // Buffered.
+                let mut server = Server::new_async().await;
+                let (mock, captured) =
+                    responses_mock(&mut server, "application/json", completed_body(), 1).await;
+                let chat = no_chat(&mut server).await;
+                config.base_url = server.url();
+                OpenAIAdapter::new(config.clone())
+                    .expect("the loaded config builds an adapter")
+                    .generate(request_for(PRO))
+                    .await
+                    .unwrap_or_else(|error| panic!("{level}: buffered call failed: {error:?}"));
+                mock.assert_async().await;
+                chat.assert_async().await;
+                assert_eq!(only_body(&captured)["reasoning"]["summary"], level);
+
+                // Streamed.
+                let body = [
+                    event(json!({"type": "response.created",
+                        "response": {"status": "in_progress", "usage": null}})),
+                    text_delta("Hi"),
+                    event(json!({"type": "response.completed", "response": {
+                        "status": "completed",
+                        "output": [],
+                        "usage": {"input_tokens": 5, "output_tokens": 3, "total_tokens": 8}
+                    }})),
+                ]
+                .concat();
+                let mut server = Server::new_async().await;
+                let (mock, captured) =
+                    responses_mock(&mut server, "text/event-stream", body, 1).await;
+                let chat = no_chat(&mut server).await;
+                config.base_url = server.url();
+                let stream = OpenAIAdapter::new(config)
+                    .expect("the loaded config builds an adapter")
+                    .generate_stream(request_for(PRO))
+                    .await
+                    .unwrap_or_else(|error| panic!("{level}: the stream must open: {error:?}"));
+                let items: Vec<Result<StreamingResponse, LlmError>> =
+                    Box::into_pin(stream).collect().await;
+                assert!(items.iter().all(Result::is_ok), "{level}: {items:?}");
+                mock.assert_async().await;
+                chat.assert_async().await;
+                assert_eq!(only_body(&captured)["reasoning"]["summary"], level);
+            }
+        }
+
         /// D-10: the four measured pro ids reach `/responses` once, buffered and streamed, with
         /// no override at all, and never reach `/chat/completions`.
         #[tokio::test]

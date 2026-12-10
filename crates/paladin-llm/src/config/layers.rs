@@ -534,8 +534,8 @@ fn resolve(
                     "{subject_text}: `llm.{provider}.models.<model>` is invalid: {reason}"
                 ));
             }
-            // D-14: only a level the dated probe saw accepted may be configured. The list is
-            // empty until plan 66-15 fills it from the probe.
+            // D-14: only a level the dated probe saw accepted may be configured; the list is the
+            // owner's ruling on `66-SEED-PROBE.md` P-09 (`OPENAI_PROBED_SUMMARY_LEVELS`).
             if let Some(level) = over.reasoning_summary
                 && !OPENAI_PROBED_SUMMARY_LEVELS.contains(&level)
             {
@@ -1418,29 +1418,34 @@ mod tests {
         assert_eq!(layered.model_overrides.get("gpt-5.5-pro"), Some(&both));
     }
 
-    /// D-14, T-66-12: before the probe no summary level is accepted, so every level is refused
-    /// at load, naming the level, the accepted list (`none yet`) and the evidence file.
+    /// D-14, T-66-12 (owner ruling, 2026-12-10, 66-SEED-PROBE.md P-09): all three levels the
+    /// probe saw answered 200 (`auto`, `concise`, `detailed`) load, and the accepted list is
+    /// exactly those three.
     #[test]
-    fn an_unprobed_reasoning_summary_level_is_refused_at_load() {
-        assert!(
-            OPENAI_PROBED_SUMMARY_LEVELS.is_empty(),
-            "plan 66-15 fills the accepted list from the probe; until then it ships empty"
+    fn a_probe_accepted_reasoning_summary_level_loads() {
+        assert_eq!(
+            OPENAI_PROBED_SUMMARY_LEVELS,
+            &[
+                ReasoningSummary::Auto,
+                ReasoningSummary::Concise,
+                ReasoningSummary::Detailed,
+            ],
+            "the owner ruled all three levels accepted (66-SEED-PROBE.md P-09)"
         );
-        for level in [
-            ReasoningSummary::Auto,
-            ReasoningSummary::Concise,
-            ReasoningSummary::Detailed,
-        ] {
+        for level in OPENAI_PROBED_SUMMARY_LEVELS {
             let over = ModelOverride {
-                reasoning_summary: Some(level),
+                reasoning_summary: Some(*level),
                 ..ModelOverride::default()
             };
-            let error = resolve_for("openai", &block_with("gpt-5.5-pro", over))
-                .expect_err("no level is probe-accepted yet");
-            assert!(error.contains(&format!("`{level}`")), "{error}");
-            assert!(error.contains("none yet"), "{error}");
-            assert!(error.contains("66-SEED-PROBE.md"), "{error}");
-            assert!(error.contains("reasoning_summary"), "{error}");
+            let layered = resolve_for("openai", &block_with("gpt-5.5-pro", over))
+                .unwrap_or_else(|error| panic!("{level} must load: {error}"));
+            assert_eq!(
+                layered
+                    .model_overrides
+                    .get("gpt-5.5-pro")
+                    .and_then(|over| over.reasoning_summary),
+                Some(*level)
+            );
         }
         // Unset stays loadable.
         resolve_for(
@@ -1448,6 +1453,22 @@ mod tests {
             &block_with("gpt-5.5-pro", ModelOverride::default()),
         )
         .expect("no summary is the default");
+    }
+
+    /// D-14: a level outside the accepted set is still refused at load. The enum is closed over
+    /// the three accepted levels, so the only level that can be written outside the set is one the
+    /// YAML parse refuses, naming the accepted spellings (the probe's `bogus-summary-66` was
+    /// refused by the vendor the same way).
+    #[test]
+    fn a_reasoning_summary_level_outside_the_accepted_set_is_refused_at_load() {
+        let error =
+            serde_json::from_value::<ReasoningSummary>(serde_json::json!("bogus-summary-66"))
+                .expect_err("a level outside the closed enum is refused");
+        let text = error.to_string();
+        for accepted in ["auto", "concise", "detailed"] {
+            assert!(text.contains(accepted), "{text}");
+        }
+        assert!(text.contains("bogus-summary-66"), "{text}");
     }
 
     /// T-66-13: a zero per-model timeout is refused at load, naming the field.

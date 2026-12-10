@@ -55,9 +55,16 @@ pub(crate) fn wire_for(overrides: &BTreeMap<String, ModelOverride>, model: &str)
 ///
 /// The value is a guess, not a measurement. A timeout too short loses a possibly-billed call that
 /// is never retried (D-03); one too long only waits, and secondary reports put long pro calls at
-/// 7-19 minutes. Plan 66-15 re-rules it from the probe's P-13 latencies. It is pinned by a test,
-/// documented as provisional, and warned about once per model on each adapter instance when it
-/// applies.
+/// 7-19 minutes. It is pinned by a test, documented as provisional, and warned about once per
+/// model on each adapter instance when it applies.
+///
+/// Owner ruling (2026-12-10, `66-SEED-PROBE.md` `## Owner rulings`, item 1, reply "approve
+/// recommendations"): keep 1800 s. The probe's P-13 rows do not support a different number: the
+/// longest call anywhere in the run took 30,275 ms (`gpt-5.4-pro`, P-02), and the three long
+/// streamed calls completed in 7,478, 6,411 and 5,012 ms having produced only 24 to 44 output
+/// tokens, so the probe exercised no long-reasoning call. The value therefore stays unmeasured by
+/// a long call, which is why the placeholder label and the pinning test's name are unchanged; an
+/// operator who knows their calls sets `llm.openai.models.<id>.timeout_seconds`.
 pub(crate) const RESPONSES_DEFAULT_TIMEOUT_SECONDS: u64 = 1800;
 
 /// Where a Responses-wire call's timeout came from.

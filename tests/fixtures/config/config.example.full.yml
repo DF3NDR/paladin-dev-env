@@ -49,6 +49,7 @@ llm:
     models:
       gpt-5.5-pro:
         timeout_seconds: 1800
+        reasoning_summary: auto
       gpt-5.5-pro-2026-04-23:
         wire: responses
 

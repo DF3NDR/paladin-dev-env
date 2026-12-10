@@ -551,10 +551,18 @@ impl std::fmt::Display for ReasoningSummary {
 
 /// The reasoning-summary levels the dated Phase 66 probe saw the vendor accept (D-14).
 ///
-/// Empty until plan 66-15 fills it from `66-SEED-PROBE.md`. `config::layers` reads it at load: a
-/// `reasoning_summary` level outside this list is refused, so no unprobed level can be
+/// `auto`, `concise` and `detailed`: the dated probe (2026-12-10, `66-SEED-PROBE.md` P-09) sent
+/// each one buffered and streamed to `gpt-5.5-pro`, `gpt-5.4-pro` and `gpt-5.2-pro` and every
+/// call answered HTTP 200 (6 of 6 per id), while the invalid `bogus-summary-66` answered 400
+/// `invalid_value` on `reasoning.summary`. The owner ruled all three accepted on 2026-12-10
+/// (`## Owner rulings`, item 2, reply "approve recommendations"). `config::layers` reads the list
+/// at load: a `reasoning_summary` level outside it is refused, so no unprobed level can be
 /// configured.
-pub(crate) const OPENAI_PROBED_SUMMARY_LEVELS: &[ReasoningSummary] = &[];
+pub(crate) const OPENAI_PROBED_SUMMARY_LEVELS: &[ReasoningSummary] = &[
+    ReasoningSummary::Auto,
+    ReasoningSummary::Concise,
+    ReasoningSummary::Detailed,
+];
 
 impl ModelOverride {
     /// Check this override on its own.

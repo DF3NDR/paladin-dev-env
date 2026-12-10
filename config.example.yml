@@ -48,6 +48,9 @@ llm:
     #     gpt-5.5-pro:
     #       timeout_seconds: 1800    # per-request timeout; the built-in 1800 s is an unmeasured
     #                                # placeholder, so choose your own
+    #       reasoning_summary: auto  # opt in to reasoning summaries: `auto`, `concise` or
+    #                                # `detailed` (each answered 200 in the dated 2026-12-10
+    #                                # probe); unset sends none
     #     gpt-5.5-pro-2026-04-23:    # a dated snapshot is not on the built-in list: name it to
     #       wire: responses          # send it to the Responses wire (`chat` forces chat)
 

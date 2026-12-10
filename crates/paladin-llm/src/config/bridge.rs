@@ -1121,8 +1121,9 @@ mod tests {
 
         /// Phase 66 (D-01, D-09): the per-model `wire` and `timeout_seconds` keys written under
         /// `llm.openai.models.<id>` reach `OpenAIConfig.model_overrides` unchanged, typed.
-        /// `reasoning_summary` is deliberately absent: every level is refused at load until the
-        /// probe has accepted one (D-14), which `config::layers` tests cover.
+        /// `reasoning_summary` is absent here: its accepted levels (D-14) are covered by the
+        /// `config::layers` tests and by `a_yaml_summary_level_loads_and_reaches_the_wire` in
+        /// the OpenAI adapter tests, which load each level through `openai_from_layers`.
         #[test]
         fn openai_model_override_keys_reach_the_adapter_config() {
             use crate::registry::OpenAiWire;

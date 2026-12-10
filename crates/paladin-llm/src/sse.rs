@@ -22,7 +22,13 @@ const MAX_PENDING_BYTES: usize = 4 * 1024 * 1024;
 ///
 /// Carries the byte count seen when the cap was crossed: the whole line when it had already
 /// ended, otherwise the bytes held so far (the line is at least that long).
+///
+/// Only the OpenAI Responses stream builds a checked reader, so a build without the `openai`
+/// feature (a `deepseek`-only build, say) never constructs it; the lint is allowed there rather
+/// than gating the type, so the tests below compile in every feature set (Phase 66 owner ruling
+/// 2026-12-10, item 18).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(feature = "openai"), allow(dead_code))]
 pub(crate) struct LineTooLong {
     /// How many bytes the offending line had when it was found to be over the cap.
     pub(crate) bytes: usize,
@@ -37,13 +43,16 @@ pub(crate) struct LineTooLong {
 #[derive(Debug, Default)]
 pub(crate) struct SseLines {
     pending: Vec<u8>,
-    /// The cap of a checked reader; `None` for the lenient default.
+    /// The cap of a checked reader; `None` for the lenient default. Read only by
+    /// [`SseLines::push_checked`], which only the `openai` feature calls.
+    #[cfg_attr(not(feature = "openai"), allow(dead_code))]
     max_line_bytes: Option<usize>,
 }
 
 impl SseLines {
     /// A reader that errors, instead of discarding, on a line longer than `limit` bytes (its
     /// terminator not counted). Feed it through [`SseLines::push_checked`].
+    #[cfg_attr(not(feature = "openai"), allow(dead_code))]
     pub(crate) fn with_max_line_bytes(limit: usize) -> Self {
         Self {
             pending: Vec::new(),
@@ -82,6 +91,7 @@ impl SseLines {
     /// # Errors
     ///
     /// [`LineTooLong`] when a line exceeds the cap. The reader must not be fed again after it.
+    #[cfg_attr(not(feature = "openai"), allow(dead_code))]
     pub(crate) fn push_checked(&mut self, bytes: &[u8]) -> Result<Vec<String>, LineTooLong> {
         let Some(limit) = self.max_line_bytes else {
             return Ok(self.push(bytes));

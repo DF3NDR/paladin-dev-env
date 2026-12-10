@@ -1187,4 +1187,187 @@ mod tests {
             "and it was priced when it was recorded"
         );
     }
+
+    // ---- Phase 66 plan 09: pro-tier pricing, proved and not extended (D-05, D-19) ----
+
+    /// The pro-tier model these tests call: a Responses-wire id (`OpenAIAdapter` sends it over
+    /// `POST /responses`). The figures below are synthetic test fixtures, not vendor prices:
+    /// real prices are owner-attested only (D-08).
+    const PRO_MODEL: &str = "gpt-5.5-pro";
+    /// Synthetic test rate, nano-currency per million prompt tokens.
+    const PRO_PROMPT_RATE: i64 = 5_000_000_000;
+    /// Synthetic test rate, nano-currency per million completion tokens.
+    const PRO_COMPLETION_RATE: i64 = 30_000_000_000;
+
+    /// A table that prices `gpt-4` only, so the pro id has no row.
+    fn table_without_the_pro_row() -> Arc<PriceTable> {
+        usd_table()
+    }
+
+    /// A table that also carries a synthetic row for the pro id.
+    fn table_with_the_pro_row() -> Arc<PriceTable> {
+        Arc::new(PriceTable::new(CurrencyCode::new("USD").unwrap()).with_row(
+            PRO_MODEL,
+            PriceRow::new(PRO_PROMPT_RATE, PRO_COMPLETION_RATE).unwrap(),
+        ))
+    }
+
+    /// The nano-currency cost of `prompt` prompt and `completion` completion tokens at the
+    /// synthetic row, computed here from the row's own rates (reasoning tokens are a sub-count
+    /// of completion and priced at the completion rate, so they add nothing on top).
+    fn expected_pro_nanos(prompt: i64, completion: i64) -> i64 {
+        (prompt * PRO_PROMPT_RATE + completion * PRO_COMPLETION_RATE) / 1_000_000
+    }
+
+    /// A real `OpenAIAdapter` whose `/responses` mock answers one `completed` body (81 in, 1035
+    /// out of which 832 reasoning), so the usage the decorator prices is what the adapter mapped.
+    #[cfg(feature = "openai")]
+    async fn pro_adapter_over_a_completed_responses_body(
+        server: &mut mockito::Server,
+    ) -> (Arc<dyn LlmPort>, mockito::Mock) {
+        use crate::openai::{OpenAIAdapter, OpenAIConfig};
+        use serde_json::json;
+
+        let mock = server
+            .mock("POST", "/responses")
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body(
+                json!({
+                    "id": "resp_1",
+                    "object": "response",
+                    "status": "completed",
+                    "model": PRO_MODEL,
+                    "output": [
+                        {"type": "reasoning", "summary": []},
+                        {"type": "message", "role": "assistant", "content": [
+                            {"type": "output_text", "text": "Hello"}
+                        ]}
+                    ],
+                    "usage": {
+                        "input_tokens": 81,
+                        "output_tokens": 1035,
+                        "output_tokens_details": {"reasoning_tokens": 832},
+                        "total_tokens": 1116
+                    }
+                })
+                .to_string(),
+            )
+            .expect(1)
+            .create_async()
+            .await;
+        let mut config = OpenAIConfig::new("sk-test-key".to_string(), PRO_MODEL.to_string());
+        config.base_url = server.url();
+        config.timeout_seconds = 5;
+        config.max_retries = 0;
+        let adapter: Arc<dyn LlmPort> =
+            Arc::new(OpenAIAdapter::new(config).expect("the test config builds an adapter"));
+        (adapter, mock)
+    }
+
+    /// D-05: a library caller who wraps the adapter directly with a table that has no row for
+    /// the pro id is NOT refused. The call succeeds over the Responses wire with `cost: None`,
+    /// and the unpriced-model warning is emitted once per distinct model. (The refusal belongs
+    /// to Treasurer admission, not to the adapter; plan 66-12 documents who is and is not
+    /// refused.)
+    #[cfg(feature = "openai")]
+    #[tokio::test]
+    async fn an_adapter_direct_pro_call_without_a_price_row_is_answered_with_no_cost() {
+        let mut server = mockito::Server::new_async().await;
+        let (inner, responses) = pro_adapter_over_a_completed_responses_body(&mut server).await;
+        let adapter = PricingLlmAdapter::new(inner, table_without_the_pro_row());
+
+        let response = adapter
+            .generate(request(PRO_MODEL))
+            .await
+            .expect("an unpriced pro call is answered, not refused");
+
+        responses.assert_async().await;
+        assert_eq!(response.content, "Hello");
+        assert_eq!(response.usage.prompt_tokens, 81);
+        assert_eq!(response.usage.completion_tokens, 1035);
+        assert!(
+            response.cost.is_none(),
+            "an unpriced pro model must never carry a cost"
+        );
+
+        // The decorator went through `price_or_warn` for this model, so the process-wide
+        // warn-once set has already seen it: a further `should_warn` answers false.
+        assert!(
+            !UNPRICED_MODEL_WARNINGS.should_warn(PRO_MODEL),
+            "the call already consumed the one warning for this model"
+        );
+        // And a fresh set shows the once-per-distinct-model rule itself.
+        let warnings = UnpricedModelWarnings::new(10);
+        assert!(warnings.should_warn(PRO_MODEL));
+        assert!(
+            !warnings.should_warn(PRO_MODEL),
+            "the same unpriced model warns only once"
+        );
+        assert!(
+            warnings.should_warn("gpt-5.4-pro"),
+            "a different model gets its own warning"
+        );
+    }
+
+    /// With a row for the pro id the same call is costed from that row, from the usage mapped
+    /// once: reasoning tokens are a sub-count of the 1035 completion tokens and are not added
+    /// again.
+    #[cfg(feature = "openai")]
+    #[tokio::test]
+    async fn a_priced_pro_call_is_costed_once() {
+        let mut server = mockito::Server::new_async().await;
+        let (inner, responses) = pro_adapter_over_a_completed_responses_body(&mut server).await;
+        let adapter = PricingLlmAdapter::new(inner, table_with_the_pro_row());
+
+        let response = adapter.generate(request(PRO_MODEL)).await.unwrap();
+
+        responses.assert_async().await;
+        let cost = response.cost.expect("a priced pro model carries a cost");
+        assert_eq!(cost.currency().as_str(), "USD");
+        assert_eq!(
+            cost.nanos(),
+            expected_pro_nanos(81, 1035),
+            "81 prompt and 1035 completion tokens, reasoning counted once inside completion"
+        );
+        // Not the double-count a reasoning count added on top of completion would give.
+        assert_ne!(cost.nanos(), expected_pro_nanos(81, 1035 + 832));
+    }
+
+    /// RESP-04 at the pricing layer: a `PostSendFailure` carrying a bill is priced once by the
+    /// decorator, and pricing the result again leaves the figure unchanged.
+    #[tokio::test]
+    async fn a_billed_post_send_failure_is_priced_once() {
+        let failure = LlmError::post_send_failure("openai", PRO_MODEL, "response body ended early")
+            .with_billed_usage(paladin_ports::output::llm_port::BilledUsage::new(
+                PRO_MODEL,
+                TokenUsage::new(10, 20),
+            ));
+        let mock = Arc::new(MockLlmAdapter::new().with_error(failure));
+        let table = table_with_the_pro_row();
+        let adapter = PricingLlmAdapter::new(mock, Arc::clone(&table));
+
+        let err = adapter
+            .generate(request(PRO_MODEL))
+            .await
+            .expect_err("the inner call failed after the send");
+        assert!(
+            matches!(err, LlmError::PostSendFailure { .. }),
+            "expected PostSendFailure, got {err:?}"
+        );
+        let billed = err.billed_usage().expect("the bill survives the decorator");
+        assert_eq!(billed.model, PRO_MODEL);
+        let expected = expected_pro_nanos(10, 20);
+        assert_eq!(
+            billed.cost.as_ref().map(Cost::nanos),
+            Some(expected),
+            "priced from the row, once"
+        );
+
+        // Pricing the already-priced error again changes nothing.
+        let again = PricingLlmAdapter::price_billed_error(&table, None, err);
+        let billed_again = again.billed_usage().expect("the bill is still attached");
+        assert_eq!(billed_again.cost.as_ref().map(Cost::nanos), Some(expected));
+        assert_eq!(billed_again.usage.total_tokens, 30);
+    }
 }

@@ -108,6 +108,72 @@ pub(crate) fn map_status_error(
     }
 }
 
+/// The two phrases OpenAI's chat endpoint answers a Responses-only model with, matched as
+/// byte-exact substrings of the parsed `error.message`.
+///
+/// Measured 2026-10-20 (`.planning/milestones/v0.11.0-phases/50.1-consumer-surface-readiness/
+/// 50.1-SEED-PROBE.md` lines 191-192): "This is not a chat model and thus not supported in the
+/// v1/chat/completions endpoint. Did you mean to use v1/completions?" and "This model is only
+/// supported in v1/responses and not in v1/chat/completions." Probe P-15 re-measures them; plan
+/// 66-15 updates these strings if the vendor changed its wording.
+const RESPONSES_ONLY_PHRASES: [&str; 2] = ["not a chat model", "only supported in v1/responses"];
+
+/// Whether a chat-endpoint error body is OpenAI saying the model is served only by the Responses
+/// wire (D-11).
+///
+/// True only when the body parses as JSON and its string `error.message` contains one of the two
+/// measured phrases, byte for byte: a different letter case, a phrase that appears only in
+/// `error.code` or elsewhere, an empty body and a body that is not JSON all return `false`. The
+/// body text is only compared, never rendered or stored.
+pub(crate) fn signals_responses_only(body: &str) -> bool {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(body) else {
+        return false;
+    };
+    let Some(message) = value
+        .get("error")
+        .and_then(|error| error.get("message"))
+        .and_then(|message| message.as_str())
+    else {
+        return false;
+    };
+    RESPONSES_ONLY_PHRASES
+        .iter()
+        .any(|phrase| message.contains(phrase))
+}
+
+/// Map a non-2xx answer to a *chat-wire* request for `model` to an [`LlmError`].
+///
+/// Identical to [`map_status_error`] except for one case: an HTTP `404` whose body
+/// [`signals_responses_only`] is the vendor refusing a Responses-only model on the chat wire
+/// (RESP-06, D-11). That becomes [`LlmError::UnsupportedParameter`] with `param` `wire`, `value`
+/// `chat`, the provider, the request's `model` and a reason naming the exact setting to change,
+/// `llm.openai.models.<model>.wire: responses`. It covers a listed id an operator forced onto chat
+/// with `wire: chat` (D-17: the escape hatch is honoured on the wire, never refused before HTTP)
+/// and any unlisted id, such as a dated snapshot. The reason is built from `model` and fixed text;
+/// no vendor text is echoed. A `404` that does not signal (empty body, not JSON, a generic
+/// `model_not_found`) stays [`LlmError::ModelNotAvailable`] through [`map_status_error`].
+pub(crate) fn map_chat_status_error(
+    api_key: &str,
+    model: &str,
+    status: u16,
+    body: &str,
+    hints: Option<RateLimitHints>,
+) -> LlmError {
+    if status == 404 && signals_responses_only(body) {
+        return LlmError::unsupported_parameter(
+            "wire",
+            "chat",
+            OPENAI_PROVIDER,
+            model,
+            format!(
+                "OpenAI serves this model only on the Responses wire; \
+                 set llm.openai.models.{model}.wire: responses"
+            ),
+        );
+    }
+    map_status_error(api_key, status, body, hints)
+}
+
 /// An authenticated JSON `POST` to `url` on `client`: the bearer credential, the JSON content
 /// type, and the `OpenAI-Organization` header when `organization` is set. The caller attaches the
 /// body.
@@ -188,6 +254,91 @@ where
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU32, Ordering};
+
+    /// The two measured 404 bodies (50.1 probe, 2026-10-20).
+    const NOT_A_CHAT_MODEL: &str = r#"{"error":{"message":"This is not a chat model and thus not supported in the v1/chat/completions endpoint. Did you mean to use v1/completions?","type":"invalid_request_error","param":"model","code":null}}"#;
+    const ONLY_IN_RESPONSES: &str = r#"{"error":{"message":"This model is only supported in v1/responses and not in v1/chat/completions.","type":"invalid_request_error","param":"model","code":null}}"#;
+
+    /// Both measured phrases signal; every near miss (empty, not JSON, a generic
+    /// `model_not_found`, the phrase only in `error.code` or in a field that is not
+    /// `error.message`, different letter case) does not.
+    #[test]
+    fn signals_responses_only_matches_only_the_measured_phrases_in_error_message() {
+        assert!(signals_responses_only(NOT_A_CHAT_MODEL));
+        assert!(signals_responses_only(ONLY_IN_RESPONSES));
+
+        let near_misses = [
+            "",
+            "not json",
+            r#"{"error":{"message":"The model x does not exist","code":"model_not_found"}}"#,
+            r#"{"error":{"message":"nope","code":"not a chat model"}}"#,
+            r#"{"error":{"message":"nope","type":"only supported in v1/responses"}}"#,
+            r#"{"message":"not a chat model"}"#,
+            r#"{"detail":"This is not a chat model"}"#,
+            r#"{"error":{"message":"This is Not A Chat Model"}}"#,
+            r#"{"error":{"message":"ONLY SUPPORTED IN V1/RESPONSES"}}"#,
+            r#"{"error":{"message":["not a chat model"]}}"#,
+            r#"{"error":"not a chat model"}"#,
+            "null",
+        ];
+        for body in near_misses {
+            assert!(!signals_responses_only(body), "{body:?} must not signal");
+        }
+    }
+
+    /// Only a 404 that signals becomes the typed `wire` error; the same body on any other status,
+    /// and every near-miss 404, keeps the shared mapping.
+    #[test]
+    fn map_chat_status_error_types_only_a_signalling_404() {
+        for body in [NOT_A_CHAT_MODEL, ONLY_IN_RESPONSES] {
+            let error = map_chat_status_error("sk-key", "gpt-5.5-pro", 404, body, None);
+            match &error {
+                LlmError::UnsupportedParameter {
+                    param,
+                    value,
+                    provider,
+                    model,
+                    reason,
+                    ..
+                } => {
+                    assert_eq!(param, "wire");
+                    assert_eq!(value, "chat");
+                    assert_eq!(provider, "openai");
+                    assert_eq!(model, "gpt-5.5-pro");
+                    assert!(
+                        reason.contains("llm.openai.models.gpt-5.5-pro.wire: responses"),
+                        "{reason}"
+                    );
+                    assert!(
+                        !reason.contains("Did you mean"),
+                        "no vendor text is echoed: {reason}"
+                    );
+                }
+                other => panic!("expected UnsupportedParameter, got {other:?}"),
+            }
+        }
+
+        for body in [
+            "",
+            "not json",
+            r#"{"error":{"message":"The model x does not exist","code":"model_not_found"}}"#,
+            r#"{"error":{"message":"nope","code":"not a chat model"}}"#,
+            r#"{"error":{"message":"This is Not A Chat Model"}}"#,
+        ] {
+            let error = map_chat_status_error("sk-key", "gpt-5.5-pro", 404, body, None);
+            assert!(
+                matches!(error, LlmError::ModelNotAvailable(_)),
+                "{body:?} must stay ModelNotAvailable, got {error:?}"
+            );
+        }
+
+        // The same signalling body on another status keeps the shared mapping.
+        let error = map_chat_status_error("sk-key", "gpt-5.5-pro", 400, NOT_A_CHAT_MODEL, None);
+        assert!(
+            !matches!(error, LlmError::UnsupportedParameter { .. }),
+            "{error:?}"
+        );
+    }
 
     /// A failing attempt the predicate refuses is returned on the first try: one call, no sleep.
     #[tokio::test(start_paused = true)]

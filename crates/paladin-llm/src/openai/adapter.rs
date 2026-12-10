@@ -32,7 +32,10 @@ use paladin_ports::output::llm_port::{ReasoningEffort, ReasoningFallback};
 use paladin_ports::output::model_profile::ResolvedEffort;
 use paladin_ports::output::rate_limit_hints::RateLimitHints;
 
-use super::http::{authed_post, map_status_error, run_with_retries, snapshot_rate_limit_hints};
+use super::http::{
+    authed_post, map_chat_status_error, map_status_error, run_with_retries,
+    snapshot_rate_limit_hints,
+};
 use super::responses;
 use super::wire::{chat_timeout_override, wire_for};
 use crate::registry::OpenAiWire;
@@ -794,6 +797,20 @@ impl OpenAIAdapter {
         map_status_error(&self.config.api_key, status, body, hints)
     }
 
+    /// [`Self::map_error_with_hints`] for a chat-wire request to `model`: the same mapping, except
+    /// that a `404` carrying OpenAI's Responses-only wording becomes the typed
+    /// [`LlmError::UnsupportedParameter`] naming `llm.openai.models.<model>.wire: responses`
+    /// (RESP-06, D-11). Used by the two chat request paths only.
+    fn map_chat_error_with_hints(
+        &self,
+        model: &str,
+        status: u16,
+        body: &str,
+        hints: Option<RateLimitHints>,
+    ) -> LlmError {
+        map_chat_status_error(&self.config.api_key, model, status, body, hints)
+    }
+
     /// Create an adapter by loading configuration from environment variables.
     pub fn from_env() -> Result<Self, String> {
         Self::new(OpenAIConfig::from_env()?)
@@ -950,8 +967,9 @@ impl OpenAIAdapter {
     /// Send `request`, retrying transient failures with jittered exponential back-off.
     ///
     /// Network, timeout and 5xx failures are retried up to `max_retries` times. An
-    /// authentication failure, a rate limit ([`LlmError::RateLimitExceeded`]) and a spend cap
-    /// ([`LlmError::UsageLimitExceeded`]) are NOT: they return on the first attempt, with no
+    /// authentication failure, a rate limit ([`LlmError::RateLimitExceeded`]), a spend cap
+    /// ([`LlmError::UsageLimitExceeded`]) and the typed Responses-only refusal
+    /// ([`LlmError::UnsupportedParameter`], D-11) are NOT: they return on the first attempt, with no
     /// sleep and no second request (D-02, PACE-02). Retrying a 429 inside this loop would
     /// multiply the attempts `RetryPolicy` and `FallbackLlmAdapter` count above the adapter;
     /// the Cadence decorator paces the next call instead.
@@ -968,6 +986,9 @@ impl OpenAIAdapter {
                     LlmError::AuthenticationError(_)
                         | LlmError::RateLimitExceeded { .. }
                         | LlmError::UsageLimitExceeded { .. }
+                        // The Responses-only 404 (D-11) is a configuration fault that no second
+                        // attempt can change.
+                        | LlmError::UnsupportedParameter { .. }
                 )
             },
         )
@@ -1015,7 +1036,12 @@ impl OpenAIAdapter {
             // Shared status-to-variant mapping for every adapter (D-03,
             // FT-FR-01), with a `300..=399` pre-check (CR-02) since this
             // client refuses to follow redirects.
-            return Err(self.map_error_with_hints(status.as_u16(), &response_text, hints));
+            return Err(self.map_chat_error_with_hints(
+                &request.model,
+                status.as_u16(),
+                &response_text,
+                hints,
+            ));
         }
 
         serde_json::from_str::<OpenAIResponse>(&response_text)
@@ -1045,7 +1071,12 @@ impl OpenAIAdapter {
             let error_text = response.text().await.unwrap_or_default();
             // Same shared mapping as the generate path, so a status yields
             // the same typed variant whether or not the call streams.
-            return Err(self.map_error_with_hints(status.as_u16(), &error_text, hints));
+            return Err(self.map_chat_error_with_hints(
+                &request.model,
+                status.as_u16(),
+                &error_text,
+                hints,
+            ));
         }
 
         // `flat_map` rather than `map`: a single network chunk can carry more
@@ -4433,6 +4464,235 @@ mod tests {
                 golden_dir().display(),
                 failures.join("\n")
             );
+        }
+    }
+
+    /// RESP-06 / D-11 / D-17: an explicit `wire: chat` reaches `/chat/completions`, and when OpenAI
+    /// answers that request with its Responses-only 404 the typed error names the fix.
+    mod wire_chat_override {
+        use super::*;
+        use crate::registry::ModelOverride;
+        use mockito::Server;
+        use paladin_core::platform::container::prompt::{PromptItem, PromptType, UserPrompt};
+        use serde_json::json;
+
+        const PRO: &str = "gpt-5.5-pro";
+        const SNAPSHOT: &str = "gpt-5.5-pro-2026-04-23";
+
+        const NOT_A_CHAT_MODEL: &str = r#"{"error":{"message":"This is not a chat model and thus not supported in the v1/chat/completions endpoint. Did you mean to use v1/completions?","type":"invalid_request_error","param":"model","code":null}}"#;
+        const ONLY_IN_RESPONSES: &str = r#"{"error":{"message":"This model is only supported in v1/responses and not in v1/chat/completions.","type":"invalid_request_error","param":"model","code":null}}"#;
+
+        /// An adapter at `base_url` that forces `wire: chat` on every id in `forced`. Two retries are
+        /// allowed so a request wrongly retried shows up as a second hit on a mock that expects one.
+        fn adapter_at(base_url: &str, forced: &[&str], max_retries: u32) -> OpenAIAdapter {
+            let mut config =
+                OpenAIConfig::new("test-key".to_string(), OPENAI_DEFAULT_MODEL.to_string());
+            config.base_url = base_url.to_string();
+            config.timeout_seconds = 5;
+            config.max_retries = max_retries;
+            for id in forced {
+                config.model_overrides.insert(
+                    (*id).to_string(),
+                    ModelOverride {
+                        wire: Some(OpenAiWire::Chat),
+                        ..ModelOverride::default()
+                    },
+                );
+            }
+            OpenAIAdapter::new(config).expect("test config must build a valid adapter")
+        }
+
+        fn request_for(model: &str, stream: bool) -> LlmRequest {
+            LlmRequest::new(
+                model,
+                PromptItem::new(PromptType::User(UserPrompt {
+                    query: "Hello".to_string(),
+                    context: None,
+                }))
+                .expect("a user prompt must build"),
+            )
+            .with_stream(stream)
+        }
+
+        fn assert_names_the_fix(error: LlmError, model: &str) {
+            match error {
+                LlmError::UnsupportedParameter {
+                    param,
+                    value,
+                    provider,
+                    model: error_model,
+                    reason,
+                    ..
+                } => {
+                    assert_eq!(param, "wire");
+                    assert_eq!(value, "chat");
+                    assert_eq!(provider, "openai");
+                    assert_eq!(error_model, model);
+                    assert!(
+                        reason.contains(&format!("llm.openai.models.{model}.wire: responses")),
+                        "{reason}"
+                    );
+                }
+                other => panic!("expected UnsupportedParameter, got {other:?}"),
+            }
+        }
+
+        #[tokio::test]
+        async fn an_explicit_wire_chat_override_is_honoured_and_the_responses_only_404_names_the_fix()
+         {
+            // Both measured bodies, on the listed pro id forced to chat (the override) and on an
+            // unlisted dated snapshot (no override: it is chat by default).
+            for (model, body) in [
+                (PRO, NOT_A_CHAT_MODEL),
+                (PRO, ONLY_IN_RESPONSES),
+                (SNAPSHOT, NOT_A_CHAT_MODEL),
+                (SNAPSHOT, ONLY_IN_RESPONSES),
+            ] {
+                let mut server = Server::new_async().await;
+                let chat = server
+                    .mock("POST", "/chat/completions")
+                    .with_status(404)
+                    .with_header("content-type", "application/json")
+                    .with_body(body)
+                    .expect(1)
+                    .create_async()
+                    .await;
+                let responses = server
+                    .mock("POST", "/responses")
+                    .with_status(200)
+                    .expect(0)
+                    .create_async()
+                    .await;
+
+                let adapter = adapter_at(&server.url(), &[PRO], 2);
+                let error = adapter
+                    .generate(request_for(model, false))
+                    .await
+                    .expect_err("the chat 404 must be an error");
+                assert_names_the_fix(error, model);
+
+                chat.assert_async().await;
+                responses.assert_async().await;
+            }
+        }
+
+        #[tokio::test]
+        async fn the_responses_only_404_names_the_fix_through_generate_stream() {
+            for (model, body) in [
+                (PRO, NOT_A_CHAT_MODEL),
+                (PRO, ONLY_IN_RESPONSES),
+                (SNAPSHOT, ONLY_IN_RESPONSES),
+            ] {
+                let mut server = Server::new_async().await;
+                let chat = server
+                    .mock("POST", "/chat/completions")
+                    .with_status(404)
+                    .with_header("content-type", "application/json")
+                    .with_body(body)
+                    .expect(1)
+                    .create_async()
+                    .await;
+                let responses = server
+                    .mock("POST", "/responses")
+                    .with_status(200)
+                    .expect(0)
+                    .create_async()
+                    .await;
+
+                let adapter = adapter_at(&server.url(), &[PRO], 2);
+                let error = match adapter.generate_stream(request_for(model, true)).await {
+                    Ok(_) => panic!("{model}: the chat 404 must fail the stream open"),
+                    Err(error) => error,
+                };
+                assert_names_the_fix(error, model);
+
+                chat.assert_async().await;
+                responses.assert_async().await;
+            }
+        }
+
+        /// A forced `wire: chat` on a built-in Responses-only id is not refused before HTTP: the
+        /// request is sent to `/chat/completions` and its answer is returned.
+        #[tokio::test]
+        async fn a_forced_chat_wire_on_a_pro_id_reaches_the_chat_endpoint() {
+            let mut server = Server::new_async().await;
+            let chat = server
+                .mock("POST", "/chat/completions")
+                .with_status(200)
+                .with_header("content-type", "application/json")
+                .with_body(
+                    json!({
+                        "id": "cmpl-1",
+                        "model": PRO,
+                        "choices": [{
+                            "index": 0,
+                            "message": {"role": "assistant", "content": "chat answer"},
+                            "finish_reason": "stop"
+                        }],
+                        "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}
+                    })
+                    .to_string(),
+                )
+                .expect(1)
+                .create_async()
+                .await;
+            let responses = server
+                .mock("POST", "/responses")
+                .with_status(200)
+                .expect(0)
+                .create_async()
+                .await;
+
+            let adapter = adapter_at(&server.url(), &[PRO], 0);
+            let response = adapter
+                .generate(request_for(PRO, false))
+                .await
+                .expect("a forced chat call to a serving endpoint succeeds");
+            assert_eq!(response.content, "chat answer");
+
+            chat.assert_async().await;
+            responses.assert_async().await;
+        }
+
+        /// A 404 that does not carry the measured phrases in `error.message` stays
+        /// `ModelNotAvailable`: empty body, not JSON, a generic `model_not_found`, the phrase only
+        /// in `error.code`, or a different letter case.
+        #[tokio::test]
+        async fn a_404_without_the_measured_phrases_stays_model_not_available() {
+            for body in [
+                "",
+                "not json",
+                r#"{"error":{"message":"The model x does not exist","code":"model_not_found"}}"#,
+                r#"{"error":{"message":"nope","code":"not a chat model"}}"#,
+                r#"{"error":{"message":"This is Not A Chat Model"}}"#,
+            ] {
+                let mut server = Server::new_async().await;
+                server
+                    .mock("POST", "/chat/completions")
+                    .with_status(404)
+                    .with_body(body)
+                    .create_async()
+                    .await;
+
+                let adapter = adapter_at(&server.url(), &[PRO], 0);
+                let error = adapter
+                    .generate(request_for(PRO, false))
+                    .await
+                    .expect_err("a 404 is an error");
+                assert!(
+                    matches!(error, LlmError::ModelNotAvailable(_)),
+                    "{body:?}: {error:?}"
+                );
+
+                let error = match adapter.generate_stream(request_for(PRO, true)).await {
+                    Ok(_) => panic!("{body:?}: a 404 must fail the stream open"),
+                    Err(error) => error,
+                };
+                assert!(
+                    matches!(error, LlmError::ModelNotAvailable(_)),
+                    "{body:?}: {error:?}"
+                );
+            }
         }
     }
 }

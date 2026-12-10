@@ -119,11 +119,25 @@ pub(crate) struct ResponsesRequest {
 ///
 /// A caller's stop sequences are therefore omitted and recorded through the same omission path a
 /// chat model that rejects them uses, never silently dropped and never sent.
+///
+/// No Responses-specific sampling mask is applied before the probe. `temperature` and `top_p`
+/// follow the chat chain unchanged: a seeded row's support, else an operator override, else the
+/// adapter-wide fallback (ADR-0061 D-05 and D-07), which is `Range` because this builder sends
+/// both. The case for a mask (RESEARCH A9, whether pro-tier ids refuse `temperature`) rests on
+/// S-07, which is LOW confidence, and an unmeasured claim must not become an assumption in the
+/// request path (FA-02). An operator who meets a vendor refusal sets
+/// `llm.openai.models.<id>.temperature: not_sent` (or `top_p`); the call that was refused fails
+/// loudly once through the shared mapper and is never re-sent. Plan 66-15 adds a mask only on the
+/// probe's P-08 measurement and the owner's ruling.
 pub(crate) fn responses_profile(adapter: &OpenAIAdapter, model: &str) -> ModelProfile {
     adapter
         .wire_profile(model)
         .with_stop_sequences(StopSupport::NotSent)
 }
+
+/// The Responses wire's minimum `max_output_tokens`. The vendor counts reasoning tokens inside
+/// it, so a smaller cap can never yield an answer (RESEARCH R-03, D-20).
+const MIN_OUTPUT_TOKENS: u32 = 16;
 
 /// Build the Responses body for `request`, plus the notes the buffered path records on its
 /// response.
@@ -131,11 +145,13 @@ pub(crate) fn responses_profile(adapter: &OpenAIAdapter, model: &str) -> ModelPr
 /// What reaches the wire follows the same rules as the chat builder: `temperature` and `top_p`
 /// only when the caller set them and the profile admits them, an explicit reasoning effort sent
 /// exactly or refused before any HTTP call (ADR-0062). The output cap differs: it is the
-/// request's own `max_tokens` only (D-20), checked against the model's profiled maximum, and the
-/// adapter-wide configured default is never applied here.
+/// request's own `max_tokens` only (D-20), at least 16, checked against the model's profiled
+/// maximum, and the adapter-wide configured default is never applied here. Structured output goes
+/// out as the flat `text.format` the profile admits (RESP-07).
 ///
 /// # Errors
 ///
+/// [`LlmError::UnsupportedParameter`] naming `max_output_tokens` for a `max_tokens` below 16;
 /// [`LlmError::InvalidPrompt`] for a `max_tokens` above the model's maximum output, and the
 /// effort refusals [`reasoning::admit`] and the reasoning mapper return.
 pub(crate) fn build(
@@ -143,8 +159,23 @@ pub(crate) fn build(
     request: &LlmRequest,
     stream: bool,
 ) -> Result<(ResponsesRequest, RequestNotes), LlmError> {
-    let messages = adapter.convert_to_messages(&request.prompt, &request.attachments)?;
     let params = &request.prompt.entity.data.parameters;
+
+    // D-20: a cap below the wire's minimum is refused before anything is built, so no HTTP call
+    // is made for a request the vendor would reject (or, worse, accept and bill for nothing).
+    if let Some(cap) = params.max_tokens
+        && cap < MIN_OUTPUT_TOKENS
+    {
+        return Err(LlmError::unsupported_parameter(
+            "max_output_tokens",
+            cap.to_string(),
+            OPENAI_PROVIDER,
+            &request.model,
+            "the Responses wire's minimum output budget is 16 tokens (D-20)",
+        ));
+    }
+
+    let messages = adapter.convert_to_messages(&request.prompt, &request.attachments)?;
     let profile = responses_profile(adapter, &request.model);
 
     // D-20: the request's own cap only. The configured `max_tokens` of 4096 is a chat default.
@@ -231,7 +262,8 @@ mod tests {
     use crate::sampling::RESPONSE_FORMAT_ADJUSTED_METADATA_KEY;
     use mockito::Server;
     use paladin_core::platform::container::prompt::{PromptItem, PromptType, UserPrompt};
-    use paladin_ports::output::llm_port::ResponseFormat;
+    use paladin_ports::output::llm_port::{ReasoningEffort, ResponseFormat};
+    use paladin_ports::output::model_profile::{EffortLevels, EffortSupport, ParamSupport};
     use serde_json::{Value, json};
     use std::collections::BTreeMap;
     use std::sync::{Arc, Mutex};
@@ -471,5 +503,258 @@ mod tests {
                 .map(String::as_str),
             Some("omitted")
         );
+    }
+
+    // ---- Task 2: output budget floor, what the profile admits, effort ----
+
+    /// Build a body without sending it: a refusal here is a refusal before any HTTP call.
+    fn built(
+        adapter: &OpenAIAdapter,
+        request: &LlmRequest,
+    ) -> Result<(Value, RequestNotes), LlmError> {
+        let (body, notes) = build(adapter, request, false)?;
+        Ok((
+            serde_json::to_value(&body).expect("the body serializes"),
+            notes,
+        ))
+    }
+
+    fn offline_adapter(overrides: BTreeMap<String, ModelOverride>) -> OpenAIAdapter {
+        adapter_with_overrides("http://127.0.0.1:1", overrides)
+    }
+
+    fn with_max_tokens(model: &str, max_tokens: u32) -> LlmRequest {
+        let mut request = bare_request(model);
+        request.prompt.entity.data.parameters.max_tokens = Some(max_tokens);
+        request
+    }
+
+    fn with_sampling(model: &str, temperature: f32, top_p: f32) -> LlmRequest {
+        let mut request = bare_request(model);
+        let params = &mut request.prompt.entity.data.parameters;
+        params.temperature = Some(temperature);
+        params.top_p = Some(top_p);
+        request
+    }
+
+    #[test]
+    fn a_max_tokens_below_the_floor_is_refused_before_http() {
+        let adapter = offline_adapter(BTreeMap::new());
+
+        let err = built(&adapter, &with_max_tokens(PRO, 15)).expect_err("15 is below the floor");
+
+        match &err {
+            LlmError::UnsupportedParameter {
+                param,
+                value,
+                reason,
+                ..
+            } => {
+                assert_eq!(param, "max_output_tokens");
+                assert_eq!(value, "15");
+                assert!(
+                    reason.contains("16"),
+                    "the reason names the minimum: {reason}"
+                );
+            }
+            other => panic!("expected UnsupportedParameter, got {other:?}"),
+        }
+        assert_eq!(
+            err.transience(),
+            paladin_core::platform::container::transience::Transience::Permanent
+        );
+        let err_zero = built(&adapter, &with_max_tokens(PRO, 0)).expect_err("0 is below the floor");
+        assert!(matches!(err_zero, LlmError::UnsupportedParameter { .. }));
+    }
+
+    #[test]
+    fn the_floor_boundary_16_and_17_are_sent_as_given() {
+        let adapter = offline_adapter(BTreeMap::new());
+        for value in [16_u32, 17] {
+            let (body, _) = built(&adapter, &with_max_tokens(PRO, value)).unwrap();
+            assert_eq!(body["max_output_tokens"], value, "{body}");
+        }
+    }
+
+    #[test]
+    fn no_max_tokens_sends_no_max_output_tokens() {
+        let adapter = offline_adapter(BTreeMap::new());
+        let (body, _) = built(&adapter, &bare_request(PRO)).unwrap();
+        assert!(body.get("max_output_tokens").is_none(), "{body}");
+    }
+
+    #[test]
+    fn a_max_tokens_above_the_profile_maximum_is_refused_by_the_shared_check() {
+        let adapter = offline_adapter(override_for(
+            PRO,
+            ModelOverride {
+                max_output_tokens: Some(100),
+                ..ModelOverride::default()
+            },
+        ));
+
+        let (body, _) = built(&adapter, &with_max_tokens(PRO, 100)).unwrap();
+        assert_eq!(body["max_output_tokens"], 100);
+        let err = built(&adapter, &with_max_tokens(PRO, 101)).expect_err("101 is above 100");
+        assert!(matches!(err, LlmError::InvalidPrompt(_)), "{err:?}");
+        assert!(err.to_string().contains("100"), "{err}");
+    }
+
+    #[test]
+    fn unprofiled_responses_sampling_follows_the_adapter_fallback() {
+        // FA-02: no Responses-specific mask before the probe. An unprofiled id gets the
+        // adapter-wide fallback, which admits both, exactly as an unprofiled chat id does.
+        let adapter = offline_adapter(BTreeMap::new());
+        let (body, notes) = built(&adapter, &with_sampling(PRO, 0.5, 0.9)).unwrap();
+        assert_eq!(body["temperature"], 0.5, "{body}");
+        assert!(
+            body["top_p"]
+                .as_f64()
+                .is_some_and(|v| (v - 0.9).abs() < 1e-6),
+            "{body}"
+        );
+        assert_eq!(notes.params_omitted, None);
+
+        // An override `not_sent` omits the value and records it.
+        let adapter = offline_adapter(override_for(
+            PRO,
+            ModelOverride {
+                temperature: Some(ParamSupport::NotSent),
+                ..ModelOverride::default()
+            },
+        ));
+        let (body, notes) = built(&adapter, &with_sampling(PRO, 0.5, 0.9)).unwrap();
+        assert!(body.get("temperature").is_none(), "{body}");
+        assert!(body.get("top_p").is_some(), "top_p is untouched: {body}");
+        let omitted = notes.params_omitted.expect("the omission is recorded");
+        assert!(omitted.contains("temperature"), "{omitted}");
+        assert!(!omitted.contains("top_p"), "{omitted}");
+
+        // An override range admits a value inside it and omits one outside it.
+        let adapter = offline_adapter(override_for(
+            PRO,
+            ModelOverride {
+                temperature: Some(ParamSupport::Range(0.0, 1.0)),
+                ..ModelOverride::default()
+            },
+        ));
+        let (body, notes) = built(&adapter, &with_sampling(PRO, 0.5, 0.9)).unwrap();
+        assert_eq!(body["temperature"], 0.5, "{body}");
+        assert_eq!(notes.params_omitted, None);
+        let (body, notes) = built(&adapter, &with_sampling(PRO, 1.5, 0.9)).unwrap();
+        assert!(body.get("temperature").is_none(), "{body}");
+        assert!(notes.params_omitted.is_some());
+    }
+
+    #[test]
+    fn a_seeded_chat_id_moved_to_the_responses_wire_keeps_its_seeded_sampling() {
+        // `gpt-5.5` is seeded `temperature: Fixed(1.0)` and `top_p: NotSent`; moving it with
+        // `wire: responses` changes the wire, not what the model admits.
+        let adapter = offline_adapter(override_for(
+            "gpt-5.5",
+            ModelOverride {
+                wire: Some(crate::registry::OpenAiWire::Responses),
+                ..ModelOverride::default()
+            },
+        ));
+
+        let (body, notes) = built(&adapter, &with_sampling("gpt-5.5", 0.5, 0.9)).unwrap();
+        assert!(body.get("temperature").is_none(), "{body}");
+        assert!(body.get("top_p").is_none(), "{body}");
+        let omitted = notes.params_omitted.expect("both omissions are recorded");
+        assert!(
+            omitted.contains("temperature") && omitted.contains("top_p"),
+            "{omitted}"
+        );
+
+        let (body, notes) = built(&adapter, &with_sampling("gpt-5.5", 1.0, 0.9)).unwrap();
+        assert_eq!(body["temperature"], 1.0, "{body}");
+        assert!(body.get("top_p").is_none(), "{body}");
+        assert!(notes.params_omitted.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_vendor_400_refusing_a_sent_temperature_surfaces_once_and_is_never_re_sent() {
+        let mut server = Server::new_async().await;
+        let refusal = json!({"error": {
+            "message": "Unsupported parameter: 'temperature' is not supported with this model.",
+            "type": "invalid_request_error",
+            "param": "temperature",
+            "code": "unsupported_parameter"
+        }})
+        .to_string();
+        let mock = server
+            .mock("POST", "/responses")
+            .with_status(400)
+            .with_header("content-type", "application/json")
+            .with_body(refusal)
+            .expect(1)
+            .create_async()
+            .await;
+        let mut config = OpenAIConfig::new("sk-test-key".to_string(), OPENAI_DEFAULT_MODEL.into());
+        config.base_url = server.url();
+        config.timeout_seconds = 5;
+        config.max_retries = 3;
+        let adapter = OpenAIAdapter::new(config).unwrap();
+
+        let err = generate(&adapter, with_sampling(PRO, 0.5, 0.9))
+            .await
+            .expect_err("the vendor refused the request");
+
+        mock.assert_async().await;
+        assert!(!matches!(err, LlmError::PostSendFailure { .. }), "{err:?}");
+        assert_eq!(
+            err.transience(),
+            paladin_core::platform::container::transience::Transience::Permanent,
+            "{err:?}"
+        );
+        assert!(!err.to_string().contains("sk-test-key"));
+    }
+
+    #[test]
+    fn a_stop_list_is_omitted_and_recorded() {
+        let adapter = offline_adapter(BTreeMap::new());
+        let mut request = bare_request(PRO);
+        request.prompt.entity.data.parameters.stop_sequences = Some(vec!["END".to_string()]);
+
+        let (body, notes) = built(&adapter, &request).unwrap();
+
+        assert!(body.get("stop").is_none(), "{body}");
+        let omitted = notes.params_omitted.expect("the stop omission is recorded");
+        assert!(omitted.contains("stop"), "{omitted}");
+    }
+
+    #[test]
+    fn an_explicit_effort_on_an_unprofiled_pro_id_is_refused_before_http() {
+        let adapter = offline_adapter(BTreeMap::new());
+        let request = bare_request(PRO).with_reasoning(ReasoningEffort::High);
+
+        let err = built(&adapter, &request).expect_err("exact-or-refuse (ADR-0062)");
+
+        assert!(
+            matches!(err, LlmError::UnsupportedParameter { .. }),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn an_override_effort_reaches_the_body_with_the_chat_spelling() {
+        let adapter = offline_adapter(override_for(
+            PRO,
+            ModelOverride {
+                effort: Some(EffortSupport::Supported(EffortLevels::new([
+                    ReasoningEffort::Low,
+                    ReasoningEffort::High,
+                ]))),
+                ..ModelOverride::default()
+            },
+        ));
+        let request = bare_request(PRO).with_reasoning(ReasoningEffort::High);
+
+        let (body, notes) = built(&adapter, &request).unwrap();
+
+        assert_eq!(body["reasoning"]["effort"], "high", "{body}");
+        assert_eq!(notes.reasoning_requested.as_deref(), Some("high"));
+        assert_eq!(notes.reasoning_effective.as_deref(), Some("high"));
     }
 }

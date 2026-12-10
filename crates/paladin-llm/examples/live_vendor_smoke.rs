@@ -4005,7 +4005,7 @@ const RESPONSES_ITEMS: [(&str, &str); 19] = [
         "forced incomplete, buffered and streamed (usage on incomplete)",
     ),
     ("P-05", "effort sweep and one invalid value"),
-    ("P-06", "stream recorder fields of P-03, P-04 and P-13"),
+    ("P-06", "stream recorder fields of every streamed row"),
     ("P-07", "output-cap floor (15, 16)"),
     ("P-08", "temperature and top_p acceptance"),
     ("P-09", "reasoning.summary levels, buffered and streamed"),
@@ -4020,7 +4020,10 @@ const RESPONSES_ITEMS: [(&str, &str); 19] = [
     ("P-15", "the same id on the chat endpoint"),
     ("P-16", "control model on /responses"),
     ("P-17", "same Idempotency-Key twice (control model)"),
-    ("P-18", "output_tokens against the cap (from P-04 and P-13)"),
+    (
+        "P-18",
+        "output_tokens against the cap (from the incomplete and long-call rows)",
+    ),
     ("P-19", "background: true with store: false (control model)"),
 ];
 
@@ -4977,6 +4980,359 @@ async fn buffered_row(
     }
 }
 
+/// The most bytes the stream recorder holds for one line. Deliberately generous: the adapters'
+/// own reader bounds a line, but this recorder exists to MEASURE the largest `data:` line (the
+/// terminal event carries the whole `Response`), so a line past the limit is counted by its size
+/// and not parsed, never dropped silently.
+const RECORDER_LINE_LIMIT: usize = 64 * 1024 * 1024;
+/// The event `type` values that end a Responses stream.
+const RECORDER_TERMINAL_TYPES: [&str; 4] = [
+    "response.completed",
+    "response.incomplete",
+    "response.failed",
+    "error",
+];
+
+/// What a raw Responses SSE body looked like. By construction no text value (delta, output text,
+/// summary, `encrypted_content`) is stored here: only event types, counts, sizes, timings, and
+/// the terminal `Response`'s [`ResponseFacts`].
+#[derive(Debug, Default)]
+struct StreamRecord {
+    /// Distinct event `type` values in first-seen order, with counts.
+    types: Vec<(String, usize)>,
+    /// The first terminal event's type, or `None` when the stream never produced one.
+    terminal: Option<String>,
+    /// Whether the terminal event's `response.usage` was null or absent; `None` without a
+    /// terminal `response` object.
+    terminal_usage_null: Option<bool>,
+    /// The `code` of a terminal `error` event.
+    terminal_error_code: Option<String>,
+    /// The terminal `response`, reduced to facts.
+    terminal_facts: Option<ResponseFacts>,
+    first_frame_ms: Option<u128>,
+    first_delta_ms: Option<u128>,
+    max_gap_ms: u128,
+    /// The largest `data:` line, in bytes, terminator excluded.
+    max_data_line_bytes: usize,
+    /// The terminal event's own `data:` line, in bytes.
+    terminal_line_bytes: Option<usize>,
+    done_line: bool,
+    event_lines: bool,
+    obfuscation: bool,
+    summary_delta: bool,
+    frames: usize,
+    frames_after_terminal: usize,
+    /// Frames whose payload was not JSON.
+    non_json_frames: usize,
+    /// Lines longer than the recorder's own limit, counted by size and not parsed.
+    oversize_lines: usize,
+}
+
+/// Reassembles SSE lines from raw reads (split reads, `\r\n`, a final unterminated line, as
+/// `sse.rs` does) and folds each `data:` frame into a [`StreamRecord`]. Time is supplied by the
+/// caller as milliseconds since the request started, which keeps the recorder deterministic.
+#[derive(Debug)]
+struct StreamRecorder {
+    pending: Vec<u8>,
+    /// Bytes of the line in progress, including any already past the limit.
+    pending_len: usize,
+    skipping: bool,
+    limit: usize,
+    last_frame_ms: Option<u128>,
+    record: StreamRecord,
+}
+
+impl StreamRecorder {
+    fn new() -> Self {
+        Self::with_limit(RECORDER_LINE_LIMIT)
+    }
+
+    fn with_limit(limit: usize) -> Self {
+        Self {
+            pending: Vec::new(),
+            pending_len: 0,
+            skipping: false,
+            limit,
+            last_frame_ms: None,
+            record: StreamRecord::default(),
+        }
+    }
+
+    /// Feed one network read that arrived `at_ms` milliseconds after the request was sent.
+    fn push(&mut self, chunk: &[u8], at_ms: u128) {
+        let mut rest = chunk;
+        while let Some(newline) = rest.iter().position(|byte| *byte == b'\n') {
+            self.extend_pending(&rest[..newline]);
+            self.finish_line(at_ms);
+            rest = &rest[newline + 1..];
+        }
+        self.extend_pending(rest);
+    }
+
+    /// The stream ended: handle a final line that had no trailing newline, then return the record.
+    fn finish(mut self, at_ms: u128) -> StreamRecord {
+        if self.pending_len > 0 {
+            self.finish_line(at_ms);
+        }
+        self.record
+    }
+
+    fn extend_pending(&mut self, bytes: &[u8]) {
+        self.pending_len += bytes.len();
+        if self.skipping {
+            return;
+        }
+        if self.pending.len() + bytes.len() > self.limit {
+            self.skipping = true;
+            self.pending.clear();
+            return;
+        }
+        self.pending.extend_from_slice(bytes);
+    }
+
+    fn finish_line(&mut self, at_ms: u128) {
+        let skipped = std::mem::take(&mut self.skipping);
+        let total = std::mem::take(&mut self.pending_len);
+        let mut line = std::mem::take(&mut self.pending);
+        if skipped {
+            self.record.oversize_lines += 1;
+            self.record.max_data_line_bytes = self.record.max_data_line_bytes.max(total);
+            return;
+        }
+        while line.last() == Some(&b'\r') {
+            line.pop();
+        }
+        self.handle_line(&line, at_ms);
+    }
+
+    fn bump_type(&mut self, kind: &str) {
+        match self.record.types.iter_mut().find(|(seen, _)| seen == kind) {
+            Some((_, count)) => *count += 1,
+            None => self.record.types.push((kind.to_string(), 1)),
+        }
+    }
+
+    fn handle_line(&mut self, line: &[u8], at_ms: u128) {
+        let text = String::from_utf8_lossy(line);
+        if text.starts_with("event:") {
+            self.record.event_lines = true;
+            return;
+        }
+        let Some(payload) = text.strip_prefix("data:") else {
+            return;
+        };
+        let payload = payload.strip_prefix(' ').unwrap_or(payload);
+        let record = &mut self.record;
+        record.frames += 1;
+        record.max_data_line_bytes = record.max_data_line_bytes.max(line.len());
+        record.first_frame_ms.get_or_insert(at_ms);
+        if let Some(last) = self.last_frame_ms {
+            record.max_gap_ms = record.max_gap_ms.max(at_ms.saturating_sub(last));
+        }
+        self.last_frame_ms = Some(at_ms);
+        if payload.trim() == "[DONE]" {
+            record.done_line = true;
+            return;
+        }
+        let Ok(value) = serde_json::from_str::<Value>(payload) else {
+            record.non_json_frames += 1;
+            self.bump_type("non-json");
+            return;
+        };
+        let kind = value
+            .get("type")
+            .and_then(Value::as_str)
+            .map_or_else(|| "untyped".to_string(), token);
+        if kind.ends_with(".delta") {
+            record.first_delta_ms.get_or_insert(at_ms);
+            record.obfuscation |= value.get("obfuscation").is_some();
+        }
+        record.summary_delta |= kind == "response.reasoning_summary_text.delta";
+        if record.terminal.is_some() {
+            record.frames_after_terminal += 1;
+        } else if RECORDER_TERMINAL_TYPES.contains(&kind.as_str()) {
+            record.terminal = Some(kind.clone());
+            record.terminal_line_bytes = Some(line.len());
+            record.terminal_error_code =
+                (kind == "error").then(|| str_at(&value, "code")).flatten();
+            if let Some(response) = value.get("response").filter(|r| r.is_object()) {
+                record.terminal_usage_null = Some(response.get("usage").is_none_or(Value::is_null));
+                record.terminal_facts = Some(response_facts(response));
+            }
+        }
+        self.bump_type(&kind);
+    }
+}
+
+/// Record a whole scripted stream: `(milliseconds since the request, raw bytes)` per read. Only
+/// the tests script a stream; a live run feeds [`StreamRecorder`] read by read.
+#[cfg(test)]
+fn record_stream<B: AsRef<[u8]>>(chunks: impl IntoIterator<Item = (u128, B)>) -> StreamRecord {
+    let mut recorder = StreamRecorder::new();
+    let mut last = 0;
+    for (at_ms, chunk) in chunks {
+        recorder.push(chunk.as_ref(), at_ms);
+        last = at_ms;
+    }
+    recorder.finish(last)
+}
+
+/// The printed form of a [`StreamRecord`]: event types and counts, the terminal, sizes, timings
+/// and flags. Numbers and verdicts only.
+fn stream_cells(record: &StreamRecord) -> Vec<String> {
+    let ms = |value: Option<u128>| value.map_or_else(|| "none".to_string(), |v| v.to_string());
+    let mut cells = vec![
+        format!(
+            "event_types={}",
+            if record.types.is_empty() {
+                "none".to_string()
+            } else {
+                record
+                    .types
+                    .iter()
+                    .map(|(kind, count)| format!("{kind} x{count}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            }
+        ),
+        format!(
+            "terminal={}",
+            record.terminal.as_deref().unwrap_or("no terminal event")
+        ),
+        format!(
+            "terminal_usage={}",
+            match record.terminal_usage_null {
+                Some(true) => "null",
+                Some(false) => "populated",
+                None => "n/a",
+            }
+        ),
+        format!("first_frame_ms={}", ms(record.first_frame_ms)),
+        format!("first_delta_ms={}", ms(record.first_delta_ms)),
+        format!("max_gap_ms={}", record.max_gap_ms),
+        format!("max_data_line_bytes={}", record.max_data_line_bytes),
+        format!(
+            "terminal_line_bytes={}",
+            record
+                .terminal_line_bytes
+                .map_or_else(|| "none".to_string(), |b| b.to_string())
+        ),
+        format!("done_line={}", yes_no(record.done_line)),
+        format!("event_lines={}", yes_no(record.event_lines)),
+        format!("obfuscation={}", yes_no(record.obfuscation)),
+        format!("summary_text_delta={}", yes_no(record.summary_delta)),
+    ];
+    if let Some(code) = &record.terminal_error_code {
+        cells.push(format!("terminal_error_code={code}"));
+    }
+    for (count, name) in [
+        (record.frames_after_terminal, "frames_after_terminal"),
+        (record.non_json_frames, "non_json_frames"),
+        (record.oversize_lines, "oversize_lines"),
+    ] {
+        if count > 0 {
+            cells.push(format!("{name}={count}"));
+        }
+    }
+    cells
+}
+
+/// Run one streamed call and reduce the raw SSE bytes to a row. `abort_after` is the client
+/// timeout of the aborting item (P-14); other streamed items run under the client's own timeout.
+async fn streamed_row(
+    request: reqwest::RequestBuilder,
+    call: &ResponsesCall,
+    api_key: &str,
+    started: Instant,
+    abort_after: Duration,
+) -> ResponsesRow {
+    use futures::StreamExt;
+    let request = if call.abort {
+        request.timeout(abort_after)
+    } else {
+        request
+    };
+    let response = match request.send().await {
+        Ok(response) => response,
+        Err(e) => {
+            let is_timeout = e.is_timeout();
+            let mut row = ResponsesRow::unreachable(
+                &diagnostic_excerpt(&e.without_url().to_string(), api_key),
+                started.elapsed().as_millis(),
+            );
+            row.detail
+                .push_str(&format!("; is_timeout={}", yes_no(is_timeout)));
+            return row;
+        }
+    };
+    let status = response.status().as_u16();
+    if !(200..300).contains(&status) {
+        let body = response.text().await.unwrap_or_default();
+        return ResponsesRow::rejected(
+            &Reply { status, body },
+            api_key,
+            started.elapsed().as_millis(),
+        );
+    }
+    let mut recorder = StreamRecorder::new();
+    let mut stream_error: Option<(bool, String)> = None;
+    let mut bytes = response.bytes_stream();
+    while let Some(item) = bytes.next().await {
+        match item {
+            Ok(chunk) => recorder.push(&chunk, started.elapsed().as_millis()),
+            Err(e) => {
+                stream_error = Some((
+                    e.is_timeout(),
+                    diagnostic_excerpt(&e.without_url().to_string(), api_key),
+                ));
+                break;
+            }
+        }
+    }
+    let elapsed = started.elapsed().as_millis();
+    let record = recorder.finish(elapsed);
+    let mut cells = stream_cells(&record);
+    if let Some(facts) = &record.terminal_facts {
+        cells.extend(facts_cells(facts, call.max_output_tokens));
+    }
+    cells.push(format!("ms={elapsed}"));
+    if let Some((is_timeout, text)) = &stream_error {
+        cells.push(format!(
+            "stream_error={}; is_timeout={}",
+            cell(text),
+            yes_no(*is_timeout)
+        ));
+    }
+    if call.item == "P-13" {
+        cells.push(format!("exceeded_300s={}", yes_no(elapsed > 300_000)));
+    }
+    if call.abort {
+        cells.push(format!(
+            "abort_after_s={}; billing is owner-attested from the usage dashboard",
+            abort_after.as_secs()
+        ));
+    }
+    ResponsesRow {
+        http: status.to_string(),
+        detail: cells.join("; "),
+        phases: record
+            .terminal_facts
+            .as_ref()
+            .map(|f| f.phases.clone())
+            .unwrap_or_default(),
+        response_id: record.terminal_facts.as_ref().and_then(|f| f.id.clone()),
+        reached: true,
+    }
+}
+
+/// The P-17 verdict cell: whether the two same-key calls answered with the same response id.
+fn same_response_id_cell(first: Option<&str>, second: Option<&str>) -> String {
+    match (first, second) {
+        (Some(a), Some(b)) => format!("same_response_id={}", yes_no(a == b)),
+        _ => "same_response_id=unknown".to_string(),
+    }
+}
+
 /// The credentialed client of a `--responses` run: no redirect is ever followed (so the
 /// credential header cannot be forwarded to another host) and the per-call timeout is the
 /// run's own, not [`PROBE_TIMEOUT_SECS`].
@@ -4996,6 +5352,7 @@ async fn run_responses_call(
     base_url: &str,
     api_key: &str,
     call: &ResponsesCall,
+    abort_after: Duration,
 ) -> ResponsesRow {
     let url = format!("{}{}", trim_base(base_url), call.endpoint);
     let mut request = client
@@ -5005,7 +5362,29 @@ async fn run_responses_call(
     if let Some(key) = call.idempotency_key {
         request = request.header("Idempotency-Key", key);
     }
-    buffered_row(request, call, api_key, Instant::now()).await
+    let started = Instant::now();
+    match call.delivery {
+        Delivery::Streamed => streamed_row(request, call, api_key, started, abort_after).await,
+        Delivery::Buffered | Delivery::ChatEndpoint => {
+            buffered_row(request, call, api_key, started).await
+        }
+    }
+}
+
+/// P-12, derived: the distinct message `phase` values seen across one model's rows.
+fn print_phase_line(model: &str, phases: &mut Vec<String>) {
+    phases.sort_unstable();
+    phases.dedup();
+    println!(
+        "\nP-12 (derived from `{}`'s rows): message phase values seen: {}",
+        cell(model),
+        if phases.is_empty() {
+            "none".to_string()
+        } else {
+            phases.join(", ")
+        }
+    );
+    phases.clear();
 }
 
 /// `--responses` live: check the ceiling, resolve the credential, then send the plan.
@@ -5055,14 +5434,47 @@ async fn run_responses(options: &Options) -> i32 {
         settings.timeout_secs
     );
     println!("- response content is never printed: numbers and verdicts only");
-    println!(
-        "\n| item | variant | delivery | HTTP | numbers and verdicts |\n|---|---|---|---|---|"
-    );
+    let abort_after = Duration::from_secs(settings.abort_after_secs);
     let mut reached = 0usize;
-    for call in plan.iter().filter(|c| c.item == "P-01") {
-        let row = run_responses_call(&client, &config.base_url, &config.api_key, call).await;
+    let mut current: Option<&str> = None;
+    let mut phases_seen: Vec<String> = Vec::new();
+    let mut p17_first: Option<Option<String>> = None;
+    for call in &plan {
+        if current != Some(call.model.as_str()) {
+            if let Some(model) = current {
+                print_phase_line(model, &mut phases_seen);
+            }
+            current = Some(call.model.as_str());
+            p17_first = None;
+            println!("\n## {}\n", cell(&call.model));
+            println!(
+                "| item | variant | delivery | HTTP | numbers and verdicts |\n|---|---|---|---|---|"
+            );
+        }
+        let mut row = run_responses_call(
+            &client,
+            &config.base_url,
+            &config.api_key,
+            call,
+            abort_after,
+        )
+        .await;
+        if call.item == "P-17" {
+            match p17_first.take() {
+                None => p17_first = Some(row.response_id.clone()),
+                Some(first) => {
+                    let verdict =
+                        same_response_id_cell(first.as_deref(), row.response_id.as_deref());
+                    row.detail.push_str(&format!("; {verdict}"));
+                }
+            }
+        }
+        phases_seen.extend(row.phases.iter().cloned());
         println!("{}", render_responses_row(call, &row, &config.api_key));
         reached += usize::from(row.reached);
+    }
+    if let Some(model) = current {
+        print_phase_line(model, &mut phases_seen);
     }
     println!("\n---\n");
     println!(
@@ -7160,7 +7572,14 @@ mod tests {
         let client = build_responses_client(30).unwrap();
         let call = responses_plan(&["gpt-test-pro".to_string()], None, None, &[]).remove(0);
         assert_eq!(call.item, "P-01");
-        let row = run_responses_call(&client, &server.url(), "sk-test-key", &call).await;
+        let row = run_responses_call(
+            &client,
+            &server.url(),
+            "sk-test-key",
+            &call,
+            Duration::from_secs(20),
+        )
+        .await;
         let line = render_responses_row(&call, &row, "sk-test-key");
         mock.assert_async().await;
         assert!(!line.contains(CONTENT_MARKER), "{line}");
@@ -7192,7 +7611,14 @@ mod tests {
             .await;
         let client = build_responses_client(30).unwrap();
         let call = responses_plan(&["m".to_string()], None, None, &[]).remove(0);
-        let row = run_responses_call(&client, &server.url(), "sk-test-key", &call).await;
+        let row = run_responses_call(
+            &client,
+            &server.url(),
+            "sk-test-key",
+            &call,
+            Duration::from_secs(20),
+        )
+        .await;
         let line = render_responses_row(&call, &row, "sk-test-key");
         assert!(
             line.contains("| 400 |") && line.contains("error:"),
@@ -7226,5 +7652,419 @@ mod tests {
         let settings = ResponsesSettings::from_options(&options);
         assert_eq!(settings.timeout_secs, RESPONSES_PROBE_TIMEOUT_SECS);
         assert_eq!(settings.abort_after_secs, RESPONSES_DEFAULT_ABORT_SECS);
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The streaming recorder and the P-02..P-19 plan (plan 66-01, task 2)
+    // -----------------------------------------------------------------------------------------
+
+    fn delta_frame(text: &str) -> String {
+        format!(
+            "event: response.output_text.delta\ndata: {}\n\n",
+            json!({"type": "response.output_text.delta", "delta": text, "obfuscation": "xx"})
+        )
+    }
+
+    fn terminal_frame(kind: &str, usage: Value, text: &str) -> String {
+        format!(
+            "event: {kind}\ndata: {}\n\n",
+            json!({"type": kind, "response": {
+                "id": "resp_s", "status": "completed", "model": "gpt-test-pro",
+                "output": [{"type": "message", "content": [
+                    {"type": "output_text", "text": text}]}],
+                "usage": usage,
+            }})
+        )
+    }
+
+    fn count_of(record: &StreamRecord, kind: &str) -> usize {
+        record
+            .types
+            .iter()
+            .find(|(seen, _)| seen == kind)
+            .map_or(0, |(_, n)| *n)
+    }
+
+    #[test]
+    fn the_recorder_reads_split_reads_crlf_and_event_lines_into_types_counts_and_a_terminal() {
+        let created = format!(
+            "event: response.created\r\ndata: {}\r\n\r\n",
+            json!({"type": "response.created", "response": {"usage": null}})
+        );
+        let delta = delta_frame(CONTENT_MARKER);
+        let done = terminal_frame(
+            "response.completed",
+            json!({"input_tokens": 3, "output_tokens": 5, "total_tokens": 8}),
+            CONTENT_MARKER,
+        );
+        let wire = format!("{created}{delta}{delta}{done}");
+        let bytes = wire.as_bytes();
+        // Cut inside a `data:` line's JSON, inside the CRLF pair, and mid-way through the last
+        // frame, at distinct arrival times.
+        let first_cut = created.find("\"type\"").unwrap() + 4;
+        let second_cut = created.len() - 2;
+        let third_cut = bytes.len() - 10;
+        let record = record_stream([
+            (5, &bytes[..first_cut]),
+            (7, &bytes[first_cut..second_cut]),
+            (12, &bytes[second_cut..third_cut]),
+            (400, &bytes[third_cut..]),
+        ]);
+        assert_eq!(count_of(&record, "response.created"), 1);
+        assert_eq!(count_of(&record, "response.output_text.delta"), 2);
+        assert_eq!(count_of(&record, "response.completed"), 1);
+        assert_eq!(record.terminal.as_deref(), Some("response.completed"));
+        assert_eq!(record.terminal_usage_null, Some(false));
+        assert!(record.event_lines && record.obfuscation);
+        assert!(!record.done_line, "the scripted body has no [DONE] line");
+        assert_eq!(record.frames, 4);
+        assert_eq!(
+            record.first_frame_ms,
+            Some(7),
+            "the created frame's line completed in the second read"
+        );
+        assert_eq!(record.first_delta_ms, Some(12));
+        assert_eq!(
+            record.max_gap_ms, 388,
+            "the terminal frame arrived 388 ms after the deltas"
+        );
+        let facts = record.terminal_facts.as_ref().unwrap();
+        assert_eq!(facts.status.as_deref(), Some("completed"));
+        assert!(facts.visible_text);
+        let cells = stream_cells(&record).join("; ");
+        assert!(!cells.contains(CONTENT_MARKER), "{cells}");
+        for expected in [
+            "response.created x1, response.output_text.delta x2, response.completed x1",
+            "terminal=response.completed",
+            "terminal_usage=populated",
+            "done_line=no",
+            "event_lines=yes",
+            "obfuscation=yes",
+        ] {
+            assert!(cells.contains(expected), "missing `{expected}` in {cells}");
+        }
+    }
+
+    #[test]
+    fn a_stream_with_no_terminal_event_says_so_and_a_null_usage_terminal_is_reported() {
+        let record = record_stream([(
+            1,
+            format!("{}{}", delta_frame("a"), delta_frame("b")).into_bytes(),
+        )]);
+        assert_eq!(record.terminal, None);
+        assert_eq!(record.terminal_line_bytes, None);
+        let cells = stream_cells(&record).join("; ");
+        assert!(cells.contains("terminal=no terminal event"), "{cells}");
+        assert!(cells.contains("terminal_usage=n/a"), "{cells}");
+        assert!(cells.contains("terminal_line_bytes=none"), "{cells}");
+
+        let incomplete = terminal_frame("response.incomplete", Value::Null, "partial");
+        let record = record_stream([(1, incomplete.into_bytes())]);
+        assert_eq!(record.terminal.as_deref(), Some("response.incomplete"));
+        assert_eq!(record.terminal_usage_null, Some(true));
+        assert!(
+            stream_cells(&record)
+                .join("; ")
+                .contains("terminal_usage=null")
+        );
+    }
+
+    #[test]
+    fn a_done_line_an_error_terminal_and_frames_after_it_are_all_recorded() {
+        let wire = format!(
+            "data: {{\"type\":\"error\",\"code\":\"server_error\",\"message\":\"{CONTENT_MARKER}\"}}\n\n\
+             data: {{\"type\":\"response.output_text.delta\",\"delta\":\"x\"}}\n\n\
+             data: [DONE]\n\n"
+        );
+        let record = record_stream([(3, wire.into_bytes())]);
+        assert_eq!(record.terminal.as_deref(), Some("error"));
+        assert_eq!(record.terminal_error_code.as_deref(), Some("server_error"));
+        assert!(record.done_line);
+        assert_eq!(record.frames_after_terminal, 1);
+        assert!(!record.event_lines);
+        let cells = stream_cells(&record).join("; ");
+        assert!(!cells.contains(CONTENT_MARKER), "{cells}");
+        assert!(
+            cells.contains("terminal_error_code=server_error"),
+            "{cells}"
+        );
+    }
+
+    #[test]
+    fn a_five_mebibyte_data_line_is_recorded_with_its_size_not_dropped() {
+        let big = "x".repeat(5 * 1024 * 1024);
+        let line = format!(
+            "data: {}",
+            json!({"type": "response.output_text.delta", "delta": big})
+        );
+        let size = line.len();
+        let wire = format!("{line}\n\n");
+        let half = wire.len() / 2;
+        let record = record_stream([(1, &wire.as_bytes()[..half]), (2, &wire.as_bytes()[half..])]);
+        assert_eq!(record.max_data_line_bytes, size);
+        assert_eq!(count_of(&record, "response.output_text.delta"), 1);
+        assert_eq!(record.oversize_lines, 0);
+        assert!(
+            stream_cells(&record)
+                .iter()
+                .any(|c| c == &format!("max_data_line_bytes={size}"))
+        );
+    }
+
+    #[test]
+    fn a_line_past_the_recorders_own_limit_is_counted_by_size() {
+        let mut recorder = StreamRecorder::with_limit(64);
+        let line = format!("data: {}\n", "y".repeat(500));
+        recorder.push(&line.as_bytes()[..100], 1);
+        recorder.push(&line.as_bytes()[100..], 2);
+        let record = recorder.finish(3);
+        assert_eq!(record.oversize_lines, 1);
+        assert_eq!(record.max_data_line_bytes, line.len() - 1);
+        assert_eq!(record.frames, 0);
+    }
+
+    #[test]
+    fn a_terminal_larger_than_every_delta_is_both_the_largest_line_and_the_terminal_line() {
+        let delta = delta_frame("small");
+        let big_text = "z".repeat(20_000);
+        let terminal = terminal_frame(
+            "response.completed",
+            json!({"input_tokens": 1, "output_tokens": 2, "total_tokens": 3}),
+            &big_text,
+        );
+        let terminal_line = terminal
+            .lines()
+            .find(|l| l.starts_with("data:"))
+            .unwrap()
+            .len();
+        let record = record_stream([(1, delta.into_bytes()), (2, terminal.into_bytes())]);
+        assert_eq!(record.terminal_line_bytes, Some(terminal_line));
+        assert_eq!(record.max_data_line_bytes, terminal_line);
+        let cells = stream_cells(&record);
+        assert!(cells.contains(&format!("terminal_line_bytes={terminal_line}")));
+        assert!(cells.contains(&format!("max_data_line_bytes={terminal_line}")));
+    }
+
+    #[test]
+    fn a_final_unterminated_line_is_still_recorded() {
+        let wire = "data: {\"type\":\"response.completed\",\"response\":{\"usage\":null}}";
+        let record = record_stream([(9, wire.as_bytes())]);
+        assert_eq!(record.terminal.as_deref(), Some("response.completed"));
+        assert_eq!(record.terminal_usage_null, Some(true));
+    }
+
+    #[tokio::test]
+    async fn a_streamed_row_records_the_recorder_fields_and_never_the_content() {
+        let wire = format!(
+            "{}{}{}",
+            delta_frame(CONTENT_MARKER),
+            delta_frame(CONTENT_MARKER),
+            terminal_frame(
+                "response.incomplete",
+                json!({"input_tokens": 4, "output_tokens": 16, "total_tokens": 20,
+                       "output_tokens_details": {"reasoning_tokens": 16}}),
+                CONTENT_MARKER,
+            )
+        );
+        let mut server = mockito::Server::new_async().await;
+        let mock = server
+            .mock("POST", "/responses")
+            .match_body(mockito::Matcher::PartialJson(
+                json!({"store": false, "stream": true}),
+            ))
+            .with_status(200)
+            .with_header("content-type", "text/event-stream")
+            .with_body(wire)
+            .create_async()
+            .await;
+        let client = build_responses_client(30).unwrap();
+        let plan = responses_plan(&["gpt-test-pro".to_string()], None, None, &[]);
+        let call = plan
+            .iter()
+            .find(|c| c.item == "P-04" && c.delivery == Delivery::Streamed)
+            .unwrap();
+        let row = run_responses_call(
+            &client,
+            &server.url(),
+            "sk-test-key",
+            call,
+            Duration::from_secs(20),
+        )
+        .await;
+        mock.assert_async().await;
+        let line = render_responses_row(call, &row, "sk-test-key");
+        assert!(!line.contains(CONTENT_MARKER), "{line}");
+        for expected in [
+            "| streamed | 200 |",
+            "terminal=response.incomplete",
+            "response.output_text.delta x2",
+            "usage{input=4, output=16, total=20",
+            "output_tokens_vs_cap=16/16 (within)",
+            "reasoning_share_pct=100",
+        ] {
+            assert!(line.contains(expected), "missing `{expected}` in {line}");
+        }
+        assert!(row.reached);
+    }
+
+    #[tokio::test]
+    async fn a_refused_streamed_call_is_a_redacted_excerpt_not_a_stream() {
+        let mut server = mockito::Server::new_async().await;
+        let _mock = server
+            .mock("POST", "/responses")
+            .with_status(400)
+            .with_body(
+                r#"{"error":{"message":"summary level refused","param":"reasoning.summary"}}"#,
+            )
+            .create_async()
+            .await;
+        let client = build_responses_client(30).unwrap();
+        let plan = responses_plan(&["m".to_string()], None, None, &[]);
+        let call = plan
+            .iter()
+            .find(|c| c.item == "P-09" && c.delivery == Delivery::Streamed)
+            .unwrap();
+        let row = run_responses_call(
+            &client,
+            &server.url(),
+            "sk-test-key",
+            call,
+            Duration::from_secs(20),
+        )
+        .await;
+        let line = render_responses_row(call, &row, "sk-test-key");
+        assert!(
+            line.contains("| 400 |") && line.contains("summary level refused"),
+            "{line}"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_chat_endpoint_item_records_the_vendor_refusal_text() {
+        let mut server = mockito::Server::new_async().await;
+        let mock = server
+            .mock("POST", "/chat/completions")
+            .with_status(404)
+            .with_body(r#"{"error":{"message":"This model is only supported in v1/responses"}}"#)
+            .create_async()
+            .await;
+        let client = build_responses_client(30).unwrap();
+        let plan = responses_plan(&["m".to_string()], None, None, &[]);
+        let call = plan.iter().find(|c| c.item == "P-15").unwrap();
+        let row = run_responses_call(
+            &client,
+            &server.url(),
+            "sk-test-key",
+            call,
+            Duration::from_secs(20),
+        )
+        .await;
+        mock.assert_async().await;
+        let line = render_responses_row(call, &row, "sk-test-key");
+        assert!(
+            line.contains("| 404 |") && line.contains("only supported in v1/responses"),
+            "{line}"
+        );
+    }
+
+    #[test]
+    fn the_optional_items_and_the_control_model_add_exactly_their_own_calls() {
+        let base = responses_plan(&one_candidate(), None, None, &[]);
+        let with_optional = responses_plan(
+            &one_candidate(),
+            Some("ctl-model"),
+            Some(4096),
+            &RESPONSES_OPTIONAL_ITEMS,
+        );
+        let count =
+            |plan: &[ResponsesCall], item: &str| plan.iter().filter(|c| c.item == item).count();
+        for (item, expected) in [
+            ("P-13", 1),
+            ("P-14", 1),
+            ("P-16", 1),
+            ("P-17", 2),
+            ("P-19", 1),
+        ] {
+            assert_eq!(count(&base, item), 0, "{item}");
+            assert_eq!(count(&with_optional, item), expected, "{item}");
+        }
+        assert_eq!(with_optional.len(), base.len() + 6);
+        // The control model's items never run on a candidate, and vice versa.
+        assert!(
+            with_optional
+                .iter()
+                .filter(|c| ["P-16", "P-17", "P-19"].contains(&c.item))
+                .all(|c| c.model == "ctl-model")
+        );
+        // Opting in without a control model adds P-14 only: P-17 and P-19 need one.
+        let no_control = responses_plan(&one_candidate(), None, None, &RESPONSES_OPTIONAL_ITEMS);
+        assert_eq!(no_control.len(), base.len() + 1);
+        assert_eq!(count(&no_control, "P-14"), 1);
+        let aborting: Vec<&str> = with_optional
+            .iter()
+            .filter(|c| c.abort)
+            .map(|c| c.item)
+            .collect();
+        assert_eq!(aborting, ["P-14"]);
+        let keyed: Vec<&str> = with_optional
+            .iter()
+            .filter(|c| c.idempotency_key.is_some())
+            .map(|c| c.item)
+            .collect();
+        assert_eq!(keyed, ["P-17", "P-17"]);
+    }
+
+    #[test]
+    fn the_full_dry_run_lists_every_item_and_the_long_call_is_left_out_without_its_cap() {
+        let full = responses_options(&[
+            "--dry-run",
+            "--control-model",
+            "ctl",
+            "--long-call-cap",
+            "4096",
+            "--optional",
+            "P-14,P-17,P-19",
+        ])
+        .unwrap();
+        let out = render_responses_dry_run(&ResponsesSettings::from_options(&full));
+        for n in 1..=19 {
+            let id = format!("P-{n:02}");
+            assert!(out.contains(&id), "{id} missing from {out}");
+        }
+        let bare = responses_options(&["--dry-run"]).unwrap();
+        let out = render_responses_dry_run(&ResponsesSettings::from_options(&bare));
+        let p13: Vec<&str> = out.lines().filter(|l| l.starts_with("- P-13")).collect();
+        assert_eq!(p13.len(), 1, "{p13:?}");
+        assert!(p13[0].contains("left out"), "{}", p13[0]);
+        assert!(
+            !out.lines()
+                .any(|l| l.starts_with("| ") && l.contains("| P-13 |"))
+        );
+    }
+
+    #[test]
+    fn two_p17_responses_are_compared_by_id_without_printing_it() {
+        assert_eq!(
+            same_response_id_cell(Some("a"), Some("a")),
+            "same_response_id=yes"
+        );
+        assert_eq!(
+            same_response_id_cell(Some("a"), Some("b")),
+            "same_response_id=no"
+        );
+        assert_eq!(
+            same_response_id_cell(None, Some("b")),
+            "same_response_id=unknown"
+        );
+    }
+
+    #[test]
+    fn vendor_tokens_are_bounded_and_stripped_of_free_text() {
+        assert_eq!(
+            token("response.output_text.delta"),
+            "response.output_text.delta"
+        );
+        assert_eq!(token("a b|c\nd"), "a?b?c?d");
+        assert_eq!(token(&"q".repeat(200)).len(), 64);
     }
 }

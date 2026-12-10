@@ -539,8 +539,9 @@ pub struct OpenAIAdapter {
     /// Which (model, parameter) omissions this instance has already warned about.
     pub(super) omissions: OmissionLog,
     /// Which (model, adjustment) `response_format` changes this instance has already warned
-    /// about.
-    format_log: FormatLog,
+    /// about. `pub(super)` so the Responses builder records its format adjustments in the same
+    /// log, once per (model, adjustment) per instance.
+    pub(super) format_log: FormatLog,
     /// Which (model, check) usage findings this instance has already warned about (G-50-5a).
     pub(super) usage_log: UsageLog,
     /// Which (model, requested, effective) effort substitutions this instance has already warned

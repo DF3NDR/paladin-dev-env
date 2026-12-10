@@ -5,7 +5,9 @@
 //! `stop`, no `stream_options`. A request that must not be retained or chained cannot be built
 //! into one that is, because the type has nowhere to put it (RESP-03).
 
-use paladin_ports::output::llm_port::{LlmError, LlmRequest, ModelProfile, StopSupport};
+use paladin_ports::output::llm_port::{
+    LlmError, LlmRequest, ModelProfile, ResponseFormat, StopSupport,
+};
 use serde::Serialize;
 
 use crate::reasoning;
@@ -28,6 +30,55 @@ pub(crate) struct ResponsesReasoning {
     /// A listed level, or `none` for an effort of off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) effort: Option<&'static str>,
+}
+
+/// The `text.format` object of a Responses request, in the Responses wire's own flat shape.
+///
+/// Unlike Chat Completions, which nests the schema under a `json_schema` key
+/// (`response_format: {type: json_schema, json_schema: {name, schema, strict}}`), the Responses
+/// wire puts `name`, `schema` and `strict` beside `type` (RESP-07).
+#[derive(Debug, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub(crate) enum ResponsesFormat {
+    /// `{type: json_schema, name, schema, strict}`.
+    JsonSchema {
+        /// The schema's name.
+        name: String,
+        /// The JSON Schema the answer must conform to.
+        schema: serde_json::Value,
+        /// Whether the vendor enforces the schema strictly.
+        strict: bool,
+    },
+    /// `{type: json_object}`.
+    JsonObject,
+}
+
+impl ResponsesFormat {
+    /// Convert the effective provider-agnostic format into this wire's shape.
+    ///
+    /// `ResponseFormat` is `#[non_exhaustive]`; a variant added later degrades to the plain JSON
+    /// object rather than being dropped, as the chat builder does (EDGE RT-05).
+    fn from_effective(format: &ResponseFormat) -> Self {
+        match format {
+            ResponseFormat::JsonSchema {
+                name,
+                schema,
+                strict,
+            } => Self::JsonSchema {
+                name: name.clone(),
+                schema: schema.clone(),
+                strict: *strict,
+            },
+            _ => Self::JsonObject,
+        }
+    }
+}
+
+/// The `text` object of a Responses request: only the structured-output `format`.
+#[derive(Debug, Serialize)]
+pub(crate) struct ResponsesText {
+    /// The structured-output format.
+    pub(crate) format: ResponsesFormat,
 }
 
 /// The body POSTed to `<base>/responses`.
@@ -58,6 +109,9 @@ pub(crate) struct ResponsesRequest {
     /// The reasoning effort, when one is in force.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) reasoning: Option<ResponsesReasoning>,
+    /// The structured-output format, when the caller asked for one and the profile admits it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) text: Option<ResponsesText>,
 }
 
 /// The profile a Responses-wire request is judged against: the adapter's wire profile for
@@ -124,6 +178,14 @@ pub(crate) fn build(
         .omissions
         .record(OPENAI_PROVIDER, &request.model, &applied);
 
+    // RESP-07: the same profile decision as chat (`json_schema` sent, downgraded to `json_object`,
+    // or omitted), recorded through the adapter's format log, then shaped for this wire.
+    let (effective_format, adjustment) =
+        sampling::apply_response_format(&profile, request.response_format.as_ref());
+    let format_adjusted = adapter
+        .format_log
+        .record(OPENAI_PROVIDER, &request.model, adjustment);
+
     let unprofiled_model = adapter
         .model_registry
         .note_unprofiled(&request.model)
@@ -146,13 +208,268 @@ pub(crate) fn build(
         reasoning: effort.map(|level| ResponsesReasoning {
             effort: Some(level),
         }),
+        text: effective_format.as_ref().map(|format| ResponsesText {
+            format: ResponsesFormat::from_effective(format),
+        }),
     };
     let notes = RequestNotes {
         params_omitted,
-        format_adjusted: None,
+        format_adjusted,
         unprofiled_model,
         reasoning_requested: resolved.map(|r| r.requested.to_string()),
         reasoning_effective: resolved.map(|r| r.effective.to_string()),
     };
     Ok((body, notes))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::generate;
+    use super::*;
+    use crate::openai::adapter::{OPENAI_DEFAULT_MODEL, OpenAIConfig};
+    use crate::registry::ModelOverride;
+    use crate::sampling::RESPONSE_FORMAT_ADJUSTED_METADATA_KEY;
+    use mockito::Server;
+    use paladin_core::platform::container::prompt::{PromptItem, PromptType, UserPrompt};
+    use paladin_ports::output::llm_port::ResponseFormat;
+    use serde_json::{Value, json};
+    use std::collections::BTreeMap;
+    use std::sync::{Arc, Mutex};
+
+    const PRO: &str = "gpt-5.5-pro";
+
+    type Captured = Arc<Mutex<Vec<String>>>;
+
+    fn adapter_with_overrides(
+        base_url: &str,
+        overrides: BTreeMap<String, ModelOverride>,
+    ) -> OpenAIAdapter {
+        let mut config = OpenAIConfig::new("sk-test-key".to_string(), OPENAI_DEFAULT_MODEL.into())
+            .with_model_overrides(overrides);
+        config.base_url = base_url.to_string();
+        config.timeout_seconds = 5;
+        config.max_retries = 0;
+        OpenAIAdapter::new(config).expect("the test config builds an adapter")
+    }
+
+    fn adapter_at(base_url: &str) -> OpenAIAdapter {
+        adapter_with_overrides(base_url, BTreeMap::new())
+    }
+
+    fn override_for(model: &str, entry: ModelOverride) -> BTreeMap<String, ModelOverride> {
+        BTreeMap::from([(model.to_string(), entry)])
+    }
+
+    /// A request whose own parameters are all unset, so a test sees only what it sets.
+    fn bare_request(model: &str) -> LlmRequest {
+        let mut request = LlmRequest::new(
+            model,
+            PromptItem::new(PromptType::User(UserPrompt {
+                query: "Hello".to_string(),
+                context: None,
+            }))
+            .expect("a user prompt must build"),
+        );
+        let params = &mut request.prompt.entity.data.parameters;
+        params.max_tokens = None;
+        params.temperature = None;
+        params.top_p = None;
+        params.frequency_penalty = None;
+        params.presence_penalty = None;
+        params.stop_sequences = None;
+        request
+    }
+
+    fn completed_body(text: &str) -> String {
+        json!({
+            "id": "resp_1",
+            "object": "response",
+            "status": "completed",
+            "model": "gpt-5.5-pro-2026-04-23",
+            "output": [
+                {"type": "message", "role": "assistant", "content": [
+                    {"type": "output_text", "text": text}
+                ]}
+            ],
+            "usage": {"input_tokens": 10, "output_tokens": 20, "total_tokens": 30}
+        })
+        .to_string()
+    }
+
+    /// A `/responses` mock answering `answer` as the completed text and recording every body.
+    async fn capturing_mock(
+        server: &mut Server,
+        answer: &str,
+        expect: usize,
+    ) -> (mockito::Mock, Captured) {
+        let captured: Captured = Arc::new(Mutex::new(Vec::new()));
+        let writer = Arc::clone(&captured);
+        let body = completed_body(answer);
+        let mock = server
+            .mock("POST", "/responses")
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body_from_request(move |req| {
+                writer
+                    .lock()
+                    .expect("capture lock")
+                    .push(req.utf8_lossy_body().unwrap_or_default().into_owned());
+                body.clone().into_bytes()
+            })
+            .expect(expect)
+            .create_async()
+            .await;
+        (mock, captured)
+    }
+
+    fn sent_body(captured: &Captured) -> Value {
+        let bodies = captured.lock().expect("capture lock");
+        serde_json::from_str(bodies.first().expect("one body was sent")).expect("body is JSON")
+    }
+
+    // ---- Task 1: structured output as the flat `text.format` ----
+
+    #[tokio::test]
+    async fn a_json_schema_response_format_reaches_the_responses_wire_flat() {
+        let mut server = Server::new_async().await;
+        let (mock, captured) = capturing_mock(&mut server, r#"{"answer": 42}"#, 1).await;
+        let adapter = adapter_at(&server.url());
+        let schema = json!({
+            "type": "object",
+            "properties": {"answer": {"type": "integer"}},
+            "required": ["answer"],
+            "additionalProperties": false
+        });
+        let request = bare_request(PRO).with_response_format(ResponseFormat::JsonSchema {
+            name: "the_answer".to_string(),
+            schema: schema.clone(),
+            strict: true,
+        });
+
+        let response = generate(&adapter, request).await.unwrap();
+
+        mock.assert_async().await;
+        assert_eq!(response.content, r#"{"answer": 42}"#);
+        let body = sent_body(&captured);
+        assert_eq!(
+            body["text"]["format"],
+            json!({
+                "type": "json_schema",
+                "name": "the_answer",
+                "schema": schema,
+                "strict": true
+            }),
+            "{body}"
+        );
+        assert!(
+            body["text"]["format"].get("json_schema").is_none(),
+            "the chat wire's nested object must not reach the Responses body: {body}"
+        );
+        assert!(body.get("response_format").is_none(), "{body}");
+    }
+
+    #[tokio::test]
+    async fn a_json_object_response_format_reaches_the_responses_wire_flat() {
+        let mut server = Server::new_async().await;
+        let (mock, captured) = capturing_mock(&mut server, "{}", 1).await;
+        let adapter = adapter_at(&server.url());
+        let request = bare_request(PRO).with_response_format(ResponseFormat::JsonObject);
+
+        let response = generate(&adapter, request).await.unwrap();
+
+        mock.assert_async().await;
+        assert_eq!(response.content, "{}");
+        let body = sent_body(&captured);
+        assert_eq!(
+            body["text"]["format"],
+            json!({"type": "json_object"}),
+            "{body}"
+        );
+        assert!(body.get("response_format").is_none(), "{body}");
+    }
+
+    #[tokio::test]
+    async fn no_response_format_sends_no_text_key() {
+        let mut server = Server::new_async().await;
+        let (mock, captured) = capturing_mock(&mut server, "hi", 1).await;
+        let adapter = adapter_at(&server.url());
+
+        generate(&adapter, bare_request(PRO)).await.unwrap();
+
+        mock.assert_async().await;
+        let body = sent_body(&captured);
+        assert!(body.get("text").is_none(), "{body}");
+    }
+
+    #[tokio::test]
+    async fn a_format_the_profile_cannot_honour_is_adjusted_and_recorded() {
+        // An override that states the model has no JSON-schema mode: the request is downgraded to
+        // a JSON object exactly as on the chat wire, and the adjustment is recorded.
+        let mut server = Server::new_async().await;
+        let (mock, captured) = capturing_mock(&mut server, "{}", 1).await;
+        let adapter = adapter_with_overrides(
+            &server.url(),
+            override_for(
+                PRO,
+                ModelOverride {
+                    json_schema: Some(false),
+                    ..ModelOverride::default()
+                },
+            ),
+        );
+        let request = bare_request(PRO).with_response_format(ResponseFormat::JsonSchema {
+            name: "n".to_string(),
+            schema: json!({"type": "object"}),
+            strict: false,
+        });
+
+        let response = generate(&adapter, request).await.unwrap();
+
+        mock.assert_async().await;
+        let body = sent_body(&captured);
+        assert_eq!(
+            body["text"]["format"],
+            json!({"type": "json_object"}),
+            "{body}"
+        );
+        assert_eq!(
+            response
+                .metadata
+                .get(RESPONSE_FORMAT_ADJUSTED_METADATA_KEY)
+                .map(String::as_str),
+            Some("json_object"),
+            "{:?}",
+            response.metadata
+        );
+    }
+
+    #[tokio::test]
+    async fn a_format_with_no_json_mode_at_all_is_omitted_and_recorded() {
+        let mut server = Server::new_async().await;
+        let (mock, captured) = capturing_mock(&mut server, "hi", 1).await;
+        let adapter = adapter_with_overrides(
+            &server.url(),
+            override_for(
+                PRO,
+                ModelOverride {
+                    json_schema: Some(false),
+                    json_object: Some(false),
+                    ..ModelOverride::default()
+                },
+            ),
+        );
+        let request = bare_request(PRO).with_response_format(ResponseFormat::JsonObject);
+
+        let response = generate(&adapter, request).await.unwrap();
+
+        mock.assert_async().await;
+        assert!(sent_body(&captured).get("text").is_none());
+        assert_eq!(
+            response
+                .metadata
+                .get(RESPONSE_FORMAT_ADJUSTED_METADATA_KEY)
+                .map(String::as_str),
+            Some("omitted")
+        );
+    }
 }

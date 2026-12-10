@@ -16,8 +16,11 @@
 //! an override names them (D-10).
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use crate::registry::{ModelOverride, OpenAiWire};
+
+use super::adapter::OpenAIConfig;
 
 /// The model ids measured to be served only by the Responses wire (D-10).
 ///
@@ -45,6 +48,66 @@ pub(crate) fn wire_for(overrides: &BTreeMap<String, ModelOverride>, model: &str)
     } else {
         OpenAiWire::Chat
     }
+}
+
+/// UNMEASURED placeholder (Phase 66 D-02): the shortest per-request timeout, in seconds, a call
+/// on the Responses wire gets when the operator set no per-model `timeout_seconds`.
+///
+/// The value is a guess, not a measurement. A timeout too short loses a possibly-billed call that
+/// is never retried (D-03); one too long only waits, and secondary reports put long pro calls at
+/// 7-19 minutes. Plan 66-15 re-rules it from the probe's P-13 latencies. It is pinned by a test,
+/// documented as provisional, and warned about once per model on each adapter instance when it
+/// applies.
+pub(crate) const RESPONSES_DEFAULT_TIMEOUT_SECONDS: u64 = 1800;
+
+/// Where a Responses-wire call's timeout came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TimeoutSource {
+    /// The model's own `timeout_seconds` override.
+    Override,
+    /// [`RESPONSES_DEFAULT_TIMEOUT_SECONDS`], the unmeasured placeholder.
+    BuiltInDefault,
+    /// The adapter-wide `timeout_seconds`, already at least the built-in default.
+    AdapterWide,
+}
+
+/// The per-request timeout for a Responses-wire call to `model`, and where it came from.
+///
+/// The model's `timeout_seconds` override wins outright, even when shorter than the adapter-wide
+/// value (the operator asked for it). Without one the call gets the larger of the adapter-wide
+/// `timeout_seconds` and [`RESPONSES_DEFAULT_TIMEOUT_SECONDS`], so a Responses call is never
+/// bounded more tightly than the chat default it would otherwise have inherited.
+pub(crate) fn responses_timeout(config: &OpenAIConfig, model: &str) -> (Duration, TimeoutSource) {
+    if let Some(seconds) = config
+        .model_overrides
+        .get(model)
+        .and_then(|over| over.timeout_seconds)
+    {
+        return (Duration::from_secs(seconds), TimeoutSource::Override);
+    }
+    if config.timeout_seconds >= RESPONSES_DEFAULT_TIMEOUT_SECONDS {
+        (
+            Duration::from_secs(config.timeout_seconds),
+            TimeoutSource::AdapterWide,
+        )
+    } else {
+        (
+            Duration::from_secs(RESPONSES_DEFAULT_TIMEOUT_SECONDS),
+            TimeoutSource::BuiltInDefault,
+        )
+    }
+}
+
+/// The per-request timeout a chat-wire model's own `timeout_seconds` override sets, if any.
+///
+/// `None` leaves the request exactly as it was: the client-wide timeout applies and the request
+/// carries no per-request timeout.
+pub(crate) fn chat_timeout_override(config: &OpenAIConfig, model: &str) -> Option<Duration> {
+    config
+        .model_overrides
+        .get(model)
+        .and_then(|over| over.timeout_seconds)
+        .map(Duration::from_secs)
 }
 
 #[cfg(test)]
@@ -136,5 +199,70 @@ mod tests {
         assert_eq!(wire_for(&unset, "gpt-5.5-pro"), OpenAiWire::Responses);
         let unset_chat = with_wire("gpt-4o", None);
         assert_eq!(wire_for(&unset_chat, "gpt-4o"), OpenAiWire::Chat);
+    }
+
+    #[test]
+    fn responses_default_timeout_is_the_unmeasured_d02_placeholder() {
+        assert_eq!(RESPONSES_DEFAULT_TIMEOUT_SECONDS, 1800);
+    }
+
+    fn config(adapter_wide: u64, over: Option<u64>) -> OpenAIConfig {
+        let mut config = OpenAIConfig::new("k".to_string(), "gpt-5.5-pro".to_string());
+        config.timeout_seconds = adapter_wide;
+        if let Some(seconds) = over {
+            let entry = ModelOverride {
+                timeout_seconds: Some(seconds),
+                ..ModelOverride::default()
+            };
+            config
+                .model_overrides
+                .insert("gpt-5.5-pro".to_string(), entry);
+        }
+        config
+    }
+
+    #[test]
+    fn responses_timeout_table() {
+        // The override wins even when smaller than the adapter-wide value.
+        assert_eq!(
+            responses_timeout(&config(300, Some(60)), "gpt-5.5-pro"),
+            (Duration::from_secs(60), TimeoutSource::Override)
+        );
+        assert_eq!(
+            responses_timeout(&config(3600, Some(60)), "gpt-5.5-pro"),
+            (Duration::from_secs(60), TimeoutSource::Override)
+        );
+        // No override, adapter-wide 300: the built-in 1800.
+        assert_eq!(
+            responses_timeout(&config(300, None), "gpt-5.5-pro"),
+            (Duration::from_secs(1800), TimeoutSource::BuiltInDefault)
+        );
+        // No override, adapter-wide 3600: never shorter than the adapter-wide value.
+        assert_eq!(
+            responses_timeout(&config(3600, None), "gpt-5.5-pro"),
+            (Duration::from_secs(3600), TimeoutSource::AdapterWide)
+        );
+        // Exactly the placeholder is the adapter-wide value, not the built-in.
+        assert_eq!(
+            responses_timeout(&config(1800, None), "gpt-5.5-pro"),
+            (Duration::from_secs(1800), TimeoutSource::AdapterWide)
+        );
+        // An override for another model does not apply.
+        assert_eq!(
+            responses_timeout(&config(300, Some(60)), "gpt-5.4-pro"),
+            (Duration::from_secs(1800), TimeoutSource::BuiltInDefault)
+        );
+    }
+
+    #[test]
+    fn chat_timeout_override_is_none_without_an_override() {
+        assert_eq!(
+            chat_timeout_override(&config(300, None), "gpt-5.5-pro"),
+            None
+        );
+        assert_eq!(
+            chat_timeout_override(&config(300, Some(7)), "gpt-5.5-pro"),
+            Some(Duration::from_secs(7))
+        );
     }
 }

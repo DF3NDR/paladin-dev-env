@@ -30,7 +30,8 @@ use crate::sampling::RequestNotes;
 use crate::usage_reconcile::USAGE_UNRECONCILED_METADATA_KEY;
 
 use super::adapter::{OPENAI_PROVIDER, OpenAIAdapter};
-use super::http::{authed_post, map_status_error, snapshot_rate_limit_hints};
+use super::http::{authed_post, map_status_error, run_with_retries, snapshot_rate_limit_hints};
+use super::wire::{TimeoutSource, responses_timeout};
 use parse::{Outcome, ResponsesBody};
 use request::ResponsesRequest;
 
@@ -56,11 +57,33 @@ fn classify_send_error(model: &str, err: reqwest::Error) -> LlmError {
     }
 }
 
+/// Warn, once per model per adapter instance, that `model` runs on the unmeasured built-in
+/// Responses timeout (D-02). Names the model id only.
+fn warn_default_timeout_once(adapter: &OpenAIAdapter, model: &str) {
+    let first = adapter
+        .responses_timeout_warned
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(model.to_string());
+    if first {
+        log::warn!(
+            target: "paladin::openai",
+            "model '{model}' is on the OpenAI Responses wire with no `timeout_seconds` override \
+             and an adapter-wide timeout below {}: using the built-in {} second request timeout, \
+             an UNMEASURED placeholder. Set llm.openai.models.{model}.timeout_seconds to choose \
+             one.",
+            super::wire::RESPONSES_DEFAULT_TIMEOUT_SECONDS,
+            super::wire::RESPONSES_DEFAULT_TIMEOUT_SECONDS,
+        );
+    }
+}
+
 /// One send of `body` to `url`, with the per-request `timeout`.
 async fn send_once(
     adapter: &OpenAIAdapter,
     model: &str,
     url: &str,
+    timeout: std::time::Duration,
     body: &ResponsesRequest,
 ) -> Result<String, LlmError> {
     let api_key = &adapter.config.api_key;
@@ -70,6 +93,7 @@ async fn send_once(
         api_key,
         adapter.config.organization.as_deref(),
     )
+    .timeout(timeout)
     .json(body)
     .send()
     .await
@@ -124,8 +148,17 @@ pub(crate) async fn send_buffered(
     model: &str,
     body: &ResponsesRequest,
 ) -> Result<String, LlmError> {
+    let (timeout, source) = responses_timeout(&adapter.config, model);
+    if source == TimeoutSource::BuiltInDefault {
+        warn_default_timeout_once(adapter, model);
+    }
     let url = format!("{}/responses", adapter.config.base_url);
-    send_once(adapter, model, &url, body).await
+    run_with_retries(
+        adapter.config.max_retries,
+        || send_once(adapter, model, &url, timeout, body),
+        |error| matches!(error, LlmError::NetworkError(_)),
+    )
+    .await
 }
 
 /// Settle a raw Responses body into an [`LlmResponse`]: the whole post-send half of a buffered
@@ -213,13 +246,17 @@ pub(crate) async fn generate(
 mod tests {
     use super::super::adapter::{OPENAI_DEFAULT_MODEL, OpenAIConfig};
     use super::*;
+    use crate::fallback::FallbackLlmAdapter;
+    use crate::mock::MockLlmAdapter;
     use crate::registry::{ModelOverride, OpenAiWire};
     use mockito::{Matcher, Server};
     use paladin_core::platform::container::prompt::{PromptItem, PromptType, UserPrompt};
+    use paladin_core::platform::container::transience::Transience;
     use paladin_ports::output::llm_port::{FinishReason, LlmPort, LlmRequest};
     use serde_json::{Value, json};
     use std::collections::BTreeMap;
     use std::sync::{Arc, Mutex};
+    use std::time::Duration;
 
     const PRO: &str = "gpt-5.5-pro";
 
@@ -656,5 +693,288 @@ mod tests {
             "{error:?}"
         );
         assert_eq!(error.billed_usage().map(|b| b.usage.total_tokens), Some(5));
+    }
+
+    // ---- Task 2: never re-sent after send, retried only before send, its own timeout ----
+
+    #[tokio::test]
+    async fn a_post_send_timeout_is_not_re_sent() {
+        let mut server = Server::new_async().await;
+        let mock = server
+            .mock("POST", "/responses")
+            .with_status(200)
+            .with_chunked_body(|w| {
+                std::thread::sleep(Duration::from_secs(3));
+                w.write_all(b"{}")
+            })
+            .expect(1)
+            .create_async()
+            .await;
+        let mut config = config_at(&server.url(), 3);
+        config.model_overrides = override_for(
+            PRO,
+            ModelOverride {
+                timeout_seconds: Some(1),
+                ..ModelOverride::default()
+            },
+        );
+
+        let error = adapter_with(config)
+            .generate(request_for(PRO))
+            .await
+            .unwrap_err();
+
+        mock.assert_async().await;
+        assert!(
+            matches!(error, LlmError::PostSendFailure { .. }),
+            "{error:?}"
+        );
+        assert_eq!(error.transience(), Transience::Permanent);
+    }
+
+    #[tokio::test]
+    async fn a_5xx_on_the_responses_wire_is_not_re_sent() {
+        let mut server = Server::new_async().await;
+        let mock = server
+            .mock("POST", "/responses")
+            .with_status(503)
+            .with_body("upstream sk-test-key unavailable")
+            .expect(1)
+            .create_async()
+            .await;
+
+        let error = adapter_at(&server.url(), 3)
+            .generate(request_for(PRO))
+            .await
+            .unwrap_err();
+
+        mock.assert_async().await;
+        let LlmError::PostSendFailure { detail, .. } = &error else {
+            panic!("expected PostSendFailure, got {error:?}");
+        };
+        assert!(detail.contains("HTTP 503"), "{detail}");
+        assert!(
+            !detail.contains("sk-test-key"),
+            "the key is redacted: {detail}"
+        );
+        assert!(
+            !error.to_string().contains(&server.url()),
+            "no URL in the message"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_408_on_the_responses_wire_is_not_re_sent() {
+        let mut server = Server::new_async().await;
+        let mock = server
+            .mock("POST", "/responses")
+            .with_status(408)
+            .expect(1)
+            .create_async()
+            .await;
+
+        let error = adapter_at(&server.url(), 3)
+            .generate(request_for(PRO))
+            .await
+            .unwrap_err();
+
+        mock.assert_async().await;
+        assert!(
+            matches!(error, LlmError::PostSendFailure { .. }),
+            "{error:?}"
+        );
+        assert_eq!(error.transience(), Transience::Permanent);
+    }
+
+    #[tokio::test]
+    async fn a_body_cut_off_mid_read_is_not_re_sent() {
+        let mut server = Server::new_async().await;
+        let mock = server
+            .mock("POST", "/responses")
+            .with_status(200)
+            .with_chunked_body(|w| {
+                w.write_all(b"{\"status\":\"comp")?;
+                w.flush()?;
+                Err(std::io::Error::other("cut off"))
+            })
+            .expect(1)
+            .create_async()
+            .await;
+
+        let error = adapter_at(&server.url(), 3)
+            .generate(request_for(PRO))
+            .await
+            .unwrap_err();
+
+        mock.assert_async().await;
+        assert!(
+            matches!(error, LlmError::PostSendFailure { .. }),
+            "{error:?}"
+        );
+        assert_eq!(error.transience(), Transience::Permanent);
+    }
+
+    #[tokio::test]
+    async fn an_unparsable_2xx_body_is_a_post_send_failure() {
+        let mut server = Server::new_async().await;
+        let mock = server
+            .mock("POST", "/responses")
+            .with_status(200)
+            .with_body("this is not json")
+            .expect(1)
+            .create_async()
+            .await;
+
+        let error = adapter_at(&server.url(), 3)
+            .generate(request_for(PRO))
+            .await
+            .unwrap_err();
+
+        mock.assert_async().await;
+        assert!(
+            matches!(error, LlmError::PostSendFailure { .. }),
+            "{error:?}"
+        );
+        assert_eq!(error.transience(), Transience::Permanent);
+    }
+
+    #[tokio::test]
+    async fn a_429_on_the_responses_wire_is_surfaced_once() {
+        let mut server = Server::new_async().await;
+        let mock = server
+            .mock("POST", "/responses")
+            .with_status(429)
+            .with_body(json!({"error": {"message": "slow down"}}).to_string())
+            .expect(1)
+            .create_async()
+            .await;
+
+        let error = adapter_at(&server.url(), 3)
+            .generate(request_for(PRO))
+            .await
+            .unwrap_err();
+
+        mock.assert_async().await;
+        assert!(
+            matches!(error, LlmError::RateLimitExceeded { .. }),
+            "{error:?}"
+        );
+        assert_eq!(error.transience(), Transience::Transient);
+    }
+
+    #[tokio::test]
+    async fn an_insufficient_quota_429_is_a_usage_limit_once() {
+        let mut server = Server::new_async().await;
+        let mock = server
+            .mock("POST", "/responses")
+            .with_status(429)
+            .with_body(json!({"error": {"code": "insufficient_quota"}}).to_string())
+            .expect(1)
+            .create_async()
+            .await;
+
+        let error = adapter_at(&server.url(), 3)
+            .generate(request_for(PRO))
+            .await
+            .unwrap_err();
+
+        mock.assert_async().await;
+        assert!(
+            matches!(error, LlmError::UsageLimitExceeded { .. }),
+            "{error:?}"
+        );
+    }
+
+    /// A refused connection provably never sent the request, so it is retried under
+    /// `max_retries` with the shared back-off (1 s, then 2 s, each plus up to a fifth in jitter).
+    #[tokio::test(start_paused = true)]
+    async fn a_refused_connection_is_retried_under_max_retries() {
+        // Bind a port, then release it so nothing is listening there.
+        let port = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.local_addr().unwrap().port()
+        };
+        let adapter = adapter_at(&format!("http://127.0.0.1:{port}"), 2);
+        let started = tokio::time::Instant::now();
+
+        let error = adapter.generate(request_for(PRO)).await.unwrap_err();
+
+        assert!(matches!(error, LlmError::NetworkError(_)), "{error:?}");
+        let slept = started.elapsed();
+        assert!(
+            slept >= Duration::from_secs(3) && slept <= Duration::from_millis(3600),
+            "two back-off sleeps between three attempts, got {slept:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn fallback_does_not_hop_on_a_responses_post_send_failure() {
+        let mut server = Server::new_async().await;
+        let mock = server
+            .mock("POST", "/responses")
+            .with_status(500)
+            .expect(1)
+            .create_async()
+            .await;
+        let primary: Arc<dyn LlmPort> = Arc::new(adapter_at(&server.url(), 3));
+        let backup = Arc::new(MockLlmAdapter::new());
+        let chain = FallbackLlmAdapter::new(vec![primary, backup.clone() as Arc<dyn LlmPort>])
+            .expect("a two-link chain");
+
+        let error = chain.generate(request_for(PRO)).await.unwrap_err();
+
+        mock.assert_async().await;
+        assert!(
+            matches!(error, LlmError::PostSendFailure { .. }),
+            "{error:?}"
+        );
+        assert_eq!(backup.call_count(), 0, "the backup must never be called");
+    }
+
+    #[tokio::test]
+    async fn a_chat_model_timeout_override_bounds_its_request() {
+        let mut server = Server::new_async().await;
+        server
+            .mock("POST", "/chat/completions")
+            .with_status(200)
+            .with_chunked_body(|w| {
+                std::thread::sleep(Duration::from_secs(2));
+                w.write_all(chat_body("gpt-4o").as_bytes())
+            })
+            .expect(2)
+            .create_async()
+            .await;
+
+        // No override: the 5 second client timeout covers the 2 second body.
+        let ok = adapter_at(&server.url(), 0)
+            .generate(request_for("gpt-4o"))
+            .await;
+        assert!(ok.is_ok(), "{ok:?}");
+
+        // A 1 second override bounds the same call.
+        let mut config = config_at(&server.url(), 0);
+        config.model_overrides = override_for(
+            "gpt-4o",
+            ModelOverride {
+                timeout_seconds: Some(1),
+                ..ModelOverride::default()
+            },
+        );
+        let failed = adapter_with(config).generate(request_for("gpt-4o")).await;
+        assert!(failed.is_err(), "the override must bound the request");
+    }
+
+    /// The placeholder warning fires once per model per instance.
+    #[tokio::test]
+    async fn the_default_timeout_warning_is_recorded_once_per_model() {
+        let mut server = Server::new_async().await;
+        let (mock, _) = capturing_responses_mock(&mut server, 2).await;
+        let adapter = adapter_at(&server.url(), 0);
+
+        adapter.generate(request_for(PRO)).await.unwrap();
+        adapter.generate(request_for(PRO)).await.unwrap();
+
+        mock.assert_async().await;
+        assert_eq!(adapter.responses_timeout_warned.lock().unwrap().len(), 1);
     }
 }

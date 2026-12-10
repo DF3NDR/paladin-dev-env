@@ -13,9 +13,10 @@ use paladin_ports::output::llm_port::{
 };
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::env;
 use std::pin::Pin;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use crate::reasoning::{self, SubstitutionLog, WireCaps, mask_effort};
@@ -33,7 +34,7 @@ use paladin_ports::output::rate_limit_hints::RateLimitHints;
 
 use super::http::{authed_post, map_status_error, run_with_retries, snapshot_rate_limit_hints};
 use super::responses;
-use super::wire::wire_for;
+use super::wire::{chat_timeout_override, wire_for};
 use crate::registry::OpenAiWire;
 
 /// The provider name this adapter reports through [`LlmPort::get_provider_name`]
@@ -545,6 +546,9 @@ pub struct OpenAIAdapter {
     /// Which (model, requested, effective) effort substitutions this instance has already warned
     /// about (Phase 51, D-06).
     pub(super) substitutions: SubstitutionLog,
+    /// The models this instance has already warned are running on the unmeasured built-in
+    /// Responses timeout (Phase 66, D-02): one warning per model per instance.
+    pub(super) responses_timeout_warned: Mutex<HashSet<String>>,
 }
 
 /// What this adapter's request builder carries today, stated once so [`OpenAIAdapter::new`]'s
@@ -634,6 +638,7 @@ impl OpenAIAdapter {
             format_log: FormatLog::new(),
             usage_log: UsageLog::new(),
             substitutions: SubstitutionLog::new(),
+            responses_timeout_warned: Mutex::new(HashSet::new()),
         })
     }
 
@@ -968,22 +973,34 @@ impl OpenAIAdapter {
         .await
     }
 
+    /// The authenticated `POST` to `url` for a chat-wire call to `model`. When the model has a
+    /// `timeout_seconds` override it is applied as the request's own total timeout (FA-10);
+    /// without one nothing is added and the client-wide timeout applies, as before Phase 66.
+    fn chat_post(&self, url: &str, model: &str) -> reqwest::RequestBuilder {
+        let builder = authed_post(
+            &self.client,
+            url,
+            &self.config.api_key,
+            self.config.organization.as_deref(),
+        );
+        match chat_timeout_override(&self.config, model) {
+            Some(timeout) => builder.timeout(timeout),
+            None => builder,
+        }
+    }
+
     async fn make_single_request(
         &self,
         request: &OpenAIRequest,
     ) -> Result<OpenAIResponse, LlmError> {
         let url = format!("{}/chat/completions", self.config.base_url);
 
-        let response = authed_post(
-            &self.client,
-            &url,
-            &self.config.api_key,
-            self.config.organization.as_deref(),
-        )
-        .json(request)
-        .send()
-        .await
-        .map_err(|e| LlmError::NetworkError(format!("Request failed: {}", e)))?;
+        let response = self
+            .chat_post(&url, &request.model)
+            .json(request)
+            .send()
+            .await
+            .map_err(|e| LlmError::NetworkError(format!("Request failed: {}", e)))?;
 
         let status = response.status();
         // Snapshot the 429 headers BEFORE `.text()` consumes the response (research Pitfall 2).
@@ -1012,16 +1029,12 @@ impl OpenAIAdapter {
     {
         let url = format!("{}/chat/completions", self.config.base_url);
 
-        let response = authed_post(
-            &self.client,
-            &url,
-            &self.config.api_key,
-            self.config.organization.as_deref(),
-        )
-        .json(request)
-        .send()
-        .await
-        .map_err(|e| LlmError::NetworkError(format!("Request failed: {}", e)))?;
+        let response = self
+            .chat_post(&url, &request.model)
+            .json(request)
+            .send()
+            .await
+            .map_err(|e| LlmError::NetworkError(format!("Request failed: {}", e)))?;
 
         if !response.status().is_success() {
             let status = response.status();

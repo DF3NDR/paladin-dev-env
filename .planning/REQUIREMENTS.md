@@ -110,7 +110,7 @@ These land before any of them.
 - [ ] **RESP-07**: A developer can send vision inputs and a structured `response_format` over the Responses wire
 - [ ] **RESP-08**: A developer can opt in to reasoning summaries on the Responses wire
 - [ ] **RESP-09**: A dated live probe with a spend ceiling is recorded first, and pro-tier model rows and price rows are seeded from it; until then the pro ids fail closed on pricing (operator-gated, ADR-0061)
-- [ ] **RESP-10**: The switching-providers and reasoning-effort docs cover the Responses wire, its `store` default and its timeout behaviour
+- [x] **RESP-10**: The switching-providers and reasoning-effort docs cover the Responses wire, its `store` default and its timeout behaviour
 
 ### Reasoning Budget (REASON)
 
@@ -266,7 +266,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | RESP-07 | Phase 66 | Pending |
 | RESP-08 | Phase 66 | Pending |
 | RESP-09 | Phase 66 | Pending |
-| RESP-10 | Phase 66 | Pending |
+| RESP-10 | Phase 66 | Complete |
 | REASON-08 | Phase 67 | Pending |
 | REASON-09 | Phase 67 | Pending |
 | REASON-10 | Phase 67 | Pending |

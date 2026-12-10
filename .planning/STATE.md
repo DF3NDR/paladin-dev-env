@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 66
 current_phase_name: OpenAI Responses Wire
 status: executing
-stopped_at: Completed 66-11-PLAN.md
-last_updated: "2026-12-10T18:02:06.810Z"
+stopped_at: Completed 66-12-PLAN.md
+last_updated: "2026-12-10T19:39:04.616Z"
 last_activity: 2026-12-10
 last_activity_desc: Phase 66 execution started
 progress:
   total_phases: 8
   completed_phases: 7
   total_plans: 74
-  completed_plans: 69
+  completed_plans: 70
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 66 (OpenAI Responses Wire) — EXECUTING
-Plan: 12 of 16
+Plan: 13 of 16
 Status: Ready to execute
 Last activity: 2026-12-10 — Phase 66 execution started
 
-Progress: [████████████████████] 25/25 plans ([█████████░] 93%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([██████████] 95%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -523,6 +523,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 66 P09 | 35min | 2 tasks | 2 files |
 | Phase 66 P10 | 55min | 2 tasks | 5 files |
 | Phase 66 P11 | 40min | 2 tasks | 4 files |
+| Phase 66 P12 | 30min | 2 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -670,6 +671,8 @@ kept here:
 - [Phase ?]: 66-10: RESPONSES_MAX_LINE_BYTES is a pinned 32 MiB UNMEASURED placeholder (FA-03); an over-long line errors and is never dropped; re-ruled by 66-14 item 9 and 66-15
 - [Phase ?]: 66-10: a stream with no reported usage ends with a usage-less terminal item (no fabricated zero); absent-usage flagging stays an owner decision for 66-14
 - [Phase ?]: 66-11: per-wire conformance expectations are stated as branches on Wire, never skipped (post-send statuses Permanent, frame past terminal ignored, effort at reasoning.effort); the suite request and unprofiled ids are overridden onto the Responses wire so cases do not re-measure chat
+- [Phase ?]: 66-12: pricing statement never says the adapter fails closed; refusal is at Treasurer admission keyed on model id; Phase 67 is a graph-registration report, not a refusal
+- [Phase ?]: 66-12: docs state default max_output_tokens 1000 (PromptParameters default) as an open owner decision, and the 1800 s timeout as an unmeasured placeholder
 
 ### Pending Todos
 
@@ -1206,8 +1209,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-10T18:02:06.778Z
-Stopped at: Completed 66-11-PLAN.md
+Last session: 2026-12-10T19:39:04.588Z
+Stopped at: Completed 66-12-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

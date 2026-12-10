@@ -678,7 +678,7 @@ Plans:
 **Wave 5** *(blocked on Wave 4 completion; disjoint files)*
 
 - [x] 66-11-PLAN.md — Tracer: the adapter conformance suite on the Responses wire, and composition tests (RESP-02 to RESP-05, RESP-08) (wave 5)
-- [ ] 66-12-PLAN.md — Tracer: switching-providers and reasoning-effort docs, example config, MIGRATION and CHANGELOG rows (RESP-10, RESP-09) (wave 5)
+- [x] 66-12-PLAN.md — Tracer: switching-providers and reasoning-effort docs, example config, MIGRATION and CHANGELOG rows (RESP-10, RESP-09) (wave 5)
 
 **Wave 6** *(operator gate; blocked on Wave 5 completion)*
 

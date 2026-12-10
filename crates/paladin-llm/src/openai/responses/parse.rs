@@ -15,7 +15,7 @@ use crate::response_guards::bill;
 use super::super::adapter::OPENAI_PROVIDER;
 
 /// `usage.input_tokens_details`.
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Clone, Deserialize)]
 pub(crate) struct ResponsesInputDetails {
     /// Input tokens served from the prompt cache.
     #[serde(default)]
@@ -28,7 +28,7 @@ pub(crate) struct ResponsesInputDetails {
 }
 
 /// `usage.output_tokens_details`.
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Clone, Deserialize)]
 pub(crate) struct ResponsesOutputDetails {
     /// Reasoning tokens, a sub-count of `output_tokens`.
     #[serde(default)]
@@ -36,7 +36,7 @@ pub(crate) struct ResponsesOutputDetails {
 }
 
 /// The `usage` object of a Responses body.
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Clone, Deserialize)]
 pub(crate) struct ResponsesUsage {
     /// Every billed input token.
     #[serde(default)]
@@ -242,15 +242,14 @@ fn failed_detail(error: Option<&Value>, usage_reported: bool, api_key: &str) -> 
 
 /// Settle a parsed Responses body, with reasoning summaries off.
 ///
-/// Delegates to [`outcome_with_summaries`] with `summaries: false`; it keeps its plan 66-05
-/// signature because the vision path and the stream settle through it.
+/// Delegates to [`outcome_with_summaries`] with `summaries: false`. Only the tests of this module
+/// call it now: the buffered path settles through [`outcome_with_summaries`] and the stream
+/// through [`terminal`] directly.
 ///
 /// # Errors
 ///
 /// As [`outcome_with_summaries`].
-// Kept at its plan 66-05 signature for the stream settlement (plan 66-10) and, through `finish`,
-// the vision path (plan 66-08); `finish_with_summaries` calls `outcome_with_summaries` directly.
-#[allow(dead_code)]
+#[cfg(test)]
 pub(crate) fn outcome(
     body: ResponsesBody,
     requested_model: &str,
@@ -259,42 +258,52 @@ pub(crate) fn outcome(
     outcome_with_summaries(body, requested_model, api_key, false)
 }
 
-/// Settle a parsed Responses body once and truthfully (RESP-04).
+/// What a finished Responses body says about how the call ended, before its text is read: the one
+/// status table a buffered call and a streamed terminal event share (RESP-04).
+#[derive(Debug)]
+pub(crate) struct Terminal {
+    /// The model the vendor says served the call (the requested id when it named none).
+    pub(crate) served_model: String,
+    /// Why generation stopped.
+    pub(crate) finish_reason: FinishReason,
+    /// The mapped usage, when the body reported any.
+    pub(crate) usage: Option<TokenUsage>,
+    /// The vendor's own total, for reconciliation.
+    pub(crate) vendor_total: Option<u32>,
+    /// The reported `cache_write_tokens`, flagged and never placed (FA-08).
+    pub(crate) unplaced_cache_write: Option<u32>,
+}
+
+/// Map a Responses body's `status` to how the call ended, once and truthfully (RESP-04).
 ///
-/// - `completed` yields its text with finish reason `Stop`.
-/// - `incomplete` yields what the model produced with the finish reason its
-///   `incomplete_details.reason` names ([`incomplete_finish_reason`]); the shared guard then
-///   decides whether there is any visible text.
+/// - `completed` is [`FinishReason::Stop`].
+/// - `incomplete` is the finish reason its `incomplete_details.reason` names
+///   ([`incomplete_finish_reason`]); the shared guard then decides whether there is any visible
+///   text.
 /// - `failed` is a [`LlmError::PostSendFailure`] whose detail is the vendor's redacted, bounded
 ///   `error.code` and `error.message`.
-/// - `cancelled`, `queued`, `in_progress` and a missing status are a
-///   [`LlmError::PostSendFailure`] too: the call was sent, so it is never re-sent, and a body that
-///   is not finished is never an `Ok`.
+/// - `cancelled`, `queued`, `in_progress` and a missing status are a [`LlmError::PostSendFailure`]
+///   too: the call was sent, so it is never re-sent, and an unfinished body is never an `Ok`.
 ///
 /// Every failure carries the usage the body reported (when any) as its bill; a body that reported
 /// none carries none, never a fabricated zero. The vendor total is returned for reconciliation and
-/// never copied over the mapped one.
-///
-/// `summaries` is whether the call opted into reasoning summaries: only then is the summary text
-/// of the `reasoning` items returned in [`Outcome::reasoning`] (D-16); otherwise it is `None`
-/// whatever the vendor sent, and `encrypted_content` is never read.
+/// never copied over the mapped one. `body` is borrowed: the caller still owns its output items.
 ///
 /// # Errors
 ///
 /// [`LlmError::PostSendFailure`] for any status other than `completed` and `incomplete`.
-pub(crate) fn outcome_with_summaries(
-    body: ResponsesBody,
+pub(crate) fn terminal(
+    body: &ResponsesBody,
     requested_model: &str,
     api_key: &str,
-    summaries: bool,
-) -> Result<Outcome, LlmError> {
+) -> Result<Terminal, LlmError> {
     let served_model = body
         .model
         .as_deref()
         .filter(|model| !model.is_empty())
         .unwrap_or(requested_model)
         .to_string();
-    let (usage, vendor_total, unplaced_cache_write) = match body.usage {
+    let (usage, vendor_total, unplaced_cache_write) = match body.usage.clone() {
         Some(usage) => {
             let (mapped, total, unplaced) = map_usage(usage);
             (Some(mapped), total, unplaced)
@@ -329,6 +338,39 @@ pub(crate) fn outcome_with_summaries(
             return Err(bill(error, &served_model, usage));
         }
     };
+
+    Ok(Terminal {
+        served_model,
+        finish_reason,
+        usage,
+        vendor_total,
+        unplaced_cache_write,
+    })
+}
+
+/// Settle a parsed Responses body once and truthfully (RESP-04): its [`terminal`] status, plus the
+/// text, refusal and (when opted in) reasoning summary of its output items.
+///
+/// `summaries` is whether the call opted into reasoning summaries: only then is the summary text
+/// of the `reasoning` items returned in [`Outcome::reasoning`] (D-16); otherwise it is `None`
+/// whatever the vendor sent, and `encrypted_content` is never read.
+///
+/// # Errors
+///
+/// As [`terminal`].
+pub(crate) fn outcome_with_summaries(
+    body: ResponsesBody,
+    requested_model: &str,
+    api_key: &str,
+    summaries: bool,
+) -> Result<Outcome, LlmError> {
+    let Terminal {
+        served_model,
+        finish_reason,
+        usage,
+        vendor_total,
+        unplaced_cache_write,
+    } = terminal(&body, requested_model, api_key)?;
 
     Ok(Outcome {
         served_model,

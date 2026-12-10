@@ -1,0 +1,509 @@
+//! The streamed half of the OpenAI Responses wire (`stream: true`).
+//!
+//! A pro-tier call can run for many minutes and, once its request may have reached OpenAI, may be
+//! billed whatever happens to the body afterwards. So a stream here is a strict state machine over
+//! typed server-sent events, never a best-effort reader (RESP-02):
+//!
+//! - **`Reading`** until a terminal event arrives. `response.output_text.delta` fragments are
+//!   yielded in wire order, whatever the message's `phase` (FA-07); unknown event types are
+//!   ignored, so a vendor adding an event never breaks a billed call.
+//! - **`Terminal`** after exactly one of `response.completed`, `response.incomplete` or
+//!   `response.failed`. The embedded response goes through the same status table a buffered call
+//!   uses ([`parse::terminal`]), the shared [`StreamCompletion`] guard decides refusal and empty
+//!   answers, usage is reconciled once, exactly one terminal item is emitted, and nothing after it
+//!   is read.
+//! - **`Failed`** on anything else that ends the stream: a body that ends with no terminal event,
+//!   a read failure or timeout mid-body, a line past [`RESPONSES_MAX_LINE_BYTES`]. Each is a
+//!   [`LlmError::PostSendFailure`] and never an `Ok` terminal item: the answer may be truncated
+//!   and the call may be billed. The chat stream silently ends without `[DONE]`; this wire must
+//!   not.
+//!
+//! The request is opened by [`super::open`], so a stream is never re-opened after its request may
+//! have reached OpenAI (D-03): only a refused connection is retried, before any byte was sent.
+//! The one total timeout of the call bounds the body read too; there is no idle bound before the
+//! probe measures one.
+
+use std::collections::{HashMap, VecDeque};
+use std::fmt::Display;
+use std::pin::Pin;
+
+use futures::{Stream, StreamExt};
+use paladin_ports::output::llm_port::{LlmError, LlmRequest, StreamingResponse};
+use serde::Deserialize;
+use serde_json::Value;
+
+use crate::redaction::diagnostic_excerpt;
+use crate::response_guards::{StreamCompletion, bill};
+use crate::sse::SseLines;
+use crate::usage_reconcile::{USAGE_UNRECONCILED_METADATA_KEY, UsageLog};
+
+use super::super::adapter::{OPENAI_PROVIDER, OpenAIAdapter};
+use super::parse::{self, ResponsesBody};
+use super::request;
+
+/// UNMEASURED placeholder (Phase 66 stream line cap): the most bytes one SSE line of a Responses
+/// stream may hold, 32 MiB.
+///
+/// A terminal event carries the whole response on one `data:` line, so a line that is dropped
+/// would turn a billed call into a stream with no terminal event. This wire's reader therefore
+/// fails when a line passes the cap, with a [`LlmError::PostSendFailure`] naming the line size,
+/// and an over-long line is an error and never dropped. The number is a guess, not a measurement:
+/// plan 66-15 re-rules it from the probe's P-06 largest and terminal-event `data:` line sizes
+/// (flagged assumption FA-03). Too small a number shows up as a loud failure, never as silent
+/// truncation. Pinned by `responses_max_line_bytes_is_the_unmeasured_placeholder`.
+pub(crate) const RESPONSES_MAX_LINE_BYTES: usize = 32 * 1024 * 1024;
+
+/// A boxed, pinned stream of streamed-call items.
+pub(crate) type LlmStream = Pin<Box<dyn Stream<Item = Result<StreamingResponse, LlmError>> + Send>>;
+
+/// One stream item: a chunk, or the error that ends the stream.
+type Item = Result<StreamingResponse, LlmError>;
+
+/// Where the stream is in its life.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    /// No terminal event yet; every line is still read.
+    Reading,
+    /// A terminal event was settled; nothing more is read.
+    Terminal,
+    /// The stream ended without a terminal event; nothing more is read.
+    Failed,
+}
+
+/// The state machine over one stream's lines. Pure: it holds no connection, so a test drives it
+/// with bytes and a small line cap.
+struct Machine {
+    phase: Phase,
+    lines: SseLines,
+    completion: StreamCompletion,
+    usage_log: UsageLog,
+    /// The requested model id.
+    model: String,
+    api_key: String,
+    /// The notes of the request, stamped on the `Ok` terminal item only.
+    metadata: HashMap<String, String>,
+}
+
+impl Machine {
+    fn new(
+        usage_log: UsageLog,
+        model: String,
+        api_key: String,
+        metadata: HashMap<String, String>,
+        max_line_bytes: usize,
+    ) -> Self {
+        Self {
+            phase: Phase::Reading,
+            lines: SseLines::with_max_line_bytes(max_line_bytes),
+            completion: StreamCompletion::default(),
+            usage_log,
+            model,
+            api_key,
+            metadata,
+        }
+    }
+
+    /// Whether a terminal item or a failure was emitted: the stream is over.
+    fn is_finished(&self) -> bool {
+        self.phase != Phase::Reading
+    }
+
+    fn post_send(&self, detail: impl Into<String>) -> LlmError {
+        LlmError::post_send_failure(OPENAI_PROVIDER, &self.model, detail)
+    }
+
+    /// End the stream with `detail` as a post-send failure.
+    fn fail(&mut self, detail: impl Into<String>) -> Item {
+        self.phase = Phase::Failed;
+        Err(self.post_send(detail))
+    }
+
+    /// Read one network chunk.
+    fn feed(&mut self, bytes: &[u8]) -> Vec<Item> {
+        if self.is_finished() {
+            return Vec::new();
+        }
+        match self.lines.push_checked(bytes) {
+            Ok(lines) => self.handle_lines(lines),
+            Err(too_long) => vec![self.fail(format!(
+                "a stream line of {} bytes passed the {} byte line cap, so the stream was \
+                 stopped rather than dropping part of it; the call may have been billed",
+                too_long.bytes, RESPONSES_MAX_LINE_BYTES
+            ))],
+        }
+    }
+
+    /// The body ended. A final line without a newline is read first; a stream still `Reading`
+    /// after that never got its terminal event.
+    fn end_of_body(&mut self) -> Vec<Item> {
+        if self.is_finished() {
+            return Vec::new();
+        }
+        let lines = self.lines.finish();
+        let mut items = self.handle_lines(lines);
+        if !self.is_finished() {
+            items.push(self.fail(
+                "the stream ended without a terminal event (response.completed, \
+                 response.incomplete or response.failed), so the answer may be truncated; the \
+                 call may have been billed",
+            ));
+        }
+        items
+    }
+
+    /// Reading the body failed (a reset, or the call's timeout).
+    fn read_failed(&mut self, detail: &dyn Display) -> Vec<Item> {
+        if self.is_finished() {
+            return Vec::new();
+        }
+        vec![self.fail(format!(
+            "the response stream failed after the request was sent: {detail}; the call may \
+             have been billed"
+        ))]
+    }
+
+    fn handle_lines(&mut self, lines: Vec<String>) -> Vec<Item> {
+        let mut items = Vec::new();
+        for line in lines {
+            if self.is_finished() {
+                break;
+            }
+            // Only `data:` lines matter: the event name is repeated in the JSON `type`, and
+            // blank, comment and `id:` lines carry nothing. One optional space follows the colon.
+            let Some(rest) = line.strip_prefix("data:") else {
+                continue;
+            };
+            let data = rest.strip_prefix(' ').unwrap_or(rest);
+            self.handle_data(data, &mut items);
+        }
+        items
+    }
+
+    fn handle_data(&mut self, data: &str, items: &mut Vec<Item>) {
+        let data = data.trim();
+        // The chat wire's end marker, tolerated: a body that ends after it with no terminal event
+        // is still an error at the end of the body.
+        if data.is_empty() || data == "[DONE]" {
+            return;
+        }
+        let Ok(value) = serde_json::from_str::<Value>(data) else {
+            return;
+        };
+        match value.get("type").and_then(Value::as_str) {
+            Some("response.output_text.delta") => {
+                if let Some(delta) = value.get("delta").and_then(Value::as_str) {
+                    self.completion.observe_content(delta);
+                    items.push(Ok(StreamingResponse::delta(delta)));
+                }
+            }
+            Some(kind @ ("response.completed" | "response.incomplete" | "response.failed")) => {
+                items.push(self.settle(kind, &value));
+            }
+            _ => {}
+        }
+    }
+
+    /// Settle a terminal event into the one item that ends the stream.
+    fn settle(&mut self, kind: &str, event: &Value) -> Item {
+        self.phase = Phase::Terminal;
+        let Some(response) = event.get("response") else {
+            return Err(self.post_send(format!("the {kind} event carried no response")));
+        };
+        let mut body = match ResponsesBody::deserialize(response) {
+            Ok(body) => body,
+            Err(err) => {
+                return Err(self.post_send(format!(
+                    "the {kind} event's response could not be parsed: {}",
+                    diagnostic_excerpt(&err.to_string(), &self.api_key)
+                )));
+            }
+        };
+        // The event type is the authority on how the stream ended; a body that omits its own
+        // status is read as the status its event names.
+        if body.status.is_none() {
+            body.status = Some(kind.trim_start_matches("response.").to_string());
+        }
+        let settled = parse::terminal(&body, &self.model, &self.api_key)?;
+        if kind == "response.failed" {
+            return Err(bill(
+                self.post_send(
+                    "a response.failed event carried a response that was not failed; the call \
+                     may have been billed",
+                ),
+                &settled.served_model,
+                settled.usage,
+            ));
+        }
+        self.completion
+            .finish(
+                OPENAI_PROVIDER,
+                &self.model,
+                &settled.finish_reason,
+                &self.api_key,
+            )
+            .map_err(|err| bill(err, &settled.served_model, settled.usage.clone()))?;
+
+        let mut terminal = StreamingResponse::terminal(settled.finish_reason);
+        // A stream that reported no usage ends with a usage-less terminal item, never a
+        // fabricated zero. Usage is recorded and attached here, once.
+        if let Some(usage) = settled.usage {
+            if let Some(finding) = self.usage_log.record_with_unplaced(
+                OPENAI_PROVIDER,
+                &self.model,
+                &usage,
+                settled.vendor_total,
+                settled.unplaced_cache_write,
+            ) {
+                terminal = terminal.with_metadata(USAGE_UNRECONCILED_METADATA_KEY, finding);
+            }
+            terminal = terminal.with_usage(usage);
+        }
+        for (key, value) in &self.metadata {
+            terminal = terminal.with_metadata(key.as_str(), value.as_str());
+        }
+        Ok(terminal)
+    }
+}
+
+/// Drive `machine` over the body's chunks: yield what the machine yields, in order, and stop the
+/// moment it is finished (a terminal item or a failure), reading nothing further.
+fn drive<B, E>(
+    body: impl Stream<Item = Result<B, E>> + Send + 'static,
+    machine: Machine,
+) -> LlmStream
+where
+    B: AsRef<[u8]> + Send + 'static,
+    E: Display + Send + 'static,
+{
+    struct State<B, E> {
+        body: Pin<Box<dyn Stream<Item = Result<B, E>> + Send>>,
+        machine: Machine,
+        queue: VecDeque<Item>,
+    }
+    let state = State {
+        body: body.boxed(),
+        machine,
+        queue: VecDeque::new(),
+    };
+    Box::pin(futures::stream::unfold(state, |mut state| async move {
+        loop {
+            if let Some(item) = state.queue.pop_front() {
+                return Some((item, state));
+            }
+            if state.machine.is_finished() {
+                return None;
+            }
+            let items = match state.body.next().await {
+                Some(Ok(bytes)) => state.machine.feed(bytes.as_ref()),
+                Some(Err(err)) => state.machine.read_failed(&err),
+                None => state.machine.end_of_body(),
+            };
+            state.queue.extend(items);
+        }
+    }))
+}
+
+/// A streamed Responses-wire call: build the body with `stream: true`, open it once (retrying only
+/// a refused connection), then read it as a strict state machine.
+///
+/// # Errors
+///
+/// Whatever [`request::build`] and [`super::open`] return when the stream cannot be opened; every
+/// failure after it is an item of the stream: a [`LlmError::PostSendFailure`] for a stream that
+/// ends without a terminal event, and the guard's `Refusal` or `EmptyCompletion`, each carrying
+/// the billed usage.
+pub(crate) async fn generate_stream(
+    adapter: &OpenAIAdapter,
+    request: LlmRequest,
+) -> Result<LlmStream, LlmError> {
+    let (body, notes) = request::build(adapter, &request, true)?;
+    // What the body asked for is what the call opted into.
+    let summary = body
+        .reasoning
+        .as_ref()
+        .and_then(|reasoning| reasoning.summary);
+    let response = super::open(adapter, &request.model, &body, summary).await?;
+    let machine = Machine::new(
+        adapter.usage_log.clone(),
+        request.model.clone(),
+        adapter.config.api_key.clone(),
+        notes.into_metadata(),
+        RESPONSES_MAX_LINE_BYTES,
+    );
+    Ok(drive(
+        response
+            .bytes_stream()
+            .map(|chunk| chunk.map_err(reqwest::Error::without_url)),
+        machine,
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::openai::adapter::{OPENAI_DEFAULT_MODEL, OpenAIConfig};
+    use futures::StreamExt;
+    use mockito::{Matcher, Server};
+    use paladin_core::platform::container::prompt::{PromptItem, PromptType, UserPrompt};
+    use paladin_ports::output::llm_port::{FinishReason, LlmPort};
+    use serde_json::{Value, json};
+    use std::sync::{Arc, Mutex};
+
+    const PRO: &str = "gpt-5.5-pro";
+
+    type Item = Result<StreamingResponse, LlmError>;
+
+    fn config_at(base_url: &str, max_retries: u32) -> OpenAIConfig {
+        let mut config = OpenAIConfig::new("sk-test-key".to_string(), OPENAI_DEFAULT_MODEL.into());
+        config.base_url = base_url.to_string();
+        config.timeout_seconds = 5;
+        config.max_retries = max_retries;
+        config
+    }
+
+    fn adapter_at(base_url: &str, max_retries: u32) -> OpenAIAdapter {
+        OpenAIAdapter::new(config_at(base_url, max_retries)).expect("a test config builds")
+    }
+
+    fn request_for(model: &str) -> LlmRequest {
+        LlmRequest::new(
+            model,
+            PromptItem::new(PromptType::User(UserPrompt {
+                query: "Hello".to_string(),
+                context: None,
+            }))
+            .expect("a user prompt must build"),
+        )
+    }
+
+    /// One SSE event as OpenAI frames it: `event:` then `data:` carrying the same `type`.
+    fn event(data: Value) -> String {
+        let name = data["type"].as_str().unwrap_or("unknown").to_string();
+        format!("event: {name}\ndata: {data}\n\n")
+    }
+
+    fn text_delta(text: &str) -> String {
+        event(json!({"type": "response.output_text.delta", "output_index": 0, "delta": text}))
+    }
+
+    fn terminal_event(kind: &str, response: Value) -> String {
+        event(json!({"type": kind, "response": response}))
+    }
+
+    fn completed(usage: Value) -> String {
+        terminal_event(
+            "response.completed",
+            json!({
+                "status": "completed",
+                "model": "gpt-5.5-pro-2026-04-23",
+                "output": [],
+                "usage": usage
+            }),
+        )
+    }
+
+    fn usage_5_3() -> Value {
+        json!({"input_tokens": 5, "output_tokens": 3, "total_tokens": 8})
+    }
+
+    fn opening() -> String {
+        [
+            event(json!({"type": "response.created",
+                "response": {"status": "in_progress", "usage": null}})),
+            event(json!({"type": "response.in_progress",
+                "response": {"status": "in_progress", "usage": null}})),
+        ]
+        .concat()
+    }
+
+    type Captured = Arc<Mutex<Vec<String>>>;
+
+    /// A `/responses` mock answering `body` as an event stream, recording every request body.
+    async fn stream_mock(
+        server: &mut Server,
+        body: String,
+        expect: usize,
+    ) -> (mockito::Mock, Captured) {
+        let captured: Captured = Arc::new(Mutex::new(Vec::new()));
+        let writer = Arc::clone(&captured);
+        let mock = server
+            .mock("POST", "/responses")
+            .match_header("authorization", Matcher::Any)
+            .with_status(200)
+            .with_header("content-type", "text/event-stream")
+            .with_body_from_request(move |req| {
+                writer
+                    .lock()
+                    .expect("capture lock")
+                    .push(req.utf8_lossy_body().unwrap_or_default().into_owned());
+                body.clone().into_bytes()
+            })
+            .expect(expect)
+            .create_async()
+            .await;
+        (mock, captured)
+    }
+
+    async fn collect(adapter: &OpenAIAdapter, request: LlmRequest) -> Vec<Item> {
+        let stream = adapter
+            .generate_stream(request)
+            .await
+            .unwrap_or_else(|error| panic!("the stream must open: {error:?}"));
+        Box::into_pin(stream).collect().await
+    }
+
+    // ---- Task 1: the tracer ----
+
+    #[tokio::test]
+    async fn gpt_5_5_pro_streams_over_the_responses_wire() {
+        let mut server = Server::new_async().await;
+        let body = [
+            opening(),
+            text_delta("Hel"),
+            text_delta("lo "),
+            text_delta("world"),
+            completed(usage_5_3()),
+        ]
+        .concat();
+        let (mock, captured) = stream_mock(&mut server, body, 1).await;
+        let chat = server
+            .mock("POST", "/chat/completions")
+            .expect(0)
+            .create_async()
+            .await;
+        let adapter = adapter_at(&server.url(), 0);
+
+        let items = collect(&adapter, request_for(PRO)).await;
+
+        mock.assert_async().await;
+        chat.assert_async().await;
+        assert_eq!(items.len(), 4, "{items:?}");
+        let chunks: Vec<&StreamingResponse> = items.iter().map(|i| i.as_ref().unwrap()).collect();
+        for (chunk, text) in chunks.iter().zip(["Hel", "lo ", "world"]) {
+            assert_eq!(chunk.delta, text);
+            assert!(chunk.usage.is_none(), "no earlier item carries usage");
+            assert!(chunk.finish_reason.is_none());
+        }
+        let last = chunks[3];
+        assert!(matches!(last.finish_reason, Some(FinishReason::Stop)));
+        let usage = last.usage.as_ref().expect("the terminal carries usage");
+        assert_eq!(
+            (
+                usage.prompt_tokens,
+                usage.completion_tokens,
+                usage.total_tokens
+            ),
+            (5, 3, 8)
+        );
+
+        let sent: Value = serde_json::from_str(&captured.lock().unwrap()[0]).unwrap();
+        assert_eq!(sent["stream"], true, "{sent}");
+        assert_eq!(sent["store"], false, "{sent}");
+        assert!(sent.get("stream_options").is_none(), "{sent}");
+    }
+
+    #[test]
+    fn responses_max_line_bytes_is_the_unmeasured_placeholder() {
+        assert_eq!(RESPONSES_MAX_LINE_BYTES, 32 * 1024 * 1024);
+    }
+}

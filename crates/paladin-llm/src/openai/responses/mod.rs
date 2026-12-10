@@ -21,6 +21,7 @@
 
 pub(crate) mod parse;
 pub(crate) mod request;
+pub(crate) mod stream;
 
 use paladin_ports::output::llm_port::{LlmError, LlmResponse};
 use serde::Serialize;
@@ -80,14 +81,15 @@ fn warn_default_timeout_once(adapter: &OpenAIAdapter, model: &str) {
     }
 }
 
-/// One send of `body` to `url`, with the per-request `timeout`.
-async fn send_once(
+/// One send of `body` to `url`, with the per-request `timeout`: the response on a 2xx, its body
+/// still unread, or the classified failure.
+async fn open_once(
     adapter: &OpenAIAdapter,
     model: &str,
     url: &str,
     timeout: std::time::Duration,
     body: &(impl Serialize + Sync),
-) -> Result<String, LlmError> {
+) -> Result<reqwest::Response, LlmError> {
     let api_key = &adapter.config.api_key;
     let response = authed_post(
         &adapter.client,
@@ -102,6 +104,9 @@ async fn send_once(
     .map_err(|err| classify_send_error(model, err))?;
 
     let status = response.status();
+    if status.is_success() {
+        return Ok(response);
+    }
     // Snapshot the 429 headers BEFORE `.text()` consumes the response.
     let hints = snapshot_rate_limit_hints(status, response.headers());
     let text = response.text().await.map_err(|err| {
@@ -125,10 +130,7 @@ async fn send_once(
             format!("HTTP {code}: {}", diagnostic_excerpt(&text, api_key)),
         ));
     }
-    if !status.is_success() {
-        return Err(map_status_error(api_key, code, &text, hints));
-    }
-    Ok(text)
+    Err(map_status_error(api_key, code, &text, hints))
 }
 
 /// The sentence an opted-in call's refused request gains (D-15). Fixed text plus the model id:
@@ -192,18 +194,54 @@ pub(crate) async fn send_buffered_with_summary(
     body: &(impl Serialize + Sync),
     summary: Option<ReasoningSummary>,
 ) -> Result<String, LlmError> {
+    let response = open(adapter, model, body, summary).await?;
+    response.text().await.map_err(|err| {
+        LlmError::post_send_failure(
+            OPENAI_PROVIDER,
+            model,
+            format!(
+                "the response body could not be read in full: {}",
+                err.without_url()
+            ),
+        )
+    })
+}
+
+/// Open a Responses call: send `body` to `<base>/responses` and return the 2xx response with its
+/// body unread. The one send both the buffered and the streamed call go through, so both classify
+/// a failure before or after the send, and retry, identically.
+///
+/// The only failure retried, up to `max_retries` times with the shared back-off, is one the
+/// classifier proved happened before sending (a refused connection). Everything else returns at
+/// once: a [`LlmError::PostSendFailure`] for a timeout and an HTTP 408 or 5xx; a mapped error for
+/// any other non-2xx status. The request carries its own total timeout ([`responses_timeout`]),
+/// which bounds the response body read afterwards too, so a hung stream ends.
+///
+/// When `summary` is `Some` (the call opted into reasoning summaries) and the mapped error is
+/// [`LlmError::InvalidPrompt`], the message gains the fixed D-15 sentence naming the setting; the
+/// request is never re-sent without the summary.
+///
+/// # Errors
+///
+/// As described above; every message is redacted against the adapter's key and carries no URL.
+pub(crate) async fn open(
+    adapter: &OpenAIAdapter,
+    model: &str,
+    body: &(impl Serialize + Sync),
+    summary: Option<ReasoningSummary>,
+) -> Result<reqwest::Response, LlmError> {
     let (timeout, source) = responses_timeout(&adapter.config, model);
     if source == TimeoutSource::BuiltInDefault {
         warn_default_timeout_once(adapter, model);
     }
     let url = format!("{}/responses", adapter.config.base_url);
-    let sent = run_with_retries(
+    let opened = run_with_retries(
         adapter.config.max_retries,
-        || send_once(adapter, model, &url, timeout, body),
+        || open_once(adapter, model, &url, timeout, body),
         |error| matches!(error, LlmError::NetworkError(_)),
     )
     .await;
-    match sent {
+    match opened {
         Err(LlmError::InvalidPrompt(message)) if summary.is_some() => Err(LlmError::InvalidPrompt(
             format!("{message} {}", summary_setting_note(model)),
         )),

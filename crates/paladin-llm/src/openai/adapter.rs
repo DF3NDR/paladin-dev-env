@@ -1288,6 +1288,13 @@ impl LlmPort for OpenAIAdapter {
         &self,
         request: LlmRequest,
     ) -> Result<Box<dyn Stream<Item = Result<StreamingResponse, LlmError>> + Send>, LlmError> {
+        // The wire is a per-model decision, as for `generate` (Phase 66, RESP-02). The chat
+        // branch below is the pre-Phase-66 body, untouched.
+        if wire_for(&self.config.model_overrides, &request.model) == OpenAiWire::Responses {
+            return Ok(Box::new(
+                responses::stream::generate_stream(self, request).await?,
+            ));
+        }
         // ADR-0061 (h), owner reading R-1 (option-b): the omissions, format changes and
         // unprofiled model `build_request` `warn!`s about are also stamped on the stream's
         // terminal chunk (only that chunk), as the buffered path stamps `LlmResponse.metadata`.

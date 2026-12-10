@@ -669,7 +669,7 @@ Plans:
 - [x] 66-06-PLAN.md — Tracer: request shaping: flat `text.format`, summary field, 16-token floor, sampling mask, no wire-level tools (RESP-03, RESP-07, RESP-08) (wave 3)
 - [x] 66-07-PLAN.md — Tracer: buffered outcomes for completed, incomplete and failed with usage once; summaries in `reasoning`; summary refusal names the setting (RESP-04, RESP-08) (wave 3)
 - [x] 66-08-PLAN.md — Tracer: `wire: chat` honoured and the Responses-only 404 named; vision over `/responses` (RESP-06, RESP-07, RESP-03) (wave 3)
-- [ ] 66-09-PLAN.md — Tracer: prove Treasurer refusal of unpriced pro ids and adapter-direct `cost: None` (RESP-09, RESP-04) (wave 3)
+- [x] 66-09-PLAN.md — Tracer: prove Treasurer refusal of unpriced pro ids and adapter-direct `cost: None` (RESP-09, RESP-04) (wave 3)
 
 **Wave 4** *(blocked on Wave 3 completion)*
 

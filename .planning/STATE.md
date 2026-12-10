@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 66
 current_phase_name: OpenAI Responses Wire
 status: executing
-stopped_at: Completed 66-08-PLAN.md
-last_updated: "2026-12-10T16:47:33.880Z"
+stopped_at: Completed 66-09-PLAN.md
+last_updated: "2026-12-10T17:19:17.148Z"
 last_activity: 2026-12-10
 last_activity_desc: Phase 66 execution started
 progress:
   total_phases: 8
   completed_phases: 7
   total_plans: 74
-  completed_plans: 66
+  completed_plans: 67
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 66 (OpenAI Responses Wire) — EXECUTING
-Plan: 9 of 16
+Plan: 10 of 16
 Status: Ready to execute
 Last activity: 2026-12-10 — Phase 66 execution started
 
-Progress: [████████████████████] 25/25 plans ([█████████░] 89%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([█████████░] 91%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -520,6 +520,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 66 P06 | 45min | 3 tasks | 2 files |
 | Phase 66 P07 | 15min | 3 tasks | 3 files |
 | Phase 66 P08 | 50min | 2 tasks | 6 files |
+| Phase 66 P09 | 35min | 2 tasks | 2 files |
 
 ## Accumulated Context
 
@@ -662,6 +663,7 @@ kept here:
 - [Phase ?]: 66-07: absent usage on an Ok Responses body still maps to all-zero unflagged; owner decision needed on a new usage_unreconciled finding
 - [Phase ?]: 66-08: explicit wire: chat is honoured on the wire (D-17); the Responses-only 404 becomes UnsupportedParameter(wire) and is never retried by the chat loop
 - [Phase ?]: 66-08: vision on a Responses-wire model settles only through responses::finish; the shared Responses sender takes any serializable body; VisionPort::is_vision_model left on the chat allowlist
+- [Phase ?]: 66-09: pro-tier fail-closed pricing proved by tests only: Treasurer admission refuses an unpriced pro id (listed or override-moved) under a ceiling; adapter-direct callers get cost None plus a one-time warning; no production change (D-05, D-19)
 
 ### Pending Todos
 
@@ -1198,8 +1200,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-10T16:47:33.849Z
-Stopped at: Completed 66-08-PLAN.md
+Last session: 2026-12-10T17:19:17.118Z
+Stopped at: Completed 66-09-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

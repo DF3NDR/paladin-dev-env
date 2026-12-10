@@ -662,7 +662,7 @@ Plans:
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
-- [ ] 66-05-PLAN.md — Tracer: pro-tier `generate` over `/responses`: selector, `store:false`, usage once, never re-sent after send, per-model timeout (PROV-05, RESP-01, RESP-03, RESP-05) (wave 2)
+- [x] 66-05-PLAN.md — Tracer: pro-tier `generate` over `/responses`: selector, `store:false`, usage once, never re-sent after send, per-model timeout (PROV-05, RESP-01, RESP-03, RESP-05) (wave 2)
 
 **Wave 3** *(blocked on Wave 2 completion; disjoint files)*
 

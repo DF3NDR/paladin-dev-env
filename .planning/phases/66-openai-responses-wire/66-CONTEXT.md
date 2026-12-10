@@ -118,6 +118,31 @@ The IDs below are Phase 66's own.
   arrive. No new field and never `metadata`. With summaries off the field stays `None`, so
   serialized responses are unchanged.
 
+### Owner rulings at planning (2026-12-10, after research)
+`66-RESEARCH.md` found four places where the decisions above conflict with each other or with the
+code. The owner ruled on each during `/gsd-plan-phase 66`. Where a ruling and an earlier decision
+differ, the ruling wins.
+- **D-17 (resolves D-09 vs D-11):** `wire: chat` on a built-in Responses-only id is honoured: the
+  call goes to the chat wire. If OpenAI answers with its "only supported in v1/responses" 404, that
+  maps to the typed error naming `llm.openai.models.<id>.wire: responses`. D-11's "before HTTP"
+  branch does not apply to an explicit `wire: chat` override; it applies only to a code path that
+  would reach chat without the operator asking for it (the vision path). Tests pin this reading.
+- **D-18 (how D-12 is met):** D-12 is met by construction, with no behavioural refusal.
+  `LlmRequest` has no tools field and Arsenal tools are a prompt-text protocol that works on every
+  adapter. Tests pin that the Responses request body never contains `tools`, `tool_choice`,
+  `parallel_tool_calls` or `function_call`; the capability flags stay `false`; the docs say
+  text-protocol tools work as on every adapter and wire-level tools are RESP-12. A Paladin with an
+  Arsenal is not refused on a Responses-wire model.
+- **D-19 (scope of D-05/D-06):** Prove and document, do not extend. Treasurer admission already
+  refuses any unpriced model for agent runs on either wire. Phase 66 adds a test that the Treasurer
+  refuses an unpriced pro id (and admits it once a price row exists) and a test that an
+  adapter-direct pro call returns `cost: None` with the warn-once line. The docs state that a model
+  reached only through a workflow-graph node is not refused until Phase 67. No new facade or
+  Treasurer surface in this phase.
+- **D-20 (output cap):** On the Responses wire `max_output_tokens` is sent only when the request
+  sets a limit; the adapter's 4096 default is not applied. A requested limit below the vendor
+  minimum of 16 is refused before HTTP with a typed error. The chat wire's default is unchanged.
+
 ### Claude's Discretion
 - The exact placeholder number in D-02, provided it is recorded as unmeasured and re-ruled after
   the probe.

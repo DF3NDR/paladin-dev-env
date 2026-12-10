@@ -23,6 +23,7 @@ pub(crate) mod parse;
 pub(crate) mod request;
 
 use paladin_ports::output::llm_port::{LlmError, LlmResponse};
+use serde::Serialize;
 use uuid::Uuid;
 
 use crate::redaction::diagnostic_excerpt;
@@ -35,7 +36,6 @@ use super::adapter::{OPENAI_PROVIDER, OpenAIAdapter};
 use super::http::{authed_post, map_status_error, run_with_retries, snapshot_rate_limit_hints};
 use super::wire::{TimeoutSource, responses_timeout};
 use parse::{Outcome, ResponsesBody};
-use request::ResponsesRequest;
 
 /// Classify a transport failure of the send itself.
 ///
@@ -86,7 +86,7 @@ async fn send_once(
     model: &str,
     url: &str,
     timeout: std::time::Duration,
-    body: &ResponsesRequest,
+    body: &(impl Serialize + Sync),
 ) -> Result<String, LlmError> {
     let api_key = &adapter.config.api_key;
     let response = authed_post(
@@ -152,19 +152,22 @@ fn summary_setting_note(model: &str) -> String {
 /// The request carries its own total timeout ([`responses_timeout`]), covering the response
 /// body, so a hung call ends.
 ///
-/// This is [`send_buffered_with_summary`] for a call that requested no reasoning summary; its
-/// signature is shared with the vision path.
+/// This is [`send_buffered_with_summary`] for a call that requested no reasoning summary; the
+/// vision path (`openai::vision`, feature `vision`) sends its image body through it.
+///
+/// `body` is any serializable request body: [`request::ResponsesRequest`] for a text call, and the vision
+/// path's own body for one carrying `input_image` parts. Whatever the body, the send, the
+/// pre/post-send classification and the retry rule are the same.
 ///
 /// # Errors
 ///
 /// As described above; every message is redacted against the adapter's key and carries no URL.
-// Kept at its plan 66-05 signature for the vision path (plan 66-08); `generate` now calls
-// `send_buffered_with_summary`, so until that plan lands nothing else calls it.
-#[allow(dead_code)]
+// Only the `vision` feature calls this; without it `generate` calls `send_buffered_with_summary`.
+#[cfg_attr(not(feature = "vision"), allow(dead_code))]
 pub(crate) async fn send_buffered(
     adapter: &OpenAIAdapter,
     model: &str,
-    body: &ResponsesRequest,
+    body: &(impl Serialize + Sync),
 ) -> Result<String, LlmError> {
     send_buffered_with_summary(adapter, model, body, None).await
 }
@@ -186,7 +189,7 @@ pub(crate) async fn send_buffered(
 pub(crate) async fn send_buffered_with_summary(
     adapter: &OpenAIAdapter,
     model: &str,
-    body: &ResponsesRequest,
+    body: &(impl Serialize + Sync),
     summary: Option<ReasoningSummary>,
 ) -> Result<String, LlmError> {
     let (timeout, source) = responses_timeout(&adapter.config, model);
@@ -210,15 +213,15 @@ pub(crate) async fn send_buffered_with_summary(
 
 /// Settle a raw Responses body into an [`LlmResponse`], with reasoning summaries off.
 ///
-/// [`finish_with_summaries`] with `summaries: false`; its signature is shared with the vision
-/// path.
+/// [`finish_with_summaries`] with `summaries: false`; the vision path ([`super::vision`], feature
+/// `vision`) settles its answer through it, so a vision call is parsed, guarded, billed and
+/// reconciled exactly as a `generate` call is.
 ///
 /// # Errors
 ///
 /// As [`finish_with_summaries`].
-// Kept at its plan 66-05 signature for the vision path (plan 66-08); `generate` now calls
-// `finish_with_summaries`, so until that plan lands nothing else calls it.
-#[allow(dead_code)]
+// Only the `vision` feature calls this; without it `generate` calls `finish_with_summaries`.
+#[cfg_attr(not(feature = "vision"), allow(dead_code))]
 pub(crate) fn finish(
     adapter: &OpenAIAdapter,
     request_id: Uuid,

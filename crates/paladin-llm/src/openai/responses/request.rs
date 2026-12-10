@@ -151,7 +151,7 @@ pub(crate) fn responses_profile(adapter: &OpenAIAdapter, model: &str) -> ModelPr
 
 /// The Responses wire's minimum `max_output_tokens`. The vendor counts reasoning tokens inside
 /// it, so a smaller cap can never yield an answer (RESEARCH R-03, D-20).
-const MIN_OUTPUT_TOKENS: u32 = 16;
+pub(crate) const MIN_OUTPUT_TOKENS: u32 = 16;
 
 /// Build the Responses body for `request`, plus the notes the buffered path records on its
 /// response.

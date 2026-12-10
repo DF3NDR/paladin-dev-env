@@ -25,7 +25,11 @@ use paladin_ports::output::llm_port::{
 use paladin_ports::output::vision_llm_port::VisionCapableLlm;
 use paladin_ports::output::vision_port::{VisionPort, VisionResult, VisionTokenUsage};
 
-use super::adapter::OpenAIAdapter;
+use super::adapter::{OPENAI_PROVIDER, OpenAIAdapter};
+use super::responses::{self, request::MIN_OUTPUT_TOKENS};
+use super::wire::wire_for;
+use crate::registry::OpenAiWire;
+use crate::sampling::RequestNotes;
 
 // ── VisionConfig types ───────────────────────────────────────────────────────
 
@@ -94,6 +98,62 @@ struct OpenAIImageUrl {
 struct OpenAIVisionMessage {
     role: String,
     content: Vec<OpenAIContentPart>,
+}
+
+// ── Responses-wire vision body (plan 66-08) ──────────────────────────────────
+
+/// One part of a Responses-wire vision turn: text or an image.
+///
+/// The Responses `input` takes `input_text` and `input_image` parts, where Chat Completions takes
+/// `text` and `image_url`. `input_image` carries its URL (or a `data:` URL for base64 and file
+/// images) directly as `image_url`, and `detail` is always present: `auto`, `low` or `high`.
+#[derive(Debug, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum ResponsesVisionPart {
+    InputText {
+        text: String,
+    },
+    InputImage {
+        image_url: String,
+        detail: &'static str,
+    },
+}
+
+/// The single user turn of a Responses-wire vision request.
+#[derive(Debug, Serialize)]
+struct ResponsesVisionMessage {
+    role: &'static str,
+    content: Vec<ResponsesVisionPart>,
+}
+
+/// The body POSTed to `<base>/responses` for a vision call.
+///
+/// Like the text body ([`responses::request::ResponsesRequest`]) it has no field for chaining
+/// (`previous_response_id`, `conversation`), `background`, tools or stop, and `store` is private
+/// and set to `false` by [`ResponsesVisionRequest::new`] alone: an image sent to OpenAI is not
+/// retained by default (RESP-03, D-05). `max_output_tokens` is present only when the caller set
+/// an output cap; the adapter's configured chat default never reaches this wire (D-20).
+#[derive(Debug, Serialize)]
+struct ResponsesVisionRequest {
+    model: String,
+    input: Vec<ResponsesVisionMessage>,
+    store: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_output_tokens: Option<u32>,
+}
+
+impl ResponsesVisionRequest {
+    fn new(model: &str, content: Vec<ResponsesVisionPart>, max_output_tokens: Option<u32>) -> Self {
+        Self {
+            model: model.to_string(),
+            input: vec![ResponsesVisionMessage {
+                role: "user",
+                content,
+            }],
+            store: false,
+            max_output_tokens,
+        }
+    }
 }
 
 /// Vision-capable models supported by OpenAI.
@@ -330,11 +390,140 @@ impl OpenAIAdapter {
         }
     }
 
+    /// The `detail` string of a Responses `input_image`: always one of `auto`, `low`, `high`.
+    ///
+    /// Unlike the chat mapping ([`Self::convert_detail`], which omits `Auto`), the Responses
+    /// wire is sent the level explicitly (ledger R-06).
+    fn responses_detail(detail: ImageDetail) -> &'static str {
+        match detail {
+            ImageDetail::Auto => "auto",
+            ImageDetail::Low => "low",
+            ImageDetail::High => "high",
+        }
+    }
+
+    /// Convert [`VisionContent`] to a Responses `input_image` part.
+    async fn responses_image_part(
+        content: &VisionContent,
+    ) -> Result<ResponsesVisionPart, LlmError> {
+        let (image_url, detail) = match content {
+            VisionContent::ImageUrl { url, detail } => (url.clone(), *detail),
+            VisionContent::ImageBase64 {
+                data,
+                media_type,
+                detail,
+            } => (format!("data:{media_type};base64,{data}"), *detail),
+            VisionContent::ImageFile { path, detail } => {
+                let image_data = fs::read(path).await.map_err(|e| {
+                    LlmError::ProcessingError(format!("Failed to read image file: {}", e))
+                })?;
+                let mime_type = Self::detect_mime_type(path)?;
+                let base64_data = general_purpose::STANDARD.encode(&image_data);
+                (format!("data:{mime_type};base64,{base64_data}"), *detail)
+            }
+        };
+        Ok(ResponsesVisionPart::InputImage {
+            image_url,
+            detail: Self::responses_detail(detail),
+        })
+    }
+
+    /// A vision call on the Responses wire: build the body, send it once through the shared
+    /// Responses sender (retrying only a failure proven to precede the send), and settle the
+    /// answer through [`responses::finish`], the same function `generate` settles through.
+    ///
+    /// Parsing, the outcome table, usage reconciliation, the refusal and empty-answer guard with
+    /// its bill, and the `paladin.usage_unreconciled` flag therefore apply exactly as on
+    /// `generate`; this path has no outcome or usage mapping of its own. No chat allowlist
+    /// applies and none of the chat vision retry loop is used.
+    ///
+    /// `text` is sent as the leading `input_text` part when present; `max_output_tokens` is the
+    /// caller's own cap, never a default, and is refused below the wire's minimum.
+    ///
+    /// # Errors
+    ///
+    /// [`LlmError::UnsupportedParameter`] for a cap below the minimum; an image conversion error;
+    /// whatever [`responses::send_buffered`] and [`responses::finish`] return.
+    async fn responses_vision(
+        &self,
+        request_id: uuid::Uuid,
+        model: &str,
+        text: Option<&str>,
+        images: &[VisionContent],
+        max_output_tokens: Option<u32>,
+    ) -> Result<LlmResponse, LlmError> {
+        if let Some(cap) = max_output_tokens
+            && cap < MIN_OUTPUT_TOKENS
+        {
+            return Err(LlmError::unsupported_parameter(
+                "max_output_tokens",
+                cap.to_string(),
+                OPENAI_PROVIDER,
+                model,
+                "the Responses wire's minimum output budget is 16 tokens (D-20)",
+            ));
+        }
+
+        let mut parts = Vec::with_capacity(images.len() + 1);
+        if let Some(text) = text.filter(|text| !text.is_empty()) {
+            parts.push(ResponsesVisionPart::InputText {
+                text: text.to_string(),
+            });
+        }
+        for image in images {
+            parts.push(Self::responses_image_part(image).await?);
+        }
+
+        let body = ResponsesVisionRequest::new(model, parts, max_output_tokens);
+        let raw = responses::send_buffered(self, model, &body).await?;
+        responses::finish(self, request_id, model, &raw, RequestNotes::default())
+    }
+
+    /// Map an [`LlmError`] from the Responses vision path onto the vision port's own error type.
+    ///
+    /// [`VisionError`] has no field for a bill, so when the error carries one (an empty or
+    /// refused answer, a post-send failure) its token counts are named in the message: a billed
+    /// call is never reported as if it cost nothing. No request content and no credential is in
+    /// the text; the source error was redacted where it was built.
+    fn vision_error_from(error: LlmError) -> VisionError {
+        let bill = error.billed_usage().map(|billed| {
+            format!(
+                " (billed {} prompt and {} completion tokens on {})",
+                billed.usage.prompt_tokens, billed.usage.completion_tokens, billed.model
+            )
+        });
+        let rendered = format!("{error}{}", bill.unwrap_or_default());
+        match error {
+            LlmError::AuthenticationError(message) => VisionError::AuthenticationError(message),
+            LlmError::RateLimitExceeded { .. } => VisionError::RateLimitExceeded(rendered),
+            LlmError::NetworkError(message) => VisionError::NetworkError(message),
+            LlmError::InvalidPrompt(message) => VisionError::InvalidImage(message),
+            _ => VisionError::ProviderError(rendered),
+        }
+    }
+
     async fn build_vision_messages(
         &self,
         request: &LlmRequest,
         vision: &VisionRequest,
     ) -> Result<Vec<OpenAIVisionMessage>, LlmError> {
+        // The one path that could reach `/chat/completions` for a Responses-wire model without
+        // the operator asking for it (D-17 reading of D-11): refuse it by name before any HTTP
+        // call. An operator's explicit `wire: chat` resolves to chat here and is not refused.
+        if wire_for(&self.config.model_overrides, &request.model) == OpenAiWire::Responses {
+            return Err(LlmError::unsupported_parameter(
+                "wire",
+                "chat",
+                OPENAI_PROVIDER,
+                &request.model,
+                format!(
+                    "this model is served over the Responses wire, which the chat vision path \
+                     cannot send; vision calls to it go over /responses, or set \
+                     llm.openai.models.{}.wire: chat to use the chat endpoint",
+                    request.model
+                ),
+            ));
+        }
         if !Self::is_vision_model(&request.model) {
             return Err(LlmError::ModelNotAvailable(format!(
                 "Model {} does not support vision. Supported: {}",
@@ -372,6 +561,20 @@ impl VisionCapableLlm for OpenAIAdapter {
         request: LlmRequest,
         vision: VisionRequest,
     ) -> Result<LlmResponse, LlmError> {
+        // The wire is a per-model decision (Phase 66): a Responses-wire model receives its images
+        // over `/responses`, skipping the chat vision allowlist and the chat retry loop.
+        if wire_for(&self.config.model_overrides, &request.model) == OpenAiWire::Responses {
+            return self
+                .responses_vision(
+                    request.id,
+                    &request.model,
+                    Some(&vision.text),
+                    &vision.images,
+                    request.prompt.entity.data.parameters.max_tokens,
+                )
+                .await;
+        }
+
         let vision_config = VisionConfig::default();
 
         let messages = self.build_vision_messages(&request, &vision).await?;
@@ -459,6 +662,36 @@ impl VisionPort for OpenAIAdapter {
         model: &str,
         max_tokens: Option<u32>,
     ) -> Result<VisionResult, VisionError> {
+        if wire_for(&self.config.model_overrides, model) == OpenAiWire::Responses {
+            if images.is_empty() {
+                return Err(VisionError::InvalidRequest(
+                    "At least one image must be provided".to_string(),
+                ));
+            }
+            let response = self
+                .responses_vision(
+                    uuid::Uuid::new_v4(),
+                    model,
+                    Some(prompt),
+                    &images,
+                    max_tokens,
+                )
+                .await
+                .map_err(Self::vision_error_from)?;
+            return Ok(VisionResult {
+                content: response.content,
+                model: response.model,
+                token_usage: VisionTokenUsage {
+                    prompt_tokens: response.usage.prompt_tokens,
+                    completion_tokens: response.usage.completion_tokens,
+                    total_tokens: response.usage.total_tokens,
+                },
+                // Carries `paladin.usage_unreconciled` when the vendor total disagreed.
+                metadata: response.metadata,
+                timestamp: chrono::Utc::now(),
+            });
+        }
+
         if !Self::is_vision_model(model) {
             return Err(VisionError::ModelNotSupported(format!(
                 "Model {} does not support vision",
@@ -638,6 +871,414 @@ mod tests {
             "the chat vision request body changed (RESP-01: bless switch {BLESS_SWITCH}=1 is \
              allowed only from an unmodified chat vision path)"
         );
+    }
+
+    // ── Vision over the Responses wire (plan 66-08, RESP-07, RESP-03) ────────────────────────
+
+    use crate::registry::{ModelOverride, OpenAiWire};
+    use crate::usage_reconcile::USAGE_UNRECONCILED_METADATA_KEY;
+    use serde_json::{Value, json};
+    use std::sync::{Arc, Mutex};
+
+    const PRO: &str = "gpt-5.5-pro";
+
+    fn adapter_with(
+        base_url: &str,
+        max_retries: u32,
+        forced: &[(&str, OpenAiWire)],
+    ) -> OpenAIAdapter {
+        let mut config = OpenAIConfig::new(
+            "test-key".to_string(),
+            crate::openai::adapter::OPENAI_DEFAULT_MODEL.to_string(),
+        );
+        config.base_url = base_url.to_string();
+        config.timeout_seconds = 5;
+        config.max_retries = max_retries;
+        for (id, wire) in forced {
+            config.model_overrides.insert(
+                (*id).to_string(),
+                ModelOverride {
+                    wire: Some(*wire),
+                    ..ModelOverride::default()
+                },
+            );
+        }
+        OpenAIAdapter::new(config).expect("the test config builds an adapter")
+    }
+
+    fn llm_request(model: &str, max_tokens: Option<u32>) -> LlmRequest {
+        use paladin_core::platform::container::prompt::{PromptItem, PromptType, UserPrompt};
+        let mut request = LlmRequest::new(
+            model,
+            PromptItem::new(PromptType::User(UserPrompt {
+                query: "What is shown?".to_string(),
+                context: None,
+            }))
+            .expect("a user prompt must build"),
+        );
+        request.prompt.entity.data.parameters.max_tokens = max_tokens;
+        request
+    }
+
+    fn two_images() -> Vec<VisionContent> {
+        vec![
+            VisionContent::ImageUrl {
+                url: "https://example.com/a.png".to_string(),
+                detail: ImageDetail::Auto,
+            },
+            VisionContent::ImageBase64 {
+                data: "QUJD".to_string(),
+                media_type: "image/png".to_string(),
+                detail: ImageDetail::High,
+            },
+        ]
+    }
+
+    fn vision_request() -> VisionRequest {
+        VisionRequest::new("What is shown?".to_string(), two_images()).expect("a valid request")
+    }
+
+    /// The tracer-shaped completed body, with cache-read and reasoning sub-counts.
+    fn completed_body() -> String {
+        json!({
+            "id": "resp_v1",
+            "object": "response",
+            "status": "completed",
+            "model": "gpt-5.5-pro-2026-04-23",
+            "output": [
+                {"type": "reasoning", "summary": []},
+                {"type": "message", "role": "assistant", "content": [
+                    {"type": "output_text", "text": "A banner"}
+                ]}
+            ],
+            "usage": {
+                "input_tokens": 81,
+                "input_tokens_details": {"cached_tokens": 40},
+                "output_tokens": 1035,
+                "output_tokens_details": {"reasoning_tokens": 832},
+                "total_tokens": 1116
+            }
+        })
+        .to_string()
+    }
+
+    type Captured = Arc<Mutex<Vec<String>>>;
+
+    /// A `/responses` mock answering `body` and recording every request body text.
+    async fn responses_mock(
+        server: &mut mockito::Server,
+        status: usize,
+        body: String,
+        expect: usize,
+    ) -> (mockito::Mock, Captured) {
+        let captured: Captured = Arc::new(Mutex::new(Vec::new()));
+        let writer = Arc::clone(&captured);
+        let mock = server
+            .mock("POST", "/responses")
+            .with_status(status)
+            .with_header("content-type", "application/json")
+            .with_body_from_request(move |req| {
+                writer
+                    .lock()
+                    .expect("capture lock")
+                    .push(req.utf8_lossy_body().unwrap_or_default().into_owned());
+                body.clone().into_bytes()
+            })
+            .expect(expect)
+            .create_async()
+            .await;
+        (mock, captured)
+    }
+
+    async fn no_chat_mock(server: &mut mockito::Server) -> mockito::Mock {
+        server
+            .mock("POST", "/chat/completions")
+            .with_status(200)
+            .expect(0)
+            .create_async()
+            .await
+    }
+
+    fn only_body(captured: &Captured) -> Value {
+        let bodies = captured.lock().expect("capture lock");
+        assert_eq!(bodies.len(), 1, "exactly one request: {bodies:?}");
+        serde_json::from_str(&bodies[0]).expect("the captured body is JSON")
+    }
+
+    fn expected_input() -> Value {
+        json!([{
+            "role": "user",
+            "content": [
+                {"type": "input_text", "text": "What is shown?"},
+                {"type": "input_image", "image_url": "https://example.com/a.png", "detail": "auto"},
+                {"type": "input_image", "image_url": "data:image/png;base64,QUJD", "detail": "high"}
+            ]
+        }])
+    }
+
+    #[tokio::test]
+    async fn generate_with_vision_on_a_responses_model_posts_once_to_responses() {
+        let mut server = mockito::Server::new_async().await;
+        let chat = no_chat_mock(&mut server).await;
+        let (responses, captured) = responses_mock(&mut server, 200, completed_body(), 1).await;
+
+        let adapter = adapter_with(&server.url(), 3, &[]);
+        let response = adapter
+            .generate_with_vision(llm_request(PRO, None), vision_request())
+            .await
+            .expect("a pro vision call succeeds");
+
+        // The whole body: no `max_output_tokens` (the request set none), `store: false`, every
+        // image carrying `detail`, and nothing else.
+        assert_eq!(
+            only_body(&captured),
+            json!({"model": PRO, "input": expected_input(), "store": false})
+        );
+        assert_eq!(response.content, "A banner");
+        assert_eq!(response.model, "gpt-5.5-pro-2026-04-23");
+        assert_eq!(response.usage.prompt_tokens, 81);
+        assert_eq!(response.usage.completion_tokens, 1035);
+        assert_eq!(response.usage.total_tokens, 1116);
+        assert_eq!(response.usage.cache_read_tokens, Some(40));
+        assert_eq!(response.usage.reasoning_tokens, Some(832));
+
+        responses.assert_async().await;
+        chat.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn a_request_max_tokens_becomes_max_output_tokens_on_the_responses_vision_body() {
+        let mut server = mockito::Server::new_async().await;
+        let (responses, captured) = responses_mock(&mut server, 200, completed_body(), 1).await;
+
+        let adapter = adapter_with(&server.url(), 0, &[]);
+        adapter
+            .generate_with_vision(llm_request(PRO, Some(256)), vision_request())
+            .await
+            .expect("a pro vision call succeeds");
+
+        assert_eq!(only_body(&captured)["max_output_tokens"], 256);
+        responses.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn a_cap_below_the_responses_minimum_is_refused_before_any_request() {
+        let mut server = mockito::Server::new_async().await;
+        let (responses, _captured) = responses_mock(&mut server, 200, completed_body(), 0).await;
+
+        let adapter = adapter_with(&server.url(), 0, &[]);
+        let error = adapter
+            .generate_with_vision(llm_request(PRO, Some(8)), vision_request())
+            .await
+            .expect_err("a cap of 8 is below the wire's minimum");
+        assert!(
+            matches!(
+                error,
+                LlmError::UnsupportedParameter { ref param, .. } if param == "max_output_tokens"
+            ),
+            "{error:?}"
+        );
+        responses.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn analyze_image_on_a_responses_model_posts_once_to_responses() {
+        let mut server = mockito::Server::new_async().await;
+        let chat = no_chat_mock(&mut server).await;
+        let (responses, captured) = responses_mock(&mut server, 200, completed_body(), 2).await;
+
+        let adapter = adapter_with(&server.url(), 3, &[]);
+        let result = adapter
+            .analyze_image("What is shown?", two_images(), PRO, None)
+            .await
+            .expect("a pro analyze_image call succeeds");
+
+        assert_eq!(result.content, "A banner");
+        assert_eq!(result.model, "gpt-5.5-pro-2026-04-23");
+        assert_eq!(result.token_usage.prompt_tokens, 81);
+        assert_eq!(result.token_usage.completion_tokens, 1035);
+        assert_eq!(result.token_usage.total_tokens, 1116);
+        assert_eq!(
+            serde_json::from_str::<Value>(&captured.lock().unwrap()[0]).unwrap(),
+            json!({"model": PRO, "input": expected_input(), "store": false})
+        );
+
+        // The caller's own cap rides as `max_output_tokens`.
+        adapter
+            .analyze_image("What is shown?", two_images(), PRO, Some(300))
+            .await
+            .expect("a capped call succeeds");
+        let second: Value = serde_json::from_str(&captured.lock().unwrap()[1]).unwrap();
+        assert_eq!(second["max_output_tokens"], 300);
+        assert_eq!(second["store"], false);
+
+        responses.assert_async().await;
+        chat.assert_async().await;
+    }
+
+    /// A model the operator forces onto the Responses wire skips the chat vision allowlist.
+    #[tokio::test]
+    async fn a_model_forced_onto_responses_skips_the_chat_vision_allowlist() {
+        let mut server = mockito::Server::new_async().await;
+        let chat = no_chat_mock(&mut server).await;
+        let (responses, _captured) = responses_mock(&mut server, 200, completed_body(), 1).await;
+
+        // `gpt-4o` is on the chat allowlist; `custom-vision-id` is on neither list.
+        let adapter = adapter_with(
+            &server.url(),
+            0,
+            &[("custom-vision-id", OpenAiWire::Responses)],
+        );
+        adapter
+            .generate_with_vision(llm_request("custom-vision-id", None), vision_request())
+            .await
+            .expect("the override sends it to /responses");
+        responses.assert_async().await;
+        chat.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn a_responses_vision_answer_with_no_text_is_a_billed_empty_completion() {
+        let body = json!({
+            "status": "completed",
+            "model": "gpt-5.5-pro-2026-04-23",
+            "output": [{"type": "reasoning", "summary": []}],
+            "usage": {"input_tokens": 10, "output_tokens": 64, "total_tokens": 74}
+        })
+        .to_string();
+        let mut server = mockito::Server::new_async().await;
+        let (responses, _captured) = responses_mock(&mut server, 200, body, 1).await;
+
+        let adapter = adapter_with(&server.url(), 3, &[]);
+        let error = adapter
+            .generate_with_vision(llm_request(PRO, None), vision_request())
+            .await
+            .expect_err("an empty vision answer is never Ok");
+        assert!(
+            matches!(error, LlmError::EmptyCompletion { .. }),
+            "{error:?}"
+        );
+        let billed = error.billed_usage().expect("the bill rides on the error");
+        assert_eq!(billed.model, "gpt-5.5-pro-2026-04-23");
+        assert_eq!(billed.usage.prompt_tokens, 10);
+        assert_eq!(billed.usage.completion_tokens, 64);
+        assert_eq!(billed.usage.total_tokens, 74);
+        responses.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn a_responses_vision_answer_with_a_disagreeing_total_is_flagged() {
+        let body = json!({
+            "status": "completed",
+            "model": "gpt-5.5-pro-2026-04-23",
+            "output": [{"type": "message", "role": "assistant", "content": [
+                {"type": "output_text", "text": "A banner"}
+            ]}],
+            "usage": {"input_tokens": 10, "output_tokens": 64, "total_tokens": 9999}
+        })
+        .to_string();
+        let mut server = mockito::Server::new_async().await;
+        let (responses, _captured) = responses_mock(&mut server, 200, body, 1).await;
+
+        let adapter = adapter_with(&server.url(), 0, &[]);
+        let response = adapter
+            .generate_with_vision(llm_request(PRO, None), vision_request())
+            .await
+            .expect("a disagreeing total is flagged, not refused");
+        assert_eq!(response.usage.total_tokens, 74, "the mapped total stands");
+        assert_eq!(
+            response.metadata[USAGE_UNRECONCILED_METADATA_KEY],
+            "total:vendor=9999,mapped=74"
+        );
+        responses.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn a_responses_vision_503_is_a_post_send_failure_after_one_request() {
+        let mut server = mockito::Server::new_async().await;
+        let chat = no_chat_mock(&mut server).await;
+        let (responses, _captured) = responses_mock(
+            &mut server,
+            503,
+            r#"{"error":{"message":"overloaded"}}"#.to_string(),
+            1,
+        )
+        .await;
+
+        let adapter = adapter_with(&server.url(), 3, &[]);
+        let error = adapter
+            .generate_with_vision(llm_request(PRO, None), vision_request())
+            .await
+            .expect_err("a 503 is a failure");
+        assert!(
+            matches!(error, LlmError::PostSendFailure { .. }),
+            "{error:?}"
+        );
+        responses.assert_async().await;
+        chat.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn analyze_image_maps_a_responses_failure_to_a_vision_error_with_its_bill() {
+        let body = json!({
+            "status": "completed",
+            "model": "gpt-5.5-pro-2026-04-23",
+            "output": [{"type": "reasoning", "summary": []}],
+            "usage": {"input_tokens": 10, "output_tokens": 64, "total_tokens": 74}
+        })
+        .to_string();
+        let mut server = mockito::Server::new_async().await;
+        let (responses, _captured) = responses_mock(&mut server, 200, body, 1).await;
+
+        let adapter = adapter_with(&server.url(), 0, &[]);
+        let error = adapter
+            .analyze_image("What is shown?", two_images(), PRO, None)
+            .await
+            .expect_err("an empty answer is never Ok");
+        let rendered = error.to_string();
+        assert!(matches!(error, VisionError::ProviderError(_)), "{rendered}");
+        assert!(
+            rendered.contains("10 prompt") && rendered.contains("64 completion"),
+            "the bill is named: {rendered}"
+        );
+        responses.assert_async().await;
+    }
+
+    /// The chat vision builder refuses a Responses-wire model before any request: the one path
+    /// that could reach chat without the operator asking for it (D-17 reading of D-11).
+    #[tokio::test]
+    async fn the_chat_vision_builder_refuses_a_responses_wire_model_before_any_request() {
+        let mut server = mockito::Server::new_async().await;
+        let chat = no_chat_mock(&mut server).await;
+        let (responses, _captured) = responses_mock(&mut server, 200, completed_body(), 0).await;
+
+        let adapter = adapter_with(&server.url(), 0, &[]);
+        let error = adapter
+            .build_vision_messages(&llm_request(PRO, None), &vision_request())
+            .await
+            .expect_err("the chat builder must refuse a Responses-wire model");
+        assert!(
+            matches!(
+                error,
+                LlmError::UnsupportedParameter { ref param, ref value, ref model, .. }
+                    if param == "wire" && value == "chat" && model == PRO
+            ),
+            "{error:?}"
+        );
+        chat.assert_async().await;
+        responses.assert_async().await;
+    }
+
+    /// An operator who forces `wire: chat` on a model the chat allowlist does not list gets the
+    /// chat path's own, unchanged allowlist refusal: the escape hatch is not widened here.
+    #[tokio::test]
+    async fn a_forced_chat_wire_keeps_the_chat_allowlist_refusal() {
+        let adapter = adapter_with("http://127.0.0.1:1", 0, &[(PRO, OpenAiWire::Chat)]);
+        let error = adapter
+            .generate_with_vision(llm_request(PRO, None), vision_request())
+            .await
+            .expect_err("the chat allowlist does not list the pro id");
+        assert!(matches!(error, LlmError::ModelNotAvailable(_)), "{error:?}");
     }
 
     #[test]

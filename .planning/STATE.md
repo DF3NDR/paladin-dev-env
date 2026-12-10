@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 66
 current_phase_name: OpenAI Responses Wire
 status: executing
-stopped_at: Completed 66-01-PLAN.md
-last_updated: "2026-12-10T14:57:43.182Z"
+stopped_at: Completed 66-02-PLAN.md
+last_updated: "2026-12-10T15:05:14.254Z"
 last_activity: 2026-12-10
 last_activity_desc: Phase 66 execution started
 progress:
   total_phases: 8
   completed_phases: 7
   total_plans: 74
-  completed_plans: 59
+  completed_plans: 60
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 66 (OpenAI Responses Wire) — EXECUTING
-Plan: 2 of 16
+Plan: 3 of 16
 Status: Ready to execute
 Last activity: 2026-12-10 — Phase 66 execution started
 
-Progress: [████████████████████] 25/25 plans ([████████░░] 80%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([████████░░] 81%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -513,6 +513,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 65 P11 | n/a | 2 tasks | 10 files |
 | Phase 65 P12 | ~1h | 2 tasks | 9 files |
 | Phase 66 P01 | 17min | 3 tasks | 2 files |
+| Phase 66 P02 | 20min | 2 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -644,6 +645,7 @@ kept here:
 - [Phase ?]: Phase 65-10: z.ai default model switches to glm-5.4 (owner choice); effort wire option B (measured levels plus auto, off refused); stop floor 1 for glm-5.3/5.4; quota mapping unverified, regain_hint None; applied by 65-11
 - [Phase ?]: Phase 65-11: z.ai default model is glm-5.4 (owner ruling 1); fallback list keeps all five probed ids; effort via TopLevelEffort with measured levels plus auto, off refused
 - [Phase ?]: 66-01: --responses probe plans no model id of its own; body builder forces store:false and strips chaining keys; ceiling checked before credential read
+- [Phase 66]: 66-02: chat request bytes pinned by 42 golden files (commit db54525) before the shared OpenAI plumbing moved to openai/http.rs
 
 ### Pending Todos
 
@@ -1180,8 +1182,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-10T14:57:43.154Z
-Stopped at: Completed 66-01-PLAN.md
+Last session: 2026-12-10T15:05:14.227Z
+Stopped at: Completed 66-02-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

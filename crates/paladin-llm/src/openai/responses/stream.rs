@@ -47,10 +47,17 @@ use super::request;
 /// A terminal event carries the whole response on one `data:` line, so a line that is dropped
 /// would turn a billed call into a stream with no terminal event. This wire's reader therefore
 /// fails when a line passes the cap, with a [`LlmError::PostSendFailure`] naming the line size,
-/// and an over-long line is an error and never dropped. The number is a guess, not a measurement:
-/// plan 66-15 re-rules it from the probe's P-06 largest and terminal-event `data:` line sizes
+/// and an over-long line is an error and never dropped. The number is a guess, not a measurement
 /// (flagged assumption FA-03). Too small a number shows up as a loud failure, never as silent
 /// truncation. Pinned by `responses_max_line_bytes_is_the_unmeasured_placeholder`.
+///
+/// Owner ruling (2026-12-10, `66-SEED-PROBE.md` `## Owner rulings` item 9, reply "approve
+/// recommendations"): keep 32 MiB. The probe's P-06 rows put the largest `data:` line at 4,806
+/// bytes (`gpt-5.5-pro`, P-03, which is also its terminal event's line; 4,652 for `gpt-5.4-pro`
+/// and 3,649 for `gpt-5.2-pro`, both P-13), and in every successful stream the terminal event's
+/// line was the largest. Every probed output was 16 to 58 tokens, though, so the size of a line
+/// that carries a long output is not measured, and the cap stays the placeholder it was, which is
+/// why the label and the test name are unchanged.
 pub(crate) const RESPONSES_MAX_LINE_BYTES: usize = 32 * 1024 * 1024;
 
 /// A boxed, pinned stream of streamed-call items.

@@ -110,6 +110,12 @@ pub(crate) struct Outcome {
 /// third element and placed nowhere in the mapped usage, neither as a sub-count of input nor
 /// added to it, because its relation to `input_tokens` is unmeasured (RESEARCH A11, FA-08): the
 /// caller flags it instead of pricing it on a guess.
+///
+/// Owner ruling (2026-12-10, `66-SEED-PROBE.md` `## Owner rulings` item 13, reply "approve
+/// recommendations"): this stays, owner-accepted unverified. The probe's P-04 rows (and every
+/// other usage row) read `cache_write_tokens` as 0 on every row that carried usage (65 of 66), so
+/// they place nothing; the unplaced count and its `cache_write` finding are kept for a body that
+/// reports a non-zero figure, on the buffered and the streamed path alike.
 pub(crate) fn map_usage(usage: ResponsesUsage) -> (TokenUsage, Option<u32>, Option<u32>) {
     let mut mapped = TokenUsage::new(
         usage.input_tokens.unwrap_or(0),
@@ -134,8 +140,16 @@ pub(crate) fn map_usage(usage: ResponsesUsage) -> (TokenUsage, Option<u32>, Opti
 /// The answer text of `output`: every `output_text` part of every `message` item, in wire order.
 ///
 /// No message is filtered by its `phase` (`commentary`, `final_answer` or absent): which phases a
-/// pro model emits is unmeasured (RESEARCH A12, probe P-12), so dropping any would lose text on
-/// a guess (FA-07).
+/// pro model emits was unmeasured (RESEARCH A12), so dropping any would lose text on a guess
+/// (FA-07).
+///
+/// Owner ruling (2026-12-10, `66-SEED-PROBE.md` `## Owner rulings` item 10, reply "approve
+/// recommendations"): keep returning every message's text, with no `final_answer` filter. The
+/// probe's P-12 rows show `final_answer` on every message item that carried a `phase` for
+/// `gpt-5.5-pro` and `gpt-5.4-pro`, no `phase` at all on `gpt-5.2-pro`'s messages, and
+/// `commentary` never; a `final_answer`-only filter would therefore return no text for
+/// `gpt-5.2-pro`. The streamed path ([`super::stream`]) reads every message's deltas the same
+/// way.
 fn collect_text(output: &[Value]) -> String {
     let mut text = String::new();
     for item in output {
@@ -288,6 +302,14 @@ pub(crate) struct Terminal {
 /// Every failure carries the usage the body reported (when any) as its bill; a body that reported
 /// none carries none, never a fabricated zero. The vendor total is returned for reconciliation and
 /// never copied over the mapped one. `body` is borrowed: the caller still owns its output items.
+///
+/// Owner ruling (2026-12-10, `66-SEED-PROBE.md` `## Owner rulings` item 11, reply "approve
+/// recommendations"): the `incomplete` mapping is confirmed. The probe's P-04 rows show usage
+/// populated on an `incomplete` body for all three ids buffered (`input 26`, `output 16`,
+/// `total 42`, `reasoning 16`) and on the `response.incomplete` terminal event for `gpt-5.5-pro`
+/// and `gpt-5.4-pro` streamed, so a settlement can bill from it. The one streamed
+/// `gpt-5.2-pro` forced-incomplete call ended `response.failed` with no usage; one example on one
+/// id, kept as a [`LlmError::PostSendFailure`] without a bill (item 17).
 ///
 /// # Errors
 ///

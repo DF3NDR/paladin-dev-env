@@ -185,6 +185,13 @@ pub(crate) async fn send_buffered(
 /// P-09), so every refusal of an opted-in call keeps its shared variant and only the sentence is
 /// added.
 ///
+/// Owner ruling (2026-12-10, `66-SEED-PROBE.md` `## Owner rulings` item 7, reply "approve
+/// recommendations"): this stays. The dated probe provoked no refusal of a valid level (`auto`,
+/// `concise` and `detailed` each answered 200, buffered and streamed, on all three ids); its one
+/// refused P-09 row was the invalid `bogus-summary-66` (400 `invalid_value` on
+/// `reasoning.summary`), a different case from an organisation refusal of a valid level. The real
+/// refusal's shape is owner-accepted unverified, so no field or phrase is matched to it.
+///
 /// # Errors
 ///
 /// As [`send_buffered`].

@@ -581,12 +581,13 @@ the probe's result.
   `auto` (no effort sent), which answered 200 with reasoning tokens on all three ids
   (see [Reasoning Effort](reasoning-effort.md)). `gpt-5-pro`, which that run did not cover, is
   unprofiled: it runs on the adapter-wide fallback profile with one `paladin.unprofiled_model`
-  warning, `temperature` and `top_p` follow that fallback (an unset request carries `temperature`
-  0.7 and `top_p` 1.0, which the probed pro ids refuse), and an explicit reasoning effort is
-  refused until your own `effort` override declares what it takes. Set
-  `llm.openai.models.<id>.temperature: not_sent` (or `top_p: not_sent`) on such an id to omit
-  them; see [Reasoning Effort](reasoning-effort.md#reasoning-text-is-not-requested) for the effort
-  and reasoning-summary settings on this wire.
+  warning, but on the Responses wire an id with no seeded profile sends no `temperature` and no
+  `top_p`, because the vendor refused both on every probed pro id: a value the request sets is
+  omitted and recorded in `paladin.params_omitted`. Set `llm.openai.models.<id>.temperature` (or
+  `top_p`) on such an id to send it; an override that sets one field leaves the other masked. An
+  explicit reasoning effort on that id is refused until your own `effort` override declares what
+  it takes. See [Reasoning Effort](reasoning-effort.md#reasoning-text-is-not-requested) for the
+  effort and reasoning-summary settings on this wire.
 
 ## Responses
 

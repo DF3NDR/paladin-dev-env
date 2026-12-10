@@ -8,10 +8,11 @@
 use paladin_ports::output::llm_port::{
     LlmError, LlmRequest, ModelProfile, ResponseFormat, StopSupport,
 };
+use paladin_ports::output::model_profile::ParamSupport;
 use serde::Serialize;
 
 use crate::reasoning;
-use crate::registry::ReasoningSummary;
+use crate::registry::{ProfileOrigin, ReasoningSummary};
 use crate::sampling::{self, RequestNotes};
 
 use super::super::adapter::{OPENAI_PROVIDER, OpenAIAdapter, map_reasoning};
@@ -129,24 +130,42 @@ pub(crate) struct ResponsesRequest {
 }
 
 /// The profile a Responses-wire request is judged against: the adapter's wire profile for
-/// `model` with stop sequences set to `NotSent`, because this wire has no `stop` field.
+/// `model` with stop sequences set to `NotSent`, because this wire has no `stop` field, and
+/// `temperature` and `top_p` set to `NotSent` for an id with no seeded row whose override leaves
+/// the field unset.
 ///
 /// A caller's stop sequences are therefore omitted and recorded through the same omission path a
 /// chat model that rejects them uses, never silently dropped and never sent.
 ///
-/// No Responses-specific sampling mask is applied before the probe. `temperature` and `top_p`
-/// follow the chat chain unchanged: a seeded row's support, else an operator override, else the
-/// adapter-wide fallback (ADR-0061 D-05 and D-07), which is `Range` because this builder sends
-/// both. The case for a mask (RESEARCH A9, whether pro-tier ids refuse `temperature`) rests on
-/// S-07, which is LOW confidence, and an unmeasured claim must not become an assumption in the
-/// request path (FA-02). An operator who meets a vendor refusal sets
-/// `llm.openai.models.<id>.temperature: not_sent` (or `top_p`); the call that was refused fails
-/// loudly once through the shared mapper and is never re-sent. Plan 66-15 adds a mask only on the
-/// probe's P-08 measurement and the owner's ruling.
+/// Sampling mask (FA-02, owner ruling 2026-12-10, `66-SEED-PROBE.md` `## Owner rulings` item 8,
+/// reply "approve recommendations"): the dated probe's P-08 rows show `gpt-5.5-pro`,
+/// `gpt-5.4-pro` and `gpt-5.2-pro` each refusing `top_p` 0.50 and every `temperature` but 1.00
+/// with a 400 `unsupported_parameter`, and the adapter-wide fallback admits both (a `Range`,
+/// because the chat builder sends both). So an id on the Responses wire that `seeded::OPENAI` has
+/// no row for (the exact id, as everywhere in the registry) would send a value the vendor refused
+/// on every id measured. For such an id `temperature` and `top_p` are `NotSent`, and the values
+/// are omitted and recorded in `paladin.params_omitted`. An operator who knows better sets
+/// `llm.openai.models.<id>.temperature` (or `top_p`) and that override wins for the field it
+/// sets; the other field stays masked. A seeded id, with or without an override, is never
+/// masked here: its row says what it takes.
 pub(crate) fn responses_profile(adapter: &OpenAIAdapter, model: &str) -> ModelProfile {
-    adapter
+    let mut profile = adapter
         .wire_profile(model)
-        .with_stop_sequences(StopSupport::NotSent)
+        .with_stop_sequences(StopSupport::NotSent);
+    let seeded = matches!(
+        adapter.model_registry.resolve(model).1,
+        ProfileOrigin::Seeded { .. } | ProfileOrigin::SeededWithOverride { .. }
+    );
+    if !seeded {
+        let over = adapter.config.model_overrides.get(model);
+        if over.is_none_or(|over| over.temperature.is_none()) {
+            profile = profile.with_temperature(ParamSupport::NotSent);
+        }
+        if over.is_none_or(|over| over.top_p.is_none()) {
+            profile = profile.with_top_p(ParamSupport::NotSent);
+        }
+    }
+    profile
 }
 
 /// The Responses wire's minimum `max_output_tokens`. The vendor counts reasoning tokens inside
@@ -301,7 +320,7 @@ mod tests {
         FunctionPrompt, PromptItem, PromptRole, PromptType, TextPrompt, UserPrompt,
     };
     use paladin_ports::output::llm_port::{LlmPort, ReasoningEffort, ResponseFormat};
-    use paladin_ports::output::model_profile::{EffortLevels, EffortSupport, ParamSupport};
+    use paladin_ports::output::model_profile::{EffortLevels, EffortSupport};
     use serde_json::{Value, json};
     use std::collections::BTreeMap;
     use std::sync::{Arc, Mutex};
@@ -641,38 +660,29 @@ mod tests {
         assert!(err.to_string().contains("100"), "{err}");
     }
 
+    /// FA-02, owner ruling 2026-12-10 (`66-SEED-PROBE.md` P-08, item 8): an id with no seeded row
+    /// sends neither `temperature` nor `top_p` on the Responses wire unless its override sets the
+    /// field, because the vendor refused both on every probed pro id.
     #[test]
-    fn unprofiled_responses_sampling_follows_the_adapter_fallback() {
-        // FA-02: no Responses-specific mask before the owner's ruling. An unprofiled id (here
-        // `gpt-5-pro`, which the probe did not run) gets the adapter-wide fallback, which admits
-        // both, exactly as an unprofiled chat id does.
+    fn unprofiled_responses_sampling_is_masked_unless_the_override_sets_it() {
+        // `gpt-5-pro` (the probe did not run it) has no seeded row: both explicit values are
+        // omitted and recorded, never sent.
         let adapter = offline_adapter(BTreeMap::new());
         let (body, notes) = built(&adapter, &with_sampling(UNPROFILED_PRO, 0.5, 0.9)).unwrap();
-        assert_eq!(body["temperature"], 0.5, "{body}");
-        assert!(
-            body["top_p"]
-                .as_f64()
-                .is_some_and(|v| (v - 0.9).abs() < 1e-6),
-            "{body}"
-        );
+        assert!(body.get("temperature").is_none(), "{body}");
+        assert!(body.get("top_p").is_none(), "{body}");
+        let omitted = notes.params_omitted.expect("the omissions are recorded");
+        assert!(omitted.contains("temperature"), "{omitted}");
+        assert!(omitted.contains("top_p"), "{omitted}");
+
+        // Nothing set by the caller: nothing sent and nothing recorded.
+        let (body, notes) = built(&adapter, &bare_request(UNPROFILED_PRO)).unwrap();
+        assert!(body.get("temperature").is_none(), "{body}");
+        assert!(body.get("top_p").is_none(), "{body}");
         assert_eq!(notes.params_omitted, None);
 
-        // An override `not_sent` omits the value and records it.
-        let adapter = offline_adapter(override_for(
-            UNPROFILED_PRO,
-            ModelOverride {
-                temperature: Some(ParamSupport::NotSent),
-                ..ModelOverride::default()
-            },
-        ));
-        let (body, notes) = built(&adapter, &with_sampling(UNPROFILED_PRO, 0.5, 0.9)).unwrap();
-        assert!(body.get("temperature").is_none(), "{body}");
-        assert!(body.get("top_p").is_some(), "top_p is untouched: {body}");
-        let omitted = notes.params_omitted.expect("the omission is recorded");
-        assert!(omitted.contains("temperature"), "{omitted}");
-        assert!(!omitted.contains("top_p"), "{omitted}");
-
-        // An override range admits a value inside it and omits one outside it.
+        // An override that sets `temperature` lifts the mask for it alone: a value inside the
+        // range is sent, one outside it is omitted, and `top_p` stays masked.
         let adapter = offline_adapter(override_for(
             UNPROFILED_PRO,
             ModelOverride {
@@ -682,10 +692,59 @@ mod tests {
         ));
         let (body, notes) = built(&adapter, &with_sampling(UNPROFILED_PRO, 0.5, 0.9)).unwrap();
         assert_eq!(body["temperature"], 0.5, "{body}");
-        assert_eq!(notes.params_omitted, None);
+        assert!(body.get("top_p").is_none(), "{body}");
+        let omitted = notes.params_omitted.expect("top_p is recorded");
+        assert!(omitted.contains("top_p"), "{omitted}");
+        assert!(!omitted.contains("temperature"), "{omitted}");
         let (body, notes) = built(&adapter, &with_sampling(UNPROFILED_PRO, 1.5, 0.9)).unwrap();
         assert!(body.get("temperature").is_none(), "{body}");
         assert!(notes.params_omitted.is_some());
+
+        // An override that sets `top_p` lifts the mask for it alone.
+        let adapter = offline_adapter(override_for(
+            UNPROFILED_PRO,
+            ModelOverride {
+                top_p: Some(ParamSupport::Range(0.0, 1.0)),
+                ..ModelOverride::default()
+            },
+        ));
+        let (body, notes) = built(&adapter, &with_sampling(UNPROFILED_PRO, 0.5, 0.9)).unwrap();
+        assert!(body.get("temperature").is_none(), "{body}");
+        assert!(
+            body["top_p"]
+                .as_f64()
+                .is_some_and(|v| (v - 0.9).abs() < 1e-6),
+            "{body}"
+        );
+        let omitted = notes.params_omitted.expect("temperature is recorded");
+        assert!(omitted.contains("temperature"), "{omitted}");
+        assert!(!omitted.contains("top_p"), "{omitted}");
+
+        // An override that names the other fields only (here the maximum output) leaves both
+        // sampling fields unset, so both stay masked.
+        let adapter = offline_adapter(override_for(
+            UNPROFILED_PRO,
+            ModelOverride {
+                max_output_tokens: Some(4096),
+                ..ModelOverride::default()
+            },
+        ));
+        let (body, _) = built(&adapter, &with_sampling(UNPROFILED_PRO, 0.5, 0.9)).unwrap();
+        assert!(body.get("temperature").is_none(), "{body}");
+        assert!(body.get("top_p").is_none(), "{body}");
+    }
+
+    /// The reported profile of an unprofiled Responses id agrees with the builder: both
+    /// sampling fields read `NotSent`, and a seeded pro id still reads its own row.
+    #[test]
+    fn the_reported_profile_of_an_unprofiled_responses_id_carries_the_mask() {
+        let adapter = offline_adapter(BTreeMap::new());
+        let profile = responses_profile(&adapter, UNPROFILED_PRO);
+        assert_eq!(profile.temperature, ParamSupport::NotSent);
+        assert_eq!(profile.top_p, ParamSupport::NotSent);
+        let seeded = responses_profile(&adapter, PRO);
+        assert_eq!(seeded.temperature, ParamSupport::Fixed(1.0));
+        assert_eq!(seeded.top_p, ParamSupport::NotSent);
     }
 
     #[test]

@@ -82,6 +82,11 @@ struct Machine {
     api_key: String,
     /// The notes of the request, stamped on the `Ok` terminal item only.
     metadata: HashMap<String, String>,
+    /// Whether the call opted into reasoning summaries (D-16): only then do summary fragments
+    /// reach `StreamingResponse::reasoning`.
+    summaries: bool,
+    /// The line cap this machine reads under.
+    max_line_bytes: usize,
 }
 
 impl Machine {
@@ -90,6 +95,7 @@ impl Machine {
         model: String,
         api_key: String,
         metadata: HashMap<String, String>,
+        summaries: bool,
         max_line_bytes: usize,
     ) -> Self {
         Self {
@@ -100,6 +106,8 @@ impl Machine {
             model,
             api_key,
             metadata,
+            summaries,
+            max_line_bytes,
         }
     }
 
@@ -128,7 +136,7 @@ impl Machine {
             Err(too_long) => vec![self.fail(format!(
                 "a stream line of {} bytes passed the {} byte line cap, so the stream was \
                  stopped rather than dropping part of it; the call may have been billed",
-                too_long.bytes, RESPONSES_MAX_LINE_BYTES
+                too_long.bytes, self.max_line_bytes
             ))],
         }
     }
@@ -186,21 +194,77 @@ impl Machine {
         if data.is_empty() || data == "[DONE]" {
             return;
         }
-        let Ok(value) = serde_json::from_str::<Value>(data) else {
-            return;
+        let value = match serde_json::from_str::<Value>(data) {
+            Ok(value) => value,
+            Err(err) => {
+                // A frame that cannot be read before the terminal event may have been the answer
+                // or the terminal itself: ending here is truthful, skipping it is not.
+                items.push(self.fail(format!(
+                    "a stream frame was not valid JSON ({}), so the stream was stopped; the \
+                     call may have been billed",
+                    diagnostic_excerpt(&err.to_string(), &self.api_key)
+                )));
+                return;
+            }
         };
         match value.get("type").and_then(Value::as_str) {
-            Some("response.output_text.delta") => {
-                if let Some(delta) = value.get("delta").and_then(Value::as_str) {
+            Some("response.output_text.delta") => match fragment(&value) {
+                Some(delta) => {
                     self.completion.observe_content(delta);
                     items.push(Ok(StreamingResponse::delta(delta)));
                 }
+                None => items.push(self.malformed("response.output_text.delta")),
+            },
+            Some("response.refusal.delta") => match fragment(&value) {
+                Some(delta) => self.completion.observe_refusal(delta),
+                None => items.push(self.malformed("response.refusal.delta")),
+            },
+            Some("response.reasoning_summary_text.delta") => {
+                // Summary text goes only into the typed `reasoning` field, and only when the call
+                // opted in (D-16); it is never logged and never put in metadata.
+                if self.summaries
+                    && let Some(delta) = fragment(&value)
+                    && !delta.trim().is_empty()
+                {
+                    items.push(Ok(StreamingResponse::delta("").with_reasoning(delta)));
+                }
             }
+            Some("error") => items.push(self.vendor_error(&value)),
             Some(kind @ ("response.completed" | "response.incomplete" | "response.failed")) => {
                 items.push(self.settle(kind, &value));
             }
             _ => {}
         }
+    }
+
+    /// End the stream: a delta event that carries no `delta` text cannot be trusted to have lost
+    /// nothing.
+    fn malformed(&mut self, kind: &str) -> Item {
+        self.fail(format!(
+            "a {kind} event carried no text, so the stream was stopped; the call may have been \
+             billed"
+        ))
+    }
+
+    /// End the stream with the vendor's own `error` event: its `code` and `message`, redacted
+    /// against the key and only then bounded. The stream carries no usage here, so no bill.
+    fn vendor_error(&mut self, event: &Value) -> Item {
+        let field = |name: &str| {
+            event
+                .get(name)
+                .and_then(Value::as_str)
+                .filter(|text| !text.is_empty())
+        };
+        let vendor_text = match (field("code"), field("message")) {
+            (Some(code), Some(message)) => format!("{code}: {message}"),
+            (Some(only), None) | (None, Some(only)) => only.to_string(),
+            (None, None) => "no error detail".to_string(),
+        };
+        self.fail(format!(
+            "the stream reported an error: {}; usage was not reported, so the call may have been \
+             billed",
+            diagnostic_excerpt(&vendor_text, &self.api_key)
+        ))
     }
 
     /// Settle a terminal event into the one item that ends the stream.
@@ -263,6 +327,11 @@ impl Machine {
         }
         Ok(terminal)
     }
+}
+
+/// The `delta` text of a delta event, when it carries a string.
+fn fragment(event: &Value) -> Option<&str> {
+    event.get("delta").and_then(Value::as_str)
 }
 
 /// Drive `machine` over the body's chunks: yield what the machine yields, in order, and stop the
@@ -328,6 +397,7 @@ pub(crate) async fn generate_stream(
         request.model.clone(),
         adapter.config.api_key.clone(),
         notes.into_metadata(),
+        summary.is_some(),
         RESPONSES_MAX_LINE_BYTES,
     );
     Ok(drive(
@@ -342,12 +412,16 @@ pub(crate) async fn generate_stream(
 mod tests {
     use super::*;
     use crate::openai::adapter::{OPENAI_DEFAULT_MODEL, OpenAIConfig};
+    use crate::registry::{ModelOverride, ReasoningSummary};
     use futures::StreamExt;
     use mockito::{Matcher, Server};
     use paladin_core::platform::container::prompt::{PromptItem, PromptType, UserPrompt};
+    use paladin_core::platform::container::transience::Transience;
     use paladin_ports::output::llm_port::{FinishReason, LlmPort};
     use serde_json::{Value, json};
+    use std::collections::BTreeMap;
     use std::sync::{Arc, Mutex};
+    use std::time::Duration;
 
     const PRO: &str = "gpt-5.5-pro";
 
@@ -505,5 +579,615 @@ mod tests {
     #[test]
     fn responses_max_line_bytes_is_the_unmeasured_placeholder() {
         assert_eq!(RESPONSES_MAX_LINE_BYTES, 32 * 1024 * 1024);
+    }
+
+    // ---- Task 2: every way a stream can fail ----
+
+    fn config_with(base_url: &str, max_retries: u32, entry: ModelOverride) -> OpenAIConfig {
+        let mut config = config_at(base_url, max_retries);
+        config.model_overrides = BTreeMap::from([(PRO.to_string(), entry)]);
+        config
+    }
+
+    fn summary_adapter(base_url: &str, summary: Option<ReasoningSummary>) -> OpenAIAdapter {
+        let entry = ModelOverride {
+            reasoning_summary: summary,
+            ..ModelOverride::default()
+        };
+        OpenAIAdapter::new(config_with(base_url, 3, entry)).expect("a test config builds")
+    }
+
+    /// The detail of a `PostSendFailure` item, or a panic naming the item.
+    fn post_send_detail(item: &Item) -> &str {
+        match item {
+            Err(LlmError::PostSendFailure { detail, .. }) => detail,
+            other => panic!("expected PostSendFailure, got {other:?}"),
+        }
+    }
+
+    fn deltas(items: &[Item]) -> Vec<&str> {
+        items
+            .iter()
+            .filter_map(|item| item.as_ref().ok())
+            .map(|chunk| chunk.delta.as_str())
+            .collect()
+    }
+
+    /// No item carries a finish reason, usage or cost: the stream never reached a terminal.
+    fn assert_no_terminal(items: &[Item]) {
+        for item in items.iter().filter_map(|item| item.as_ref().ok()) {
+            assert!(item.finish_reason.is_none(), "{item:?}");
+            assert!(item.usage.is_none(), "{item:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_body_that_ends_without_a_terminal_event_is_a_post_send_failure() {
+        let mut server = Server::new_async().await;
+        let body = [opening(), text_delta("one "), text_delta("two")].concat();
+        let (mock, _) = stream_mock(&mut server, body, 1).await;
+        let adapter = adapter_at(&server.url(), 3);
+
+        let items = collect(&adapter, request_for(PRO)).await;
+
+        mock.assert_async().await;
+        assert_eq!(items.len(), 3, "{items:?}");
+        assert_eq!(deltas(&items), ["one ", "two"]);
+        assert_no_terminal(&items);
+        let detail = post_send_detail(&items[2]);
+        assert!(detail.contains("without a terminal event"), "{detail}");
+        assert_eq!(
+            items[2].as_ref().unwrap_err().transience(),
+            Transience::Permanent
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unterminated_final_terminal_line_is_still_read() {
+        // The terminal line has no trailing newline; the end of the body releases it.
+        let mut server = Server::new_async().await;
+        let body = [text_delta("hi"), completed(usage_5_3())]
+            .concat()
+            .trim_end()
+            .to_string();
+        let (mock, _) = stream_mock(&mut server, body, 1).await;
+
+        let items = collect(&adapter_at(&server.url(), 0), request_for(PRO)).await;
+
+        mock.assert_async().await;
+        assert_eq!(items.len(), 2, "{items:?}");
+        assert!(matches!(
+            items[1].as_ref().unwrap().finish_reason,
+            Some(FinishReason::Stop)
+        ));
+    }
+
+    #[tokio::test]
+    async fn an_error_event_ends_the_stream_redacted_after_one_request() {
+        let mut server = Server::new_async().await;
+        let body = [
+            text_delta("partial"),
+            event(json!({
+                "type": "error",
+                "code": "server_error",
+                "message": format!("boom sk-test-key {}", "y".repeat(5000)),
+                "sequence_number": 4
+            })),
+            completed(usage_5_3()),
+        ]
+        .concat();
+        let (mock, _) = stream_mock(&mut server, body, 1).await;
+
+        let items = collect(&adapter_at(&server.url(), 3), request_for(PRO)).await;
+
+        mock.assert_async().await;
+        assert_eq!(items.len(), 2, "nothing after the error is read: {items:?}");
+        assert_no_terminal(&items);
+        let detail = post_send_detail(&items[1]);
+        assert!(detail.contains("server_error"), "{detail}");
+        assert!(detail.contains("boom"), "{detail}");
+        assert!(!detail.contains("sk-test-key"), "{detail}");
+        assert!(detail.len() < 4000, "the vendor text is bounded");
+    }
+
+    #[tokio::test]
+    async fn an_error_event_whose_key_straddles_the_bound_leaks_no_tail() {
+        let mut server = Server::new_async().await;
+        let body = event(json!({
+            "type": "error",
+            "message": format!("{}sk-test-key", "z".repeat(5000))
+        }));
+        let (mock, _) = stream_mock(&mut server, body, 1).await;
+
+        let items = collect(&adapter_at(&server.url(), 0), request_for(PRO)).await;
+
+        mock.assert_async().await;
+        let detail = post_send_detail(&items[0]);
+        assert!(detail.contains("the stream reported an error"), "{detail}");
+        assert!(detail.contains("zzz"), "{detail}");
+        assert!(!detail.contains("sk-test"), "{detail}");
+    }
+
+    #[tokio::test]
+    async fn a_malformed_frame_before_the_terminal_is_a_post_send_failure() {
+        let mut server = Server::new_async().await;
+        let body = [
+            text_delta("one"),
+            "data: {not json\n\n".to_string(),
+            completed(usage_5_3()),
+        ]
+        .concat();
+        let (mock, _) = stream_mock(&mut server, body, 1).await;
+
+        let items = collect(&adapter_at(&server.url(), 3), request_for(PRO)).await;
+
+        mock.assert_async().await;
+        assert_eq!(items.len(), 2, "{items:?}");
+        assert_no_terminal(&items);
+        assert!(post_send_detail(&items[1]).contains("not valid JSON"));
+    }
+
+    #[tokio::test]
+    async fn every_line_after_the_terminal_is_ignored_even_a_malformed_one() {
+        let mut server = Server::new_async().await;
+        let body = [
+            text_delta("a"),
+            completed(usage_5_3()),
+            "data: {not json\n\n".to_string(),
+            text_delta("never"),
+            completed(json!({"input_tokens": 99, "output_tokens": 99, "total_tokens": 198})),
+        ]
+        .concat();
+        let (mock, _) = stream_mock(&mut server, body, 1).await;
+
+        let items = collect(&adapter_at(&server.url(), 0), request_for(PRO)).await;
+
+        mock.assert_async().await;
+        assert_eq!(items.len(), 2, "{items:?}");
+        let usage_items: Vec<_> = items
+            .iter()
+            .filter_map(|item| item.as_ref().ok())
+            .filter(|chunk| chunk.usage.is_some())
+            .collect();
+        assert_eq!(usage_items.len(), 1, "usage is settled exactly once");
+        assert_eq!(usage_items[0].usage.as_ref().unwrap().total_tokens, 8);
+    }
+
+    #[tokio::test]
+    async fn a_body_cut_mid_stream_is_a_post_send_failure_after_one_request() {
+        let mut server = Server::new_async().await;
+        let first = [opening(), text_delta("one "), text_delta("two")].concat();
+        let mock = server
+            .mock("POST", "/responses")
+            .with_status(200)
+            .with_header("content-type", "text/event-stream")
+            .with_chunked_body(move |w| {
+                w.write_all(first.as_bytes())?;
+                w.flush()?;
+                std::thread::sleep(Duration::from_millis(100));
+                Err(std::io::Error::other("connection reset"))
+            })
+            .expect(1)
+            .create_async()
+            .await;
+
+        let items = collect(&adapter_at(&server.url(), 3), request_for(PRO)).await;
+
+        mock.assert_async().await;
+        let last = items.last().expect("an error item ends the stream");
+        let detail = post_send_detail(last);
+        assert!(detail.contains("after the request was sent"), "{detail}");
+        assert_eq!(deltas(&items), ["one ", "two"]);
+        assert_no_terminal(&items);
+    }
+
+    #[tokio::test]
+    async fn a_stall_past_the_calls_timeout_is_a_post_send_failure_after_one_request() {
+        let mut server = Server::new_async().await;
+        let first = text_delta("one");
+        let mock = server
+            .mock("POST", "/responses")
+            .with_status(200)
+            .with_header("content-type", "text/event-stream")
+            .with_chunked_body(move |w| {
+                w.write_all(first.as_bytes())?;
+                w.flush()?;
+                std::thread::sleep(Duration::from_secs(3));
+                Ok(())
+            })
+            .expect(1)
+            .create_async()
+            .await;
+        let entry = ModelOverride {
+            timeout_seconds: Some(1),
+            ..ModelOverride::default()
+        };
+        let adapter = OpenAIAdapter::new(config_with(&server.url(), 3, entry)).unwrap();
+
+        let items = collect(&adapter, request_for(PRO)).await;
+
+        mock.assert_async().await;
+        let last = items.last().expect("an error item ends the stream");
+        post_send_detail(last);
+        assert_no_terminal(&items);
+    }
+
+    fn machine_with_cap(cap: usize) -> Machine {
+        Machine::new(
+            UsageLog::new(),
+            PRO.to_string(),
+            "sk-test-key".to_string(),
+            HashMap::new(),
+            false,
+            cap,
+        )
+    }
+
+    #[test]
+    fn a_line_past_the_cap_is_a_post_send_failure_naming_its_size_never_dropped() {
+        let mut machine = machine_with_cap(64);
+        let line = format!("data: {}\n", "x".repeat(100));
+
+        let items = machine.feed(line.as_bytes());
+
+        assert_eq!(items.len(), 1, "{items:?}");
+        let detail = post_send_detail(&items[0]);
+        assert!(detail.contains("106 bytes"), "{detail}");
+        assert!(detail.contains("64 byte"), "{detail}");
+        assert!(machine.is_finished());
+        assert!(
+            machine.feed(b"data: {}\n").is_empty(),
+            "nothing is read after"
+        );
+        assert!(machine.end_of_body().is_empty());
+    }
+
+    #[test]
+    fn an_unterminated_line_past_the_cap_is_a_post_send_failure_too() {
+        let mut machine = machine_with_cap(64);
+        assert!(machine.feed(&[b'x'; 60]).is_empty());
+        let items = machine.feed(&[b'x'; 10]);
+        assert_eq!(items.len(), 1, "{items:?}");
+        assert!(post_send_detail(&items[0]).contains("70 bytes"));
+    }
+
+    #[tokio::test]
+    async fn unknown_events_are_ignored_and_data_without_a_space_is_read() {
+        let mut server = Server::new_async().await;
+        let body = [
+            "event: response.future_thing\ndata: {\"type\":\"response.future_thing\",\"x\":1}\n\n"
+                .to_string(),
+            ": a keep-alive comment\n\n".to_string(),
+            "data:{\"type\":\"response.output_text.delta\",\"delta\":\"a\"}\n\n".to_string(),
+            "id: 7\nretry: 100\n\n".to_string(),
+            "event: response.output_text.delta\r\ndata: {\"type\":\"response.output_text.delta\",\
+             \"delta\":\"b\"}\r\n\r\n"
+                .to_string(),
+            completed(usage_5_3()),
+        ]
+        .concat();
+        let (mock, _) = stream_mock(&mut server, body, 1).await;
+
+        let items = collect(&adapter_at(&server.url(), 0), request_for(PRO)).await;
+
+        mock.assert_async().await;
+        assert_eq!(deltas(&items), ["a", "b", ""], "{items:?}");
+        assert!(items.iter().all(Result::is_ok), "{items:?}");
+    }
+
+    #[tokio::test]
+    async fn an_incomplete_terminal_is_a_length_finish_with_its_usage_once() {
+        let mut server = Server::new_async().await;
+        let body = [
+            text_delta("cut"),
+            terminal_event(
+                "response.incomplete",
+                json!({
+                    "status": "incomplete",
+                    "incomplete_details": {"reason": "max_output_tokens"},
+                    "output": [],
+                    "usage": {"input_tokens": 7, "output_tokens": 9, "total_tokens": 16}
+                }),
+            ),
+        ]
+        .concat();
+        let (mock, _) = stream_mock(&mut server, body, 1).await;
+
+        let items = collect(&adapter_at(&server.url(), 0), request_for(PRO)).await;
+
+        mock.assert_async().await;
+        assert_eq!(items.len(), 2, "{items:?}");
+        let terminal = items[1].as_ref().unwrap();
+        assert!(matches!(terminal.finish_reason, Some(FinishReason::Length)));
+        let usage = terminal.usage.as_ref().unwrap();
+        assert_eq!((usage.prompt_tokens, usage.completion_tokens), (7, 9));
+        assert!(items[0].as_ref().unwrap().usage.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_failed_terminal_is_a_post_send_failure_carrying_its_bill_redacted() {
+        let mut server = Server::new_async().await;
+        let body = [
+            text_delta("some"),
+            terminal_event(
+                "response.failed",
+                json!({
+                    "status": "failed",
+                    "model": "gpt-5.5-pro-2026-04-23",
+                    "error": {"code": "server_error", "message": "bad sk-test-key"},
+                    "output": [],
+                    "usage": {"input_tokens": 3, "output_tokens": 4, "total_tokens": 7}
+                }),
+            ),
+        ]
+        .concat();
+        let (mock, _) = stream_mock(&mut server, body, 1).await;
+
+        let items = collect(&adapter_at(&server.url(), 3), request_for(PRO)).await;
+
+        mock.assert_async().await;
+        assert_eq!(items.len(), 2, "{items:?}");
+        let detail = post_send_detail(&items[1]);
+        assert!(detail.contains("server_error"), "{detail}");
+        assert!(!detail.contains("sk-test-key"), "{detail}");
+        let billed = items[1]
+            .as_ref()
+            .unwrap_err()
+            .billed_usage()
+            .expect("the failed event's usage is the bill");
+        assert_eq!(billed.model, "gpt-5.5-pro-2026-04-23");
+        assert_eq!(billed.usage.total_tokens, 7);
+    }
+
+    #[tokio::test]
+    async fn a_failed_event_with_no_usage_carries_no_bill() {
+        let mut server = Server::new_async().await;
+        let body = terminal_event(
+            "response.failed",
+            json!({"status": "failed", "error": {"message": "x"}, "usage": null}),
+        );
+        let (mock, _) = stream_mock(&mut server, body, 1).await;
+
+        let items = collect(&adapter_at(&server.url(), 0), request_for(PRO)).await;
+
+        mock.assert_async().await;
+        assert!(items[0].as_ref().unwrap_err().billed_usage().is_none());
+        assert!(post_send_detail(&items[0]).contains("Usage was not reported"));
+    }
+
+    #[tokio::test]
+    async fn refusal_deltas_end_in_a_refusal_with_the_bill() {
+        let mut server = Server::new_async().await;
+        let body = [
+            event(json!({"type": "response.refusal.delta", "delta": "I can't "})),
+            event(json!({"type": "response.refusal.delta", "delta": "help"})),
+            completed(usage_5_3()),
+        ]
+        .concat();
+        let (mock, _) = stream_mock(&mut server, body, 1).await;
+
+        let items = collect(&adapter_at(&server.url(), 0), request_for(PRO)).await;
+
+        mock.assert_async().await;
+        let error = items.last().unwrap().as_ref().unwrap_err();
+        assert!(matches!(error, LlmError::Refusal { .. }), "{error:?}");
+        let billed = error.billed_usage().expect("a refusal is billed");
+        assert_eq!(billed.usage.total_tokens, 8);
+        assert_eq!(billed.model, "gpt-5.5-pro-2026-04-23");
+        assert!(
+            items
+                .iter()
+                .filter_map(|item| item.as_ref().ok())
+                .all(|chunk| chunk.finish_reason.is_none())
+        );
+    }
+
+    #[tokio::test]
+    async fn a_completed_stream_with_no_text_is_an_empty_completion_with_the_bill() {
+        let mut server = Server::new_async().await;
+        let body = [opening(), completed(usage_5_3())].concat();
+        let (mock, _) = stream_mock(&mut server, body, 1).await;
+
+        let items = collect(&adapter_at(&server.url(), 0), request_for(PRO)).await;
+
+        mock.assert_async().await;
+        assert_eq!(items.len(), 1, "{items:?}");
+        let error = items[0].as_ref().unwrap_err();
+        assert!(
+            matches!(error, LlmError::EmptyCompletion { .. }),
+            "{error:?}"
+        );
+        assert_eq!(error.billed_usage().unwrap().usage.total_tokens, 8);
+    }
+
+    #[tokio::test]
+    async fn a_reported_cache_write_is_flagged_on_the_terminal_item_not_placed() {
+        let mut server = Server::new_async().await;
+        let body = [
+            text_delta("x"),
+            completed(json!({
+                "input_tokens": 100,
+                "input_tokens_details": {"cache_write_tokens": 12},
+                "output_tokens": 20,
+                "total_tokens": 120
+            })),
+        ]
+        .concat();
+        let (mock, _) = stream_mock(&mut server, body, 1).await;
+
+        let items = collect(&adapter_at(&server.url(), 0), request_for(PRO)).await;
+
+        mock.assert_async().await;
+        let terminal = items[1].as_ref().unwrap();
+        assert_eq!(terminal.usage.as_ref().unwrap().prompt_tokens, 100);
+        assert_eq!(terminal.usage.as_ref().unwrap().cache_write_tokens, None);
+        let finding = terminal
+            .metadata
+            .get(USAGE_UNRECONCILED_METADATA_KEY)
+            .expect("the finding rides the terminal item");
+        assert!(
+            finding.contains("cache_write:reported=12,placement=unmeasured"),
+            "{finding}"
+        );
+        assert!(items[0].as_ref().unwrap().metadata.is_empty());
+    }
+
+    #[tokio::test]
+    async fn text_from_every_message_phase_is_yielded_in_order() {
+        let mut server = Server::new_async().await;
+        let item_added = |phase: &str| {
+            event(json!({"type": "response.output_item.added",
+                "item": {"type": "message", "phase": phase}}))
+        };
+        let body = [
+            item_added("commentary"),
+            text_delta("Working. "),
+            item_added("final_answer"),
+            text_delta("Answer"),
+            completed(usage_5_3()),
+        ]
+        .concat();
+        let (mock, _) = stream_mock(&mut server, body, 1).await;
+
+        let items = collect(&adapter_at(&server.url(), 0), request_for(PRO)).await;
+
+        mock.assert_async().await;
+        assert_eq!(deltas(&items), ["Working. ", "Answer", ""]);
+    }
+
+    fn summary_body() -> String {
+        [
+            event(json!({"type": "response.reasoning_summary_text.delta", "delta": "A"})),
+            text_delta("ans"),
+            event(json!({"type": "response.reasoning_summary_text.delta", "delta": "B"})),
+            completed(usage_5_3()),
+        ]
+        .concat()
+    }
+
+    #[tokio::test]
+    async fn opted_in_summary_fragments_stream_in_order_as_reasoning() {
+        let mut server = Server::new_async().await;
+        let (mock, captured) = stream_mock(&mut server, summary_body(), 1).await;
+        let adapter = summary_adapter(&server.url(), Some(ReasoningSummary::Auto));
+
+        let items = collect(&adapter, request_for(PRO)).await;
+
+        mock.assert_async().await;
+        let fragments: Vec<&str> = items
+            .iter()
+            .filter_map(|item| item.as_ref().ok())
+            .filter_map(|chunk| chunk.reasoning.as_deref())
+            .collect();
+        assert_eq!(fragments, ["A", "B"]);
+        assert_eq!(deltas(&items), ["", "ans", "", ""]);
+        let sent: Value = serde_json::from_str(&captured.lock().unwrap()[0]).unwrap();
+        assert_eq!(sent["reasoning"]["summary"], "auto", "{sent}");
+    }
+
+    #[tokio::test]
+    async fn without_the_opt_in_no_item_carries_reasoning() {
+        let mut server = Server::new_async().await;
+        let (mock, _) = stream_mock(&mut server, summary_body(), 1).await;
+        let adapter = summary_adapter(&server.url(), None);
+
+        let items = collect(&adapter, request_for(PRO)).await;
+
+        mock.assert_async().await;
+        assert!(
+            items
+                .iter()
+                .filter_map(|item| item.as_ref().ok())
+                .all(|chunk| chunk.reasoning.is_none()),
+            "{items:?}"
+        );
+        assert_eq!(deltas(&items).concat(), "ans");
+    }
+
+    async fn open_error(adapter: &OpenAIAdapter) -> LlmError {
+        match adapter.generate_stream(request_for(PRO)).await {
+            Err(error) => error,
+            Ok(_) => panic!("the stream must not open"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_503_on_open_is_a_post_send_failure_after_one_request() {
+        let mut server = Server::new_async().await;
+        let mock = server
+            .mock("POST", "/responses")
+            .with_status(503)
+            .with_body("overloaded sk-test-key")
+            .expect(1)
+            .create_async()
+            .await;
+
+        let error = open_error(&adapter_at(&server.url(), 3)).await;
+
+        mock.assert_async().await;
+        let LlmError::PostSendFailure { detail, .. } = &error else {
+            panic!("expected PostSendFailure, got {error:?}");
+        };
+        assert!(detail.contains("503"), "{detail}");
+        assert!(!detail.contains("sk-test-key"), "{detail}");
+    }
+
+    #[tokio::test]
+    async fn a_408_on_open_is_a_post_send_failure_after_one_request() {
+        let mut server = Server::new_async().await;
+        let mock = server
+            .mock("POST", "/responses")
+            .with_status(408)
+            .expect(1)
+            .create_async()
+            .await;
+
+        let error = open_error(&adapter_at(&server.url(), 3)).await;
+
+        mock.assert_async().await;
+        assert!(
+            matches!(error, LlmError::PostSendFailure { .. }),
+            "{error:?}"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_refused_connection_on_open_is_retried_then_a_network_error() {
+        let port = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.local_addr().unwrap().port()
+        };
+        let adapter = adapter_at(&format!("http://127.0.0.1:{port}"), 2);
+        let started = tokio::time::Instant::now();
+
+        let error = open_error(&adapter).await;
+
+        assert!(matches!(error, LlmError::NetworkError(_)), "{error:?}");
+        assert!(started.elapsed() >= Duration::from_secs(3), "two back-offs");
+    }
+
+    #[tokio::test]
+    async fn a_refused_opted_in_stream_names_the_setting_and_is_sent_once() {
+        let mut server = Server::new_async().await;
+        let mock = server
+            .mock("POST", "/responses")
+            .with_status(400)
+            .with_body(
+                json!({"error": {"message": "summaries are not allowed",
+                                 "type": "invalid_request_error"}})
+                .to_string(),
+            )
+            .expect(1)
+            .create_async()
+            .await;
+        let adapter = summary_adapter(&server.url(), Some(ReasoningSummary::Concise));
+
+        let error = open_error(&adapter).await;
+
+        mock.assert_async().await;
+        let LlmError::InvalidPrompt(message) = &error else {
+            panic!("expected InvalidPrompt, got {error:?}");
+        };
+        assert!(message.contains("reasoning_summary"), "{message}");
     }
 }

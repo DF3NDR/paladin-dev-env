@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 66
 current_phase_name: OpenAI Responses Wire
 status: executing
-stopped_at: Completed 66-17-PLAN.md
-last_updated: "2026-12-11T20:35:35.932Z"
+stopped_at: Completed 66-18-PLAN.md
+last_updated: "2026-12-11T21:36:59.475Z"
 last_activity: 2026-12-11
 last_activity_desc: Phase 66 execution started
 progress:
   total_phases: 8
   completed_phases: 7
   total_plans: 81
-  completed_plans: 75
+  completed_plans: 76
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 66 (OpenAI Responses Wire) — EXECUTING
-Plan: 18 of 23 (gap closure: 66-17..66-23)
+Plan: 19 of 23 (gap closure: 66-17..66-23)
 Status: Ready to execute
 Last activity: 2026-12-11 — Phase 66 execution started
 
-Progress: [████████████████████] 25/25 plans ([█████████░] 93%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([█████████░] 94%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -529,6 +529,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 66 P15 | 25min | 4 tasks | 16 files |
 | Phase 66 P16 | 90min | 3 tasks | 8 files |
 | Phase 66 P17 | 65min | 3 tasks | 5 files |
+| Phase 66 P18 | 70min | 3 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -683,6 +684,7 @@ kept here:
 - [Phase ?]: 66-15: owner rulings applied; items 14 (auto effort on pro rows) and 18 (sse.rs dead-code allow) added as owner-ruled scope; unprofiled Responses ids mask temperature/top_p (P-08)
 - [Phase ?]: 66-17: no-re-send guards count requests at arrival on CountingServer, not via mockito hit record (WR-04)
 - [Phase ?]: 66-17: SseLines::push_checked returns (lines, Option<LineTooLong>) so lines read before an over-long line are never dropped (WR-05)
+- [Phase ?]: 66-18: dated served snapshot priced from its undated row (add-alongside; requested id never used, so a fallback hop is not mis-charged); stream terminal still priced against request model (accepted debt)
 
 ### Pending Todos
 
@@ -1220,8 +1222,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-11T20:35:35.908Z
-Stopped at: Completed 66-17-PLAN.md
+Last session: 2026-12-11T21:36:59.448Z
+Stopped at: Completed 66-18-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

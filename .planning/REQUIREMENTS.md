@@ -100,17 +100,17 @@ These land before any of them.
 
 ### OpenAI Responses API (PROV, RESP)
 
-- [x] **PROV-05**: A developer can call an OpenAI pro-tier model through the existing OpenAI adapter with `generate`, over the Responses wire
-- [x] **RESP-01**: The wire is chosen per model by an operator override and a built-in list of Responses-only ids; requests for every existing chat model are byte-identical to before
-- [x] **RESP-02**: A developer can stream a pro-tier response with `generate_stream`; a stream that ends without a terminal event is an error
-- [x] **RESP-03**: Requests send `store:false` by default and never use `previous_response_id`
-- [x] **RESP-04**: Usage is settled once on `completed`, `incomplete` and `failed`, with reasoning tokens not double-counted, so the Treasurer charges a pro call exactly once
-- [x] **RESP-05**: A pro-tier call has a longer per-model timeout and is never automatically retried after a timeout
-- [x] **RESP-06**: Calling a Responses-only model on the chat wire returns a typed error that names the fix
-- [x] **RESP-07**: A developer can send vision inputs and a structured `response_format` over the Responses wire
-- [x] **RESP-08**: A developer can opt in to reasoning summaries on the Responses wire
+- [ ] **PROV-05**: A developer can call an OpenAI pro-tier model through the existing OpenAI adapter with `generate`, over the Responses wire
+- [ ] **RESP-01**: The wire is chosen per model by an operator override and a built-in list of Responses-only ids; requests for every existing chat model are byte-identical to before
+- [ ] **RESP-02**: A developer can stream a pro-tier response with `generate_stream`; a stream that ends without a terminal event is an error
+- [ ] **RESP-03**: Requests send `store:false` by default and never use `previous_response_id`
+- [ ] **RESP-04**: Usage is settled once on `completed`, `incomplete` and `failed`, with reasoning tokens not double-counted, so the Treasurer charges a pro call exactly once
+- [ ] **RESP-05**: A pro-tier call has a longer per-model timeout and is never automatically retried after a timeout
+- [ ] **RESP-06**: Calling a Responses-only model on the chat wire returns a typed error that names the fix
+- [ ] **RESP-07**: A developer can send vision inputs and a structured `response_format` over the Responses wire
+- [ ] **RESP-08**: A developer can opt in to reasoning summaries on the Responses wire
 - [ ] **RESP-09**: A dated live probe with a spend ceiling is recorded first, and pro-tier model rows and price rows are seeded from it; until then the pro ids fail closed on pricing (operator-gated, ADR-0061)
-- [x] **RESP-10**: The switching-providers and reasoning-effort docs cover the Responses wire, its `store` default and its timeout behaviour
+- [ ] **RESP-10**: The switching-providers and reasoning-effort docs cover the Responses wire, its `store` default and its timeout behaviour
 
 ### Reasoning Budget (REASON)
 
@@ -256,17 +256,17 @@ Which phases cover which requirements. Updated during roadmap creation.
 | ZAI-04 | Phase 65 | Complete |
 | ZAI-05 | Phase 65 | Complete |
 | ZAI-06 | Phase 65 | Complete |
-| PROV-05 | Phase 66 | Complete |
-| RESP-01 | Phase 66 | Complete |
-| RESP-02 | Phase 66 | Complete |
-| RESP-03 | Phase 66 | Complete |
-| RESP-04 | Phase 66 | Complete |
-| RESP-05 | Phase 66 | Complete |
-| RESP-06 | Phase 66 | Complete |
-| RESP-07 | Phase 66 | Complete |
-| RESP-08 | Phase 66 | Complete |
+| PROV-05 | Phase 66 | Gaps Found |
+| RESP-01 | Phase 66 | Gaps Found |
+| RESP-02 | Phase 66 | Gaps Found |
+| RESP-03 | Phase 66 | Gaps Found |
+| RESP-04 | Phase 66 | Gaps Found |
+| RESP-05 | Phase 66 | Gaps Found |
+| RESP-06 | Phase 66 | Gaps Found |
+| RESP-07 | Phase 66 | Gaps Found |
+| RESP-08 | Phase 66 | Gaps Found |
 | RESP-09 | Phase 66 | Pending |
-| RESP-10 | Phase 66 | Complete |
+| RESP-10 | Phase 66 | Gaps Found |
 | REASON-08 | Phase 67 | Pending |
 | REASON-09 | Phase 67 | Pending |
 | REASON-10 | Phase 67 | Pending |

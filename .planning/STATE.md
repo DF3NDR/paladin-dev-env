@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 66
 current_phase_name: OpenAI Responses Wire
 status: executing
-stopped_at: Completed 66-16-PLAN.md; lettre advisories resolved by lockfile bump (50f7289)
-last_updated: "2026-12-11T19:17:32.263Z"
+stopped_at: Completed 66-17-PLAN.md
+last_updated: "2026-12-11T20:35:35.932Z"
 last_activity: 2026-12-11
 last_activity_desc: Phase 66 execution started
 progress:
   total_phases: 8
   completed_phases: 7
   total_plans: 81
-  completed_plans: 74
+  completed_plans: 75
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 66 (OpenAI Responses Wire) — EXECUTING
-Plan: 17 of 23 (gap closure: 66-17..66-23)
-Status: Executing Phase 66
+Plan: 18 of 23 (gap closure: 66-17..66-23)
+Status: Ready to execute
 Last activity: 2026-12-11 — Phase 66 execution started
 
-Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([█████████░] 93%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -528,6 +528,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 66 P14 | owner-gated | 2 tasks | 10 files |
 | Phase 66 P15 | 25min | 4 tasks | 16 files |
 | Phase 66 P16 | 90min | 3 tasks | 8 files |
+| Phase 66 P17 | 65min | 3 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -680,6 +681,8 @@ kept here:
 - [Phase ?]: 66-13: owner approved the three-candidate Responses-wire probe (gpt-5.5-pro, gpt-5.4-pro, gpt-5.2-pro; ceiling 105); ran 105 of 105 calls at commit 4b6daf44; exit status not captured; raw transcript stays outside the repo for 66-14
 - [Phase ?]: 66-14: owner approved the recommended answers to all 18 post-probe items on 2026-12-10 (no prices supplied; 1800 s timeout kept; levels auto/concise/detailed; seed auto effort on the pro rows and fix sse.rs dead code in 66-15)
 - [Phase ?]: 66-15: owner rulings applied; items 14 (auto effort on pro rows) and 18 (sse.rs dead-code allow) added as owner-ruled scope; unprofiled Responses ids mask temperature/top_p (P-08)
+- [Phase ?]: 66-17: no-re-send guards count requests at arrival on CountingServer, not via mockito hit record (WR-04)
+- [Phase ?]: 66-17: SseLines::push_checked returns (lines, Option<LineTooLong>) so lines read before an over-long line are never dropped (WR-05)
 
 ### Pending Todos
 
@@ -1217,8 +1220,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-11T00:25:30.445Z
-Stopped at: Completed 66-16-PLAN.md; lettre advisories resolved by lockfile bump (50f7289)
+Last session: 2026-12-11T20:35:35.908Z
+Stopped at: Completed 66-17-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

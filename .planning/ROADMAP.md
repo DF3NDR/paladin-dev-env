@@ -692,7 +692,7 @@ Plans:
 
 **Wave 10-15** *(gap closure after `66-VERIFICATION.md`; blocked on Wave 9; 66-18 and 66-19 share wave 11 with disjoint files)*
 
-- [ ] 66-17-PLAN.md — Gap closure: deterministic no-re-send tests (WR-04), builder errors reported as not sent (WR-01), SSE reader keeps lines read before an over-long line (WR-05), streamed structured-output and timeout tests (IN-01, IN-02) (RESP-02, RESP-04, RESP-05, RESP-07) (wave 10)
+- [x] 66-17-PLAN.md — Gap closure: deterministic no-re-send tests (WR-04), builder errors reported as not sent (WR-01), SSE reader keeps lines read before an over-long line (WR-05), streamed structured-output and timeout tests (IN-01, IN-02) (RESP-02, RESP-04, RESP-05, RESP-07) (wave 10)
 - [ ] 66-18-PLAN.md — Gap closure: one price-key rule so a row keyed by the requested id settles a call served under the dated id, on `generate`, `generate_stream` and billed errors (gap 1, CR-02; RESP-04, RESP-10) (wave 11)
 - [ ] 66-19-PLAN.md — Gap closure: send marker on the attempt spend scope, read by the legacy Aegis patterns, so a timeout that cuts an in-flight Responses-wire call is not retried (gap 2, D-21; RESP-05) (wave 11)
 - [ ] 66-20-PLAN.md — Gap closure: the same rule in the superstep engine and the `max_loops * 60 s` wall clock, a timer-site audit, and the docs and MIGRATION corrections (gap 2, D-21; RESP-05, RESP-10) (wave 12)

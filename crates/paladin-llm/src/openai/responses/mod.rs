@@ -1813,6 +1813,111 @@ mod tests {
         assert!(failed.is_err(), "the override must bound the request");
     }
 
+    // ---- Phase 66 D-21: the send guard on the buffered Responses call ----
+
+    /// Run `body` inside a fresh attempt scope and return the cut-send count it left.
+    async fn cut_sends_after<F: std::future::Future<Output = ()>>(body: F) -> u32 {
+        use paladin_ports::output::spend_scope::{ATTEMPT_SPEND, SpendScope};
+        let scope = SpendScope::new();
+        ATTEMPT_SPEND.scope(scope.clone(), body).await;
+        scope.sends_cut_in_flight()
+    }
+
+    #[tokio::test]
+    async fn a_completed_buffered_call_leaves_no_cut_send() {
+        let mut server = Server::new_async().await;
+        server
+            .mock("POST", "/responses")
+            .with_status(200)
+            .with_body(completed_body())
+            .create_async()
+            .await;
+        let adapter = adapter_at(&server.url(), 0);
+
+        let cut = cut_sends_after(async {
+            adapter
+                .generate(request_for(PRO))
+                .await
+                .expect("a completed call");
+        })
+        .await;
+
+        assert_eq!(cut, 0);
+    }
+
+    #[tokio::test]
+    async fn a_503_leaves_no_cut_send() {
+        let mut server = Server::new_async().await;
+        server
+            .mock("POST", "/responses")
+            .with_status(503)
+            .create_async()
+            .await;
+        let adapter = adapter_at(&server.url(), 3);
+
+        let cut = cut_sends_after(async {
+            let error = adapter.generate(request_for(PRO)).await.unwrap_err();
+            assert!(
+                matches!(error, LlmError::PostSendFailure { .. }),
+                "{error:?}"
+            );
+        })
+        .await;
+
+        assert_eq!(cut, 0, "a typed failure is a known outcome");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_refused_connection_retried_under_max_retries_leaves_no_cut_send() {
+        let port = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.local_addr().unwrap().port()
+        };
+        let adapter = adapter_at(&format!("http://127.0.0.1:{port}"), 2);
+
+        let cut = cut_sends_after(async {
+            let error = adapter.generate(request_for(PRO)).await.unwrap_err();
+            assert!(matches!(error, LlmError::NetworkError(_)), "{error:?}");
+        })
+        .await;
+
+        assert_eq!(cut, 0, "every refused attempt settled its guard");
+    }
+
+    #[tokio::test]
+    async fn a_request_that_could_not_be_built_leaves_no_cut_send() {
+        let server =
+            test_server::start(test_server::Reply::Silent(Duration::from_millis(50))).await;
+        let mut config = config_at(&server.url(), 3);
+        config.organization = Some("org\nbroken".to_string());
+        let adapter = adapter_with(config);
+
+        let cut = cut_sends_after(async {
+            let error = adapter.generate(request_for(PRO)).await.unwrap_err();
+            assert!(matches!(error, LlmError::InvalidPrompt(_)), "{error:?}");
+        })
+        .await;
+
+        assert_eq!(cut, 0, "nothing was sent, nothing was cut");
+    }
+
+    #[tokio::test]
+    async fn a_buffered_call_dropped_by_a_timeout_while_the_server_holds_leaves_one_cut_send() {
+        let server = test_server::start(test_server::Reply::Silent(Duration::from_secs(5))).await;
+        let adapter = adapter_at(&server.url(), 3);
+
+        let cut = cut_sends_after(async {
+            let outcome =
+                tokio::time::timeout(Duration::from_secs(1), adapter.generate(request_for(PRO)))
+                    .await;
+            assert!(outcome.is_err(), "the caller's timeout dropped the call");
+        })
+        .await;
+
+        assert_eq!(cut, 1, "a possibly-billed send was abandoned");
+        assert_eq!(server.arrivals(), 1, "and it was sent exactly once");
+    }
+
     /// The placeholder warning fires once per model per instance.
     #[tokio::test]
     async fn the_default_timeout_warning_is_recorded_once_per_model() {

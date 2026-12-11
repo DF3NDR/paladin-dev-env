@@ -1053,4 +1053,136 @@ mod tests {
         HOPPED_BILLS.sync_scope(bills.clone(), || record_hopped_bill(bill("m1", 10)));
         assert_eq!(bills.take()[0].cost, Some(Cost::new(1, usd())));
     }
+
+    // ---- Sends cut in flight (Phase 66 D-21) -------------------------------------------------
+
+    #[test]
+    fn a_guard_outside_any_scope_does_nothing() {
+        let guard = mark_send_in_flight();
+        guard.settle();
+        // A dropped one must not panic either.
+        drop(mark_send_in_flight());
+        assert!(current_attempt_spend().is_none());
+    }
+
+    #[test]
+    fn an_armed_guard_counts_while_alive_and_settling_returns_the_count_to_zero() {
+        let scope = SpendScope::new();
+        ATTEMPT_SPEND.sync_scope(scope.clone(), || {
+            let guard = mark_send_in_flight();
+            assert_eq!(scope.sends_cut_in_flight(), 1, "still in flight counts");
+            guard.settle();
+            assert_eq!(scope.sends_cut_in_flight(), 0, "a settled send is not cut");
+        });
+        assert_eq!(scope.sends_cut_in_flight(), 0);
+    }
+
+    #[test]
+    fn a_guard_dropped_armed_leaves_one_cut_send() {
+        let scope = SpendScope::new();
+        ATTEMPT_SPEND.sync_scope(scope.clone(), || {
+            drop(mark_send_in_flight());
+        });
+        assert_eq!(scope.sends_cut_in_flight(), 1);
+    }
+
+    #[test]
+    fn clones_of_a_scope_share_the_send_counts() {
+        let scope = SpendScope::new();
+        let clone = scope.clone();
+        ATTEMPT_SPEND.sync_scope(clone.clone(), || drop(mark_send_in_flight()));
+        assert_eq!(scope.sends_cut_in_flight(), 1);
+        assert_eq!(clone.sends_cut_in_flight(), 1);
+    }
+
+    #[test]
+    fn two_concurrent_guards_dropped_armed_count_two() {
+        let scope = SpendScope::new();
+        ATTEMPT_SPEND.sync_scope(scope.clone(), || {
+            let first = mark_send_in_flight();
+            let second = mark_send_in_flight();
+            assert_eq!(scope.sends_cut_in_flight(), 2);
+            drop(first);
+            drop(second);
+        });
+        assert_eq!(scope.sends_cut_in_flight(), 2);
+    }
+
+    #[test]
+    fn the_child_shares_the_parents_spend_accumulator() {
+        let parent = SpendScope::new();
+        let child = parent.child_with_own_sends();
+        ATTEMPT_SPEND.sync_scope(child, || {
+            assert!(record_incurred_spend(
+                &TokenUsage::new(2, 3),
+                Some(&Cost::new(40, usd()))
+            ));
+        });
+        let spend = parent.snapshot();
+        assert_eq!(spend.calls(), 1);
+        assert_eq!(spend.usage(), &TokenUsage::new(2, 3));
+        assert_eq!(spend.cost(), Some(Cost::new(40, usd())));
+    }
+
+    #[test]
+    fn a_send_cut_under_the_child_counts_on_the_child_and_on_the_parent() {
+        let parent = SpendScope::new();
+        let child = parent.child_with_own_sends();
+        ATTEMPT_SPEND.sync_scope(child.clone(), || drop(mark_send_in_flight()));
+        assert_eq!(child.sends_cut_in_flight(), 1);
+        assert_eq!(parent.sends_cut_in_flight(), 1, "the child hides nothing");
+    }
+
+    #[test]
+    fn sibling_children_never_see_each_others_sends() {
+        let parent = SpendScope::new();
+        let a = parent.child_with_own_sends();
+        let b = parent.child_with_own_sends();
+        ATTEMPT_SPEND.sync_scope(a.clone(), || mark_send_in_flight().settle());
+        ATTEMPT_SPEND.sync_scope(b.clone(), || drop(mark_send_in_flight()));
+        assert_eq!(a.sends_cut_in_flight(), 0);
+        assert_eq!(b.sends_cut_in_flight(), 1);
+        assert_eq!(parent.sends_cut_in_flight(), 1);
+    }
+
+    #[test]
+    fn a_send_armed_under_the_parent_is_not_counted_on_either_child() {
+        let parent = SpendScope::new();
+        let a = parent.child_with_own_sends();
+        let b = parent.child_with_own_sends();
+        ATTEMPT_SPEND.sync_scope(parent.clone(), || drop(mark_send_in_flight()));
+        assert_eq!(parent.sends_cut_in_flight(), 1);
+        assert_eq!(a.sends_cut_in_flight(), 0);
+        assert_eq!(b.sends_cut_in_flight(), 0);
+    }
+
+    #[test]
+    fn a_guard_settled_after_its_scope_ended_still_balances_the_counts() {
+        let scope = SpendScope::new();
+        let guard = ATTEMPT_SPEND.sync_scope(scope.clone(), mark_send_in_flight);
+        assert_eq!(scope.sends_cut_in_flight(), 1);
+        guard.settle();
+        assert_eq!(scope.sends_cut_in_flight(), 0);
+    }
+
+    #[test]
+    fn a_poisoned_send_counter_lock_is_recovered() {
+        let scope = SpendScope::new();
+        let poisoner = scope.clone();
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+            let _guard = poisoner.sends.counts.lock().expect("first lock is clean");
+            panic!("poison the send counters");
+        }));
+        ATTEMPT_SPEND.sync_scope(scope.clone(), || drop(mark_send_in_flight()));
+        assert_eq!(scope.sends_cut_in_flight(), 1);
+    }
+
+    #[test]
+    fn the_cut_failure_is_permanent_and_names_no_model_url_or_key() {
+        let failure = cut_in_flight_failure(Duration::from_secs(1));
+        assert_eq!(failure.transience(), Transience::Permanent);
+        let text = failure.to_string();
+        assert!(text.contains("not re-sent"), "{text}");
+        assert!(!text.contains("http"), "{text}");
+    }
 }

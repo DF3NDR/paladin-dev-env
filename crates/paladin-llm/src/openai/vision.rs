@@ -1317,6 +1317,34 @@ mod tests {
         );
     }
 
+    /// Phase 66 D-21: a Responses-wire vision call dropped by a caller's timeout while the server
+    /// holds is a cut send. The one arming site is `responses::open_once`, reached through the
+    /// shared sender, so nothing in this file arms anything.
+    #[tokio::test]
+    async fn analyze_image_dropped_by_a_timeout_on_a_responses_model_leaves_one_cut_send() {
+        use crate::openai::responses::test_server;
+        use paladin_ports::output::spend_scope::{ATTEMPT_SPEND, SpendScope};
+        use std::time::Duration;
+
+        let server = test_server::start(test_server::Reply::Silent(Duration::from_secs(5))).await;
+        let adapter = adapter_with(&server.url(), 3, &[]);
+        let scope = SpendScope::new();
+
+        ATTEMPT_SPEND
+            .scope(scope.clone(), async {
+                let outcome = tokio::time::timeout(
+                    Duration::from_secs(1),
+                    adapter.analyze_image("What is shown?", two_images(), PRO, None),
+                )
+                .await;
+                assert!(outcome.is_err(), "the caller's timeout dropped the call");
+            })
+            .await;
+
+        assert_eq!(scope.sends_cut_in_flight(), 1);
+        assert_eq!(server.arrivals(), 1, "and it was sent exactly once");
+    }
+
     #[test]
     fn test_vision_config_default() {
         let adapter = create_test_adapter();

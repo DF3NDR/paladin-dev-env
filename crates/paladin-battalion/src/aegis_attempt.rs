@@ -304,17 +304,30 @@ mod tests {
     use paladin_core::platform::container::battalion::TokenUsage;
     use paladin_core::platform::container::paladin::PaladinData;
     use paladin_ports::output::paladin_port::{PaladinStream, StopReason};
+    use paladin_ports::output::spend_scope::mark_send_in_flight;
 
-    /// One scripted call: wait `delay`, then return `result`.
+    /// One scripted call: wait `delay`, then return `result`. A step that `marks_send` arms the
+    /// Responses-wire send guard at its first poll, exactly where the adapter does, and settles
+    /// it only if the call is not cut before `delay` ends.
     struct Step {
         delay: Duration,
         result: Result<(), PaladinError>,
+        marks_send: bool,
     }
 
     fn ok_after(delay: Duration) -> Step {
         Step {
             delay,
             result: Ok(()),
+            marks_send: false,
+        }
+    }
+
+    /// Mark a send in flight, wait `delay`, settle the send and succeed (when not cut first).
+    fn marking_ok_after(delay: Duration) -> Step {
+        Step {
+            marks_send: true,
+            ..ok_after(delay)
         }
     }
 
@@ -322,6 +335,7 @@ mod tests {
         Step {
             delay: Duration::ZERO,
             result: Err(error),
+            marks_send: false,
         }
     }
 
@@ -363,7 +377,11 @@ mod tests {
                 self.script.lock().ok().and_then(|mut s| s.pop_front())
             };
             let step = step.unwrap_or_else(|| ok_after(Duration::ZERO));
+            let send = step.marks_send.then(mark_send_in_flight);
             tokio::time::sleep(step.delay).await;
+            if let Some(send) = send {
+                send.settle();
+            }
             step.result.map(|()| PaladinResult {
                 output: "done".to_string(),
                 usage: TokenUsage::new(0, 0),
@@ -645,5 +663,186 @@ mod tests {
         assert_eq!(port.calls(), 2);
         // 1 s bound on attempt 1, then the 500 ms initial backoff.
         assert_eq!(started.elapsed(), Duration::from_millis(1500));
+    }
+
+    // ---- Phase 66 D-21: a timeout that cut a possibly-billed send is not retried ----
+
+    /// `n` steps that each mark a send and outlast any bound a test sets.
+    fn marking_holds(n: usize) -> Vec<Step> {
+        (0..n)
+            .map(|_| marking_ok_after(Duration::from_secs(5)))
+            .collect()
+    }
+
+    fn holds(n: usize) -> Vec<Step> {
+        (0..n).map(|_| ok_after(Duration::from_secs(5))).collect()
+    }
+
+    fn bounded_retrying(bound: Duration, max_attempts: u32) -> Aegis {
+        let mut aegis = retrying(max_attempts, RetryPredicate::TransientAndUnknown);
+        aegis.timeout = Some(bounded(Some(bound), None));
+        aegis
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_timeout_that_cut_a_marked_send_is_permanent_and_not_retried() {
+        let port = ScriptedPort::new(marking_holds(3));
+        let aegis = bounded_retrying(Duration::from_secs(1), 3);
+
+        let failure = run(&port, &aegis, &None)
+            .await
+            .expect_err("the bound cut the attempt");
+
+        assert_eq!(port.calls(), 1, "a cut send is never sent again");
+        assert_eq!(failure.node_error.attempt, 1);
+        assert_eq!(failure.node_error.transience, Transience::Permanent);
+        assert_eq!(
+            failure.node_error.source,
+            NodeErrorSource::Timeout(TimeoutKind::Run)
+        );
+        assert!(failure.is_timeout());
+        assert_eq!(failure.error.transience(), Transience::Permanent);
+        assert!(matches!(
+            failure.error,
+            PaladinError::LlmFailure { status: None, .. }
+        ));
+        assert!(matches!(
+            failure.into_fail_fast_error(),
+            BattalionError::Node(NodeError {
+                transience: Transience::Permanent,
+                ..
+            })
+        ));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_same_timeout_without_a_marked_send_is_retried_as_before() {
+        let port = ScriptedPort::new(holds(3));
+        let aegis = bounded_retrying(Duration::from_secs(1), 3);
+
+        let failure = run(&port, &aegis, &None)
+            .await
+            .expect_err("every attempt is cut");
+
+        assert_eq!(port.calls(), 3, "no send in flight: retried unchanged");
+        assert_eq!(failure.node_error.attempt, 3);
+        assert_eq!(failure.node_error.transience, Transience::Transient);
+        assert!(matches!(failure.error, PaladinError::Timeout(1)));
+    }
+
+    /// Checker revision 1, issue 2: Phalanx `FirstSuccess` polls every Paladin's attempt in one
+    /// task, so the attempts share one enclosing scope. A peer listed first arms its send before
+    /// this attempt starts and settles it normally while this attempt's own send is cut; a
+    /// before/after reading of the shared scope saw no growth and retried the cut attempt.
+    #[tokio::test(start_paused = true)]
+    async fn a_peer_that_settles_during_a_cut_attempt_does_not_hide_the_cut() {
+        let outer = SpendScope::new();
+        let peer_port = ScriptedPort::new(vec![marking_ok_after(Duration::from_millis(500))]);
+        let this_port = ScriptedPort::new(marking_holds(3));
+        let peer_aegis = bounded_retrying(Duration::from_secs(10), 1);
+        let this_aegis = bounded_retrying(Duration::from_secs(1), 3);
+
+        let (peer, this) = ATTEMPT_SPEND
+            .scope(outer.clone(), async {
+                tokio::join!(
+                    run(&peer_port, &peer_aegis, &None),
+                    run(&this_port, &this_aegis, &None)
+                )
+            })
+            .await;
+
+        let failure = this.expect_err("this attempt's own send was cut");
+        assert_eq!(this_port.calls(), 1, "a cut send is never sent again");
+        assert_eq!(failure.node_error.transience, Transience::Permanent);
+        assert_eq!(
+            failure.node_error.source,
+            NodeErrorSource::Timeout(TimeoutKind::Run)
+        );
+        assert_eq!(peer_port.calls(), 1);
+        assert!(peer.is_ok(), "the peer succeeded");
+        assert_eq!(
+            outer.sends_cut_in_flight(),
+            1,
+            "the enclosing reader still sees the one cut send under it"
+        );
+    }
+
+    /// The other direction: a peer cut during an attempt that sent nothing must not make that
+    /// attempt `Permanent`; it keeps today's transient timeout and is retried.
+    #[tokio::test(start_paused = true)]
+    async fn a_peer_that_is_cut_does_not_make_an_attempt_with_no_send_permanent() {
+        let outer = SpendScope::new();
+        let peer_port = ScriptedPort::new(marking_holds(1));
+        let this_port = ScriptedPort::new(holds(3));
+        let peer_aegis = bounded_retrying(Duration::from_millis(500), 1);
+        let this_aegis = bounded_retrying(Duration::from_secs(1), 3);
+
+        let (peer, this) = ATTEMPT_SPEND
+            .scope(outer.clone(), async {
+                tokio::join!(
+                    run(&peer_port, &peer_aegis, &None),
+                    run(&this_port, &this_aegis, &None)
+                )
+            })
+            .await;
+
+        let failure = this.expect_err("every attempt of this Paladin is cut");
+        assert_eq!(
+            this_port.calls(),
+            3,
+            "no send of its own: retried unchanged"
+        );
+        assert_eq!(failure.node_error.transience, Transience::Transient);
+        assert!(matches!(failure.error, PaladinError::Timeout(1)));
+        let peer_failure = peer.expect_err("the peer's own send was cut");
+        assert_eq!(peer_port.calls(), 1);
+        assert_eq!(peer_failure.node_error.transience, Transience::Permanent);
+        assert_eq!(outer.sends_cut_in_flight(), 1, "only the peer's send");
+    }
+
+    /// The child hides nothing: spend recorded under a bounded attempt lands in the enclosing
+    /// scope's accumulator, where an engine or run worker reads it.
+    #[tokio::test(start_paused = true)]
+    async fn spend_recorded_under_a_bounded_attempt_lands_in_the_enclosing_scope() {
+        use paladin_core::platform::container::battalion::TokenUsage as Usage;
+        use paladin_ports::output::spend_scope::record_incurred_spend;
+
+        struct Spender;
+        #[async_trait]
+        impl PaladinPort for Spender {
+            async fn execute(
+                &self,
+                _paladin: &Paladin,
+                _input: &str,
+            ) -> Result<PaladinResult, PaladinError> {
+                assert!(record_incurred_spend(&Usage::new(3, 4), None));
+                Ok(PaladinResult::default())
+            }
+            async fn execute_stream(
+                &self,
+                _paladin: &Paladin,
+                _input: &str,
+            ) -> Result<PaladinStream, PaladinError> {
+                Err(PaladinError::ExecutionError("not used".to_string()))
+            }
+            fn validate(&self, _paladin: &Paladin) -> Result<(), PaladinError> {
+                Ok(())
+            }
+        }
+
+        let outer = SpendScope::new();
+        let port: Arc<dyn PaladinPort> = Arc::new(Spender);
+        let aegis = bounded_retrying(Duration::from_secs(1), 1);
+
+        ATTEMPT_SPEND
+            .scope(outer.clone(), async {
+                run_with_aegis(&port, &paladin(), "in", &aegis, &None)
+                    .await
+                    .expect("the attempt succeeds");
+            })
+            .await;
+
+        assert_eq!(outer.snapshot().calls(), 1);
+        assert_eq!(outer.snapshot().usage(), &Usage::new(3, 4));
     }
 }

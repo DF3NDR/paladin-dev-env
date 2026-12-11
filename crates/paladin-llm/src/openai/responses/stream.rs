@@ -851,6 +851,87 @@ mod tests {
         assert_one_arrival_and_a_post_send_end(&server, &items).await;
     }
 
+    // ---- Phase 66 D-21: the send guard on a stream ----
+
+    /// The cut-send count a scope shows after `body` ran inside it.
+    async fn cut_sends_after<F: std::future::Future<Output = ()>>(body: F) -> u32 {
+        use paladin_ports::output::spend_scope::{ATTEMPT_SPEND, SpendScope};
+        let scope = SpendScope::new();
+        ATTEMPT_SPEND.scope(scope.clone(), body).await;
+        scope.sends_cut_in_flight()
+    }
+
+    #[tokio::test]
+    async fn a_stream_read_to_its_terminal_leaves_no_cut_send() {
+        let frames = [opening(), text_delta("one"), completed(usage_5_3())].concat();
+        let reply = format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\n\
+             connection: close\r\n\r\n{frames}",
+            frames.len()
+        );
+        let server =
+            test_server::start(test_server::Reply::After(Duration::from_millis(10), reply)).await;
+        let adapter = adapter_at(&server.url(), 0);
+
+        let cut = cut_sends_after(async {
+            let items = collect(&adapter, request_for(PRO)).await;
+            assert!(items.iter().all(Result::is_ok), "{items:?}");
+        })
+        .await;
+
+        assert_eq!(
+            cut, 0,
+            "a stream that reached its terminal settled its guard"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_stream_that_ends_in_a_failure_item_leaves_no_cut_send() {
+        // Two deltas, then the connection closes without a terminal: a PostSendFailure item.
+        let server = test_server::start(test_server::Reply::Partial {
+            prefix: open_event_stream(&[opening(), text_delta("one")].concat()),
+            hold: Duration::from_millis(50),
+        })
+        .await;
+        let adapter = adapter_at(&server.url(), 0);
+
+        let cut = cut_sends_after(async {
+            let items = collect(&adapter, request_for(PRO)).await;
+            post_send_detail(items.last().expect("an error item ends the stream"));
+        })
+        .await;
+
+        assert_eq!(cut, 0, "a failure item is a known outcome");
+    }
+
+    #[tokio::test]
+    async fn a_stream_dropped_after_its_first_delta_leaves_one_cut_send() {
+        let server = test_server::start(test_server::Reply::Partial {
+            prefix: open_event_stream(&[opening(), text_delta("one")].concat()),
+            hold: Duration::from_secs(3),
+        })
+        .await;
+        let adapter = adapter_at(&server.url(), 0);
+
+        let cut = cut_sends_after(async {
+            let mut stream = Box::into_pin(
+                adapter
+                    .generate_stream(request_for(PRO))
+                    .await
+                    .expect("the stream opens"),
+            );
+            let first = stream.next().await.expect("a first item").expect("a delta");
+            assert_eq!(first.delta, "one");
+            drop(stream);
+        })
+        .await;
+
+        assert_eq!(
+            cut, 1,
+            "a stream abandoned before its terminal is a cut send"
+        );
+    }
+
     fn machine_with_cap(cap: usize) -> Machine {
         Machine::new(
             UsageLog::new(),

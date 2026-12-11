@@ -75,6 +75,8 @@ pub mod graph_doc;
 pub mod heartbeat;
 pub mod hooks;
 pub mod input_mapping;
+#[cfg(test)]
+mod no_resend_tests;
 pub mod node;
 /// `EngineRegistries`: the one bundle `WarGraph::validate` and `WarEngine`
 /// carry every named-registration registry through (D-13, D-30).

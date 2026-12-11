@@ -4,15 +4,15 @@ milestone: v0.12.0
 milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-71) — in progress
 current_phase: 66
 current_phase_name: OpenAI Responses Wire
-status: verifying
+status: executing
 stopped_at: Completed 66-16-PLAN.md; lettre advisories resolved by lockfile bump (50f7289)
-last_updated: "2026-12-11T00:25:30.594Z"
+last_updated: "2026-12-11T19:14:38.193Z"
 last_activity: 2026-12-10
 last_activity_desc: Phase 66 execution started
 progress:
   total_phases: 8
   completed_phases: 8
-  total_plans: 74
+  total_plans: 81
   completed_plans: 74
 ---
 
@@ -55,7 +55,7 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 Phase: 66 (OpenAI Responses Wire) — EXECUTING
 Plan: 16 of 16
-Status: Phase complete — ready for verification
+Status: Ready to execute
 Last activity: 2026-12-10 — Phase 66 execution started
 
 Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete

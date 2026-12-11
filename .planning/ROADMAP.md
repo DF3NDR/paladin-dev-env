@@ -650,7 +650,7 @@ Plans:
   4. A developer can send vision inputs and a structured `response_format` over the Responses wire and opt in to reasoning summaries, and the switching-providers and reasoning-effort docs cover the wire, its `store` default and its timeout behaviour.
   5. Operator-gated: a dated live probe under a spend ceiling is recorded first, and the pro-tier model rows and price rows are seeded from it (ADR-0061); until then the pro ids fail closed on pricing.
 
-**Plans**: 16 plans
+**Plans**: 23 plans (16 executed, 7 gap closure)
 
 Plans:
 **Wave 1** *(disjoint files)*
@@ -689,6 +689,16 @@ Plans:
 - [x] 66-14-PLAN.md — Tracer: scrub and curate the transcript, seed the pro rows from it, owner `checkpoint:decision` on timeout, summary levels, prices and the pre-probe readings (RESP-09) (wave 7)
 - [x] 66-15-PLAN.md — Tracer: apply the owner's rulings in code (RESP-09, RESP-05, RESP-08) (wave 8)
 - [x] 66-16-PLAN.md — Tracer: dated owner-attested price rows, post-probe docs and registers, every phase gate on the final tree (RESP-09, RESP-10) (wave 9)
+
+**Wave 10-15** *(gap closure after `66-VERIFICATION.md`; blocked on Wave 9; 66-18 and 66-19 share wave 11 with disjoint files)*
+
+- [ ] 66-17-PLAN.md — Gap closure: deterministic no-re-send tests (WR-04), builder errors reported as not sent (WR-01), SSE reader keeps lines read before an over-long line (WR-05), streamed structured-output and timeout tests (IN-01, IN-02) (RESP-02, RESP-04, RESP-05, RESP-07) (wave 10)
+- [ ] 66-18-PLAN.md — Gap closure: one price-key rule so a row keyed by the requested id settles a call served under the dated id, on `generate`, `generate_stream` and billed errors (gap 1, CR-02; RESP-04, RESP-10) (wave 11)
+- [ ] 66-19-PLAN.md — Gap closure: send marker on the attempt spend scope, read by the legacy Aegis patterns, so a timeout that cuts an in-flight Responses-wire call is not retried (gap 2, D-21; RESP-05) (wave 11)
+- [ ] 66-20-PLAN.md — Gap closure: the same rule in the superstep engine and the `max_loops * 60 s` wall clock, a timer-site audit, and the docs and MIGRATION corrections (gap 2, D-21; RESP-05, RESP-10) (wave 12)
+- [ ] 66-21-PLAN.md — Gap closure: owner checkpoint on price rows, prices or a fail-closed ruling, then the write-up (gap 3, D-22; RESP-09, RESP-10) (wave 13)
+- [ ] 66-22-PLAN.md — Gap closure: owner checkpoint on the `VisionError` change, then the typed do-not-re-send signal on the vision surface (WR-06, D-23; RESP-05, RESP-07) (wave 14)
+- [ ] 66-23-PLAN.md — Gap closure: COVERAGE.md passes the API-coverage seal gate, then every phase gate on the final tree (RESP-04, RESP-09) (wave 15)
 
 **Scope notes**:
 

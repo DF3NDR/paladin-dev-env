@@ -478,7 +478,7 @@ rounded or clamped. An environment variable that cannot be parsed (for example
 | Key | Type | Default | Validation | Env override |
 | --- | --- | --- | --- | --- |
 | `treasurer.currency` | string | `"USD"` | exactly three ASCII uppercase letters, never case-folded; an override is applied verbatim and a lowercase one is rejected like a file value | `APP_TREASURER_CURRENCY` |
-| `treasurer.pricing.<model>` | map of price rows | empty map (nothing priced) | key non-empty; matched exactly and case-sensitively against the model string the provider's response reports | none (config file only) |
+| `treasurer.pricing.<model>` | map of price rows | empty map (nothing priced) | key non-empty; matched exactly and case-sensitively against the model string the provider's response reports; a reported dated snapshot (`<id>-YYYY-MM-DD`) with no row of its own is priced from the row for `<id>` | none (config file only) |
 | row `prompt` (required) | decimal string, currency units per 1M tokens | none | digits with an optional fraction of at most nine places; non-negative; at most `9223372036.854775807` | none |
 | row `completion` (required) | decimal string, currency units per 1M tokens | none | same as `prompt` | none |
 | row `cache_read` | decimal string, currency units per 1M tokens | omitted: bills at `prompt` | same as `prompt` | none |
@@ -530,9 +530,14 @@ non-negative and at most `9223372036.854775807`. A value that does not fit names
 `completion`; an omitted `cache_read` or `cache_write` bills at `prompt` and an omitted
 `reasoning` at `completion`, because a call's prompt tokens already include its cache tokens and
 its completion tokens already include its reasoning tokens. A model key matches the model string
-the provider's response reports, exactly and case-sensitively: there is no normalisation and no
-`provider/model` key. When a fallback chain serves a call, the model that actually served it is
-the one priced. Allowance amounts follow the same nine-place rule, in whole currency units rather
+the provider's response reports, exactly and case-sensitively: there is no case folding, no prefix
+matching and no `provider/model` key. One exception, for provider-dated snapshots: when the
+reported id ends in `-YYYY-MM-DD` (a hyphen, four digits, a hyphen, two digits, a hyphen, two
+digits, for example `gpt-5.5-pro-2026-04-23`) and has no row of its own, the call is priced from
+the row for the id without that suffix (`gpt-5.5-pro`); an exact row for the dated id wins over
+the undated one. Admission matches the id you request exactly, so key a row by the id you
+request. When a fallback chain serves a call, the model that actually served it (or its undated
+id) is the one priced, never the requested one. Allowance amounts follow the same nine-place rule, in whole currency units rather
 than per million tokens.
 
 **The cost rule.** A call's cost is the sum of five axis products (base prompt, cache read, cache

@@ -45,6 +45,8 @@ and this project follows lockstep workspace versioning.
 
 ### Fixed
 
+- A dated served snapshot with no price row of its own is now priced from its undated row, so a buffered `gpt-5.5-pro` call (served as `gpt-5.5-pro-2026-04-23`; `gpt-5.4-pro` -> `gpt-5.4-pro-2026-03-05`, `gpt-5.2-pro` -> `gpt-5.2-pro-2025-12-11`, 66-SEED-PROBE.md) settles against the `treasurer.pricing` row keyed by the id you request instead of `cost: None`. One rule on every path (buffered, streamed, billed errors, hopped-past bills): the exact id first, then, for an id ending in `-YYYY-MM-DD`, the id without it; an exact dated row wins; a fallback hop is never priced at the requested model's row. `PriceTable` stays exact and admission still matches the requested id (MIGRATION 12.1 M-B-72; RESP-04, review CR-02).
+
 - An OpenAI Responses request that reqwest could not build (an invalid header value such as an organisation id with a newline, an unparsable URL) is now `LlmError::InvalidPrompt` saying the request was not sent, not a `PostSendFailure` that reads as possibly billed; it is permanent and never retried, and the text carries no URL and no key (Phase 66 review WR-01).
 
 - The OpenAI Responses stream no longer drops the complete lines, including a terminal event, that arrive in the same network read before a line over the stream line cap: the checked SSE reader returns them with the over-long-line error, the terminal settles its usage once, and deltas read before the line are yielded before the single `PostSendFailure` (Phase 66 review WR-05).

@@ -581,7 +581,10 @@ on that basis, not a measurement; a value the transcript shows names the probe r
   measures no price and the owner supplied none on 2026-12-10 (`66-SEED-PROBE.md`, "Prices"), so
   there is no owner-attested row to copy and the example configuration has none. Until you add a row
   for one of them, copied from OpenAI's own price sheet, to your own `treasurer.pricing`, a metered
-  principal's runs on it are refused as above. Paladin invents no price. See
+  principal's runs on it are refused as above. Paladin invents no price. OpenAI answers
+  the pro ids with dated snapshot ids (`gpt-5.5-pro-2026-04-23`, `gpt-5.4-pro-2026-03-05` and
+  `gpt-5.2-pro-2025-12-11`, `66-SEED-PROBE.md`, 2026-12-10), and a row keyed by the id you request
+  prices buffered and streamed calls alike. See
   [Treasurer pricing](../getting-started/configuration.md#treasurer-pricing).
 - **Tools and the output cap.** Arsenal tools reach a Responses-wire model as prompt text, exactly
   as they reach a model on every other adapter; the request body carries no `tools`,

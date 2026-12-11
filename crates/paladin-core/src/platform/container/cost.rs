@@ -421,8 +421,12 @@ pub fn cost_of_call(usage: &TokenUsage, row: &PriceRow, currency: &CurrencyCode)
 /// A per-model set of [`PriceRow`]s sharing one [`CurrencyCode`] — an operator's price table
 /// (D-07).
 ///
-/// Keyed by the bare model name, matched exactly and case-sensitively against
-/// `LlmResponse.model` (D-05) — no normalization, no `provider/model` composite key.
+/// Keyed by the bare model name. The table itself matches exactly and case-sensitively (D-05) —
+/// no normalization, no `provider/model` composite key. The pricing decorator
+/// (`paladin_llm::pricing`) looks up the model that served the call (`LlmResponse.model`) and,
+/// after an exact miss on a provider-dated snapshot id ending in `-YYYY-MM-DD` (for example
+/// `gpt-5.5-pro-2026-04-23`), that id's undated form (`gpt-5.5-pro`); the lookup never uses the
+/// requested model, so a fallback hop is not priced at the requested model's rate.
 ///
 /// # Examples
 ///

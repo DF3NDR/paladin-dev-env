@@ -207,6 +207,15 @@ impl RetryPredicate {
 /// as any other failed attempt's is. Which bound fired is carried by the
 /// typed `TimeoutKind`, never inferred from a message.
 ///
+/// One exception, and it is deliberate (Phase 66 D-21): when the bound cuts an
+/// attempt that had a model request in flight which may have been billed and
+/// must not be sent twice (a call on the OpenAI Responses wire), the timeout is
+/// classified `Permanent` instead -- same `Timeout(kind)` source, so it still
+/// reads as the timeout it is -- and no retry predicate admits it. The Paladin
+/// execution wall clock reports the same cut as `PaladinError::LlmFailure` with
+/// `Permanent` transience rather than `PaladinError::Timeout`. A timeout that
+/// cuts no such request keeps the `Transient` classification above.
+///
 /// `TimeoutPolicy { run_timeout: None, idle_timeout: None }` arms nothing
 /// and is indistinguishable from having no policy; `Some(Duration::ZERO)`
 /// on either field is rejected by `WarGraph::validate` before execution.

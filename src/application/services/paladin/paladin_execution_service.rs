@@ -104,7 +104,8 @@ use paladin_ports::output::paladin_port::{
     ChunkMetadata, PaladinResult, PaladinStream, PaladinStreamChunk, StopReason,
 };
 use paladin_ports::output::spend_scope::{
-    ATTEMPT_SPEND, HOPPED_BILLS, HoppedBills, record_incurred_spend,
+    ATTEMPT_SPEND, HOPPED_BILLS, HoppedBills, SpendScope, cut_in_flight_failure,
+    record_incurred_spend,
 };
 use paladin_ports::output::streaming_executor_port::StreamingExecutorPort;
 use paladin_ports::output::structured_executor_port::{
@@ -1527,15 +1528,26 @@ impl PaladinExecutionService {
         let start_time = Instant::now();
         let timeout_duration = Duration::from_secs(paladin.data.max_loops.as_u32() as u64 * 60);
 
+        // The call's own send record (Phase 66 D-21): a child of any enclosing scope, sharing its
+        // spend accumulator and owning fresh send counters, or a fresh scope when none is
+        // visible. A peer execution polled in the same task under the same enclosing scope
+        // never touches these counters, so a peer's settled send cannot hide this call's cut.
+        let call_scope = ATTEMPT_SPEND
+            .try_with(SpendScope::child_with_own_sends)
+            .unwrap_or_default();
+
         // Wrap execution with timeout
-        let execution_future = self.execute_internal(
-            paladin,
-            input,
-            execution_id,
-            heartbeat,
-            confined_vault,
-            ledger_target,
-            derived_token_budget,
+        let execution_future = ATTEMPT_SPEND.scope(
+            call_scope.clone(),
+            self.execute_internal(
+                paladin,
+                input,
+                execution_id,
+                heartbeat,
+                confined_vault,
+                ledger_target,
+                derived_token_budget,
+            ),
         );
 
         match timeout(timeout_duration, execution_future).await {
@@ -1551,6 +1563,18 @@ impl PaladinExecutionService {
             }
             Err(_) => {
                 let elapsed = start_time.elapsed();
+                if call_scope.sends_cut_in_flight() > 0 {
+                    // A request that may have been billed was cut in flight: report it as the
+                    // `Permanent` failure no retry layer re-sends (Phase 66 D-21), not as the
+                    // `Transient` timeout an Aegis or Conclave retry would re-send.
+                    error!(
+                        "Paladin execution timed out with a model request in flight: id={}, \
+                         duration_ms={}",
+                        execution_id,
+                        elapsed.as_millis()
+                    );
+                    return Err(cut_in_flight_failure(timeout_duration));
+                }
                 error!(
                     "Paladin execution timed out: id={}, duration_ms={}",
                     execution_id,
@@ -1605,8 +1629,12 @@ impl PaladinExecutionService {
         let timeout_secs = paladin.data.max_loops.as_u32() as u64 * 60;
         let timeout_duration = Duration::from_secs(timeout_secs);
 
-        // Step 6: Execute vision analysis with timeout
-        let vision_result = timeout(timeout_duration, async {
+        // Step 6: Execute vision analysis with timeout. The call's own send record (D-21) is
+        // read when the bound fires, exactly as in `execute_bounded`.
+        let call_scope = ATTEMPT_SPEND
+            .try_with(SpendScope::child_with_own_sends)
+            .unwrap_or_default();
+        let vision_future = ATTEMPT_SPEND.scope(call_scope.clone(), async {
             vision_adapter
                 .analyze_image(
                     task,
@@ -1633,14 +1661,25 @@ impl PaladinExecutionService {
                     )),
                     _ => PaladinError::ExecutionError(e.to_string()),
                 })
-        })
-        .await
-        .map_err(|_| {
-            PaladinError::ExecutionError(format!(
-                "Vision execution timed out after {} seconds",
-                timeout_secs
-            ))
-        })??;
+        });
+        let vision_result = timeout(timeout_duration, vision_future)
+            .await
+            .map_err(|_| {
+                if call_scope.sends_cut_in_flight() > 0 {
+                    // The bound cut a send that may have been billed: `Permanent`, so a
+                    // `TransientAndUnknown` retry policy does not send it again (D-21).
+                    error!(
+                        "Vision execution timed out with a model request in flight after {} seconds",
+                        timeout_secs
+                    );
+                    cut_in_flight_failure(timeout_duration)
+                } else {
+                    PaladinError::ExecutionError(format!(
+                        "Vision execution timed out after {} seconds",
+                        timeout_secs
+                    ))
+                }
+            })??;
 
         // Step 7: Check for stop words
         for stop_word in &paladin.data.stop_words {
@@ -10854,5 +10893,362 @@ mod reasoning_wiring_tests {
                 .map(String::as_str),
             Some("medium")
         );
+    }
+}
+
+/// Phase 66 D-21 (plan 66-20): the Paladin execution wall clock (`max_loops * 60 s`) and its
+/// vision twin never report a cut Responses send as a retryable `Timeout`.
+///
+/// Every test runs on a paused clock: the 60 s bound elapses in virtual time, and the model port
+/// is a stub that arms a send in flight exactly as the Responses adapter does.
+#[cfg(test)]
+mod no_resend_tests {
+    use super::*;
+    use crate::core::base::entity::Entity;
+    use crate::core::platform::container::paladin::{MaxLoops, PaladinData};
+    use async_trait::async_trait;
+    use paladin_core::platform::container::token_usage::TokenUsage;
+    use paladin_ports::output::llm_port::{
+        FinishReason, LlmError, LlmPort, LlmRequest, LlmResponse, ProviderCapabilities,
+        StreamingResponse,
+    };
+    use paladin_ports::output::spend_scope::{SpendScope, mark_send_in_flight};
+    use uuid::Uuid;
+
+    /// What a [`SendingLlmPort`] does after arming a send.
+    #[derive(Clone, Copy)]
+    enum Then {
+        /// Never answer: the wall clock cuts the call while the send is armed.
+        Hang,
+        /// Answer after the delay, settling the send first (its outcome was read).
+        SettleAfter(Duration),
+        /// Hang without ever marking a send (the chat-wire or pre-send shape).
+        HangUnmarked,
+    }
+
+    /// A model port whose behaviour is chosen by the request's model name, so two executions
+    /// polled in one task can behave differently without depending on poll order.
+    struct SendingLlmPort {
+        by_model: HashMap<String, Then>,
+        record_spend_first: bool,
+    }
+
+    impl SendingLlmPort {
+        fn new(entries: &[(&str, Then)]) -> Self {
+            Self {
+                by_model: entries.iter().map(|(m, t)| (m.to_string(), *t)).collect(),
+                record_spend_first: false,
+            }
+        }
+
+        fn recording_spend(mut self) -> Self {
+            self.record_spend_first = true;
+            self
+        }
+    }
+
+    #[async_trait]
+    impl LlmPort for SendingLlmPort {
+        async fn generate(&self, request: LlmRequest) -> Result<LlmResponse, LlmError> {
+            if self.record_spend_first {
+                let _ = record_incurred_spend(&TokenUsage::new(10, 5), None);
+            }
+            let then = self
+                .by_model
+                .get(&request.model)
+                .copied()
+                .unwrap_or(Then::HangUnmarked);
+            match then {
+                Then::HangUnmarked => std::future::pending().await,
+                Then::Hang => {
+                    let _armed = mark_send_in_flight();
+                    std::future::pending().await
+                }
+                Then::SettleAfter(delay) => {
+                    let armed = mark_send_in_flight();
+                    sleep(delay).await;
+                    armed.settle();
+                    Ok(LlmResponse {
+                        id: Uuid::new_v4(),
+                        request_id: request.id,
+                        model: request.model,
+                        content: "done".to_string(),
+                        finish_reason: FinishReason::Stop,
+                        usage: TokenUsage::new(1, 1),
+                        cost: None,
+                        created_at: chrono::Utc::now(),
+                        metadata: HashMap::new(),
+                        function_call: None,
+                        reasoning: None,
+                    })
+                }
+            }
+        }
+
+        async fn generate_stream(
+            &self,
+            _request: LlmRequest,
+        ) -> Result<
+            Box<dyn futures::Stream<Item = Result<StreamingResponse, LlmError>> + Send>,
+            LlmError,
+        > {
+            unimplemented!("these tests drive the buffered path only")
+        }
+
+        async fn validate_model(&self, _model: &str) -> Result<bool, LlmError> {
+            Ok(true)
+        }
+
+        async fn get_available_models(&self) -> Result<Vec<String>, LlmError> {
+            Ok(vec![])
+        }
+
+        fn get_provider_name(&self) -> &'static str {
+            "sending-stub"
+        }
+
+        fn get_capabilities(&self) -> ProviderCapabilities {
+            ProviderCapabilities::default()
+        }
+    }
+
+    fn make_service(llm: Arc<dyn LlmPort>) -> PaladinExecutionService {
+        PaladinExecutionService::new(
+            llm,
+            Arc::new(CircuitBreaker::new(5, 3, Duration::from_secs(60))),
+            None,
+            None,
+        )
+    }
+
+    fn make_paladin(model: &str) -> Paladin {
+        let data = PaladinData {
+            system_prompt: "system".to_string(),
+            model: model.to_string(),
+            max_loops: MaxLoops::Fixed(1),
+            ..Default::default()
+        };
+        Entity::new(data, None)
+    }
+
+    /// D-21: the wall clock cut a call that marked a send in flight, so the failure is the
+    /// `Permanent` `LlmFailure` no retry layer re-sends, not the `Transient` `Timeout`.
+    #[tokio::test(start_paused = true)]
+    async fn a_wall_clock_that_cuts_a_marked_send_is_a_permanent_llm_failure() {
+        let service = make_service(Arc::new(SendingLlmPort::new(&[("pro", Then::Hang)])));
+
+        let error = service
+            .execute(&make_paladin("pro"), "hi")
+            .await
+            .expect_err("the 60 s wall clock cuts the call");
+
+        assert!(
+            matches!(error, PaladinError::LlmFailure { .. }),
+            "got {error:?}"
+        );
+        assert_eq!(error.transience(), Transience::Permanent);
+    }
+
+    /// Control: nothing was sent, so the wall clock keeps today's `Transient` `Timeout`.
+    #[tokio::test(start_paused = true)]
+    async fn a_wall_clock_that_cuts_no_send_is_still_a_transient_timeout() {
+        let service = make_service(Arc::new(SendingLlmPort::new(&[(
+            "chat",
+            Then::HangUnmarked,
+        )])));
+
+        let error = service
+            .execute(&make_paladin("chat"), "hi")
+            .await
+            .expect_err("the 60 s wall clock cuts the call");
+
+        assert!(matches!(error, PaladinError::Timeout(_)), "got {error:?}");
+        assert_eq!(error.transience(), Transience::Transient);
+    }
+
+    /// The call's own scope shares the enclosing scope's spend and counts upward, so an enclosing
+    /// reader (the engine, the legacy attempt runner) still sees what the call recorded and the
+    /// send it left cut.
+    #[tokio::test(start_paused = true)]
+    async fn the_enclosing_scope_still_receives_spend_and_the_cut_send() {
+        let service = make_service(Arc::new(
+            SendingLlmPort::new(&[("pro", Then::Hang)]).recording_spend(),
+        ));
+        let outer = SpendScope::new();
+
+        let result = ATTEMPT_SPEND
+            .scope(outer.clone(), service.execute(&make_paladin("pro"), "hi"))
+            .await;
+
+        assert!(result.is_err());
+        assert_eq!(outer.snapshot().calls(), 1, "spend is not shadowed");
+        assert_eq!(
+            outer.sends_cut_in_flight(),
+            1,
+            "the enclosing reader sees the cut"
+        );
+    }
+
+    /// Two executions polled in one task share one enclosing scope. The first arms a send that
+    /// settles at 30 s; the second arms one that never completes. A before/after reading of the
+    /// shared scope would see the first's settled send and hide the second's cut; the call's own
+    /// scope does not (plan 66-19 rule).
+    #[tokio::test(start_paused = true)]
+    async fn a_peer_whose_send_settles_does_not_hide_this_calls_cut() {
+        let service = make_service(Arc::new(SendingLlmPort::new(&[
+            ("settles", Then::SettleAfter(Duration::from_secs(30))),
+            ("hangs", Then::Hang),
+        ])));
+        let peer = make_paladin("settles");
+        let this = make_paladin("hangs");
+        let outer = SpendScope::new();
+
+        let (peer_result, this_result) = ATTEMPT_SPEND
+            .scope(outer.clone(), async {
+                tokio::join!(service.execute(&peer, "hi"), service.execute(&this, "hi"))
+            })
+            .await;
+
+        assert!(peer_result.is_ok(), "the peer's send settled at 30 s");
+        let error = this_result.expect_err("this call's send was cut at 60 s");
+        assert!(
+            matches!(error, PaladinError::LlmFailure { .. }),
+            "got {error:?}"
+        );
+        assert_eq!(error.transience(), Transience::Permanent);
+    }
+
+    /// The opposite direction: a peer whose send is cut must not make a call that sent nothing
+    /// `Permanent`.
+    #[tokio::test(start_paused = true)]
+    async fn a_peer_that_is_cut_does_not_make_an_unsent_call_permanent() {
+        let service = make_service(Arc::new(SendingLlmPort::new(&[
+            ("hangs", Then::Hang),
+            ("chat", Then::HangUnmarked),
+        ])));
+        let peer = make_paladin("hangs");
+        let this = make_paladin("chat");
+
+        let (_peer_result, this_result) = ATTEMPT_SPEND
+            .scope(SpendScope::new(), async {
+                tokio::join!(service.execute(&peer, "hi"), service.execute(&this, "hi"))
+            })
+            .await;
+
+        let error = this_result.expect_err("this call is cut at 60 s");
+        assert!(matches!(error, PaladinError::Timeout(_)), "got {error:?}");
+        assert_eq!(error.transience(), Transience::Transient);
+    }
+
+    #[cfg(feature = "vision")]
+    mod vision {
+        use super::*;
+        use crate::core::platform::container::vision::{ImageDetail, VisionContent};
+        use paladin_ports::output::vision_port::{VisionPort, VisionResult};
+
+        /// A vision adapter that optionally arms a send, then never answers.
+        struct HangingVisionPort {
+            marks: bool,
+        }
+
+        #[async_trait]
+        impl VisionPort for HangingVisionPort {
+            async fn analyze_image(
+                &self,
+                _prompt: &str,
+                _images: Vec<VisionContent>,
+                _model: &str,
+                _max_tokens: Option<u32>,
+            ) -> Result<VisionResult, crate::core::platform::container::vision::VisionError>
+            {
+                let _armed = self.marks.then(mark_send_in_flight);
+                std::future::pending().await
+            }
+
+            fn is_vision_model(&self, _model: &str) -> bool {
+                true
+            }
+
+            fn provider_name(&self) -> &str {
+                "openai"
+            }
+        }
+
+        /// A buffered LLM port that only reports vision support.
+        struct VisionCapableLlmPort;
+
+        #[async_trait]
+        impl LlmPort for VisionCapableLlmPort {
+            async fn generate(&self, _request: LlmRequest) -> Result<LlmResponse, LlmError> {
+                unimplemented!()
+            }
+
+            async fn generate_stream(
+                &self,
+                _request: LlmRequest,
+            ) -> Result<
+                Box<dyn futures::Stream<Item = Result<StreamingResponse, LlmError>> + Send>,
+                LlmError,
+            > {
+                unimplemented!()
+            }
+
+            async fn validate_model(&self, _model: &str) -> Result<bool, LlmError> {
+                Ok(true)
+            }
+
+            async fn get_available_models(&self) -> Result<Vec<String>, LlmError> {
+                Ok(vec![])
+            }
+
+            fn get_provider_name(&self) -> &'static str {
+                "vision-stub"
+            }
+
+            fn get_capabilities(&self) -> ProviderCapabilities {
+                ProviderCapabilities {
+                    supports_vision: true,
+                    ..ProviderCapabilities::default()
+                }
+            }
+        }
+
+        async fn run_vision(marks: bool) -> Result<PaladinResult, PaladinError> {
+            let service = make_service(Arc::new(VisionCapableLlmPort))
+                .with_vision_adapter("openai".to_string(), Arc::new(HangingVisionPort { marks }));
+            let data = PaladinData {
+                vision_enabled: true,
+                model: "gpt-4o".to_string(),
+                max_loops: MaxLoops::Fixed(1),
+                ..Default::default()
+            };
+            let paladin = Entity::new(data, Some("VisionPaladin".to_string()));
+            let images = vec![VisionContent::ImageUrl {
+                url: "https://example.com/image.jpg".to_string(),
+                detail: ImageDetail::Auto,
+            }];
+            service
+                .execute_with_vision(&paladin, "What is in this image?", images)
+                .await
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn a_vision_bound_that_cuts_a_marked_send_is_a_permanent_llm_failure() {
+            let error = run_vision(true).await.expect_err("the 60 s bound cuts it");
+            assert!(
+                matches!(error, PaladinError::LlmFailure { .. }),
+                "got {error:?}"
+            );
+            assert_eq!(error.transience(), Transience::Permanent);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn a_vision_bound_that_cuts_no_send_keeps_its_execution_error() {
+            let error = run_vision(false).await.expect_err("the 60 s bound cuts it");
+            assert!(
+                matches!(&error, PaladinError::ExecutionError(m) if m.contains("timed out")),
+                "got {error:?}"
+            );
+        }
     }
 }

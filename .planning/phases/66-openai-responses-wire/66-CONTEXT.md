@@ -143,6 +143,29 @@ differ, the ruling wins.
   sets a limit; the adapter's 4096 default is not applied. A requested limit below the vendor
   minimum of 16 is refused before HTTP with a typed error. The chat wire's default is unchanged.
 
+### Owner rulings at gap-closure planning (2026-12-11, after verification)
+`66-VERIFICATION.md` (status `gaps_found`, 8 of 11 truths verified) left two owner decisions open
+and recommended folding some `66-REVIEW.md` findings into the closure. The owner ruled on each
+during `/gsd-plan-phase 66 --gaps`. Gap 1 (CR-02, a buffered pro call priced by the dated served
+model id) needed no ruling and is closed in code.
+- **D-21 (gap 2, CR-01, RESP-05):** Fix in code in this phase, not by a docs-only override. A
+  timeout that cancels an in-flight Responses-wire call above the adapter (the Paladin execution
+  wall-clock bound of `max_loops * 60 s`, and an Aegis `TimeoutPolicy` run or idle timeout) is not
+  retried automatically. A test proves it: a response slower than a `TimeoutPolicy` under a
+  `RetryPolicy` with `max_attempts: 3` produces exactly one request. `switching-providers.md` and
+  MIGRATION item 22 are corrected to say what actually bounds a pro call. The owner accepted that
+  this touches the execution service and the Aegis timeout classification, outside `paladin-llm`.
+- **D-22 (gap 3, RESP-09):** Decided at an owner checkpoint during execution, after the gap 1
+  pricing fix has landed. At that checkpoint the owner either enters dated, sourced prices or rules
+  that fail-closed satisfies RESP-09, and the plan writes up whichever the owner chooses. D-07 and
+  D-08 are unchanged: no agent fetches, recalls or estimates a price, and nothing is compiled in.
+- **D-23 (review findings in the closure):** The closure plans also cover WR-04 (deterministic
+  no-re-send tests), WR-01 (builder and serialisation errors reported as not sent), WR-05 (the
+  checked SSE reader keeps the lines it read before an over-long line), WR-06 (the vision surface
+  keeps the do-not-re-send signal), IN-01 and IN-02 (tests). WR-02 stays out because it reverses
+  owner ruling 15 of 2026-12-10 (an absent `usage` on a `completed` body stays unflagged). WR-03,
+  IN-03 and IN-04 were not selected and stay in `66-REVIEW.md`.
+
 ### Claude's Discretion
 - The exact placeholder number in D-02, provided it is recorded as unmeasured and re-ruled after
   the probe.

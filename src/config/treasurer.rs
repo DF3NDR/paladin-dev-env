@@ -2221,4 +2221,123 @@ mod tests {
         }
         assert_eq!(config.cadence.backend, CadenceBackend::InProcess);
     }
+
+    // ---- Phase 66 plan 21 (D-22): an operator's own pro row settles a dated served call ----
+
+    /// Gap 1 on the operator's own path: a `treasurer.pricing` row keyed by the id a caller
+    /// REQUESTS (`gpt-5.5-pro`), loaded by the real configuration loader, prices a buffered call
+    /// that a real `OpenAIAdapter` reports as served by the provider-dated snapshot
+    /// (`gpt-5.5-pro-2026-04-23`, 66-SEED-PROBE.md P-01). Plan 66-18 proved the rule inside
+    /// `paladin-llm` with a hand-built table; this proves it through `TreasurerConfig`.
+    ///
+    /// The two figures in the YAML are synthetic test fixtures, NOT prices: real prices are
+    /// owner-attested only and never compiled in (D-07, D-08). They are deliberately odd values
+    /// so nobody mistakes them for a vendor rate.
+    #[cfg(feature = "llm-openai")]
+    #[tokio::test]
+    async fn a_pricing_row_keyed_by_the_requested_pro_id_settles_a_dated_served_call() {
+        use paladin_core::platform::container::prompt::{PromptItem, PromptType, UserPrompt};
+        use paladin_llm::openai::{OpenAIAdapter, OpenAIConfig};
+        use paladin_llm::pricing::with_pricing;
+        use paladin_ports::output::llm_port::{LlmPort, LlmRequest};
+        use serde_json::json;
+        use std::sync::Arc;
+
+        const REQUESTED: &str = "gpt-5.5-pro";
+        const SERVED: &str = "gpt-5.5-pro-2026-04-23";
+
+        // Synthetic fixture rates, not prices (D-08). Only the requested id has a row.
+        let wrapper = deserialize_wrapper(
+            r#"
+treasurer:
+  currency: USD
+  pricing:
+    gpt-5.5-pro:
+      prompt: "1.000000001"
+      completion: "2.000000002"
+"#,
+        );
+        let table = Arc::new(
+            wrapper
+                .treasurer
+                .price_table()
+                .expect("the loaded pricing block builds a table"),
+        );
+        assert!(
+            table.row(REQUESTED).is_some(),
+            "the operator row is keyed by the requested id"
+        );
+        assert!(
+            table.row(SERVED).is_none(),
+            "no row is keyed by the dated served id"
+        );
+
+        let mut server = mockito::Server::new_async().await;
+        let responses = server
+            .mock("POST", "/responses")
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body(
+                json!({
+                    "id": "resp_1",
+                    "object": "response",
+                    "status": "completed",
+                    "model": SERVED,
+                    "output": [
+                        {"type": "reasoning", "summary": []},
+                        {"type": "message", "role": "assistant", "content": [
+                            {"type": "output_text", "text": "Hello"}
+                        ]}
+                    ],
+                    "usage": {
+                        "input_tokens": 81,
+                        "output_tokens": 1035,
+                        "output_tokens_details": {"reasoning_tokens": 832},
+                        "total_tokens": 1116
+                    }
+                })
+                .to_string(),
+            )
+            .expect(1)
+            .create_async()
+            .await;
+
+        let mut openai = OpenAIConfig::new("sk-test-key".to_string(), REQUESTED.to_string());
+        openai.base_url = server.url();
+        openai.timeout_seconds = 5;
+        openai.max_retries = 0;
+        let inner: Arc<dyn LlmPort> =
+            Arc::new(OpenAIAdapter::new(openai).expect("the test config builds an adapter"));
+        let adapter = with_pricing(inner, &table);
+
+        let prompt = PromptItem::new(PromptType::User(UserPrompt {
+            query: "quest".to_string(),
+            context: None,
+        }))
+        .unwrap();
+        let response = adapter
+            .generate(LlmRequest::new(REQUESTED, prompt))
+            .await
+            .expect("the pro call is answered");
+
+        responses.assert_async().await;
+        assert_eq!(
+            response.model, SERVED,
+            "the response still names the dated snapshot"
+        );
+        let cost = response
+            .cost
+            .as_ref()
+            .expect("a row keyed by the requested id settles the dated served call");
+        assert_eq!(
+            Some(cost),
+            table.price(REQUESTED, &response.usage).as_ref(),
+            "the cost is the loaded table's price of the usage, reasoning counted once"
+        );
+        assert_eq!(cost.currency().as_str(), "USD");
+        assert!(
+            cost.nanos() > 0,
+            "a priced non-empty call is not a zero cost"
+        );
+    }
 }

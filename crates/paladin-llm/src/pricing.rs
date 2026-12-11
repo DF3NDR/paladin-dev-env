@@ -21,6 +21,17 @@
 //! string of its own. Both paths share one `price_or_warn` so the pricing/warn-once rule
 //! cannot diverge between them.
 //!
+//! ### The price key (gap 1, review CR-02)
+//!
+//! A provider may report the served model as a dated snapshot of the id that was requested
+//! (OpenAI answers `gpt-5.5-pro` with `gpt-5.5-pro-2026-04-23`), while the operator keys
+//! `treasurer.pricing` by the id they request. One private rule, used by every path, picks the
+//! row: the exact id first; only when it has no row and ends in `-YYYY-MM-DD`, the id with that
+//! suffix removed; otherwise no row and `cost: None`. The served id is the one looked up, never
+//! the requested id: a fallback hop's usage must not be priced at the requested model's rate.
+//! The table itself stays exact and case-sensitive, and nothing here changes which model a
+//! request is sent to or what `LlmResponse.model` reports; the rule chooses a price row only.
+//!
 //! ## Billed errors (G-50-5a)
 //!
 //! A call the vendor billed but that ended as an `EmptyCompletion` or a `Refusal` carries its
@@ -147,18 +158,30 @@ impl PricingLlmAdapter {
 
     /// Price `usage` for `model` against `table`, emitting the once-per-model-per-process
     /// `warn!` line (D-08) when unpriced -- never a fabricated zero (D-00c). Shared by
-    /// `generate` and the `generate_stream` terminal-chunk mapper so the pricing/warn-once
-    /// rule cannot diverge between the two run paths (D-09).
+    /// `generate`, the billed-error helper, the `generate_stream` terminal-chunk mapper and both
+    /// hop pricers so the pricing/warn-once rule cannot diverge between run paths (D-09). It is
+    /// the only place in this module that prices: the row is chosen by [`priced_row_key`], so a
+    /// provider-dated served id with no row of its own is priced from its undated row on every
+    /// path alike.
     fn price_or_warn(table: &PriceTable, model: &str, usage: &TokenUsage) -> Option<Cost> {
-        match table.price(model, usage) {
+        match priced_row_key(table, model).and_then(|key| table.price(key, usage)) {
             Some(cost) => Some(cost),
             None => {
                 if UNPRICED_MODEL_WARNINGS.should_warn(model) {
-                    log::warn!(
-                        target: PRICING_LOG_TARGET,
-                        "no price configured for model {model:?}; its cost is reported as \
-                         unknown until a treasurer.pricing entry is added for it"
-                    );
+                    match undated_snapshot(model) {
+                        Some(undated) => log::warn!(
+                            target: PRICING_LOG_TARGET,
+                            "no price configured for model {model:?}; its cost is reported as \
+                             unknown until a treasurer.pricing entry is added for {undated:?} \
+                             (the undated id; admission and settlement both accept it) or for \
+                             {model:?} itself"
+                        ),
+                        None => log::warn!(
+                            target: PRICING_LOG_TARGET,
+                            "no price configured for model {model:?}; its cost is reported as \
+                             unknown until a treasurer.pricing entry is added for it"
+                        ),
+                    }
                 }
                 None
             }
@@ -218,6 +241,46 @@ impl PricingLlmAdapter {
     }
 }
 
+/// The undated id of a provider-dated snapshot: `Some(base)` exactly when `model` ends in a
+/// hyphen, four ASCII digits, a hyphen, two ASCII digits, a hyphen and two ASCII digits
+/// (`-YYYY-MM-DD`) and the `base` before that suffix is non-empty.
+///
+/// Byte checks only: no calendar validation (a date that does not exist still has the shape),
+/// no case folding and no prefix matching, so `gpt-5.5-pro-20260423`, `gpt-5.5-pro-2026-4-23`
+/// and `-2026-04-23` are not snapshots. OpenAI answers the pro ids with such ids
+/// (`gpt-5.5-pro` -> `gpt-5.5-pro-2026-04-23`, 66-SEED-PROBE.md, measured 2026-12-10).
+fn undated_snapshot(model: &str) -> Option<&str> {
+    /// `-YYYY-MM-DD`: eleven bytes, hyphens at 0, 5 and 8, ASCII digits everywhere else.
+    const SUFFIX_LEN: usize = 11;
+    let split = model.len().checked_sub(SUFFIX_LEN)?;
+    if split == 0 {
+        return None;
+    }
+    // `get` is `None` when `split` is not a char boundary (the suffix would then hold a
+    // non-ASCII byte, which is not a snapshot suffix anyway).
+    let (base, suffix) = (model.get(..split)?, model.get(split..)?);
+    let shaped = suffix.bytes().enumerate().all(|(at, byte)| match at {
+        0 | 5 | 8 => byte == b'-',
+        _ => byte.is_ascii_digit(),
+    });
+    shaped.then_some(base)
+}
+
+/// The price-table key `model` is priced under, or `None` when it has no row.
+///
+/// One rule for every path (generate, billed errors on both paths, a stream's terminal chunk,
+/// hopped-past bills): the exact id when it has a row; otherwise, only when the id is a dated
+/// snapshot ([`undated_snapshot`]), its undated id when that has a row; otherwise no row. An
+/// exact row for the dated id therefore wins over the undated one. The id priced is always the
+/// one that SERVED the call, never the requested id, so a fallback hop's usage is never charged
+/// at the requested model's rate.
+fn priced_row_key<'a>(table: &PriceTable, model: &'a str) -> Option<&'a str> {
+    if table.row(model).is_some() {
+        return Some(model);
+    }
+    undated_snapshot(model).filter(|undated| table.row(undated).is_some())
+}
+
 /// Wrap `inner` with pricing from `table`, UNLESS `table` is empty -- an operator who never
 /// configured `treasurer.pricing` gets `inner` back unchanged (`Arc::ptr_eq` holds), so an empty
 /// table installs no extra layer at all.
@@ -233,7 +296,10 @@ impl LlmPort for PricingLlmAdapter {
     /// Prices the RESERVED response's own `model` and `usage` (D-05, D-09) -- the model that
     /// actually SERVED the call, which may differ from the requested model after a
     /// `FallbackLlmAdapter` hop composed inside this decorator
-    /// (`Pricing(Fallback(..))`). `None` when no price row exists for that model (D-00c).
+    /// (`Pricing(Fallback(..))`). The row is the served id's own, or, for a provider-dated
+    /// snapshot (`<id>-YYYY-MM-DD`) with no row of its own, the row for `<id>` (gap 1, CR-02);
+    /// never the requested id's row, which would mis-charge a fallback hop. `None` when no
+    /// price row exists (D-00c).
     ///
     /// Billed errors are priced like successes; other errors pass through untouched. An
     /// `EmptyCompletion` or `Refusal` the vendor billed ([`LlmError::billed_usage`], G-50-5a)
@@ -1194,6 +1260,10 @@ mod tests {
     /// `POST /responses`). The figures below are synthetic test fixtures, not vendor prices:
     /// real prices are owner-attested only (D-08).
     const PRO_MODEL: &str = "gpt-5.5-pro";
+    /// The id OpenAI actually reports as the served model for a `gpt-5.5-pro` request: a dated
+    /// snapshot (66-SEED-PROBE.md P-01, measured 2026-12-10). The operator's price row is keyed
+    /// by the id they request, not by this one (gap 1, review CR-02).
+    const PRO_SERVED: &str = "gpt-5.5-pro-2026-04-23";
     /// Synthetic test rate, nano-currency per million prompt tokens.
     const PRO_PROMPT_RATE: i64 = 5_000_000_000;
     /// Synthetic test rate, nano-currency per million completion tokens.
@@ -1237,7 +1307,7 @@ mod tests {
                     "id": "resp_1",
                     "object": "response",
                     "status": "completed",
-                    "model": PRO_MODEL,
+                    "model": PRO_SERVED,
                     "output": [
                         {"type": "reasoning", "summary": []},
                         {"type": "message", "role": "assistant", "content": [
@@ -1291,11 +1361,12 @@ mod tests {
             "an unpriced pro model must never carry a cost"
         );
 
-        // The decorator went through `price_or_warn` for this model, so the process-wide
+        // The decorator went through `price_or_warn` for the SERVED id, so the process-wide
         // warn-once set has already seen it: a further `should_warn` answers false.
+        assert_eq!(response.model, PRO_SERVED);
         assert!(
-            !UNPRICED_MODEL_WARNINGS.should_warn(PRO_MODEL),
-            "the call already consumed the one warning for this model"
+            !UNPRICED_MODEL_WARNINGS.should_warn(PRO_SERVED),
+            "the call already consumed the one warning for the served id"
         );
         // And a fresh set shows the once-per-distinct-model rule itself.
         let warnings = UnpricedModelWarnings::new(10);
@@ -1323,6 +1394,10 @@ mod tests {
         let response = adapter.generate(request(PRO_MODEL)).await.unwrap();
 
         responses.assert_async().await;
+        assert_eq!(
+            response.model, PRO_SERVED,
+            "the response still reports the served snapshot id; only the price row differs"
+        );
         let cost = response.cost.expect("a priced pro model carries a cost");
         assert_eq!(cost.currency().as_str(), "USD");
         assert_eq!(

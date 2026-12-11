@@ -22,6 +22,8 @@
 pub(crate) mod parse;
 pub(crate) mod request;
 pub(crate) mod stream;
+#[cfg(test)]
+pub(crate) mod test_server;
 
 use paladin_ports::output::llm_port::{LlmError, LlmResponse};
 use serde::Serialize;
@@ -1396,20 +1398,9 @@ mod tests {
 
     // ---- Task 2: never re-sent after send, retried only before send, its own timeout ----
 
-    #[tokio::test]
-    async fn a_post_send_timeout_is_not_re_sent() {
-        let mut server = Server::new_async().await;
-        let mock = server
-            .mock("POST", "/responses")
-            .with_status(200)
-            .with_chunked_body(|w| {
-                std::thread::sleep(Duration::from_secs(3));
-                w.write_all(b"{}")
-            })
-            .expect(1)
-            .create_async()
-            .await;
-        let mut config = config_at(&server.url(), 3);
+    /// A config whose per-model override bounds `PRO` at 1 second, retries allowed.
+    fn one_second_pro_config(base_url: &str) -> OpenAIConfig {
+        let mut config = config_at(base_url, 3);
         config.model_overrides = override_for(
             PRO,
             ModelOverride {
@@ -1417,18 +1408,60 @@ mod tests {
                 ..ModelOverride::default()
             },
         );
+        config
+    }
 
-        let error = adapter_with(config)
-            .generate(request_for(PRO))
-            .await
-            .unwrap_err();
-
-        mock.assert_async().await;
+    /// The guard shared by the two timeout shapes: one request reached the server, it was never
+    /// sent again, and the failure is a permanent `PostSendFailure` (RESP-05, WR-04).
+    async fn assert_arrivals_is_one_and_post_send_failure(
+        server: &test_server::CountingServer,
+        error: LlmError,
+    ) {
         assert!(
             matches!(error, LlmError::PostSendFailure { .. }),
             "{error:?}"
         );
         assert_eq!(error.transience(), Transience::Permanent);
+        assert_eq!(
+            server.wait_for_arrivals(1, Duration::from_secs(5)).await,
+            1,
+            "the request must have reached the server"
+        );
+        // The adapter re-sends only before it returns, so the count read now is final.
+        assert_eq!(server.arrivals(), 1, "the request must not be sent again");
+    }
+
+    #[tokio::test]
+    async fn a_post_send_timeout_is_not_re_sent() {
+        // The head and no body byte, held past the 1 second timeout: a timeout during the body
+        // read, after the server has accepted and begun to answer.
+        let server = test_server::start(test_server::Reply::Partial {
+            prefix: "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\
+                     transfer-encoding: chunked\r\n\r\n"
+                .to_string(),
+            hold: Duration::from_secs(3),
+        })
+        .await;
+
+        let error = adapter_with(one_second_pro_config(&server.url()))
+            .generate(request_for(PRO))
+            .await
+            .unwrap_err();
+
+        assert_arrivals_is_one_and_post_send_failure(&server, error).await;
+    }
+
+    #[tokio::test]
+    async fn a_timeout_before_the_response_head_is_not_re_sent() {
+        // Nothing at all comes back within the 1 second timeout: a timeout waiting for the head.
+        let server = test_server::start(test_server::Reply::Silent(Duration::from_secs(3))).await;
+
+        let error = adapter_with(one_second_pro_config(&server.url()))
+            .generate(request_for(PRO))
+            .await
+            .unwrap_err();
+
+        assert_arrivals_is_one_and_post_send_failure(&server, error).await;
     }
 
     #[tokio::test]

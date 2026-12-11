@@ -83,34 +83,34 @@ impl SseLines {
     }
 
     /// [`SseLines::push`] for a reader built with [`SseLines::with_max_line_bytes`]: the same
-    /// lines, but a line (complete in this read, or still unterminated) longer than the cap is a
-    /// [`LineTooLong`] error and nothing is returned or dropped silently.
+    /// lines, plus a [`LineTooLong`] when a line (complete in this read, or still unterminated)
+    /// is longer than the cap. Nothing is dropped silently.
     ///
-    /// A reader built without a cap checks nothing here, exactly as [`SseLines::push`].
+    /// The complete lines read before an over-long line are always returned with the error, never
+    /// dropped: one network read can hold a terminal event and then a line over the cap, and the
+    /// terminal event settles the bill. The reader must not be fed again after an error.
     ///
-    /// # Errors
-    ///
-    /// [`LineTooLong`] when a line exceeds the cap. The reader must not be fed again after it.
+    /// A reader built without a cap checks nothing here, exactly as [`SseLines::push`], and
+    /// returns `None` for the error.
     #[cfg_attr(not(feature = "openai"), allow(dead_code))]
-    pub(crate) fn push_checked(&mut self, bytes: &[u8]) -> Result<Vec<String>, LineTooLong> {
+    pub(crate) fn push_checked(&mut self, bytes: &[u8]) -> (Vec<String>, Option<LineTooLong>) {
         let Some(limit) = self.max_line_bytes else {
-            return Ok(self.push(bytes));
+            return (self.push(bytes), None);
         };
         self.pending.extend_from_slice(bytes);
         let mut lines = Vec::new();
         while let Some(newline) = self.pending.iter().position(|byte| *byte == b'\n') {
             if newline > limit {
-                return Err(LineTooLong { bytes: newline });
+                return (lines, Some(LineTooLong { bytes: newline }));
             }
             let line: Vec<u8> = self.pending.drain(..=newline).collect();
             lines.push(decode_line(&line));
         }
         if self.pending.len() > limit {
-            return Err(LineTooLong {
-                bytes: self.pending.len(),
-            });
+            let bytes = self.pending.len();
+            return (lines, Some(LineTooLong { bytes }));
         }
-        Ok(lines)
+        (lines, None)
     }
 
     /// The stream ended: return the held final line, if it had no trailing newline.
@@ -179,12 +179,12 @@ mod tests {
     #[test]
     fn a_checked_reader_returns_the_same_lines_as_push_under_the_cap() {
         let mut lines = SseLines::with_max_line_bytes(64);
-        assert_eq!(lines.push_checked(b"data: {\"a\":"), Ok(vec![]));
+        assert_eq!(lines.push_checked(b"data: {\"a\":"), (vec![], None));
         assert_eq!(
             lines.push_checked(b"1}\r\n\n"),
-            Ok(vec!["data: {\"a\":1}".to_string(), String::new()])
+            (vec!["data: {\"a\":1}".to_string(), String::new()], None)
         );
-        assert_eq!(lines.push_checked(b"tail"), Ok(vec![]));
+        assert_eq!(lines.push_checked(b"tail"), (vec![], None));
         assert_eq!(lines.finish(), vec!["tail"]);
     }
 
@@ -193,16 +193,19 @@ mod tests {
         let mut lines = SseLines::with_max_line_bytes(64);
         let mut read = vec![b'x'; 100];
         read.push(b'\n');
-        assert_eq!(lines.push_checked(&read), Err(LineTooLong { bytes: 100 }));
+        assert_eq!(
+            lines.push_checked(&read),
+            (vec![], Some(LineTooLong { bytes: 100 }))
+        );
     }
 
     #[test]
     fn an_unterminated_line_past_the_cap_is_an_error_not_a_drop() {
         let mut lines = SseLines::with_max_line_bytes(64);
-        assert_eq!(lines.push_checked(&[b'x'; 64]), Ok(vec![]));
+        assert_eq!(lines.push_checked(&[b'x'; 64]), (vec![], None));
         assert_eq!(
             lines.push_checked(&[b'x'; 1]),
-            Err(LineTooLong { bytes: 65 })
+            (vec![], Some(LineTooLong { bytes: 65 }))
         );
     }
 
@@ -211,7 +214,30 @@ mod tests {
         let mut lines = SseLines::with_max_line_bytes(8);
         assert_eq!(
             lines.push_checked(b"12345678\n"),
-            Ok(vec!["12345678".to_string()])
+            (vec!["12345678".to_string()], None)
+        );
+    }
+
+    #[test]
+    fn the_lines_read_before_an_over_long_line_come_back_with_the_error() {
+        let mut lines = SseLines::with_max_line_bytes(16);
+        let mut read = b"data: a\n".to_vec();
+        read.extend_from_slice(&[b'x'; 40]);
+        read.push(b'\n');
+        assert_eq!(
+            lines.push_checked(&read),
+            (vec!["data: a".to_string()], Some(LineTooLong { bytes: 40 }))
+        );
+    }
+
+    #[test]
+    fn the_lines_before_an_unterminated_over_long_tail_come_back_with_the_error() {
+        let mut lines = SseLines::with_max_line_bytes(16);
+        let mut read = b"data: a\n".to_vec();
+        read.extend_from_slice(&[b'x'; 17]);
+        assert_eq!(
+            lines.push_checked(&read),
+            (vec!["data: a".to_string()], Some(LineTooLong { bytes: 17 }))
         );
     }
 }

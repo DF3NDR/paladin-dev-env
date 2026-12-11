@@ -138,14 +138,22 @@ impl Machine {
         if self.is_finished() {
             return Vec::new();
         }
-        match self.lines.push_checked(bytes) {
-            Ok(lines) => self.handle_lines(lines),
-            Err(too_long) => vec![self.fail(format!(
+        // The complete lines read before an over-long line are handled first: one read can hold
+        // a terminal event and then a line over the cap, and the terminal settles the bill. A
+        // terminal in that prefix finishes the stream, so the over-long line after it is ignored,
+        // as a malformed frame after a terminal already is.
+        let (lines, too_long) = self.lines.push_checked(bytes);
+        let mut items = self.handle_lines(lines);
+        if let Some(too_long) = too_long
+            && !self.is_finished()
+        {
+            items.push(self.fail(format!(
                 "a stream line of {} bytes passed the {} byte line cap, so the stream was \
                  stopped rather than dropping part of it; the call may have been billed",
                 too_long.bytes, self.max_line_bytes
-            ))],
+            )));
         }
+        items
     }
 
     /// The body ended. A final line without a newline is read first; a stream still `Reading`
@@ -419,12 +427,14 @@ pub(crate) async fn generate_stream(
 mod tests {
     use super::*;
     use crate::openai::adapter::{OPENAI_DEFAULT_MODEL, OpenAIConfig};
+    use crate::openai::responses::test_server;
     use crate::registry::{ModelOverride, ReasoningSummary};
+    use crate::sampling::RESPONSE_FORMAT_ADJUSTED_METADATA_KEY;
     use futures::StreamExt;
     use mockito::{Matcher, Server};
     use paladin_core::platform::container::prompt::{PromptItem, PromptType, UserPrompt};
     use paladin_core::platform::container::transience::Transience;
-    use paladin_ports::output::llm_port::{FinishReason, LlmPort};
+    use paladin_ports::output::llm_port::{FinishReason, LlmPort, ResponseFormat};
     use serde_json::{Value, json};
     use std::collections::BTreeMap;
     use std::sync::{Arc, Mutex};
@@ -760,51 +770,59 @@ mod tests {
         assert_eq!(usage_items[0].usage.as_ref().unwrap().total_tokens, 8);
     }
 
+    /// The head of a chunked event-stream answer plus `frames` as one chunk, with no terminating
+    /// chunk: the response is left open for the server to hold or cut.
+    fn open_event_stream(frames: &str) -> String {
+        format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\
+             transfer-encoding: chunked\r\n\r\n{:x}\r\n{frames}\r\n",
+            frames.len()
+        )
+    }
+
+    /// The guard shared by the two cut-stream shapes: one request reached the server and was
+    /// never sent again, the stream ends in a `PostSendFailure` item, and no terminal was seen
+    /// (WR-04: counted at arrival, not by mockito's hit record).
+    async fn assert_one_arrival_and_a_post_send_end(
+        server: &test_server::CountingServer,
+        items: &[Item],
+    ) {
+        assert_eq!(
+            server.wait_for_arrivals(1, Duration::from_secs(5)).await,
+            1,
+            "the request must have reached the server"
+        );
+        assert_eq!(server.arrivals(), 1, "the request must not be sent again");
+        let last = items.last().expect("an error item ends the stream");
+        post_send_detail(last);
+        assert_no_terminal(items);
+    }
+
     #[tokio::test]
     async fn a_body_cut_mid_stream_is_a_post_send_failure_after_one_request() {
-        let mut server = Server::new_async().await;
-        let first = [opening(), text_delta("one "), text_delta("two")].concat();
-        let mock = server
-            .mock("POST", "/responses")
-            .with_status(200)
-            .with_header("content-type", "text/event-stream")
-            .with_chunked_body(move |w| {
-                w.write_all(first.as_bytes())?;
-                w.flush()?;
-                std::thread::sleep(Duration::from_millis(100));
-                Err(std::io::Error::other("connection reset"))
-            })
-            .expect(1)
-            .create_async()
-            .await;
+        // Two deltas, then the connection is closed without the terminating chunk.
+        let server = test_server::start(test_server::Reply::Partial {
+            prefix: open_event_stream(&[opening(), text_delta("one "), text_delta("two")].concat()),
+            hold: Duration::from_millis(100),
+        })
+        .await;
 
         let items = collect(&adapter_at(&server.url(), 3), request_for(PRO)).await;
 
-        mock.assert_async().await;
-        let last = items.last().expect("an error item ends the stream");
-        let detail = post_send_detail(last);
+        assert_one_arrival_and_a_post_send_end(&server, &items).await;
+        let detail = post_send_detail(items.last().expect("an error item"));
         assert!(detail.contains("after the request was sent"), "{detail}");
         assert_eq!(deltas(&items), ["one ", "two"]);
-        assert_no_terminal(&items);
     }
 
     #[tokio::test]
     async fn a_stall_past_the_calls_timeout_is_a_post_send_failure_after_one_request() {
-        let mut server = Server::new_async().await;
-        let first = text_delta("one");
-        let mock = server
-            .mock("POST", "/responses")
-            .with_status(200)
-            .with_header("content-type", "text/event-stream")
-            .with_chunked_body(move |w| {
-                w.write_all(first.as_bytes())?;
-                w.flush()?;
-                std::thread::sleep(Duration::from_secs(3));
-                Ok(())
-            })
-            .expect(1)
-            .create_async()
-            .await;
+        // One delta, then silence for longer than the 1 second timeout.
+        let server = test_server::start(test_server::Reply::Partial {
+            prefix: open_event_stream(&text_delta("one")),
+            hold: Duration::from_secs(3),
+        })
+        .await;
         let entry = ModelOverride {
             timeout_seconds: Some(1),
             ..ModelOverride::default()
@@ -813,10 +831,7 @@ mod tests {
 
         let items = collect(&adapter, request_for(PRO)).await;
 
-        mock.assert_async().await;
-        let last = items.last().expect("an error item ends the stream");
-        post_send_detail(last);
-        assert_no_terminal(&items);
+        assert_one_arrival_and_a_post_send_end(&server, &items).await;
     }
 
     fn machine_with_cap(cap: usize) -> Machine {
@@ -856,6 +871,155 @@ mod tests {
         let items = machine.feed(&[b'x'; 10]);
         assert_eq!(items.len(), 1, "{items:?}");
         assert!(post_send_detail(&items[0]).contains("70 bytes"));
+    }
+
+    // ---- IN-01: streamed structured output ----
+
+    fn sent_body(captured: &Captured) -> Value {
+        let bodies = captured.lock().expect("capture lock");
+        serde_json::from_str(bodies.first().expect("one body was sent")).expect("body is JSON")
+    }
+
+    #[tokio::test]
+    async fn a_streamed_json_schema_response_format_reaches_the_wire_flat() {
+        let mut server = Server::new_async().await;
+        let body = [text_delta("{}"), completed(usage_5_3())].concat();
+        let (mock, captured) = stream_mock(&mut server, body, 1).await;
+        let schema = json!({
+            "type": "object",
+            "properties": {"answer": {"type": "integer"}},
+            "required": ["answer"],
+            "additionalProperties": false
+        });
+        let request = request_for(PRO).with_response_format(ResponseFormat::JsonSchema {
+            name: "the_answer".to_string(),
+            schema: schema.clone(),
+            strict: true,
+        });
+
+        let items = collect(&adapter_at(&server.url(), 0), request).await;
+
+        mock.assert_async().await;
+        assert!(items.iter().all(Result::is_ok), "{items:?}");
+        let sent = sent_body(&captured);
+        assert_eq!(sent["stream"], true, "{sent}");
+        assert_eq!(
+            sent["text"]["format"],
+            json!({
+                "type": "json_schema",
+                "name": "the_answer",
+                "schema": schema,
+                "strict": true
+            }),
+            "{sent}"
+        );
+        assert!(
+            sent["text"]["format"].get("json_schema").is_none(),
+            "the chat wire's nested object must not reach the Responses body: {sent}"
+        );
+        assert!(sent.get("response_format").is_none(), "{sent}");
+    }
+
+    #[tokio::test]
+    async fn a_streamed_json_object_response_format_reaches_the_wire_flat() {
+        let mut server = Server::new_async().await;
+        let body = [text_delta("{}"), completed(usage_5_3())].concat();
+        let (mock, captured) = stream_mock(&mut server, body, 1).await;
+        let request = request_for(PRO).with_response_format(ResponseFormat::JsonObject);
+
+        let items = collect(&adapter_at(&server.url(), 0), request).await;
+
+        mock.assert_async().await;
+        assert!(items.iter().all(Result::is_ok), "{items:?}");
+        let sent = sent_body(&captured);
+        assert_eq!(sent["stream"], true, "{sent}");
+        assert_eq!(
+            sent["text"]["format"],
+            json!({"type": "json_object"}),
+            "{sent}"
+        );
+        assert!(sent.get("response_format").is_none(), "{sent}");
+    }
+
+    #[tokio::test]
+    async fn a_downgraded_streamed_format_is_recorded_on_the_terminal_item() {
+        let mut server = Server::new_async().await;
+        let body = [text_delta("{}"), completed(usage_5_3())].concat();
+        let (mock, captured) = stream_mock(&mut server, body, 1).await;
+        let entry = ModelOverride {
+            json_schema: Some(false),
+            ..ModelOverride::default()
+        };
+        let adapter = OpenAIAdapter::new(config_with(&server.url(), 0, entry)).unwrap();
+        let request = request_for(PRO).with_response_format(ResponseFormat::JsonSchema {
+            name: "n".to_string(),
+            schema: json!({"type": "object"}),
+            strict: false,
+        });
+
+        let items = collect(&adapter, request).await;
+
+        mock.assert_async().await;
+        let sent = sent_body(&captured);
+        assert_eq!(
+            sent["text"]["format"],
+            json!({"type": "json_object"}),
+            "{sent}"
+        );
+        let terminal = items
+            .last()
+            .and_then(|item| item.as_ref().ok())
+            .expect("a terminal item ends the stream");
+        assert_eq!(
+            terminal
+                .metadata
+                .get(RESPONSE_FORMAT_ADJUSTED_METADATA_KEY)
+                .map(String::as_str),
+            Some("json_object"),
+            "{:?}",
+            terminal.metadata
+        );
+    }
+
+    #[test]
+    fn a_terminal_read_before_an_over_long_line_is_yielded_once_with_its_usage() {
+        let mut machine = machine_with_cap(256);
+        let mut read = [text_delta("hi"), completed(usage_5_3())]
+            .concat()
+            .into_bytes();
+        read.extend_from_slice(format!("data: {}\n", "x".repeat(400)).as_bytes());
+
+        let items = machine.feed(&read);
+
+        assert_eq!(
+            items.len(),
+            2,
+            "a delta and the terminal, no failure item after it: {items:?}"
+        );
+        assert_eq!(deltas(&items), ["hi", ""]);
+        let terminal = items[1].as_ref().expect("the terminal item");
+        assert!(matches!(terminal.finish_reason, Some(FinishReason::Stop)));
+        assert_eq!(terminal.usage.as_ref().expect("usage").total_tokens, 8);
+        assert!(machine.is_finished());
+        assert!(machine.feed(b"data: {}\n").is_empty());
+        assert!(machine.end_of_body().is_empty());
+    }
+
+    #[test]
+    fn deltas_read_before_an_over_long_line_are_yielded_then_one_failure() {
+        let mut machine = machine_with_cap(256);
+        let mut read = [text_delta("one "), text_delta("two")]
+            .concat()
+            .into_bytes();
+        read.extend_from_slice(format!("data: {}\n", "x".repeat(400)).as_bytes());
+
+        let items = machine.feed(&read);
+
+        assert_eq!(items.len(), 3, "{items:?}");
+        assert_eq!(deltas(&items), ["one ", "two"]);
+        assert_no_terminal(&items);
+        assert!(post_send_detail(&items[2]).contains("line cap"));
+        assert!(machine.is_finished());
     }
 
     #[tokio::test]

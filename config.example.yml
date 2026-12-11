@@ -323,6 +323,12 @@ agent_runtime:
 # `currency` is an ISO 4217 three-letter code, exactly three ASCII uppercase letters (e.g.
 # "USD", "EUR") -- overridable via APP_TREASURER_CURRENCY; `pricing` is config-file only, no
 # environment-variable form.
+#
+# The OpenAI pro-tier ids (gpt-5.5-pro, gpt-5.4-pro, gpt-5.2-pro) have a seeded model profile
+# from the 2026-12-10 live probe (66-SEED-PROBE.md) but NO price row anywhere: no owner-attested
+# price was supplied on 2026-12-10, so none is written here, in the full fixture or in any crate.
+# Add a row copied from OpenAI's own price sheet to `pricing` to meter one of them; until you do,
+# a principal with an allowance ceiling is refused on that id (`422 model_unpriced`).
 treasurer:
   currency: "USD"
   pricing: {}

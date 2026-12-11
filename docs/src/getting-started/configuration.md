@@ -565,10 +565,12 @@ using the adapter directly with no price table, a principal without a ceiling, a
 Phase 67, a model reached only through a workflow-graph node are not refused: the call returns
 `cost: None` with a one-time warning. The refusal happens at Treasurer admission, which is keyed
 on the model id; the OpenAI adapter itself does not refuse an unpriced model. No price ships with
-Paladin, and the shipped example has no row for the four pro ids: dated rows, copied from OpenAI's
-published price sheet and attested by the project owner, are added to it after the Phase 66 live
-probe. Until you add a row for one of these ids to your own `treasurer.pricing`, a metered
-principal's runs on it are refused. See
+Paladin, and the shipped example has no row for the four pro ids. The Phase 66 live probe ran on
+2026-12-10 and profiled `gpt-5.5-pro`, `gpt-5.4-pro` and `gpt-5.2-pro`, but it measures no price
+and the project owner supplied none that day (`66-SEED-PROBE.md`, "Prices"), so there is no
+owner-attested row to copy and none is written here, in the full example fixture or in any crate.
+Until you add a row for one of these ids, copied from OpenAI's own price sheet, to your own
+`treasurer.pricing`, a metered principal's runs on it are refused. See
 [OpenAI Responses wire](../user-guides/switching-providers.md#openai-responses-wire).
 
 ### Treasurer allowances

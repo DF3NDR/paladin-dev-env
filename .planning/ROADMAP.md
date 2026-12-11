@@ -688,7 +688,7 @@ Plans:
 
 - [x] 66-14-PLAN.md — Tracer: scrub and curate the transcript, seed the pro rows from it, owner `checkpoint:decision` on timeout, summary levels, prices and the pre-probe readings (RESP-09) (wave 7)
 - [x] 66-15-PLAN.md — Tracer: apply the owner's rulings in code (RESP-09, RESP-05, RESP-08) (wave 8)
-- [ ] 66-16-PLAN.md — Tracer: dated owner-attested price rows, post-probe docs and registers, every phase gate on the final tree (RESP-09, RESP-10) (wave 9)
+- [x] 66-16-PLAN.md — Tracer: dated owner-attested price rows, post-probe docs and registers, every phase gate on the final tree (RESP-09, RESP-10) (wave 9)
 
 **Scope notes**:
 

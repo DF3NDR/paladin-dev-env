@@ -4,16 +4,16 @@ milestone: v0.12.0
 milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-71) — in progress
 current_phase: 66
 current_phase_name: OpenAI Responses Wire
-status: executing
-stopped_at: Completed 66-15-PLAN.md
-last_updated: "2026-12-10T23:50:13.624Z"
+status: verifying
+stopped_at: Completed 66-16-PLAN.md (make security failing on lettre advisories, see deferred-items.md)
+last_updated: "2026-12-11T00:25:30.594Z"
 last_activity: 2026-12-10
 last_activity_desc: Phase 66 execution started
 progress:
   total_phases: 8
-  completed_phases: 7
+  completed_phases: 8
   total_plans: 74
-  completed_plans: 73
+  completed_plans: 74
 ---
 
 # Project State
@@ -55,10 +55,10 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 Phase: 66 (OpenAI Responses Wire) — EXECUTING
 Plan: 16 of 16
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-10 — Phase 66 execution started
 
-Progress: [████████████████████] 25/25 plans ([██████████] 99%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -527,6 +527,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 66 P13 | owner-gated | 3 tasks | 1 files |
 | Phase 66 P14 | owner-gated | 2 tasks | 10 files |
 | Phase 66 P15 | 25min | 4 tasks | 16 files |
+| Phase 66 P16 | 90min | 3 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -835,7 +836,7 @@ Treasurer price losing digits, the DeepSeek reasoning-budget hint). By owner: 33
 
 - **News API key travels in the URL and `reqwest` error text can echo it** (`D-52-03-01`,
   `news_api_fetcher.rs`; CodeQL alert 54 itself is a false positive) — a Phase 55 correctness candidate:
-  header-carried key, URL stripped from the mapped error, `Policy::none()`.
+  header-carried key, URL stripped from the mapped error, `Policy::()`.
 
 - **Label events re-run the whole `ci.yml`** including the ~63-minute Docker build (PD-06-3) — documented,
   not engineered around; apply the `release` label once.
@@ -973,6 +974,7 @@ close notes this section carried for Phases 38-51 are archived with their phases
 - Phase 58: 7 crate changelogs lack an [Unreleased] anchor or [0.11.1] section before finalize; the check-version-strings gate must go green in the bump commit -- see 54-FIRST-EVIDENCE.md Carry-forward to Phase 58
 - Pre-existing, environment-specific: infrastructure::web::run_api_wiring::tests::build_run_api_persists_no_run_traces_by_default and build_run_api_persists_run_traces_when_trace_persist_is_set fail in this container (run never reached a terminal status, run_api_wiring.rs:3036; make test reports 1479 passed, 2 failed), identically on base 8b23cb4c5; cause undiagnosed, a later phase should diagnose -- see 54-FIRST-EVIDENCE.md Known residuals
 - Phase 55 carry-forward: 6 crate changelogs still lack an [Unreleased] anchor before the 0.11.1 finalize; WINDOWS row 56 can close on the recorded rustdoc measurement (Phase 57); rows 85-87 await a 56.x phase -- see 55-CORRECTNESS-EVIDENCE.md Carry-forward. **Update 2026-11-05:** row 56 and rows 85-87 closed in Phase 57 (57-02/57-03 fixes, 57-11 seal); the changelog anchors remain Phase 58's
+- Phase 66 seal: make security fails on 5 lettre 0.11.24 advisories (RUSTSEC-2026-0665..0669, published 2026-12-09); needs a lockfile bump to >=0.11.26 (deferred-items.md item 2 of phase 66)
 
 ### Quick Tasks Completed
 
@@ -1215,8 +1217,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-10T23:50:13.599Z
-Stopped at: Completed 66-15-PLAN.md
+Last session: 2026-12-11T00:25:30.445Z
+Stopped at: Completed 66-16-PLAN.md (make security failing on lettre advisories, see deferred-items.md)
 Resume file: None
 
 ## Operator Next Steps

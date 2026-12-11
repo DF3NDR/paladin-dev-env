@@ -24,6 +24,24 @@ and this project follows lockstep workspace versioning.
   `BilledUsage` through `LlmError::with_billed_usage` / `LlmError::billed_usage` so the pricing
   decorator and the spend scope settle the call once. `LlmError` is `#[non_exhaustive]`, so the
   variant is additive; a caller that exhaustively labels errors gains a wildcard-covered arm.
+- The send-in-flight marker in `output::spend_scope` (Phase 66, D-21), so a retry layer above an
+  adapter never re-sends a Responses-wire call that its own timeout cut while the request may have
+  been billed, without importing the adapter:
+  - `SendInFlight`, a `#[must_use]` drop guard (`Debug`) with `SendInFlight::settle(self)`. An
+    adapter arms one immediately before a request may leave and settles it once the outcome is
+    known; a guard dropped armed is counted as a cut send.
+  - `mark_send_in_flight() -> SendInFlight`, which arms a guard on the current `ATTEMPT_SPEND`
+    scope and does nothing outside one.
+  - `SpendScope::sends_cut_in_flight(&self) -> u32`, which a retry layer reads after its own
+    timeout fired: the sends under that scope that were cut, plus those still in flight.
+  - `SpendScope::child_with_own_sends(&self) -> SpendScope`, a scope that shares the enclosing
+    scope's spend accumulator and owns fresh send counters linked upward, so concurrent attempts
+    that share one enclosing scope never decide each other's class while an enclosing reader still
+    sees every send under it.
+  - `cut_in_flight_failure(bound: Duration) -> PaladinError`, the `Transience::Permanent`
+    `PaladinError::LlmFailure` an attempt fails with when its bound cut a send; its fixed text names
+    no model, URL or key.
+  All five are additive.
 
 ### Removed
 

@@ -23,7 +23,7 @@ Out-of-scope discoveries logged by executors. None of these is fixed by the plan
 
 ## Found by plan 66-16
 
-2. **OPEN: `make security` fails on five `lettre` 0.11.24 advisories published 2026-12-09.**
+2. **RESOLVED 2026-12-11 (commit 50f7289): `make security` failed on five `lettre` 0.11.24 advisories published 2026-12-09.** Owner approved the lockfile bump; `lettre` 0.11.24 -> 0.11.26 (`email-encoding` 0.4.3 -> 0.4.4); `make security` now passes (advisories, bans, licenses, sources ok) and `paladin-notifications --all-features` tests and clippy pass. Original finding:
    `make audit` (`cargo audit`) reports `RUSTSEC-2026-0665` (path traversal in `FileTransport::read`),
    `RUSTSEC-2026-0666` (quadratic line-ending conversion), `RUSTSEC-2026-0667` (predictable MIME
    boundaries on `wasm32-unknown-unknown`), `RUSTSEC-2026-0668` (CR/LF in custom header names) and

@@ -5,7 +5,7 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 66
 current_phase_name: OpenAI Responses Wire
 status: verifying
-stopped_at: Completed 66-16-PLAN.md (make security failing on lettre advisories, see deferred-items.md)
+stopped_at: Completed 66-16-PLAN.md; lettre advisories resolved by lockfile bump (50f7289)
 last_updated: "2026-12-11T00:25:30.594Z"
 last_activity: 2026-12-10
 last_activity_desc: Phase 66 execution started
@@ -974,7 +974,7 @@ close notes this section carried for Phases 38-51 are archived with their phases
 - Phase 58: 7 crate changelogs lack an [Unreleased] anchor or [0.11.1] section before finalize; the check-version-strings gate must go green in the bump commit -- see 54-FIRST-EVIDENCE.md Carry-forward to Phase 58
 - Pre-existing, environment-specific: infrastructure::web::run_api_wiring::tests::build_run_api_persists_no_run_traces_by_default and build_run_api_persists_run_traces_when_trace_persist_is_set fail in this container (run never reached a terminal status, run_api_wiring.rs:3036; make test reports 1479 passed, 2 failed), identically on base 8b23cb4c5; cause undiagnosed, a later phase should diagnose -- see 54-FIRST-EVIDENCE.md Known residuals
 - Phase 55 carry-forward: 6 crate changelogs still lack an [Unreleased] anchor before the 0.11.1 finalize; WINDOWS row 56 can close on the recorded rustdoc measurement (Phase 57); rows 85-87 await a 56.x phase -- see 55-CORRECTNESS-EVIDENCE.md Carry-forward. **Update 2026-11-05:** row 56 and rows 85-87 closed in Phase 57 (57-02/57-03 fixes, 57-11 seal); the changelog anchors remain Phase 58's
-- Phase 66 seal: make security fails on 5 lettre 0.11.24 advisories (RUSTSEC-2026-0665..0669, published 2026-12-09); needs a lockfile bump to >=0.11.26 (deferred-items.md item 2 of phase 66)
+- Phase 66 seal: make security fails on 5 lettre 0.11.24 advisories (RUSTSEC-2026-0665..0669, published 2026-12-09); needs a lockfile bump to >=0.11.26 (deferred-items.md item 2 of phase 66). **Resolved 2026-12-11:** lettre bumped to 0.11.26 (commit 50f7289); make security passes
 
 ### Quick Tasks Completed
 
@@ -1218,7 +1218,7 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 ## Session Continuity
 
 Last session: 2026-12-11T00:25:30.445Z
-Stopped at: Completed 66-16-PLAN.md (make security failing on lettre advisories, see deferred-items.md)
+Stopped at: Completed 66-16-PLAN.md; lettre advisories resolved by lockfile bump (50f7289)
 Resume file: None
 
 ## Operator Next Steps

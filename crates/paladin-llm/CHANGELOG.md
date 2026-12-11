@@ -43,6 +43,8 @@ and this project follows lockstep workspace versioning.
 
 - The Responses vision request sends `OpenAI-Organization` when one is configured; the chat vision request still does not. `VisionPort::is_vision_model` keeps answering for the chat vision allowlist only (root `MIGRATION.md` 12.1 M-B-70; RESP-07).
 
+- The Responses wire marks each send in flight (Phase 66, D-21; RESP-05, RESP-10), so a timer above the adapter that cuts the call (the Paladin wall clock, an Aegis bound on a Battalion or graph node) can tell that a request which may have been billed was cut and refuse to re-send it. No adapter behaviour changes on its own; chat-wire calls are untouched. See MIGRATION 12.1 M-B-73.
+
 ### Fixed
 
 - A dated served snapshot with no price row of its own is now priced from its undated row, so a buffered `gpt-5.5-pro` call (served as `gpt-5.5-pro-2026-04-23`; `gpt-5.4-pro` -> `gpt-5.4-pro-2026-03-05`, `gpt-5.2-pro` -> `gpt-5.2-pro-2025-12-11`, 66-SEED-PROBE.md) settles against the `treasurer.pricing` row keyed by the id you request instead of `cost: None`. One rule on every path (buffered, streamed, billed errors, hopped-past bills): the exact id first, then, for an id ending in `-YYYY-MM-DD`, the id without it; an exact dated row wins; a fallback hop is never priced at the requested model's row. `PriceTable` stays exact and admission still matches the requested id (MIGRATION 12.1 M-B-72; RESP-04, review CR-02).

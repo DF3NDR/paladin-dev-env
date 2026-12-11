@@ -537,6 +537,21 @@ on that basis, not a measurement; a value the transcript shows names the probe r
   call, a streamed one included, so a stalled stream ends at it. The same
   `timeout_seconds` key is honoured for a chat-wire model when set; with none set a chat request is
   built exactly as before.
+
+  **The adapter's timeout is one of several bounds, and the smallest one wins.** A pro call also
+  runs under every bound above the adapter:
+
+  - the Paladin execution wall clock, `max_loops * 60 s` per execution: a Paladin with `max_loops`
+    1 cuts a pro call at 60 s, whatever the adapter allows;
+  - any Aegis `TimeoutPolicy` on a Battalion (`BattalionConfig.aegis`, applied per attempt; the
+    Commander's default is 300 s per attempt when no `aegis` is set) or on a graph node. An
+    `idle_timeout` acts as a wall clock on a buffered call, because a buffered call reports no
+    progress;
+  - the engine's run budget (`EngineLimits::run_timeout`), when one is set.
+
+  Probe calls took up to 30.3 s, and pro calls that reason for minutes were not measured, so size
+  `max_loops` and every Aegis timeout above the longest pro call you expect. A pro call that any of these bounds cuts is not sent
+  again (next bullet).
 - **What an interrupted call guarantees.** A Responses call that fails after the request may have
   reached OpenAI (a timeout, a dropped connection, an HTTP 408 or 5xx, a response body cut off
   part-way, or a stream that ends without its terminal event) is returned **once** as
@@ -544,6 +559,15 @@ on that basis, not a measurement; a value the transcript shows names the probe r
   and a fallback chain all leave it alone, so it is not sent a second time and does not move to the
   next provider. **The call may already have been billed**; when OpenAI reported usage before the
   failure, the error carries it (`LlmError::billed_usage()`), and it is priced and settled once.
+  The same holds when a bound above the adapter cuts the call while it may have been sent (the
+  list in the timeout rule: the Paladin wall clock of `max_loops * 60 s`, an Aegis timeout on a
+  Battalion or graph node, an `idle_timeout`). No retry layer re-sends it: not the adapter loop, a
+  fallback chain, the Aegis retry policy on a Battalion or graph node, nor the Conclave. A call cut
+  that way fails `Permanent`: the Paladin wall clock returns `PaladinError::LlmFailure`, and an
+  Aegis bound records a `Timeout` node error with `Permanent` transience. **It may have been billed
+  with no usage reported**, so its spend is not settled. A stream the caller stopped on purpose
+  counts as cut if the same attempt then times out. A chat-wire call's timeouts are retried as
+  before. See the timeout rule above for sizing `max_loops` and the Aegis timeouts.
   Whether OpenAI bills a call that the client aborted was not measured (the optional abort probe, P-14,
   was not run); the owner accepted that unverified, so "may already have been billed" stays the
   wording. In the probe, `gpt-5.2-pro` ended one streamed, forced-incomplete call with a

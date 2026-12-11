@@ -7,6 +7,10 @@ and this project follows lockstep workspace versioning.
 
 ## [Unreleased]
 
+### Changed
+
+- The superstep engine no longer re-sends a Responses-wire call that its per-attempt Aegis bound (`run_timeout` or `idle_timeout`) cut while it may have been sent (Phase 66, D-21; RESP-05, RESP-10): the node error keeps its `Timeout(kind)` source but is `Permanent`, so no retry predicate admits it. An attempt that left no such send in flight, and an `EngineRun` budget cut, are classified and retried as before. See MIGRATION 12.1 M-B-73.
+
 ## [0.11.1] - 2026-11-06
 
 ### Changed

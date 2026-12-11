@@ -55,6 +55,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A Responses-wire call that reports cache-write tokens carries a fourth `paladin.usage_unreconciled` finding, `cache_write:reported=<n>,placement=unmeasured`, because where OpenAI counts them is unmeasured (`cache_write_tokens` was 0 on every row of the 2026-12-10 probe, `66-SEED-PROBE.md`, so the owner accepted the placement as unverified); the tokens are not priced as a separate axis (root `MIGRATION.md` 12.1 M-B-67, M-B-71; RESP-04).
 
+- A timeout above the adapter that cuts a Responses-wire call while it may have been sent is now `Permanent` and is not re-sent (Phase 66, D-21; RESP-05, RESP-10; review CR-01). The Aegis bound on the legacy Battalion patterns and on a superstep-engine node records the same `Timeout(kind)` node error with `Permanent` transience, and the Paladin execution wall clock (`max_loops * 60 s`, `execute` and `execute_with_vision`) returns `PaladinError::LlmFailure` with `Permanent` transience instead of `PaladinError::Timeout`. A timeout that cuts no such send, every chat-wire call and an `EngineRun` budget cut keep their `Transient` classification. The cut call may have been billed with no usage reported. `docs/src/user-guides/switching-providers.md` and MIGRATION item 22 list every bound on a pro call and how to size `max_loops` and the Aegis timeouts. See MIGRATION 12.1 M-B-73.
+
 ### Removed
 
 - `Field<T>` and the comment-only `base::component::element` module (`paladin-core`). There is no replacement type: model the value in your own `Entity<T>` payload. `Battlefield`'s `FieldName` / `FieldSpec` are a successor concept on graph state, not a drop-in replacement. Breaking; see MIGRATION 12.2 (ENTITY-07; ADR-0067).

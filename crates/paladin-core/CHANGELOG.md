@@ -20,6 +20,8 @@ and this project follows lockstep workspace versioning.
   kept under Option C, in-memory only, replacing the "retained pending review" wording (ADR-0067,
   D-02). Breaking; see MIGRATION 12.2 (ENTITY-07)
 
+- `TimeoutPolicy` and `PaladinError::transience` rustdoc state the Phase 66 D-21 exception: a bound that cuts an attempt with a non-resendable model request in flight is classified `Permanent` (the Paladin wall clock reports it as `PaladinError::LlmFailure`), where every other timed-out attempt stays `Transient`. Documentation only; no API change. See MIGRATION 12.1 M-B-73.
+
 ### Removed
 
 - `Field<T>` (`base::entity::field`) and the comment-only `base::component::element` module

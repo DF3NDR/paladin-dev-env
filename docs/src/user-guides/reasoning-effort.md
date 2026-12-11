@@ -523,8 +523,9 @@ have to be chosen together:
   budget at or above `max_tokens`.
 - **Timeout** (`timeout_seconds`) must outlast the slowest thing the effort can do. A seeded
   reasoning model defaults to **300 s**; an unseeded model keeps its provider's shorter default
-  (60 s for Kimi). A model on OpenAI's Responses wire gets at least **1800 s** instead, which is an
-  unmeasured placeholder, and `llm.openai.models.<id>.timeout_seconds` sets it per model; see
+  (60 s for Kimi). A model on OpenAI's Responses wire gets at least **1800 s** instead, which the
+  owner kept after the 2026-12-10 probe without long-call evidence (the longest call took 30.3 s), and
+  `llm.openai.models.<id>.timeout_seconds` sets it per model; see
   [the timeout rule](switching-providers.md#openai-responses-wire).
 
 ### What the measurements show
@@ -635,11 +636,15 @@ its message and gains a closing sentence that names
 `llm.openai.models.<id>.reasoning_summary` as the setting to remove. The request is never re-sent.
 An authentication or rate-limit answer keeps its own error without that sentence.
 
-**No summary level can be set from configuration yet.** Paladin passes the level to OpenAI exactly
-as spelt (`auto`, `concise` and `detailed` are the three it knows), and which levels OpenAI accepts
-has not been measured. Until the Phase 66 live probe has recorded the accepted levels, a
-`reasoning_summary` key is refused when the configuration loads, with an error that names the level
-and says none is accepted yet.
+**All three summary levels load from configuration.** Paladin passes the level to OpenAI exactly as
+spelt, and `auto`, `concise` and `detailed` are the three it knows. The 2026-12-10 live probe sent
+each at effort `medium`, buffered and streamed, to `gpt-5.5-pro`, `gpt-5.4-pro` and `gpt-5.2-pro`,
+and every one answered 200 (an invalid value answered 400); the owner ruled the whole set accepted
+(`66-SEED-PROBE.md`, P-09). Accepted does not mean it returns text: in that run a summary came back
+for `concise` on all three ids, for `detailed` only on `gpt-5.2-pro` and for `auto` on none, on one
+trivial prompt. A level OpenAI refuses for your organisation is the case the probe did not provoke,
+so its exact error body is unverified; the adapter returns the generic error naming the setting
+above. `gpt-5-pro` was not in the run.
 
 ### Sampling parameters can change meaning with effort
 

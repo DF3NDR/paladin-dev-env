@@ -445,8 +445,8 @@ window of `not set` is not a statement that the model has none.
   Responses wire in one run on 2026-12-10 (`66-SEED-PROBE.md` in the Phase 66 planning directory, commit `4b6daf44`).
   All three accepted `temperature` 1.00 only (0.00, 0.50 and 1.01 answered 400) and refused `top_p` 0.5, so they are in
   the fixed group. The penalties were not probed and the Responses wire has no penalty field, so the cell reads `not sent`;
-  the Responses wire has no `stop` field either. The probe measures no window and no maximum output, and no owner-attested
-  figure is recorded yet, so both cells read `not set`. The default call returned no reasoning text (the column reads `no`),
+  the Responses wire has no `stop` field either. The probe measures no window and no maximum output, and the owner left both
+  unset when ruling on the evidence (`66-SEED-PROBE.md`, 2026-12-10), so both cells read `not set`. The default call returned no reasoning text (the column reads `no`),
   although the vendor's `reasoning` item is present with encrypted content only. `json_object` and the flat strict
   `json_schema` both answered 200.
 
@@ -479,15 +479,21 @@ Completions call to them is refused. The `openai` provider speaks both endpoints
 block, one credential and one provider name, with the endpoint chosen per model. An agent on
 `gpt-5.5-pro` needs no configuration beyond the one an agent on any other OpenAI model needs.
 
-This section describes the wire as it stands before the dated live probe of Phase 66 has run
-(`.planning/phases/66-openai-responses-wire/66-SEED-PROBE.md`). Where a value below is called
-**unmeasured**, it is a placeholder chosen to be safe, not a measurement, and it will be replaced by
-the probe's result.
+This section describes the wire after the dated live probe of 2026-12-10 (the operator's own run of
+105 calls on `gpt-5.5-pro`, `gpt-5.4-pro` and `gpt-5.2-pro`, recorded with the owner's rulings in
+`.planning/phases/66-openai-responses-wire/66-SEED-PROBE.md`). The probe measured the three pro rows,
+the effort and sampling values, the summary levels and the stream line sizes. It did not measure a
+long call, a price, a context window, a maximum output, a cache-write token, a client-side abort's
+billing, an organisation-verification refusal of a reasoning summary or `gpt-5-pro` (the owner dropped
+it from the run). Where a value below is called **unmeasured**, it is a placeholder the owner kept
+on that basis, not a measurement; a value the transcript shows names the probe row it comes from.
 
 - **Which ids use the wire.** By default exactly four: `gpt-5.5-pro`, `gpt-5.4-pro`,
   `gpt-5.2-pro` and `gpt-5-pro`. They are the four ids that answered a default Chat Completions
   call with HTTP 404 in the live measurement of 2026-10-20 (the Phase 50.1 probe), so the list
-  comes from a measurement, not from a documentation page. Matching is exact: no id is matched by
+  comes from a measurement, not from a documentation page. The 2026-12-10 probe repeated the
+  measurement for the three ids it ran: each answered the same call on Chat Completions with HTTP
+  404 (P-15), so the owner kept all four ids on the list. Matching is exact: no id is matched by
   prefix or suffix, and a dated snapshot such as `gpt-5.5-pro-2026-04-23`, an id that differs in
   case and an id with a trailing space are different ids that go to Chat Completions, where OpenAI
   refuses them. To put such an id on the Responses wire, name it:
@@ -504,11 +510,13 @@ the probe's result.
 
 - **`wire: chat` is honoured.** `llm.openai.models.<id>.wire: chat` sends a listed id to Chat
   Completions anyway, as an escape hatch if the built-in list is ever wrong. If OpenAI answers that
-  call with one of the two Responses-only 404 bodies measured on 2026-10-20 (`not a chat model` or
+  call with one of the two Responses-only 404 bodies (`not a chat model` or
   `only supported in v1/responses`), the adapter returns `LlmError::UnsupportedParameter` with
   `param` `wire`, `value` `chat`, the provider and the model, and a reason that names the fix:
   `llm.openai.models.<id>.wire: responses`. It is `Permanent`, so it is sent once and never retried.
-  Any other 404 is still `ModelNotAvailable`. Vision follows the wire too: with the `vision`
+  Any other 404 is still `ModelNotAvailable`. Both phrases were measured on 2026-10-20; the
+  2026-12-10 probe saw only the first (`This is not a chat model and thus not supported in the
+  v1/chat/completions endpoint`), and the owner kept both phrases in the matcher. Vision follows the wire too: with the `vision`
   feature, a Responses-wire model's image request goes once to `/responses`, and the chat vision
   path refuses a model whose wire is Responses before any request.
 - **Nothing is retained, and nothing is chained.** Every Responses request, a vision request
@@ -521,8 +529,11 @@ the probe's result.
   that suits chat. A model's own `llm.openai.models.<id>.timeout_seconds` wins outright, even when
   it is shorter than the adapter-wide value (you asked for it). Without one, the call gets the
   larger of the adapter-wide `llm.openai.timeout_seconds` and a built-in 1800 s. **That 1800 s is
-  unmeasured.** It is a placeholder, and the adapter logs one warning per model per adapter
-  instance on `paladin::openai` when it applies, naming the key to set. The timeout bounds the whole
+  still unmeasured by a long call.** The owner kept it on 2026-12-10 after the probe: the longest
+  call anywhere in the run took 30.3 s (`gpt-5.4-pro`, buffered, output cap 16) and the long
+  streamed calls took 5.0 to 7.5 s for 24 to 44 output tokens, so nothing in the transcript shows how
+  long a call that reasons for minutes runs. The adapter logs one warning per model per adapter
+  instance on `paladin::openai` when the built-in value applies, naming the key to set. The timeout bounds the whole
   call, a streamed one included, so a stalled stream ends at it. The same
   `timeout_seconds` key is honoured for a chat-wire model when set; with none set a chat request is
   built exactly as before.
@@ -533,6 +544,10 @@ the probe's result.
   and a fallback chain all leave it alone, so it is not sent a second time and does not move to the
   next provider. **The call may already have been billed**; when OpenAI reported usage before the
   failure, the error carries it (`LlmError::billed_usage()`), and it is priced and settled once.
+  Whether OpenAI bills a call that the client aborted was not measured (the optional abort probe, P-14,
+  was not run); the owner accepted that unverified, so "may already have been billed" stays the
+  wording. In the probe, `gpt-5.2-pro` ended one streamed, forced-incomplete call with a
+  `response.failed` and no usage (P-04, one call on one id); the adapter maps it as above.
   Only a connection that could not be made at all (refused, unresolvable) is retried, under
   `max_retries` with the usual back-off, because nothing was sent. A connect timeout is not
   retried, because it cannot be shown that nothing was sent. A 429 is OpenAI declining the call
@@ -548,7 +563,13 @@ the probe's result.
   are a sub-count of the output tokens, as on the other adapters, and are never added to them.
   A call that reports cache-write tokens carries a `paladin.usage_unreconciled` finding
   (`cache_write:reported=<n>,placement=unmeasured`) because where OpenAI counts them is
-  **unmeasured**; they are not priced as a separate axis until the probe rules.
+  **unmeasured**: `cache_write_tokens` was 0 on every usage row of the probe (P-04), so the owner
+  accepted the placement as unverified and the finding stays; the tokens are not priced as a
+  separate axis. Usage was populated on every `incomplete` answer buffered, and on two of the three
+  ids streamed (P-04), and a `completed` answer without usage did not occur in the probe, so one is
+  mapped without a finding. Every message item's text is returned: the `phase` values seen were
+  `final_answer` on `gpt-5.5-pro` and `gpt-5.4-pro` and none on `gpt-5.2-pro` (P-12), so no phase
+  filter is applied.
 - **Pricing: who is refused and who is not.** With the Treasurer active and a principal that has a
   ceiling, an agent run on a model with no price row is refused before it starts
   (`422 model_unpriced`). A caller using the adapter directly with no price table, a principal
@@ -556,11 +577,11 @@ the probe's result.
   not refused: the call returns `cost: None` with a one-time warning. Phase 67 is planned to
   report such a graph model when the graph is registered; that is a report, not a refusal. The
   refusal happens at Treasurer admission, keyed on the model id; the OpenAI adapter itself does not
-  refuse an unpriced model. The four pro ids carry no price row in the shipped example
-  configuration: dated rows, copied from OpenAI's price sheet and attested by the project owner,
-  are added after the probe, and until you add a row for one of them to your own
-  `treasurer.pricing`, a metered principal's runs on it are refused as above. Paladin invents no
-  price. See
+  refuse an unpriced model. The four pro ids carry no price row anywhere in Paladin: the probe
+  measures no price and the owner supplied none on 2026-12-10 (`66-SEED-PROBE.md`, "Prices"), so
+  there is no owner-attested row to copy and the example configuration has none. Until you add a row
+  for one of them, copied from OpenAI's own price sheet, to your own `treasurer.pricing`, a metered
+  principal's runs on it are refused as above. Paladin invents no price. See
   [Treasurer pricing](../getting-started/configuration.md#treasurer-pricing).
 - **Tools and the output cap.** Arsenal tools reach a Responses-wire model as prompt text, exactly
   as they reach a model on every other adapter; the request body carries no `tools`,
@@ -571,7 +592,9 @@ the probe's result.
   an empty completion. Note that the framework's own default prompt parameters set `max_tokens` to
   1000, so a request built with defaults sends `max_output_tokens: 1000`; set `max_tokens`
   explicitly on a reasoning-heavy pro call. Whether that default should change for pro-tier calls
-  is an open decision, not a settled one. Stop sequences are not sent on this wire: they are
+  is an open question for Phase 67, not a settled one: in the probe every forced-incomplete call spent
+  its whole cap on reasoning (P-04, P-18), and the short answers to its trivial prompts used 23 to 58
+  output tokens, which neither confirms nor refutes that 1000 starves a harder call. Stop sequences are not sent on this wire: they are
   omitted and recorded in `paladin.params_omitted`.
 - **Sampling and effort on a pro id.** `gpt-5.5-pro`, `gpt-5.4-pro` and `gpt-5.2-pro` have a seeded
   profile from the 2026-12-10 probe (the table above, footnote [k]): `temperature` is `only 1.0`
@@ -582,12 +605,22 @@ the probe's result.
   (see [Reasoning Effort](reasoning-effort.md)). `gpt-5-pro`, which that run did not cover, is
   unprofiled: it runs on the adapter-wide fallback profile with one `paladin.unprofiled_model`
   warning, but on the Responses wire an id with no seeded profile sends no `temperature` and no
-  `top_p`, because the vendor refused both on every probed pro id: a value the request sets is
-  omitted and recorded in `paladin.params_omitted`. Set `llm.openai.models.<id>.temperature` (or
-  `top_p`) on such an id to send it; an override that sets one field leaves the other masked. An
-  explicit reasoning effort on that id is refused until your own `effort` override declares what
-  it takes. See [Reasoning Effort](reasoning-effort.md#reasoning-text-is-not-requested) for the
-  effort and reasoning-summary settings on this wire.
+  `top_p`, because the vendor refused both on every probed pro id (P-08; the owner's mask): a value
+  the request sets is omitted and recorded in `paladin.params_omitted`. Set
+  `llm.openai.models.<id>.temperature` (or `top_p`) on such an id to send it; an override that sets
+  one field leaves the other masked. An explicit reasoning effort on that id is refused until your
+  own `effort` override declares what it takes. See
+  [Reasoning Effort](reasoning-effort.md#reasoning-text-is-not-requested) for the effort and
+  reasoning-summary settings on this wire.
+- **Reasoning summaries, stream lines and image input.** All three summary levels (`auto`,
+  `concise`, `detailed`) load from `llm.openai.models.<id>.reasoning_summary` and reach the wire,
+  because each answered 200 buffered and streamed on all three probed ids (P-09); what a valid level
+  returns varies by id, and the refusal OpenAI gives an organisation that is not verified for
+  summaries was not provoked, so the generic error naming the setting stays and is owner-accepted
+  unverified. A streamed line is bounded at 32 MiB; the largest line the probe saw was 4,806 bytes
+  (P-06) from outputs of 16 to 58 tokens, so the cap is kept as an unmeasured placeholder for long
+  outputs. Image input at `detail` `auto` and `low` and both structured-output formats answered 200
+  on all three ids (P-11, P-10); `gpt-5-pro` was not run.
 
 ## Responses
 

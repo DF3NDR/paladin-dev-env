@@ -6,6 +6,9 @@
 pub mod error;
 pub mod handoff_service;
 pub mod middleware;
+// D-21 (Phase 66, plan 66-19): the owner's one-request test through the production stack.
+#[cfg(all(test, feature = "llm-openai"))]
+mod no_resend_tests;
 pub mod paladin_builder;
 pub mod paladin_execution_service;
 pub mod planning_service;

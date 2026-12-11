@@ -53,6 +53,33 @@
 //! The scope holds a [`TokenUsage`](paladin_core::platform::container::token_usage::TokenUsage) sum and a [`Cost`](paladin_core::platform::container::cost::Cost) tally only -- never prompt text, content,
 //! a model id or a credential (T-50-29-04).
 //!
+//! ## Sends cut in flight (Phase 66 D-21)
+//!
+//! A timeout above an adapter drops the call's future, but the vendor may already be running, and
+//! billing, the request. A pro-tier model on the OpenAI Responses wire can run for many minutes
+//! and costs real money, so a retry layer above the adapter (the Aegis retry of the legacy
+//! Battalion patterns, the Conclave, the superstep engine) must not send it again. Those layers
+//! may not import an adapter, so the fact travels on this module's scope:
+//!
+//! - **The adapter arms.** The Responses wire calls [`mark_send_in_flight`] immediately before the
+//!   request may leave and settles the returned [`SendInFlight`] once its outcome is known (a
+//!   typed result, a failure it classified, a stream's terminal item). A guard dropped before that
+//!   -- the caller's timeout dropped the future -- is counted as a cut send.
+//! - **The retry layer reads.** [`SpendScope::sends_cut_in_flight`], after its own timeout fired.
+//!   A count greater than 0 means the attempt cut a send that may have been billed, so the layer
+//!   fails the attempt [`Transience::Permanent`] ([`cut_in_flight_failure`]) instead of retrying.
+//! - **A count, not a flag,** because a guard still armed when the timeout fires has not been
+//!   dropped yet: the reader adds the sends still in flight to the sends already cut, so the
+//!   answer does not depend on whether the combinator has dropped the future.
+//! - **Every reader reads its own child scope.** Attempts that share one enclosing scope (Phalanx
+//!   `FirstSuccess` polls every Paladin's attempt in one task) must never decide each other's
+//!   class: a peer whose send settles normally, or is cut, says nothing about this attempt. So
+//!   each bounded attempt installs [`SpendScope::child_with_own_sends`]: it shares the enclosing
+//!   spend accumulator (nothing is hidden from the engine or run worker that owns it) and owns
+//!   fresh send counters, linked upward, so an enclosing reader still sees every send under it.
+//!
+//! The counters are numbers only, like the rest of the scope (T-50-29-04).
+//!
 //! ## Hopped-past bills (G-50-5a remainder (a), plan 50-30)
 //!
 //! A second, narrower carrier lives beside the attempt scope: [`HoppedBills`](crate::output::spend_scope::HoppedBills), reached through
@@ -97,9 +124,12 @@
 
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, TryLockError};
+use std::time::Duration;
 
 use paladin_core::platform::container::cost::{Cost, IncurredSpend};
+use paladin_core::platform::container::paladin_error::PaladinError;
 use paladin_core::platform::container::token_usage::TokenUsage;
+use paladin_core::platform::container::transience::Transience;
 
 use crate::output::llm_port::BilledUsage;
 
@@ -131,12 +161,118 @@ use crate::output::llm_port::BilledUsage;
 #[derive(Debug, Clone, Default)]
 pub struct SpendScope {
     spend: Arc<Mutex<IncurredSpend>>,
+    sends: Arc<SendRecord>,
+}
+
+/// How many non-resendable sends one scope's readers can see (Phase 66 D-21): the numbers only.
+#[derive(Debug, Default, Clone, Copy)]
+struct SendCounts {
+    /// Sends marked in flight whose guard is still alive.
+    in_flight: u32,
+    /// Sends whose guard was dropped before the outcome was read.
+    cut: u32,
+}
+
+/// The send counters of one scope, linked to the record of the scope it was made from, so a send
+/// counted here is also counted on every scope above it.
+#[derive(Debug, Default)]
+struct SendRecord {
+    counts: Mutex<SendCounts>,
+    parent: Option<Arc<SendRecord>>,
+}
+
+impl SendRecord {
+    /// Apply `change` to this record and then to every record above it, each under its own lock.
+    fn along_chain(&self, change: impl Fn(&mut SendCounts)) {
+        let mut record = Some(self);
+        while let Some(current) = record {
+            change(
+                &mut current
+                    .counts
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner),
+            );
+            record = current.parent.as_deref();
+        }
+    }
+
+    /// Sends cut plus sends still in flight, saturating.
+    fn cut_or_in_flight(&self) -> u32 {
+        let counts = self.counts.lock().unwrap_or_else(PoisonError::into_inner);
+        counts.cut.saturating_add(counts.in_flight)
+    }
 }
 
 impl SpendScope {
-    /// A fresh, empty scope.
+    /// A fresh, empty scope with fresh, unlinked send counters.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A scope that shares this scope's spend accumulator and owns fresh send counters, linked
+    /// upward (Phase 66 D-21).
+    ///
+    /// Spend recorded inside the child lands in this scope's accumulator, so an engine or run
+    /// worker reading the enclosing scope sees everything the child recorded. A send marked under
+    /// the child ([`mark_send_in_flight`]) is counted on the child and on every scope it was made
+    /// from, so the enclosing scope still sees every send under it. The child's own counters start
+    /// at 0 and never see a send marked under a sibling, so a reader of the child reads only what
+    /// happened under it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use paladin_ports::output::spend_scope::{ATTEMPT_SPEND, SpendScope, mark_send_in_flight};
+    ///
+    /// let parent = SpendScope::new();
+    /// let child = parent.child_with_own_sends();
+    /// let sibling = parent.child_with_own_sends();
+    ///
+    /// // A send armed under `child` and dropped before its outcome was read.
+    /// ATTEMPT_SPEND.sync_scope(child.clone(), || drop(mark_send_in_flight()));
+    ///
+    /// assert_eq!(child.sends_cut_in_flight(), 1);
+    /// assert_eq!(parent.sends_cut_in_flight(), 1, "the enclosing scope sees it too");
+    /// assert_eq!(sibling.sends_cut_in_flight(), 0, "a sibling never does");
+    /// ```
+    #[must_use]
+    pub fn child_with_own_sends(&self) -> SpendScope {
+        SpendScope {
+            spend: Arc::clone(&self.spend),
+            sends: Arc::new(SendRecord {
+                counts: Mutex::default(),
+                parent: Some(Arc::clone(&self.sends)),
+            }),
+        }
+    }
+
+    /// How many non-resendable sends armed under this scope, or under any scope made from it with
+    /// [`SpendScope::child_with_own_sends`], were dropped before their outcome was read, plus
+    /// those still in flight (Phase 66 D-21).
+    ///
+    /// A reader that finds this greater than 0 after a timeout fired knows a request that may
+    /// have been billed was cut, without asking whichever adapter sent it. The count is
+    /// "cut plus still in flight" so the answer does not depend on whether the timeout has
+    /// dropped the attempt future yet. Saturates at `u32::MAX`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use paladin_ports::output::spend_scope::{ATTEMPT_SPEND, SpendScope, mark_send_in_flight};
+    ///
+    /// let scope = SpendScope::new();
+    /// assert_eq!(scope.sends_cut_in_flight(), 0);
+    ///
+    /// ATTEMPT_SPEND.sync_scope(scope.clone(), || {
+    ///     let settled = mark_send_in_flight();
+    ///     settled.settle(); // the outcome was read: not counted
+    ///     let _abandoned = mark_send_in_flight(); // still in flight: counted
+    ///     assert_eq!(scope.sends_cut_in_flight(), 1);
+    /// });
+    /// assert_eq!(scope.sends_cut_in_flight(), 1, "dropped armed: cut");
+    /// ```
+    pub fn sends_cut_in_flight(&self) -> u32 {
+        self.sends.cut_or_in_flight()
     }
 
     /// Record one billed call into the shared accumulator (see [`IncurredSpend::record`]).
@@ -229,6 +365,116 @@ pub fn record_incurred_spend(usage: &TokenUsage, cost: Option<&Cost>) -> bool {
 /// ```
 pub fn current_attempt_spend() -> Option<IncurredSpend> {
     ATTEMPT_SPEND.try_with(SpendScope::snapshot).ok()
+}
+
+/// A marker that one request that may have been billed is in flight and must not be sent again
+/// (Phase 66 D-21).
+///
+/// An adapter makes one with [`mark_send_in_flight`] immediately before the bytes may leave and
+/// calls [`SendInFlight::settle`] as soon as it knows the outcome. A guard that is dropped without
+/// being settled -- the caller's timeout dropped the future mid-call -- is counted as a cut send
+/// on the active [`SpendScope`] and on every scope it was made from, where
+/// [`SpendScope::sends_cut_in_flight`] reads it. Outside any scope the guard does nothing.
+///
+/// # Examples
+///
+/// ```
+/// use paladin_ports::output::spend_scope::{ATTEMPT_SPEND, SpendScope, mark_send_in_flight};
+///
+/// let scope = SpendScope::new();
+/// ATTEMPT_SPEND.sync_scope(scope.clone(), || {
+///     let guard = mark_send_in_flight();
+///     // ... the request is sent and its outcome is read ...
+///     guard.settle();
+/// });
+/// assert_eq!(scope.sends_cut_in_flight(), 0, "a settled send is never counted");
+/// ```
+#[derive(Debug)]
+#[must_use = "a guard dropped at once counts the send as cut; settle it when the outcome is known"]
+pub struct SendInFlight {
+    /// The record of the scope that was active when the send was marked; `None` outside any scope
+    /// or once the guard has been settled.
+    record: Option<Arc<SendRecord>>,
+}
+
+impl SendInFlight {
+    /// End the send with nothing counted: its outcome is known, so no timeout can cut it any more.
+    pub fn settle(mut self) {
+        if let Some(record) = self.record.take() {
+            record.along_chain(|counts| counts.in_flight = counts.in_flight.saturating_sub(1));
+        }
+    }
+}
+
+impl Drop for SendInFlight {
+    /// An unsettled guard is a send cut before its outcome was read: count it as cut, then end
+    /// its time in flight, in that order, so a concurrent reader never sees it in neither.
+    fn drop(&mut self) {
+        if let Some(record) = self.record.take() {
+            record.along_chain(|counts| {
+                counts.cut = counts.cut.saturating_add(1);
+                counts.in_flight = counts.in_flight.saturating_sub(1);
+            });
+        }
+    }
+}
+
+/// Mark one request that may have been billed as in flight on the active attempt scope, returning
+/// the guard that settles or counts it (Phase 66 D-21).
+///
+/// Call this immediately before the request may leave the process. Outside any [`ATTEMPT_SPEND`]
+/// scope the returned guard does nothing, and nothing fails.
+///
+/// # Examples
+///
+/// ```
+/// use paladin_ports::output::spend_scope::{ATTEMPT_SPEND, SpendScope, mark_send_in_flight};
+///
+/// // No scope: inert.
+/// drop(mark_send_in_flight());
+///
+/// let scope = SpendScope::new();
+/// ATTEMPT_SPEND.sync_scope(scope.clone(), || drop(mark_send_in_flight()));
+/// assert_eq!(scope.sends_cut_in_flight(), 1);
+/// ```
+pub fn mark_send_in_flight() -> SendInFlight {
+    let record = ATTEMPT_SPEND
+        .try_with(|scope| Arc::clone(&scope.sends))
+        .ok();
+    if let Some(record) = &record {
+        record.along_chain(|counts| counts.in_flight = counts.in_flight.saturating_add(1));
+    }
+    SendInFlight { record }
+}
+
+/// The error an attempt reports when its own timeout cut a send that may have been billed
+/// (Phase 66 D-21): [`PaladinError::LlmFailure`] with [`Transience::Permanent`], the shape an
+/// adapter's own post-send failure takes above the port, so every retry layer that reads
+/// [`PaladinError::transience`] refuses to send the request again.
+///
+/// The text is fixed: the bound and a statement that the request may have been billed and was not
+/// re-sent. It names no model, URL or key.
+///
+/// # Examples
+///
+/// ```
+/// use std::time::Duration;
+/// use paladin_core::platform::container::transience::Transience;
+/// use paladin_ports::output::spend_scope::cut_in_flight_failure;
+///
+/// let error = cut_in_flight_failure(Duration::from_secs(1));
+/// assert_eq!(error.transience(), Transience::Permanent);
+/// ```
+pub fn cut_in_flight_failure(bound: Duration) -> PaladinError {
+    PaladinError::LlmFailure {
+        transience: Transience::Permanent,
+        status: None,
+        provider: None,
+        message: format!(
+            "the attempt timed out after {bound:?} while a model request that may have been \
+             billed was in flight; the request was not re-sent"
+        ),
+    }
 }
 
 /// A shared, clone-to-share collector of the bills a fallback chain moved past during one model

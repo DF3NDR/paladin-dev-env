@@ -29,6 +29,7 @@ use std::pin::Pin;
 
 use futures::{Stream, StreamExt};
 use paladin_ports::output::llm_port::{LlmError, LlmRequest, StreamingResponse};
+use paladin_ports::output::spend_scope::SendInFlight;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -351,9 +352,16 @@ fn fragment(event: &Value) -> Option<&str> {
 
 /// Drive `machine` over the body's chunks: yield what the machine yields, in order, and stop the
 /// moment it is finished (a terminal item or a failure), reading nothing further.
+///
+/// `in_flight` is the send guard of the request that opened this body (D-21). It is settled the
+/// first time the machine reports finished, because from then on the call's outcome is known: a
+/// terminal item or a failure item is queued. A stream dropped before that drops the guard armed,
+/// which counts the send as cut on the attempt's spend scope, so a timeout above the adapter that
+/// cancels a streamed call mid-flight is not retried.
 fn drive<B, E>(
     body: impl Stream<Item = Result<B, E>> + Send + 'static,
     machine: Machine,
+    in_flight: SendInFlight,
 ) -> LlmStream
 where
     B: AsRef<[u8]> + Send + 'static,
@@ -363,11 +371,14 @@ where
         body: Pin<Box<dyn Stream<Item = Result<B, E>> + Send>>,
         machine: Machine,
         queue: VecDeque<Item>,
+        /// `None` once settled.
+        in_flight: Option<SendInFlight>,
     }
     let state = State {
         body: body.boxed(),
         machine,
         queue: VecDeque::new(),
+        in_flight: Some(in_flight),
     };
     Box::pin(futures::stream::unfold(state, |mut state| async move {
         loop {
@@ -382,6 +393,11 @@ where
                 Some(Err(err)) => state.machine.read_failed(&err),
                 None => state.machine.end_of_body(),
             };
+            if state.machine.is_finished()
+                && let Some(in_flight) = state.in_flight.take()
+            {
+                in_flight.settle();
+            }
             state.queue.extend(items);
         }
     }))
@@ -406,7 +422,7 @@ pub(crate) async fn generate_stream(
         .reasoning
         .as_ref()
         .and_then(|reasoning| reasoning.summary);
-    let response = super::open(adapter, &request.model, &body, summary).await?;
+    let (response, in_flight) = super::open(adapter, &request.model, &body, summary).await?;
     let machine = Machine::new(
         adapter.usage_log.clone(),
         request.model.clone(),
@@ -420,6 +436,7 @@ pub(crate) async fn generate_stream(
             .bytes_stream()
             .map(|chunk| chunk.map_err(reqwest::Error::without_url)),
         machine,
+        in_flight,
     ))
 }
 

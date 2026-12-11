@@ -26,6 +26,7 @@ pub(crate) mod stream;
 pub(crate) mod test_server;
 
 use paladin_ports::output::llm_port::{LlmError, LlmResponse};
+use paladin_ports::output::spend_scope::{SendInFlight, mark_send_in_flight};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -95,34 +96,65 @@ fn warn_default_timeout_once(adapter: &OpenAIAdapter, model: &str) {
 }
 
 /// One send of `body` to `url`, with the per-request `timeout`: the response on a 2xx, its body
-/// still unread, or the classified failure.
+/// still unread, together with the [`SendInFlight`] guard that covers it; or the classified
+/// failure.
+///
+/// The guard is armed immediately before `send()` and handed back with a 2xx response, so the
+/// caller keeps it armed until the body has been read (D-21: a timeout above this adapter that
+/// drops the future while it is armed is counted on the attempt's spend scope, and no layer above
+/// sends the request again). It is settled here, before returning, on every path where the outcome
+/// is already known: a send that failed (a refused connection, a request that could not be built,
+/// a timeout the HTTP client itself reported) and a status that proves the request was not run (a
+/// 4xx other than 408). A 408 or 5xx keeps it armed through the body read, because the server
+/// accepted the request and may have run it.
 async fn open_once(
     adapter: &OpenAIAdapter,
     model: &str,
     url: &str,
     timeout: std::time::Duration,
     body: &(impl Serialize + Sync),
-) -> Result<reqwest::Response, LlmError> {
+) -> Result<(reqwest::Response, SendInFlight), LlmError> {
     let api_key = &adapter.config.api_key;
-    let response = authed_post(
+    let request = authed_post(
         &adapter.client,
         url,
         api_key,
         adapter.config.organization.as_deref(),
     )
     .timeout(timeout)
-    .json(body)
-    .send()
-    .await
-    .map_err(|err| classify_send_error(model, err))?;
+    .json(body);
+
+    // The one arming site of the Responses wire (D-21): from here the bytes may leave.
+    let in_flight = mark_send_in_flight();
+    let response = match request.send().await {
+        Ok(response) => response,
+        Err(err) => {
+            in_flight.settle();
+            return Err(classify_send_error(model, err));
+        }
+    };
 
     let status = response.status();
     if status.is_success() {
-        return Ok(response);
+        return Ok((response, in_flight));
     }
+    let code = status.as_u16();
+    let may_have_run = code == 408 || (500..=599).contains(&code);
+    // A 4xx other than 408 proves the request was refused, so there is nothing to cut.
+    let in_flight = if may_have_run {
+        Some(in_flight)
+    } else {
+        in_flight.settle();
+        None
+    };
     // Snapshot the 429 headers BEFORE `.text()` consumes the response.
     let hints = snapshot_rate_limit_hints(status, response.headers());
-    let text = response.text().await.map_err(|err| {
+    let text = response.text().await;
+    if let Some(in_flight) = in_flight {
+        // The outcome is a typed failure from here on, whether or not the body was read.
+        in_flight.settle();
+    }
+    let text = text.map_err(|err| {
         LlmError::post_send_failure(
             OPENAI_PROVIDER,
             model,
@@ -133,8 +165,7 @@ async fn open_once(
         )
     })?;
 
-    let code = status.as_u16();
-    if code == 408 || (500..=599).contains(&code) {
+    if may_have_run {
         // The server accepted the request and failed or gave up on it: it may have run, so it is
         // never sent again (D-03). Redact before truncating.
         return Err(LlmError::post_send_failure(
@@ -214,8 +245,11 @@ pub(crate) async fn send_buffered_with_summary(
     body: &(impl Serialize + Sync),
     summary: Option<ReasoningSummary>,
 ) -> Result<String, LlmError> {
-    let response = open(adapter, model, body, summary).await?;
-    response.text().await.map_err(|err| {
+    let (response, in_flight) = open(adapter, model, body, summary).await?;
+    let text = response.text().await;
+    // Known either way: the body is read, or the read failed and the call is a typed failure.
+    in_flight.settle();
+    text.map_err(|err| {
         LlmError::post_send_failure(
             OPENAI_PROVIDER,
             model,
@@ -228,8 +262,13 @@ pub(crate) async fn send_buffered_with_summary(
 }
 
 /// Open a Responses call: send `body` to `<base>/responses` and return the 2xx response with its
-/// body unread. The one send both the buffered and the streamed call go through, so both classify
-/// a failure before or after the send, and retry, identically.
+/// body unread, together with the [`SendInFlight`] guard that covers it. The one send both the
+/// buffered and the streamed call go through, so both classify a failure before or after the
+/// send, and retry, identically.
+///
+/// The caller owns the guard from here: it settles it once the body has been read (a buffered
+/// call) or once the stream has yielded its terminal item or its failure item. A guard dropped
+/// earlier is counted as a send cut in flight on the attempt's spend scope (D-21).
 ///
 /// The only failure retried, up to `max_retries` times with the shared back-off, is one the
 /// classifier proved happened before sending (a refused connection). Everything else returns at
@@ -249,7 +288,7 @@ pub(crate) async fn open(
     model: &str,
     body: &(impl Serialize + Sync),
     summary: Option<ReasoningSummary>,
-) -> Result<reqwest::Response, LlmError> {
+) -> Result<(reqwest::Response, SendInFlight), LlmError> {
     let (timeout, source) = responses_timeout(&adapter.config, model);
     if source == TimeoutSource::BuiltInDefault {
         warn_default_timeout_once(adapter, model);

@@ -12,6 +12,12 @@
 //!   backoff implementation (D-12) and one retry predicate (Phase 26 D-11).
 //! - A failure is classified by `PaladinError::transience()` and recorded with
 //!   [`to_node_error_source`], never by reading message text.
+//! - A bounded attempt runs under its own child [`SpendScope`]
+//!   ([`SpendScope::child_with_own_sends`]): it shares the enclosing scope's spend accumulator and
+//!   owns its send counters. When the bound fires and that scope shows a send that may have been
+//!   billed was cut in flight (a Responses-wire call, Phase 66 D-21), the attempt fails
+//!   `Permanent` ([`AttemptFailure::timed_out_after_send`]) and is not retried, so the request is
+//!   not sent a second time. An attempt with no such send keeps the `Transient` timeout.
 //!
 //! `PaladinPort::execute` reports no progress, so an `idle_timeout` degrades to
 //! a per-attempt wall clock here (the `TimeoutPolicy` rustdoc rule); the tighter
@@ -33,6 +39,7 @@ use paladin_core::platform::container::paladin_error::PaladinError;
 use paladin_core::platform::container::transience::Transience;
 use paladin_core::platform::container::waypoint::NodeId;
 use paladin_ports::output::paladin_port::{PaladinPort, PaladinResult};
+use paladin_ports::output::spend_scope::{ATTEMPT_SPEND, SpendScope, cut_in_flight_failure};
 
 use crate::engine::retry::{backoff_delay, should_retry, wait_backoff};
 use crate::llm_failure::to_node_error_source;
@@ -124,6 +131,29 @@ impl AttemptFailure {
         }
     }
 
+    /// Record an attempt that exceeded its bound while a send that may have been billed was in
+    /// flight (Phase 66 D-21).
+    ///
+    /// Permanent, so no retry predicate admits it: re-sending the request could be billed twice.
+    /// The error is [`cut_in_flight_failure`], the shape every retry layer already refuses (the
+    /// Conclave reads `PaladinError::transience()`); the node error keeps the typed timeout
+    /// source, so the failure still reads as the timeout it is.
+    pub(crate) fn timed_out_after_send(
+        paladin_name: &str,
+        attempt: u32,
+        bound: AttemptBound,
+    ) -> Self {
+        Self {
+            error: cut_in_flight_failure(bound.limit),
+            node_error: NodeError {
+                node_id: NodeId::new(paladin_name),
+                attempt,
+                transience: Transience::Permanent,
+                source: NodeErrorSource::Timeout(bound.kind),
+            },
+        }
+    }
+
     /// Record a run cancelled before `attempt` started: no port call was made.
     ///
     /// Permanent, so no retry predicate ever admits it.
@@ -161,6 +191,16 @@ impl AttemptFailure {
 /// Run one attempt, racing it against `bound` when one is set.
 ///
 /// This is the only `tokio::time::timeout` call in the legacy patterns.
+///
+/// A bounded attempt runs inside its own child scope, installed outside the timed future so it
+/// outlives the future the timeout drops. The child shares the enclosing scope's spend
+/// accumulator (when a scope is visible; otherwise it is a fresh scope), so nothing recorded under
+/// it is hidden from an engine or run worker that owns the enclosing scope, and it owns its send
+/// counters, so concurrent attempts that share one enclosing scope (the Phalanx `FirstSuccess`
+/// shape) never decide each other's class. When the bound fires, a count above 0 on that child
+/// means this attempt cut a send that may have been billed (D-21): the failure is `Permanent`.
+/// There is no before/after comparison, because the child's counters start at 0 and belong to this
+/// attempt alone. The unbounded branch is unchanged: nothing reads a count there.
 pub(crate) async fn attempt_once(
     port: &Arc<dyn PaladinPort>,
     paladin: &Paladin,
@@ -171,9 +211,19 @@ pub(crate) async fn attempt_once(
     let name = paladin.data.name.as_str();
     match bound {
         Some(bound) => {
-            match tokio::time::timeout(bound.limit, port.execute(paladin, input)).await {
+            let attempt_scope = ATTEMPT_SPEND
+                .try_with(SpendScope::child_with_own_sends)
+                .unwrap_or_default();
+            let timed = tokio::time::timeout(
+                bound.limit,
+                ATTEMPT_SPEND.scope(attempt_scope.clone(), port.execute(paladin, input)),
+            );
+            match timed.await {
                 Ok(Ok(result)) => Ok(result),
                 Ok(Err(error)) => Err(AttemptFailure::from_error(name, attempt, error)),
+                Err(_elapsed) if attempt_scope.sends_cut_in_flight() > 0 => {
+                    Err(AttemptFailure::timed_out_after_send(name, attempt, bound))
+                }
                 Err(_elapsed) => Err(AttemptFailure::timed_out(name, attempt, bound)),
             }
         }

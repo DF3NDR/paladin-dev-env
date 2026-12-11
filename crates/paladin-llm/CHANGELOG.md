@@ -43,6 +43,12 @@ and this project follows lockstep workspace versioning.
 
 - The Responses vision request sends `OpenAI-Organization` when one is configured; the chat vision request still does not. `VisionPort::is_vision_model` keeps answering for the chat vision allowlist only (root `MIGRATION.md` 12.1 M-B-70; RESP-07).
 
+### Fixed
+
+- An OpenAI Responses request that reqwest could not build (an invalid header value such as an organisation id with a newline, an unparsable URL) is now `LlmError::InvalidPrompt` saying the request was not sent, not a `PostSendFailure` that reads as possibly billed; it is permanent and never retried, and the text carries no URL and no key (Phase 66 review WR-01).
+
+- The OpenAI Responses stream no longer drops the complete lines, including a terminal event, that arrive in the same network read before a line over the stream line cap: the checked SSE reader returns them with the over-long-line error, the terminal settles its usage once, and deltas read before the line are yielded before the single `PostSendFailure` (Phase 66 review WR-05).
+
 ## [0.11.1] - 2026-11-06
 
 ### Fixed

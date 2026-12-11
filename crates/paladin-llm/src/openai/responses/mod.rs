@@ -40,18 +40,29 @@ use super::http::{authed_post, map_status_error, run_with_retries, snapshot_rate
 use super::wire::{TimeoutSource, responses_timeout};
 use parse::{Outcome, ResponsesBody};
 
-/// Classify a transport failure of the send itself.
+/// Classify a transport failure of the send itself into one of three classes:
 ///
-/// Only a failure that provably happened before any byte was sent is retryable: the connection
-/// could not be established (`is_connect`) and was not a timeout (a connect timeout is ambiguous
-/// to a proxy in the path, so it is treated as possibly sent). Everything else, a timeout, a
-/// reset, a TLS failure mid-flight, is a [`LlmError::PostSendFailure`].
+/// - **not built** (`is_builder`): reqwest could not build the request (an invalid header value,
+///   an unparsable URL). Nothing was sent, so it is a [`LlmError::InvalidPrompt`] that says so,
+///   permanent and never retried.
+/// - **not connected**: the connection could not be established (`is_connect`) and was not a
+///   timeout (a connect timeout is ambiguous to a proxy in the path, so it is treated as possibly
+///   sent). Nothing was sent, so it is a retryable [`LlmError::NetworkError`].
+/// - **everything else**, a timeout, a reset, a TLS failure mid-flight: the request may have been
+///   sent, so it is a [`LlmError::PostSendFailure`] and is never sent again.
 ///
 /// The URL is stripped from the error text (`without_url`): it is operator configuration and
 /// never belongs in an error message.
 fn classify_send_error(model: &str, err: reqwest::Error) -> LlmError {
     let err = err.without_url();
-    if err.is_connect() && !err.is_timeout() {
+    if err.is_builder() {
+        // reqwest defers a request-building failure (an invalid header value, an unparsable URL)
+        // to `send()`. Nothing was written to any socket, so this must not read as a call that may
+        // have been billed, and it is never retried: the same request would fail the same way.
+        LlmError::InvalidPrompt(format!(
+            "the request could not be built, so it was not sent: {err}"
+        ))
+    } else if err.is_connect() && !err.is_timeout() {
         LlmError::NetworkError(format!("the connection could not be made: {err}"))
     } else {
         LlmError::post_send_failure(
@@ -1462,6 +1473,73 @@ mod tests {
             .unwrap_err();
 
         assert_arrivals_is_one_and_post_send_failure(&server, error).await;
+    }
+
+    #[tokio::test]
+    async fn a_request_that_could_not_be_built_is_invalid_prompt_not_possibly_billed() {
+        // A newline in the organisation id is an invalid header value: reqwest defers the
+        // failure to `send()` and reports it as a builder error, before any byte is written.
+        let server =
+            test_server::start(test_server::Reply::Silent(Duration::from_millis(50))).await;
+        let mut config = config_at(&server.url(), 3);
+        config.organization = Some("org\nbroken".to_string());
+
+        let error = adapter_with(config)
+            .generate(request_for(PRO))
+            .await
+            .unwrap_err();
+
+        let text = error.to_string();
+        assert!(matches!(error, LlmError::InvalidPrompt(_)), "{error:?}");
+        assert_eq!(error.transience(), Transience::Permanent);
+        assert!(text.contains("was not sent"), "{text}");
+        assert!(!text.contains("billed"), "{text}");
+        assert!(!text.contains(&server.url()), "no URL in the error: {text}");
+        assert!(!text.contains("127.0.0.1"), "no host in the error: {text}");
+        assert!(!text.contains("sk-test-key"), "no key in the error: {text}");
+        // Nothing is retried because nothing was sent; give a stray send time to show up.
+        assert_eq!(
+            server
+                .wait_for_arrivals(1, Duration::from_millis(300))
+                .await,
+            0,
+            "zero requests may reach the server"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refused_connection_is_still_a_network_error() {
+        // Nothing listens here: bind a port, then free it.
+        let port = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port binds");
+            listener.local_addr().expect("an address").port()
+        };
+        let error = adapter_at(&format!("http://127.0.0.1:{port}"), 1)
+            .generate(request_for(PRO))
+            .await
+            .unwrap_err();
+        assert!(matches!(error, LlmError::NetworkError(_)), "{error:?}");
+    }
+
+    #[tokio::test]
+    async fn the_per_request_timeout_replaces_the_client_wide_one() {
+        // Adapter-wide 1 second, no per-model override: the Responses call gets the built-in
+        // 1800 second request timeout, so an answer after 2 seconds is read, not timed out.
+        let server = test_server::start(test_server::Reply::After(
+            Duration::from_secs(2),
+            test_server::ok_json(&completed_body()),
+        ))
+        .await;
+        let mut config = config_at(&server.url(), 0);
+        config.timeout_seconds = 1;
+
+        let response = adapter_with(config)
+            .generate(request_for(PRO))
+            .await
+            .expect("the 2 second answer lands inside the per-request timeout");
+
+        assert_eq!(response.content, "Hello");
+        assert_eq!(server.arrivals(), 1);
     }
 
     #[tokio::test]

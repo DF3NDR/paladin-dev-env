@@ -6,6 +6,18 @@ score: 8/11 must-haves verified
 behavior_unverified: 0
 overrides_applied: 0
 re_verification: false
+overrides:
+  - must_have: "Operator-gated (ROADMAP SC5, RESP-09): the pro-tier model rows AND price rows are seeded from a dated live probe; until then the pro ids fail closed on pricing"
+    reason: >
+      The owner ruled on 2026-12-12 (D-22, 66-SEED-PROBE.md "Owner rulings", `### Gap-closure ruling (D-22,
+      2026-12-12)`), replying verbatim "fail-closed", that fail-closed until an operator adds a row satisfies
+      RESP-09. Acceptable because no price ships with Paladin (D-07), figures come only from the owner with a
+      source and a date and no agent supplies one (D-08), an unpriced pro id is refused at Treasurer admission
+      under a ceiling (ModelUnpriced) and an adapter-direct call returns cost None, and plan 66-18 makes an
+      operator's own row keyed by the requested id settle buffered and streamed calls (proved on the
+      configuration path by plan 66-21 Task 1, commit ac1b8af). The same holds for every other provider.
+    accepted_by: owner
+    accepted_at: "2026-12-12T15:07:00Z"
 gaps:
   - truth: "The Treasurer charges a pro call exactly once (ROADMAP SC3, RESP-04): a successful buffered pro call is priced and settled against the ceiling"
     status: failed

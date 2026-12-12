@@ -602,8 +602,10 @@ on that basis, not a measurement; a value the transcript shows names the probe r
   report such a graph model when the graph is registered; that is a report, not a refusal. The
   refusal happens at Treasurer admission, keyed on the model id; the OpenAI adapter itself does not
   refuse an unpriced model. The four pro ids carry no price row anywhere in Paladin: the probe
-  measures no price and the owner supplied none on 2026-12-10 (`66-SEED-PROBE.md`, "Prices"), so
-  there is no owner-attested row to copy and the example configuration has none. Until you add a row
+  measures no price and the owner supplied none on 2026-12-10 (`66-SEED-PROBE.md`, "Prices"); on
+  2026-12-12 the owner ruled that fail-closed until an operator adds a row satisfies the requirement
+  (D-22, `66-SEED-PROBE.md`, "Owner rulings"). So there is no owner-attested row to copy and the
+  example configuration has none. Until you add a row
   for one of them, copied from OpenAI's own price sheet, to your own `treasurer.pricing`, a metered
   principal's runs on it are refused as above. Paladin invents no price. OpenAI answers
   the pro ids with dated snapshot ids (`gpt-5.5-pro-2026-04-23`, `gpt-5.4-pro-2026-03-05` and

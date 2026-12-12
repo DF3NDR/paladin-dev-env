@@ -920,6 +920,11 @@ estimated by any agent.
 | gpt-5.4-pro | none supplied | none supplied | none supplied | n/a | n/a | none supplied on 2026-12-10 | n/a |
 | gpt-5.2-pro | none supplied | none supplied | none supplied | n/a | n/a | none supplied on 2026-12-10 | n/a |
 
+**2026-12-12:** the owner ruled that fail-closed until an operator adds a row satisfies RESP-09 (D-22, see
+`### Gap-closure ruling (D-22, 2026-12-12)` under `## Owner rulings`); still none supplied. The three pro ids stay
+unpriced, and an operator's own `treasurer.pricing` row keyed by the requested id settles buffered and streamed calls
+(plan 66-18, proved on the configuration path by plan 66-21 Task 1).
+
 ## Owner rulings
 
 Recorded by plan 66-14's owner checkpoint (Task 2) on 2026-12-10. Nothing below is applied in the plan that records it;

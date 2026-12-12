@@ -572,8 +572,10 @@ Phase 67, a model reached only through a workflow-graph node are not refused: th
 on the model id; the OpenAI adapter itself does not refuse an unpriced model. No price ships with
 Paladin, and the shipped example has no row for the four pro ids. The Phase 66 live probe ran on
 2026-12-10 and profiled `gpt-5.5-pro`, `gpt-5.4-pro` and `gpt-5.2-pro`, but it measures no price
-and the project owner supplied none that day (`66-SEED-PROBE.md`, "Prices"), so there is no
-owner-attested row to copy and none is written here, in the full example fixture or in any crate.
+and the project owner supplied none that day (`66-SEED-PROBE.md`, "Prices"). On 2026-12-12 the
+owner ruled that fail-closed until an operator adds a row satisfies the requirement (D-22,
+`66-SEED-PROBE.md`, "Owner rulings"), so there is no owner-attested row to copy and none is written
+here, in the full example fixture or in any crate.
 Until you add a row for one of these ids, copied from OpenAI's own price sheet, to your own
 `treasurer.pricing`, a metered principal's runs on it are refused. See
 [OpenAI Responses wire](../user-guides/switching-providers.md#openai-responses-wire).

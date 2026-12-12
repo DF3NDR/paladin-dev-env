@@ -11174,6 +11174,38 @@ mod no_resend_tests {
             }
         }
 
+        /// A vision adapter answering with the error the OpenAI adapter returns today for a
+        /// Responses-wire post-send failure: `VisionError::ProviderError` carrying the
+        /// `LlmError::PostSendFailure` text (plan 66-22 Task 1).
+        struct PostSendFailingVisionPort;
+
+        #[async_trait]
+        impl VisionPort for PostSendFailingVisionPort {
+            async fn analyze_image(
+                &self,
+                _prompt: &str,
+                _images: Vec<VisionContent>,
+                _model: &str,
+                _max_tokens: Option<u32>,
+            ) -> Result<VisionResult, crate::core::platform::container::vision::VisionError>
+            {
+                let source = LlmError::post_send_failure("openai", "gpt-5.5-pro", "overloaded");
+                Err(
+                    crate::core::platform::container::vision::VisionError::ProviderError(
+                        source.to_string(),
+                    ),
+                )
+            }
+
+            fn is_vision_model(&self, _model: &str) -> bool {
+                true
+            }
+
+            fn provider_name(&self) -> &str {
+                "openai"
+            }
+        }
+
         /// A buffered LLM port that only reports vision support.
         struct VisionCapableLlmPort;
 
@@ -11230,6 +11262,38 @@ mod no_resend_tests {
             service
                 .execute_with_vision(&paladin, "What is in this image?", images)
                 .await
+        }
+
+        /// Plan 66-22 (WR-06, D-23), Task 1: pins today's mapping. A vision post-send failure
+        /// reaches `execute_with_vision` as `VisionError::ProviderError`, which the catch-all arm
+        /// turns into `PaladinError::ExecutionError` with `Transience::Unknown`: a
+        /// `TransientAndUnknown` retry layer would re-send a possibly-billed pro call. The owner's
+        /// Task 2 choice changes this expectation.
+        #[tokio::test]
+        async fn execute_with_vision_maps_a_vision_post_send_failure() {
+            let service = make_service(Arc::new(VisionCapableLlmPort))
+                .with_vision_adapter("openai".to_string(), Arc::new(PostSendFailingVisionPort));
+            let data = PaladinData {
+                vision_enabled: true,
+                model: "gpt-4o".to_string(),
+                max_loops: MaxLoops::Fixed(1),
+                ..Default::default()
+            };
+            let paladin = Entity::new(data, Some("VisionPaladin".to_string()));
+            let images = vec![VisionContent::ImageUrl {
+                url: "https://example.com/image.jpg".to_string(),
+                detail: ImageDetail::Auto,
+            }];
+
+            let error = service
+                .execute_with_vision(&paladin, "What is in this image?", images)
+                .await
+                .expect_err("a post-send failure is an error");
+            assert!(
+                matches!(&error, PaladinError::ExecutionError(m) if m.contains("was not re-sent")),
+                "got {error:?}"
+            );
+            assert_eq!(error.transience(), Transience::Unknown);
         }
 
         #[tokio::test(start_paused = true)]

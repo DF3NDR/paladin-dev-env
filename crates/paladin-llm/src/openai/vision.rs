@@ -1218,6 +1218,33 @@ mod tests {
         chat.assert_async().await;
     }
 
+    /// Plan 66-22 (WR-06, D-23), Task 1: pins the vision surface's mapping of a post-send failure
+    /// as it is today. `VisionPort::analyze_image` on a pro model answered with a 503 sends ONE
+    /// request despite `max_retries: 3`, and the failure reaches the caller as
+    /// `VisionError::ProviderError` (there is no typed post-send variant) whose text still says
+    /// the call "was not re-sent". The owner's Task 2 choice changes this expectation.
+    #[tokio::test]
+    async fn a_responses_vision_post_send_failure_maps_to_one_request() {
+        let mut server = mockito::Server::new_async().await;
+        let (responses, _captured) = responses_mock(
+            &mut server,
+            503,
+            r#"{"error":{"message":"overloaded"}}"#.to_string(),
+            1,
+        )
+        .await;
+
+        let adapter = adapter_with(&server.url(), 3, &[]);
+        let error = adapter
+            .analyze_image("What is shown?", two_images(), PRO, None)
+            .await
+            .expect_err("a 503 is a failure");
+        let rendered = error.to_string();
+        assert!(matches!(error, VisionError::ProviderError(_)), "{rendered}");
+        assert!(rendered.contains("was not re-sent"), "{rendered}");
+        responses.assert_async().await;
+    }
+
     #[tokio::test]
     async fn analyze_image_maps_a_responses_failure_to_a_vision_error_with_its_bill() {
         let body = json!({

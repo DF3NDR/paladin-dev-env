@@ -997,6 +997,24 @@ existing levels), so none of the 66-15 prohibitions is touched. Item 8's mask is
 - Item 16: the Phase 67 todo above.
 - No ruling needs a new public item, so there is no gap-plan item.
 
+### Gap-closure ruling (D-22, 2026-12-12)
+
+Recorded by gap-closure plan 66-21 (Task 2, `blocking-human` decision) after Task 1 had shown, on the operator's own
+path, that a `treasurer.pricing` row keyed by the requested pro id settles a dated served call (commit `ac1b8af`). The
+decision asked the owner either to supply dated, sourced prices for the pro ids or to rule that fail-closed until an
+operator adds a row satisfies RESP-09 (VERIFICATION `gaps[2]`).
+
+Before ruling, the owner asked whether prices had ever been supplied, for the pro ids or for any other provider. The
+repository shows none: the 2026-12-10 record above says "None supplied" (the owner's whole reply then was "approve
+recommendations"), and since PRICE-01 (v0.11.0, D-07) the price table ships empty ("No price ships with Paladin"), with
+only commented format examples in `config.example.yml` and fixture rows used by the configuration round-trip test.
+
+The owner's reply on 2026-12-12, verbatim:
+
+> fail-closed
+
+The owner named no figure. No agent supplied, fetched, recalled or estimated a price.
+
 ---
 
 # Live vendor Responses-wire probe

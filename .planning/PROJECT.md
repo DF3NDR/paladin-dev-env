@@ -2631,6 +2631,20 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
+*Last updated: 2026-12-12 after **Phase 66: OpenAI Responses Wire** completed and verified — 23 plans
+(16 + 7 gap closure); PROV-05 and RESP-01..RESP-10 validated (re-VERIFICATION 11/11 `passed`, RESP-09
+by recorded owner override D-22 `fail-closed`, 2026-12-12: no pro price rows seeded, pro ids refused
+under a Treasurer ceiling until an operator adds a row). Pro-tier ids (gpt-5.5-pro, gpt-5.4-pro,
+gpt-5.2-pro) run over `/responses` through `OpenAIAdapter` with `store:false`, usage settled once, and
+chat requests byte-identical. Gap closure: a dated served snapshot is priced from its undated row;
+a Responses call cut in flight by any timer (adapter, legacy Aegis attempt, superstep engine, the
+execution-service wall clock and its vision twin) is never re-sent, via the new
+`paladin_ports::output::spend_scope` send-in-flight guard; `VisionError` gains `PostSendFailure` and is
+now `#[non_exhaustive]` (owner choice `variant-non-exhaustive`, registered 0.12.0 break). Final tree:
+every gate green, `cargo test --workspace` 8,265 passed / 0 failed. Code review advisory: 0 critical /
+1 warning (WR-01, a request-build failure classed `InvalidPrompt`, no re-send risk) / 3 info; WR-02 and
+WR-03 deferred as ruled. Next: Phase 67 Model Registry, Pricing & Reasoning Budget.*
+
 *Last updated: 2026-12-10 after **Phase 65: z.ai Full Provider** completed and verified — 12 plans;
 ZAI-01..ZAI-06 validated (VERIFICATION 5/5 `passed`, SC5 by recorded owner override on the
 quota-body clause; UAT 2/2; SECURITY 41/41 closed, 3 accepted risks). z.ai is configured through an

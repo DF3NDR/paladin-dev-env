@@ -1659,6 +1659,16 @@ impl PaladinExecutionService {
                         "Max retries exceeded: {} attempts",
                         attempts
                     )),
+                    // The request may have been billed and was not re-sent: `Permanent`, so no
+                    // Aegis or Conclave retry sends it again (WR-06, D-23).
+                    crate::core::platform::container::vision::VisionError::PostSendFailure(
+                        message,
+                    ) => PaladinError::LlmFailure {
+                        transience: Transience::Permanent,
+                        status: None,
+                        provider: Some(provider.clone()),
+                        message,
+                    },
                     _ => PaladinError::ExecutionError(e.to_string()),
                 })
         });
@@ -11174,9 +11184,9 @@ mod no_resend_tests {
             }
         }
 
-        /// A vision adapter answering with the error the OpenAI adapter returns today for a
-        /// Responses-wire post-send failure: `VisionError::ProviderError` carrying the
-        /// `LlmError::PostSendFailure` text (plan 66-22 Task 1).
+        /// A vision adapter answering with the error the OpenAI adapter returns for a
+        /// Responses-wire post-send failure: `VisionError::PostSendFailure` carrying the
+        /// `LlmError::PostSendFailure` text (plan 66-22).
         struct PostSendFailingVisionPort;
 
         #[async_trait]
@@ -11191,7 +11201,7 @@ mod no_resend_tests {
             {
                 let source = LlmError::post_send_failure("openai", "gpt-5.5-pro", "overloaded");
                 Err(
-                    crate::core::platform::container::vision::VisionError::ProviderError(
+                    crate::core::platform::container::vision::VisionError::PostSendFailure(
                         source.to_string(),
                     ),
                 )
@@ -11264,11 +11274,11 @@ mod no_resend_tests {
                 .await
         }
 
-        /// Plan 66-22 (WR-06, D-23), Task 1: pins today's mapping. A vision post-send failure
-        /// reaches `execute_with_vision` as `VisionError::ProviderError`, which the catch-all arm
-        /// turns into `PaladinError::ExecutionError` with `Transience::Unknown`: a
-        /// `TransientAndUnknown` retry layer would re-send a possibly-billed pro call. The owner's
-        /// Task 2 choice changes this expectation.
+        /// Plan 66-22 (WR-06, D-23): a vision post-send failure reaches `execute_with_vision` as
+        /// `VisionError::PostSendFailure`, which maps to `PaladinError::LlmFailure` with
+        /// `Transience::Permanent`, so no `TransientAndUnknown` retry layer re-sends a
+        /// possibly-billed pro call (before the owner's 2026-12-12 choice it fell into the
+        /// catch-all arm as `ExecutionError` with `Transience::Unknown`).
         #[tokio::test]
         async fn execute_with_vision_maps_a_vision_post_send_failure() {
             let service = make_service(Arc::new(VisionCapableLlmPort))
@@ -11290,10 +11300,14 @@ mod no_resend_tests {
                 .await
                 .expect_err("a post-send failure is an error");
             assert!(
-                matches!(&error, PaladinError::ExecutionError(m) if m.contains("was not re-sent")),
+                matches!(
+                    &error,
+                    PaladinError::LlmFailure { status: None, provider: Some(p), message, .. }
+                        if p == "openai" && message.contains("was not re-sent")
+                ),
                 "got {error:?}"
             );
-            assert_eq!(error.transience(), Transience::Unknown);
+            assert_eq!(error.transience(), Transience::Permanent);
         }
 
         #[tokio::test(start_paused = true)]

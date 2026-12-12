@@ -25,6 +25,9 @@ and this project follows lockstep workspace versioning.
 
 ### Changed
 
+- `VisionPort::analyze_image` on an OpenAI Responses-wire model returns `VisionError::PostSendFailure` (the text keeps the billed token counts) for a failure after the send, where it returned `ProviderError`, which a caller could retry and so bill twice (WR-06, D-23). A 429 is still `RateLimitExceeded` and a refused connection `NetworkError`. See MIGRATION 12.2 (RESP-05, RESP-07)
+
+
 - `LlmConfig::validate` accepts `default_provider: "zai"` like every other provider name, in every build; a build without the `zai` feature reports it when the provider is constructed. A name no build registers is still rejected.
 
 - `CompatEngine::map_finish_reason` maps `sensitive` to `FinishReason::ContentFilter` (an empty `sensitive` answer is `Ok`, not `EmptyCompletion`) and `model_context_window_exceeded` and `network_error` to `FinishReason::Error` carrying that text (not `Unknown finish reason: ...`); an empty named-error finish is an `EmptyCompletion` that carries the billed usage and gives no `max_tokens` advice. Exact, case-sensitive strings, for every compatible preset, buffered and streaming; no new `FinishReason` or `LlmError` variant (root `MIGRATION.md` 12.1 M-B-62; ZAI-03).

@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `paladin-ai-core` `VisionError::PostSendFailure(String)` and `#[non_exhaustive]` on `VisionError`: a possibly-billed vision call on the OpenAI Responses wire reaches `VisionPort` callers as a typed do-not-re-send error, and `execute_with_vision` maps it to `PaladinError::LlmFailure` with `Transience::Permanent` so no retry layer re-sends it (WR-06, D-23). A downstream `match` on `VisionError` needs a wildcard arm. Breaking; see MIGRATION 12.2 (RESP-05, RESP-07)
+
+
 - An unquoted Treasurer money value (the five price axes and the allowance `amount` and `lifetime`) with more than 15 significant digits is refused at load with an error that names the key and says to quote it, where v0.11.1 silently loaded a rounded figure. Quoted values and short unquoted values load as before (MIGRATION 12.1 M-B-58, 12.5; FIXES-12).
 
 - `LlmConfig::validate` accepts `default_provider: "zai"` like every other provider name, in every build; a build without the `zai` feature reports it when the provider is constructed. A name no build registers is still rejected, with the same message (MIGRATION 12.5; ZAI-01).

@@ -498,6 +498,8 @@ impl OpenAIAdapter {
             LlmError::RateLimitExceeded { .. } => VisionError::RateLimitExceeded(rendered),
             LlmError::NetworkError(message) => VisionError::NetworkError(message),
             LlmError::InvalidPrompt(message) => VisionError::InvalidImage(message),
+            // The typed do-not-re-send signal (WR-06, D-23): never a retryable `ProviderError`.
+            LlmError::PostSendFailure { .. } => VisionError::PostSendFailure(rendered),
             _ => VisionError::ProviderError(rendered),
         }
     }
@@ -765,6 +767,7 @@ impl VisionPort for OpenAIAdapter {
 mod tests {
     use super::*;
     use crate::openai::OpenAIConfig;
+    use paladin_ports::output::llm_port::BilledUsage;
 
     fn create_test_adapter() -> OpenAIAdapter {
         let config = OpenAIConfig::new(
@@ -1240,9 +1243,46 @@ mod tests {
             .await
             .expect_err("a 503 is a failure");
         let rendered = error.to_string();
-        assert!(matches!(error, VisionError::ProviderError(_)), "{rendered}");
+        assert!(
+            matches!(error, VisionError::PostSendFailure(_)),
+            "a possibly-billed failure is never a retryable ProviderError: {rendered}"
+        );
         assert!(rendered.contains("was not re-sent"), "{rendered}");
         responses.assert_async().await;
+    }
+
+    /// Plan 66-22 (WR-06, D-23): a post-send failure that carries a bill keeps the bill in the
+    /// text of the typed `VisionError::PostSendFailure`, so a billed call is never reported as if
+    /// it cost nothing.
+    #[test]
+    fn a_billed_post_send_failure_keeps_its_bill_in_the_typed_vision_error() {
+        let source = LlmError::post_send_failure(OPENAI_PROVIDER, PRO, "body ended early")
+            .with_billed_usage(BilledUsage::new(PRO, TokenUsage::new(10, 64)));
+        let error = OpenAIAdapter::vision_error_from(source);
+        let rendered = error.to_string();
+        assert!(
+            matches!(error, VisionError::PostSendFailure(_)),
+            "{rendered}"
+        );
+        assert!(
+            rendered.contains("10 prompt") && rendered.contains("64 completion"),
+            "the bill is named: {rendered}"
+        );
+        assert!(rendered.contains("was not re-sent"), "{rendered}");
+    }
+
+    /// A 429 still maps to `RateLimitExceeded` and a refused connection to `NetworkError`: only a
+    /// post-send failure gets the typed do-not-re-send variant.
+    #[test]
+    fn rate_limit_and_network_errors_keep_their_vision_classes() {
+        let limited = OpenAIAdapter::vision_error_from(LlmError::rate_limited(None));
+        assert!(
+            matches!(limited, VisionError::RateLimitExceeded(_)),
+            "{limited}"
+        );
+        let network =
+            OpenAIAdapter::vision_error_from(LlmError::NetworkError("refused".to_string()));
+        assert!(matches!(network, VisionError::NetworkError(_)), "{network}");
     }
 
     #[tokio::test]

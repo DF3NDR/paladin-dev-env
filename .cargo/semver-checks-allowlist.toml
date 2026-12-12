@@ -52,6 +52,20 @@ justification = "RunStatusValue gains a Cancelled variant so a scenario can asse
 
 [[entry]]
 crate = "paladin-ai-core"
+lint = "enum_variant_added"
+migration_row = "paladin-ai-core | `VisionError`"
+requirement_id = "RESP-05"
+justification = "VisionError gains PostSendFailure(String), the typed do-not-re-send signal for a possibly-billed vision call (WR-06, D-23, owner choice 2026-12-12); the allow is crate-wide for paladin-ai-core until the 0.12.0 baseline re-pin retires it."
+
+[[entry]]
+crate = "paladin-ai-core"
+lint = "enum_marked_non_exhaustive"
+migration_row = "paladin-ai-core | `VisionError`"
+requirement_id = "RESP-05"
+justification = "VisionError is marked #[non_exhaustive] so later variants are additive (the PaladinError X-10.2 precedent; owner choice 2026-12-12); the allow is crate-wide for paladin-ai-core until the 0.12.0 baseline re-pin retires it."
+
+[[entry]]
+crate = "paladin-ai-core"
 lint = "struct_missing"
 migration_row = "paladin-ai-core | `Field`"
 requirement_id = "ENTITY-07"

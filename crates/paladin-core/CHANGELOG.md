@@ -9,6 +9,9 @@ and this project follows lockstep workspace versioning.
 
 ### Changed
 
+- `VisionError::PostSendFailure(String)` and `#[non_exhaustive]` on `VisionError`: a vision call that failed after its request was sent, and may have been billed, is a typed do-not-re-send error instead of a retryable `ProviderError` (WR-06, D-23). A downstream `match` on `VisionError` needs a wildcard arm. Breaking; see MIGRATION 12.2 (RESP-05, RESP-07)
+
+
 - `FieldVersionService::create_field_version` takes `(field_id, entity_id, &value, change_type,
   created_by, change_summary)` instead of a `Field<T>`, and `restore_field_version` no longer builds
   a field value (ADR-0067 (c), D-01). `node_id` is `entity_id` on `FieldVersion`,

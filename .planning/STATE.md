@@ -4,16 +4,16 @@ milestone: v0.12.0
 milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-71) — in progress
 current_phase: 66
 current_phase_name: OpenAI Responses Wire
-status: executing
-stopped_at: Completed 66-22-PLAN.md
-last_updated: "2026-12-12T16:00:52.410Z"
+status: verifying
+stopped_at: Completed 66-23-PLAN.md
+last_updated: "2026-12-12T16:32:52.183Z"
 last_activity: 2026-12-11
 last_activity_desc: Phase 66 execution started
 progress:
   total_phases: 8
-  completed_phases: 7
+  completed_phases: 8
   total_plans: 81
-  completed_plans: 80
+  completed_plans: 81
 ---
 
 # Project State
@@ -55,10 +55,10 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 Phase: 66 (OpenAI Responses Wire) — EXECUTING
 Plan: 23 of 23 (gap closure: 66-17..66-23)
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-11 — Phase 66 execution started
 
-Progress: [████████████████████] 25/25 plans ([██████████] 99%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -534,6 +534,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 66 P20 | 35min | 3 tasks | 12 files |
 | Phase 66 P21 | 10min | 3 tasks | 5 files |
 | Phase 66 P22 | ~25min | 3 tasks | 10 files |
+| Phase 66 P23 | 35min | 2 tasks | 1 files |
 
 ## Accumulated Context
 
@@ -693,6 +694,7 @@ kept here:
 - [Phase 66]: 66-20: Aegis bounds on the engine and the max_loops*60s wall clock refuse to re-send a Responses call cut in flight (Permanent; wall clock returns LlmFailure); EngineRun cut unchanged (D-21)
 - [Phase ?]: D-22 (owner, 2026-12-12): fail-closed until an operator adds a row satisfies RESP-09; no pro-tier price supplied
 - [Phase ?]: D-23 (owner, 2026-12-12): variant-non-exhaustive - VisionError::PostSendFailure(String) plus #[non_exhaustive] on VisionError (plan 66-22)
+- [Phase ?]: [Phase 66-23]: Coverage matrix capability cells reworded to the post-probe rulings (13, 10) within gate limits; no INTEGRATE/OPT-OUT decision changed; all local gates green on the final tree
 
 ### Pending Todos
 
@@ -1230,8 +1232,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-12T16:00:52.386Z
-Stopped at: Completed 66-22-PLAN.md
+Last session: 2026-12-12T16:32:52.156Z
+Stopped at: Completed 66-23-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

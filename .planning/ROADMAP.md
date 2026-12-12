@@ -698,7 +698,7 @@ Plans:
 - [x] 66-20-PLAN.md — Gap closure: the same rule in the superstep engine and the `max_loops * 60 s` wall clock, a timer-site audit, and the docs and MIGRATION corrections (gap 2, D-21; RESP-05, RESP-10) (wave 12)
 - [x] 66-21-PLAN.md — Gap closure: owner checkpoint on price rows, prices or a fail-closed ruling, then the write-up (gap 3, D-22; RESP-09, RESP-10) (wave 13)
 - [x] 66-22-PLAN.md — Gap closure: owner checkpoint on the `VisionError` change, then the typed do-not-re-send signal on the vision surface (WR-06, D-23; RESP-05, RESP-07) (wave 14)
-- [ ] 66-23-PLAN.md — Gap closure: COVERAGE.md passes the API-coverage seal gate, then every phase gate on the final tree (RESP-04, RESP-09) (wave 15)
+- [x] 66-23-PLAN.md — Gap closure: COVERAGE.md passes the API-coverage seal gate, then every phase gate on the final tree (RESP-04, RESP-09) (wave 15)
 
 **Scope notes**:
 

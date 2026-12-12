@@ -38,11 +38,11 @@ RESP-12).
 | `Idempotency-Key` header | OPT-OUT | not needed: the endpoint declares none (R-01) and D-03 never re-sends after send; probe P-17 may measure it |
 | image input (`input_image` with `detail`) on the vision surface | INTEGRATE | |
 | file input (`input_file`) and audio input | OPT-OUT | not needed: neither `LlmRequest` nor `VisionPort` carries files or audio |
-| response `usage` (input, cached, output, reasoning, total; a reported cache-write count is surfaced as an unplaced `paladin.usage_unreconciled` finding until probe P-04 rules where it sits) | INTEGRATE | |
+| response `usage` (input, cached, output, reasoning, total; cache write flagged) | INTEGRATE | cache-write tokens stay an unplaced, flagged count: owner ruling 13, 2026-12-10 (P-04, cache_write_tokens 0 on every row) |
 | response `status` and `incomplete_details` | INTEGRATE | |
 | response `error` on `failed` | INTEGRATE | |
 | `refusal` content parts | INTEGRATE | |
 | `reasoning` output items: summary text | INTEGRATE | |
 | `reasoning` output items: `encrypted_content` | OPT-OUT | explicitly out of scope: only useful for chaining; never read or logged |
-| message `phase` (`commentary`, `final_answer`): every phase's text returned; a `final_answer` filter only on probe P-12 evidence and the owner's ruling | INTEGRATE | |
+| message `phase` (`commentary`, `final_answer`): every message text returned | INTEGRATE | no final_answer filter: owner ruling 10, 2026-12-10 (P-12) |
 | retrieve, cancel, delete and list-input-items endpoints for a stored response | OPT-OUT | explicitly out of scope: nothing is stored and background mode is RESP-11 |

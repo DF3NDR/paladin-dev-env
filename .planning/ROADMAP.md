@@ -286,7 +286,7 @@ Phase artifacts: `milestones/v0.11.0-phases/`
 - [x] **Phase 63: sqlx 0.9 & MSRV 1.94** - Raise the MSRV to 1.94 everywhere it is written and move `sqlx` to 0.9 with `libsqlite3-sys` floored, proving a SQLite database created on 0.8.6 still opens and migrates (completed 2026-12-08)
 - [x] **Phase 64: utoipa Trio & Advisory Register Close-Out** - Land `utoipa` 6 / `utoipa-axum` 0.3 / `utoipa-swagger-ui` 10 with a reviewed spec diff, retire the `zip` rows, dispose of `chrono` and `chrono-tz`, clear the unsound-crate warnings and OSV alerts, and reach `make security` green with no interim exception (completed 2026-12-09)
 - [x] **Phase 65: z.ai Full Provider** - Configure z.ai through `llm.zai`, put it in the swap matrix, map its finish reasons and quota 429s, document it as a full provider, and seed its model table from a dated live probe (operator-gated) (completed 2026-12-10)
-- [ ] **Phase 66: OpenAI Responses Wire** - Serve OpenAI pro-tier models through the existing adapter over the Responses wire (`generate` and `generate_stream`), charged exactly once and never retried after a timeout, with existing chat requests byte-identical and pro rows seeded from a dated live probe (operator-gated)
+- [x] **Phase 66: OpenAI Responses Wire** - Serve OpenAI pro-tier models through the existing adapter over the Responses wire (`generate` and `generate_stream`), charged exactly once and never retried after a timeout, with existing chat requests byte-identical and pro rows seeded from a dated live probe (operator-gated) (completed 2026-12-12)
 - [ ] **Phase 67: Model Registry, Pricing & Reasoning Budget** - Sweep retired `gpt-4` ids and guard them with a registry-membership check, report unpriced node models at graph registration, and add an operator reasoning-budget policy whose default changes no request
 - [ ] **Phase 68: Local Embeddings (PR #68)** - Land the offline `LocalEmbeddingAdapter` on the settled lockfile behind an off-by-default feature, with typed permanent setup errors, a documented Linux-only setup recipe, `token_count` and truncation signalling, and a recorded real-weights run
 - [ ] **Phase 69: Credential & Config Hygiene** - Move the News API key out of the URL, refuse placeholder and wiped Treasurer webhook secrets, keep admin keys off worker pods, sanitise `s3_error_code`, correct the onboarding success message, and resolve the env-mutation test races and feature-stub TODOs
@@ -838,7 +838,7 @@ Plans:
 | 63. sqlx 0.9 & MSRV 1.94 | v0.12.0 | 6/6 | Complete    | 2026-12-08 |
 | 64. utoipa Trio & Advisory Register Close-Out | v0.12.0 | 7/7 | Complete    | 2026-12-09 |
 | 65. z.ai Full Provider | v0.12.0 | 12/12 | Complete    | 2026-12-10 |
-| 66. OpenAI Responses Wire | v0.12.0 | 0/TBD | Not started | - |
+| 66. OpenAI Responses Wire | v0.12.0 | 23/23 | Complete    | 2026-12-12 |
 | 67. Model Registry, Pricing & Reasoning Budget | v0.12.0 | 0/TBD | Not started | - |
 | 68. Local Embeddings (PR #68) | v0.12.0 | 0/TBD | Not started | - |
 | 69. Credential & Config Hygiene | v0.12.0 | 0/TBD | Not started | - |

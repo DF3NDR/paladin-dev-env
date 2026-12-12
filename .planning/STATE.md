@@ -2,13 +2,13 @@
 gsd_state_version: 1.0
 milestone: v0.12.0
 milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-71) — in progress
-current_phase: 66
-current_phase_name: OpenAI Responses Wire
-status: verifying
+current_phase: 67
+current_phase_name: Model Registry, Pricing & Reasoning Budget
+status: planning
 stopped_at: Completed 66-23-PLAN.md
-last_updated: "2026-12-12T16:32:52.183Z"
-last_activity: 2026-12-11
-last_activity_desc: Phase 66 execution started
+last_updated: "2026-12-12T16:49:22.724Z"
+last_activity: 2026-12-12
+last_activity_desc: Phase 66 complete, transitioned to Phase 67
 progress:
   total_phases: 8
   completed_phases: 8
@@ -53,10 +53,10 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 ## Current Position
 
-Phase: 66 (OpenAI Responses Wire) — EXECUTING
-Plan: 23 of 23 (gap closure: 66-17..66-23)
-Status: Phase complete — ready for verification
-Last activity: 2026-12-11 — Phase 66 execution started
+Phase: 67 — Model Registry, Pricing & Reasoning Budget
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-12-12 — Phase 66 complete, transitioned to Phase 67
 
 Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete
 
@@ -64,7 +64,7 @@ Progress: [████████████████████] 25/25 p
 
 **Velocity:**
 
-- Total plans completed: 731
+- Total plans completed: 754
 - Average duration: —
 - Total execution time: —
 
@@ -139,6 +139,7 @@ Progress: [████████████████████] 25/25 p
 | 63 | 6 | - | - |
 | 64 | 7 | - | - |
 | 65 | 12 | - | - |
+| 66 | 23 | - | - |
 
 *Updated after each plan completion*
 

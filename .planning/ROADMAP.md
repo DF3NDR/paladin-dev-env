@@ -720,7 +720,42 @@ Plans:
   4. An operator can set a reasoning-budget policy (`ignore`, `warn`, `refuse`, opt-in `raise`) whose default changes no existing request, shown by a golden request test, and an explicit `max_tokens` is never silently raised.
   5. An empty completion caused by reasoning spending the budget reports the effort and `reasoning_tokens` in its error, and the docs explain the OpenAI compiled 4096 default and how to budget for reasoning models.
 
-**Plans**: TBD
+**Plans**: 18 plans
+
+Plans:
+**Wave 1** *(disjoint files)*
+
+- [ ] 67-01-PLAN.md — Tracer: per-model reasoning-budget policy and floor on the OpenAI chat wire, the pure judge, metadata keys, the conformance hook (REASON-08) (wave 1)
+- [ ] 67-02-PLAN.md — Tracer: workflow runs on unpriced node models refused at admission for capped principals; `WarGraph::node_models`, `admit_for_models` (MODEL-04, MODEL-01) (wave 1)
+- [ ] 67-03-PLAN.md — Tracer: registry-membership rule in the model-id gate, planted-id fixtures, copyable material swept including the thirteen tokens (MODEL-03, MODEL-02) (wave 1)
+- [ ] 67-04-PLAN.md — Tracer: every shipped default model id to `gpt-4o-mini` with its coupled tests; deployable configs; tokenizer kept (MODEL-01, MODEL-03) (wave 1)
+
+**Wave 2** *(blocked on Wave 1; disjoint files)*
+
+- [ ] 67-05-PLAN.md — Provider-level reasoning-budget keys, load-time refusals, the value on all ten adapter configs (REASON-08, MODEL-01) (wave 2)
+- [ ] 67-06-PLAN.md — Shared warn-once `pub fn`, boot lists workflow node models, rewritten boot line, D-10 seam via `AssistantResolver::workflow_node_models` (MODEL-05, MODEL-04, MODEL-01) (wave 2)
+- [ ] 67-07-PLAN.md — Retired-id sweep: CLI source, CLI tests and snapshots (MODEL-01, MODEL-03) (wave 2)
+- [ ] 67-08-PLAN.md — Retired-id sweep: paladin-core, paladin-ports, paladin-herald, paladin-eval (MODEL-01, MODEL-03) (wave 2)
+- [ ] 67-09-PLAN.md — Retired-id sweep: battalion, storage, memory, web (OpenAPI regen), the D-22 llm tests (MODEL-01, MODEL-03) (wave 2)
+- [ ] 67-10-PLAN.md — Retired-id sweep: facade services, run engine, config, infrastructure (MODEL-01, MODEL-03) (wave 2)
+- [ ] 67-11-PLAN.md — Retired-id sweep: facade unit and integration test trees (MODEL-01) (wave 2)
+
+**Wave 3** *(blocked on Wave 2; disjoint files)*
+
+- [ ] 67-12-PLAN.md — Reasoning-budget policy on the Responses, DeepSeek, Anthropic and Gemini wires (REASON-08) (wave 3)
+- [ ] 67-13-PLAN.md — Reasoning-budget policy in the compat engine for all six presets (REASON-08) (wave 3)
+- [ ] 67-14-PLAN.md — Create/publish of an unpriced workflow assistant refused 422 under the Treasurer; OpenAPI (MODEL-04, MODEL-01) (wave 3)
+
+**Wave 4** *(blocked on Wave 3; disjoint files)*
+
+- [ ] 67-15-PLAN.md — Enriched `EmptyCompletion` detail on every adapter; conformance hook made required (REASON-09, REASON-08) (wave 4)
+- [ ] 67-16-PLAN.md — Workflow node pricing contract in the docs, MIGRATION and CHANGELOG rows, WINDOWS row 67 closed (MODEL-04, MODEL-05, MODEL-01) (wave 4)
+- [ ] 67-17-PLAN.md — Model-id gate extended to non-test Rust; MODEL-01 end state shown (MODEL-03, MODEL-01) (wave 4)
+
+**Wave 5** *(human checkpoint; blocked on Wave 4)*
+
+- [ ] 67-18-PLAN.md — Budgeting docs and example config, human checkpoint on vendor quotes, reasoning registers, folded todos closed, every phase gate (REASON-10, REASON-08, REASON-09, MODEL-03) (wave 5)
+
 **Scope notes**:
 
 - REG and REASON share a theme (what the framework knows about a model before it spends money on it) and the same crate, so they are one phase rather than two thin ones. REASON is the provider-adjacent work the research said to run alongside the provider phases: its plans may be written while Phases 65 and 66 run, and it merges after them because the registry checks need their rows.

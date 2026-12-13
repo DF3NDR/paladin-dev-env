@@ -10,10 +10,22 @@
 # `make check-gates` and a red CI job.
 #
 # Deprecated ids live in the single DEPRECATED_IDS array below, so a later
-# deprecation is a one-line change. Only ids measured dead belong there: the
-# serving status of the other ids in the docs (gpt-4o, gpt-3.5-turbo, gpt-4-turbo)
-# was never measured, and a registry-membership check for them is deliberately
-# not built here.
+# deprecation is a one-line change. Only ids measured dead belong there.
+#
+# Registry-membership rule (Phase 67, MODEL-03, D-16, D-19): every OpenAI-shaped
+# token on every scanned line, in any form, must be an id the seeded registry
+# knows. The seeded ids are read from the `pub(crate) static OPENAI` block of
+# crates/paladin-llm/src/registry/seeded.rs (override with --seeded <file>), so
+# there is no second hand-maintained list. An OpenAI-shaped token is `gpt-<digit>...`,
+# `chatgpt-...`, `chat-latest`, `o1`/`o3`/`o4` (optionally `-<suffix>`),
+# `text-davinci-...`, `dall-e-...`, `gpt-image-...` or `whisper-1`, and the
+# character before it is not one of `[A-Za-z0-9._/:-]` (so `openai/x` and
+# `mock-gpt-4` are not tokens). Two exclusions: a seeded id followed by
+# `-YYYY-MM-DD` (a provider-dated snapshot, mirroring `undated_snapshot` in
+# crates/paladin-llm/src/pricing.rs) and `text-embedding-*` ids pass. A token
+# the deprecated-id rule already reported on the same line is not reported
+# twice. Zero seeded ids parsed (missing file, missing block, empty block) is
+# the named failure ZERO_SEEDED, never a silent pass.
 #
 # Scanned set (each file read as UTF-8; a file that is not valid UTF-8 is
 # skipped, never a crash): README.md, every *.md under docs/src, and every file
@@ -24,26 +36,30 @@
 #   - a YAML line whose key contains `model` and whose value is exactly the id
 #     (optionally followed by a `#` comment);
 #   - `--model` followed by a space or `=` and exactly the id.
-# Ids that merely share the prefix (gpt-4o, gpt-4o-mini, gpt-4-turbo, gpt-4-32k,
-# gpt-4-invalid, mock-gpt-4) and illustrative output lines such as
-# `Models: gpt-4, gpt-3.5-turbo` are not reported.
+# The deprecated-id rule alone does not report ids that merely share the prefix
+# (gpt-4o, gpt-4o-mini, gpt-4-turbo, gpt-4-32k, gpt-4-invalid, mock-gpt-4) or
+# illustrative output lines such as `Models: gpt-4, gpt-3.5-turbo`; those are
+# the registry-membership rule's business (seeded ids pass, the rest are
+# reported as unseeded).
 #
 # Allowlist (default scripts/check-doc-models.allowlist): one entry per line,
-# `<path>|<line substring>|<reason>`, path relative to the root. A hit is
-# exempt only when it sits in <path> on a line containing the substring. Every
+# `<path>|<line substring>|<reason>`, path relative to the root. A hit of either
+# rule is exempt only when it sits in <path> on a line containing the substring. Every
 # entry needs a reason (ALLOW_NO_REASON otherwise), a malformed line is
 # ALLOW_MALFORMED, and an entry that exempts no hit is STALE_ALLOW: an
 # allowlist that outlives its line would hide the next real site.
 #
 # Output: one `<file>:<line>: deprecated model id '<id>' (<form>)` line per
-# hit, then a last line:
-#   OK: <N> file(s) scanned, 0 deprecated model literal(s) (allowlisted: <K>)
-#   FAIL: <M> deprecated model literal(s) in <F> file(s)[; <S> STALE_ALLOW ...]
-# Zero files scanned is the named failure ZERO_FILES, never a silent pass.
+# deprecated hit and one `<file>:<line>: unseeded OpenAI model id '<id>' (no row
+# in registry/seeded.rs)` line per membership hit, then a last line:
+#   OK: <N> file(s) scanned, 0 deprecated model literal(s) (allowlisted: <K>); <S> seeded OpenAI id(s) read from <path>
+#   FAIL: <M> deprecated model literal(s) in <F> file(s)[; <U> unseeded OpenAI id(s)][; <S> STALE_ALLOW ...]
+# Zero files scanned is the named failure ZERO_FILES and zero seeded ids is
+# ZERO_SEEDED, never a silent pass.
 #
-# Usage:  ./scripts/check-doc-models.sh [--root <dir>] [--allowlist <file>]
-# Exit:   0 clean, 1 findings or a bad/stale allowlist entry, 2 usage error or
-#         zero files scanned.
+# Usage:  ./scripts/check-doc-models.sh [--root <dir>] [--allowlist <file>] [--seeded <file>]
+# Exit:   0 clean, 1 findings or a bad/stale allowlist entry, 2 usage error,
+#         zero files scanned or zero seeded ids read.
 
 set -euo pipefail
 
@@ -53,6 +69,7 @@ DEPRECATED_IDS=("gpt-4")
 WORKSPACE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ROOT="${WORKSPACE_ROOT}"
 ALLOWLIST="${WORKSPACE_ROOT}/scripts/check-doc-models.allowlist"
+SEEDED="${WORKSPACE_ROOT}/crates/paladin-llm/src/registry/seeded.rs"
 
 while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -66,13 +83,24 @@ while [ "$#" -gt 0 ]; do
             ALLOWLIST="$2"
             shift 2
             ;;
+        --seeded)
+            [ "$#" -ge 2 ] || { echo "ERROR: --seeded needs a file" >&2; exit 2; }
+            SEEDED="$2"
+            shift 2
+            ;;
         *)
             echo "ERROR: unknown argument: $1" >&2
-            echo "Usage: $0 [--root <dir>] [--allowlist <file>]" >&2
+            echo "Usage: $0 [--root <dir>] [--allowlist <file>] [--seeded <file>]" >&2
             exit 2
             ;;
     esac
 done
+
+# A relative --seeded path resolves against the workspace root.
+case "${SEEDED}" in
+    /*) ;;
+    *) SEEDED="${WORKSPACE_ROOT}/${SEEDED}" ;;
+esac
 
 if ! command -v python3 >/dev/null 2>&1; then
     echo "ERROR: python3 is required for the scanner." >&2
@@ -87,12 +115,12 @@ if [ ! -r "${ALLOWLIST}" ]; then
     exit 2
 fi
 
-exec python3 - "${ROOT}" "${ALLOWLIST}" "${DEPRECATED_IDS[@]}" <<'PY'
+exec python3 - "${ROOT}" "${ALLOWLIST}" "${SEEDED}" "${DEPRECATED_IDS[@]}" <<'PY'
 import os
 import re
 import sys
 
-root, allowlist_path, *deprecated_ids = sys.argv[1:]
+root, allowlist_path, seeded_path, *deprecated_ids = sys.argv[1:]
 
 EXAMPLE_SUFFIXES = (".rs", ".md", ".yaml", ".yml", ".toml", ".json", ".sh", ".py")
 TOKEN_TAIL = r"(?![A-Za-z0-9._-])"
@@ -165,6 +193,70 @@ def load_allowlist():
     return entries, problems
 
 
+OPENAI_BLOCK_START = "pub(crate) static OPENAI: &[SeededProfile] = &["
+OPENAI_BLOCK_END = "    ];"
+SEEDED_ROW = re.compile(r'model:\s*"([^"]+)"')
+
+# An OpenAI-shaped token: the head names the family, the tail takes the rest of the
+# id characters. The lookbehind keeps `openai/x`, `mock-gpt-4` and `a.gpt-4` out.
+OPENAI_TOKEN = re.compile(
+    r"(?<![A-Za-z0-9._/:-])"
+    r"(?:gpt-[0-9]|chatgpt-|chat-latest|o[134](?![A-Za-z0-9_])"
+    r"|text-davinci-|dall-e-|gpt-image-|whisper-1)"
+    r"[A-Za-z0-9._-]*"
+)
+DATED_SUFFIX = re.compile(r"-[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+
+
+def load_seeded():
+    """The model ids of the OPENAI block, or [] when the file or block is absent."""
+    try:
+        with open(seeded_path, encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+    except (OSError, UnicodeDecodeError):
+        return []
+    ids = []
+    inside = False
+    for text in lines:
+        if not inside:
+            inside = OPENAI_BLOCK_START in text
+            continue
+        if text == OPENAI_BLOCK_END:
+            break
+        match = SEEDED_ROW.search(text)
+        if match:
+            ids.append(match.group(1))
+    return ids
+
+
+def passes_membership(token, seeded):
+    """Seeded, a dated snapshot of a seeded id, or a text-embedding id."""
+    if token in seeded or token.startswith("text-embedding-"):
+        return True
+    dated = DATED_SUFFIX.search(token)
+    return bool(dated) and dated.start() > 0 and token[: dated.start()] in seeded
+
+
+def unseeded_tokens(text, seeded):
+    """Distinct OpenAI-shaped tokens on `text` with no seeded row, in line order."""
+    found = []
+    for match in OPENAI_TOKEN.finditer(text):
+        token = match.group(0).rstrip(".-_")
+        if token and token not in found and not passes_membership(token, seeded):
+            found.append(token)
+    return found
+
+
+seeded_ids = load_seeded()
+if not seeded_ids:
+    print(f"ZERO_SEEDED: no OpenAI model id parsed from {seeded_path}")
+    print(
+        "FAIL: 0 seeded OpenAI id(s) read; a membership check with no members "
+        "proves nothing"
+    )
+    sys.exit(2)
+seeded = set(seeded_ids)
+
 files = discover()
 entries, problems = load_allowlist()
 
@@ -183,43 +275,63 @@ for path in files:
         continue
     name = rel(path)
     for number, text in enumerate(lines, start=1):
+        found = []
+        deprecated_here = set()
         for model_id in deprecated_ids:
             form = next((f for f, rx in PATTERNS[model_id] if rx.search(text)), None)
-            if form is None:
-                continue
-            exempt = [e for e in entries if e["path"] == name and e["needle"] in text]
-            if exempt:
-                for entry in exempt:
-                    entry["used"] += 1
-                allowlisted += 1
-                continue
-            hits.append((name, number, model_id, form))
+            if form is not None:
+                found.append(("deprecated", model_id, form))
+                deprecated_here.add(model_id)
+        for token in unseeded_tokens(text, seeded):
+            if token not in deprecated_here:
+                found.append(("unseeded", token, ""))
+        if not found:
+            continue
+        exempt = [e for e in entries if e["path"] == name and e["needle"] in text]
+        if exempt:
+            for entry in exempt:
+                entry["used"] += 1
+            allowlisted += len(found)
+            continue
+        for kind, token, form in found:
+            hits.append((name, number, kind, token, form))
 
 stale = [e for e in entries if e["used"] == 0]
-for hit in hits:
-    print(f"{hit[0]}:{hit[1]}: deprecated model id '{hit[2]}' ({hit[3]})")
+for name, number, kind, token, form in hits:
+    if kind == "deprecated":
+        print(f"{name}:{number}: deprecated model id '{token}' ({form})")
+    else:
+        print(
+            f"{name}:{number}: unseeded OpenAI model id '{token}' "
+            "(no row in registry/seeded.rs)"
+        )
 for problem in problems:
     print(problem)
 for entry in stale:
     print(
         f"STALE_ALLOW: {allowlist_path}:{entry['line']}: entry "
-        f"'{entry['path']}|{entry['needle']}' exempts no deprecated-id line"
+        f"'{entry['path']}|{entry['needle']}' exempts no flagged line"
     )
 
 if hits or problems or stale:
+    deprecated_count = sum(1 for h in hits if h[2] == "deprecated")
+    unseeded_count = len(hits) - deprecated_count
     extra = ""
+    if unseeded_count:
+        extra += f"; {unseeded_count} unseeded OpenAI id(s)"
     if stale:
         extra += f"; {len(stale)} STALE_ALLOW entr{'y' if len(stale) == 1 else 'ies'}"
     if problems:
         extra += f"; {len(problems)} bad allowlist line(s)"
     print(
-        f"FAIL: {len(hits)} deprecated model literal(s) in "
+        f"FAIL: {deprecated_count} deprecated model literal(s) in "
         f"{len({h[0] for h in hits})} file(s){extra}"
     )
     sys.exit(1)
 
 print(
     f"OK: {len(files)} file(s) scanned, 0 deprecated model literal(s) "
-    f"(allowlisted: {allowlisted})"
+    f"(allowlisted: {allowlisted}); {len(seeded)} seeded OpenAI id(s) read from "
+    f"{seeded_path}"
 )
 PY

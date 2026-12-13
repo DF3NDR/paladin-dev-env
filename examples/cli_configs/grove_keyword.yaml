@@ -93,7 +93,7 @@ trees:
 
             Deliver practical, implementable solutions with code examples.
 
-          model: "gpt-4o"
+          model: "gpt-4o-mini"
           temperature: 0.7
           max_loops: 2
           timeout_seconds: 180
@@ -140,7 +140,7 @@ trees:
 
             Focus on developer experience and API best practices.
 
-          model: "gpt-4o"
+          model: "gpt-4o-mini"
           temperature: 0.7
           max_loops: 2
           timeout_seconds: 180
@@ -186,7 +186,7 @@ trees:
 
             Balance autonomy with consistency in distributed systems.
 
-          model: "gpt-4o"
+          model: "gpt-4o-mini"
           temperature: 0.7
           max_loops: 2
           timeout_seconds: 180
@@ -237,7 +237,7 @@ trees:
 
             Follow React best practices and modern patterns.
 
-          model: "gpt-4o"
+          model: "gpt-4o-mini"
           temperature: 0.7
           max_loops: 2
           timeout_seconds: 180
@@ -281,7 +281,7 @@ trees:
 
             Create beautiful, performant, accessible interfaces.
 
-          model: "gpt-4o"
+          model: "gpt-4o-mini"
           temperature: 0.7
           max_loops: 2
           timeout_seconds: 180
@@ -326,7 +326,7 @@ trees:
 
             Focus on user-perceived performance and Core Web Vitals.
 
-          model: "gpt-4o"
+          model: "gpt-4o-mini"
           temperature: 0.7
           max_loops: 2
           timeout_seconds: 180
@@ -373,7 +373,7 @@ trees:
 
             Be thorough and considerate of multiple technical perspectives.
 
-          model: "gpt-4o"
+          model: "gpt-4o-mini"
           temperature: 0.7
           max_loops: 3
           timeout_seconds: 240

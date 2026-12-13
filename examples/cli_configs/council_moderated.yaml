@@ -93,7 +93,7 @@ moderator:
 
       Be decisive but fair. Drive toward actionable recommendations.
 
-    model: "gpt-4o"
+    model: "gpt-4o-mini"
     temperature: 0.6  # Slightly lower for more structured moderation
     max_loops: 1
     timeout_seconds: 180
@@ -132,7 +132,7 @@ participants:
 
         Wait for the moderator to call on you. When you speak, be direct and specific.
 
-      model: "gpt-4o"
+      model: "gpt-4o-mini"
       temperature: 0.7
       max_loops: 1
       timeout_seconds: 120
@@ -166,7 +166,7 @@ participants:
 
         Wait for the moderator to call on you. Keep responses focused and technical.
 
-      model: "gpt-4o"
+      model: "gpt-4o-mini"
       temperature: 0.7
       max_loops: 1
       timeout_seconds: 120
@@ -200,7 +200,7 @@ participants:
 
         Wait for the moderator to call on you. Focus on operational excellence.
 
-      model: "gpt-4o"
+      model: "gpt-4o-mini"
       temperature: 0.7
       max_loops: 1
       timeout_seconds: 120
@@ -234,7 +234,7 @@ participants:
 
         Wait for the moderator to call on you. Focus on data-centric concerns.
 
-      model: "gpt-4o"
+      model: "gpt-4o-mini"
       temperature: 0.7
       max_loops: 1
       timeout_seconds: 120

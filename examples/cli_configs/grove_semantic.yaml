@@ -107,7 +107,7 @@ trees:
 
             Prioritize practical security without hindering usability.
 
-          model: "gpt-4o"
+          model: "gpt-4o-mini"
           temperature: 0.6
           max_loops: 2
           timeout_seconds: 180
@@ -158,7 +158,7 @@ trees:
 
             Balance security rigor with operational efficiency.
 
-          model: "gpt-4o"
+          model: "gpt-4o-mini"
           temperature: 0.6
           max_loops: 2
           timeout_seconds: 180
@@ -209,7 +209,7 @@ trees:
 
             Protect user privacy while enabling business functionality.
 
-          model: "gpt-4o"
+          model: "gpt-4o-mini"
           temperature: 0.6
           max_loops: 2
           timeout_seconds: 180
@@ -266,7 +266,7 @@ trees:
 
             Focus on measurable performance gains with clear metrics.
 
-          model: "gpt-4o"
+          model: "gpt-4o-mini"
           temperature: 0.7
           max_loops: 2
           timeout_seconds: 180
@@ -317,7 +317,7 @@ trees:
 
             Optimize for user-perceived performance and engagement.
 
-          model: "gpt-4o"
+          model: "gpt-4o-mini"
           temperature: 0.7
           max_loops: 2
           timeout_seconds: 180
@@ -368,7 +368,7 @@ trees:
 
             Build systems that scale gracefully under load.
 
-          model: "gpt-4o"
+          model: "gpt-4o-mini"
           temperature: 0.7
           max_loops: 2
           timeout_seconds: 180
@@ -411,7 +411,7 @@ trees:
 
             Be thorough and consider multiple perspectives.
 
-          model: "gpt-4o"
+          model: "gpt-4o-mini"
           temperature: 0.7
           max_loops: 3
           timeout_seconds: 240

@@ -35,8 +35,8 @@ config:
   llm_routing:
     # Provider for routing LLM
     provider: openai
-    # Model for routing decisions (gpt-4o for best results, gpt-4o-mini for cost)
-    model: "gpt-4o"
+    # Model for routing decisions (gpt-5.4-mini for best results, gpt-4o-mini for cost)
+    model: "gpt-4o-mini"
     # Temperature for routing (lower = more deterministic)
     temperature: 0.3
     # Max tokens for routing response
@@ -104,7 +104,7 @@ trees:
 
             Deliver production-ready database solutions with clear rationale.
 
-          model: "gpt-4o"
+          model: "gpt-4o-mini"
           temperature: 0.7
           max_loops: 2
           timeout_seconds: 240
@@ -155,7 +155,7 @@ trees:
 
             Create APIs that are secure, scalable, and delightful to use.
 
-          model: "gpt-4o"
+          model: "gpt-4o-mini"
           temperature: 0.7
           max_loops: 2
           timeout_seconds: 240
@@ -206,7 +206,7 @@ trees:
 
             Build resilient, scalable distributed architectures.
 
-          model: "gpt-4o"
+          model: "gpt-4o-mini"
           temperature: 0.7
           max_loops: 2
           timeout_seconds: 240
@@ -263,7 +263,7 @@ trees:
 
             Build modern, performant React applications.
 
-          model: "gpt-4o"
+          model: "gpt-4o-mini"
           temperature: 0.7
           max_loops: 2
           timeout_seconds: 240
@@ -314,7 +314,7 @@ trees:
 
             Create beautiful, accessible, performant interfaces.
 
-          model: "gpt-4o"
+          model: "gpt-4o-mini"
           temperature: 0.7
           max_loops: 2
           timeout_seconds: 240
@@ -365,7 +365,7 @@ trees:
 
             Optimize for fast, smooth user experiences.
 
-          model: "gpt-4o"
+          model: "gpt-4o-mini"
           temperature: 0.7
           max_loops: 2
           timeout_seconds: 240
@@ -422,7 +422,7 @@ trees:
 
             Build reliable, cost-effective cloud solutions.
 
-          model: "gpt-4o"
+          model: "gpt-4o-mini"
           temperature: 0.7
           max_loops: 2
           timeout_seconds: 240
@@ -473,7 +473,7 @@ trees:
 
             Enable fast, reliable software delivery.
 
-          model: "gpt-4o"
+          model: "gpt-4o-mini"
           temperature: 0.7
           max_loops: 2
           timeout_seconds: 240
@@ -524,7 +524,7 @@ trees:
 
             Build observable, reliable systems.
 
-          model: "gpt-4o"
+          model: "gpt-4o-mini"
           temperature: 0.7
           max_loops: 2
           timeout_seconds: 240
@@ -575,7 +575,7 @@ trees:
 
             Deliver thorough, practical engineering guidance.
 
-          model: "gpt-4o"
+          model: "gpt-4o-mini"
           temperature: 0.7
           max_loops: 3
           timeout_seconds: 300

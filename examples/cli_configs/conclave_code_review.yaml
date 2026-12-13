@@ -39,7 +39,7 @@ experts:
         - Reference CWE/CVE numbers if applicable
 
         Be thorough but constructive. If no issues found, explicitly state that.
-      model: "gpt-4o"
+      model: "gpt-4o-mini"
       temperature: 0.3  # Lower for more consistent security analysis
       max_loops: 2
       timeout_seconds: 300
@@ -71,7 +71,7 @@ experts:
         - Consider both micro-optimizations and architectural improvements
 
         Balance performance gains with code simplicity. Don't over-optimize.
-      model: "gpt-4o"
+      model: "gpt-4o-mini"
       temperature: 0.4
       max_loops: 2
       timeout_seconds: 300
@@ -106,7 +106,7 @@ experts:
         - Consider team conventions and project context
 
         Be pragmatic - perfect code doesn't exist. Focus on high-impact improvements.
-      model: "gpt-4o"
+      model: "gpt-4o-mini"
       temperature: 0.5
       max_loops: 2
       timeout_seconds: 300
@@ -153,7 +153,7 @@ aggregator:
 
       Be constructive and encouraging while maintaining high standards.
       If reviewers disagree, explain your reasoning for prioritization.
-    model: "gpt-4o"
+    model: "gpt-4o-mini"
     temperature: 0.4
     max_loops: 2
     timeout_seconds: 300

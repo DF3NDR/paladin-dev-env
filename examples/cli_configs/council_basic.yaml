@@ -70,7 +70,7 @@ participants:
 
         Be collaborative and constructive in your contributions.
 
-      model: "gpt-4o"
+      model: "gpt-4o-mini"
       temperature: 0.7
       max_loops: 1
       timeout_seconds: 120
@@ -104,7 +104,7 @@ participants:
 
         Focus on practical business outcomes and stakeholder value.
 
-      model: "gpt-4o"
+      model: "gpt-4o-mini"
       temperature: 0.7
       max_loops: 1
       timeout_seconds: 120
@@ -138,7 +138,7 @@ participants:
 
         Balance security rigor with practical implementation constraints.
 
-      model: "gpt-4o"
+      model: "gpt-4o-mini"
       temperature: 0.7
       max_loops: 1
       timeout_seconds: 120

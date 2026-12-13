@@ -91,7 +91,7 @@ pub async fn content_to_agent() -> Result<(), Box<dyn std::error::Error>> {
         prompt: text_prompt_item("Summarize the key risks in this article."),
         content: text_content_item("Latest article body..."),
     };
-    let config = LlmContentAnalysisConfig::default(); // gpt-3.5-turbo, 3 retries, 30s timeout
+    let config = LlmContentAnalysisConfig::default(); // gpt-4o-mini, 3 retries, 30s timeout
 
     let analysis = analyzer
         .analyze_with_prompt_async(&input, &config)

@@ -26,7 +26,7 @@ impl Default for LlmContentAnalysisConfig {
     fn default() -> Self {
         Self {
             llm_config: LlmAnalysisConfig {
-                model: "gpt-3.5-turbo".to_string(),
+                model: "gpt-4o-mini".to_string(),
                 max_retries: 3,
                 timeout_seconds: 30,
                 enable_streaming: false,

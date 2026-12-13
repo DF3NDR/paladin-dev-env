@@ -108,7 +108,7 @@ impl MemoryExtractionService {
         }))
         .map_err(|e| SanctumError::StorageError(format!("Failed to create prompt: {}", e)))?;
 
-        let request = LlmRequest::new("gpt-4", prompt_item);
+        let request = LlmRequest::new("gpt-4o-mini", prompt_item);
 
         let response = match self.llm.generate(request).await {
             Ok(resp) => resp.content,

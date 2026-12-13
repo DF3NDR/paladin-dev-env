@@ -139,7 +139,7 @@ impl TemperatureService {
 
         // Build LLM request
         let request = LlmRequest::new(
-            "gpt-4", // Use consistent model for classification
+            "gpt-4o-mini", // Use consistent model for classification
             PromptItem {
                 entity: Entity::new(
                     PromptData {
@@ -325,7 +325,7 @@ mod tests {
             Ok(LlmResponse {
                 id: Uuid::new_v4(),
                 request_id: Uuid::new_v4(),
-                model: "gpt-4".to_string(),
+                model: "gpt-4o-mini".to_string(),
                 content: self.response.lock().unwrap().clone(),
                 finish_reason: FinishReason::Stop,
                 usage: TokenUsage::new(10, 5),
@@ -352,7 +352,7 @@ mod tests {
         }
 
         async fn get_available_models(&self) -> Result<Vec<String>, LlmError> {
-            Ok(vec!["gpt-4".to_string()])
+            Ok(vec!["gpt-4o-mini".to_string()])
         }
 
         fn get_provider_name(&self) -> &'static str {

@@ -125,6 +125,24 @@ The IDs below are Phase 67's own.
   retired id" proof is a self-test fixture, not a temporary edit to real docs. The existing
   `sentinel.md` allowlist line stays.
 
+### Rulings after research (2026-12-13, user answers at plan-phase)
+- **D-20:** D-10 is built as a **seam, tested**: a pure check plus a default-empty listing method on
+  `AssistantResolver`, exercised through `CodeWorkflowResolver` in tests. The shipped
+  `paladin-server` registers no code graphs (ADR-0039), and the docs say so. No new public server
+  input is added.
+- **D-21:** For D-01, a model "reasons" when `profile.reasoning` is true **or** its reasoning-effort
+  parameter is `Supported`. (`ModelProfile.reasoning` is false on all 22 seeded OpenAI rows, so the
+  literal flag alone would never fire for them.) Seeded rows are not edited for this.
+- **D-22:** Tests that need an unseeded or non-vision id (for example `vision.rs:1371`) name a
+  **real retired id** such as `gpt-3.5-turbo` instead of `gpt-4`. The plan lists each such test.
+  This is the one exception to D-15's single literal; tests are not membership-gated (D-17).
+- **D-23:** The Garrison `tokenizer: "gpt-4"` default **stays**: it is a tiktoken encoding name,
+  not a model id. It is recorded as a documented exception with a reason. No behaviour change and
+  no MIGRATION row.
+- [informational] D-04 has no trigger: research found Treasurer admission never reads the per-call
+  output cap (`admit_for_model` takes subject, run id and model; `67-RESEARCH.md` Q1). Record that
+  in the plan and the docs; build no guard for it.
+
 ### Claude's Discretion
 - The default policy value and its name in config, provided an unset policy and an unset floor
   leave every request byte-identical (the golden request test).

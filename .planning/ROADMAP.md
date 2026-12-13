@@ -720,18 +720,19 @@ Plans:
   4. An operator can set a reasoning-budget policy (`ignore`, `warn`, `refuse`, opt-in `raise`) whose default changes no existing request, shown by a golden request test, and an explicit `max_tokens` is never silently raised.
   5. An empty completion caused by reasoning spending the budget reports the effort and `reasoning_tokens` in its error, and the docs explain the OpenAI compiled 4096 default and how to budget for reasoning models.
 
-**Plans**: 18 plans
+**Plans**: 19 plans
 
 Plans:
 **Wave 1** *(disjoint files)*
 
 - [ ] 67-01-PLAN.md — Tracer: per-model reasoning-budget policy and floor on the OpenAI chat wire, the pure judge, metadata keys, the conformance hook (REASON-08) (wave 1)
-- [ ] 67-02-PLAN.md — Tracer: workflow runs on unpriced node models refused at admission for capped principals; `WarGraph::node_models`, `admit_for_models` (MODEL-04, MODEL-01) (wave 1)
-- [ ] 67-03-PLAN.md — Tracer: registry-membership rule in the model-id gate, planted-id fixtures, copyable material swept including the thirteen tokens (MODEL-03, MODEL-02) (wave 1)
+- [ ] 67-02-PLAN.md — Tracer: workflow runs on unpriced node models refused at admission for capped principals; `WarGraph::node_models`, `admit_for_models`; facade baseline refreshed (MODEL-04, MODEL-01) (wave 1)
 - [ ] 67-04-PLAN.md — Tracer: every shipped default model id to `gpt-4o-mini` with its coupled tests; deployable configs; tokenizer kept (MODEL-01, MODEL-03) (wave 1)
+- [ ] 67-19-PLAN.md — Tracer: examples/ swept to seeded OpenAI ids, including the four MODEL-02 example sites (MODEL-02, MODEL-03) (wave 1)
 
 **Wave 2** *(blocked on Wave 1; disjoint files)*
 
+- [ ] 67-03-PLAN.md — Tracer: registry-membership rule in the model-id gate, planted-id fixtures, docs/src swept including the thirteen tokens; whole copyable set passes (MODEL-03, MODEL-02) (wave 2, after 67-19)
 - [ ] 67-05-PLAN.md — Provider-level reasoning-budget keys, load-time refusals, the value on all ten adapter configs (REASON-08, MODEL-01) (wave 2)
 - [ ] 67-06-PLAN.md — Shared warn-once `pub fn`, boot lists workflow node models, rewritten boot line, D-10 seam via `AssistantResolver::workflow_node_models` (MODEL-05, MODEL-04, MODEL-01) (wave 2)
 - [ ] 67-07-PLAN.md — Retired-id sweep: CLI source, CLI tests and snapshots (MODEL-01, MODEL-03) (wave 2)

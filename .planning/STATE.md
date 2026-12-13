@@ -3,12 +3,12 @@ gsd_state_version: 1.0
 milestone: v0.12.0
 milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-71) — in progress
 current_phase: 67
-current_phase_name: Model Registry, Pricing & Reasoning Budget
+current_phase_name: model-registry-pricing-reasoning-budget
 status: executing
 stopped_at: Phase 67 context gathered
-last_updated: "2026-12-13T20:25:40.163Z"
-last_activity: 2026-12-12
-last_activity_desc: Phase 66 complete, transitioned to Phase 67
+last_updated: "2026-12-13T20:28:43.925Z"
+last_activity: 2026-12-13
+last_activity_desc: Phase 67 execution started
 progress:
   total_phases: 9
   completed_phases: 8
@@ -25,7 +25,7 @@ See: .planning/PROJECT.md (updated 2026-12-10 after Phase 65)
 **Core value:** A Rust developer can compose and run multi-agent workflows against any supported
 LLM provider through stable port abstractions — without their own domain code depending on a
 provider, transport, or storage implementation.
-**Current focus:** Phase 66 — OpenAI Responses Wire
+**Current focus:** Phase 67 — model-registry-pricing-reasoning-budget
 created from the 47 pending todos, PR #68 and `.planning/research/SUMMARY.md`: 13 phases (59-71),
 92/92 requirements mapped. Next: Phase 59 (Owner Decisions & Gate Repair). Owner decisions at
 scoping: MSRV 1.94, base-layer Option C, PR #68 Linux-only with the researched gaps closed.
@@ -53,10 +53,10 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 ## Current Position
 
-Phase: 67 — Model Registry, Pricing & Reasoning Budget
-Plan: Not started
-Status: Ready to execute
-Last activity: 2026-12-12 — Phase 66 complete, transitioned to Phase 67
+Phase: 67 (model-registry-pricing-reasoning-budget) — EXECUTING
+Plan: 1 of 19
+Status: Executing Phase 67
+Last activity: 2026-12-13 — Phase 67 execution started
 
 Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete
 

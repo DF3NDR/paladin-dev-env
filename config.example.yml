@@ -332,8 +332,9 @@ agent_runtime:
 treasurer:
   currency: "USD"
   pricing: {}
+  # These prices are illustrative, not re-priced (Phase 67 D-18); copy yours from the price sheet.
   # pricing:
-  #   gpt-4:
+  #   gpt-4o-mini:
   #     prompt: "2.50"
   #     completion: "10.00"
   #     cache_read: "0.25"

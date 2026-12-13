@@ -77,10 +77,10 @@ These land before any of them.
 
 ### Model Registry and Pricing (MODEL)
 
-- [ ] **MODEL-01**: No deprecated `gpt-4` model id remains as a default or fixture in `crates/*/src`, `src/`, `crates/doc-examples` or `tests/`
+- [x] **MODEL-01**: No deprecated `gpt-4` model id remains as a default or fixture in `crates/*/src`, `src/`, `crates/doc-examples` or `tests/`
 - [ ] **MODEL-02**: The thirteen illustrative `gpt-4` tokens in docs and examples, including the pricing-table key, are replaced or flagged
 - [ ] **MODEL-03**: A registry-membership check covers the remaining OpenAI model ids, so a retired id is caught
-- [ ] **MODEL-04**: A graph whose node models lack a price row is reported at graph registration, and the boot warning enumerates workflow assistants' node models
+- [x] **MODEL-04**: A graph whose node models lack a price row is reported at graph registration, and the boot warning enumerates workflow assistants' node models
 - [ ] **MODEL-05**: The warn-once set is shared between boot and settle time through an additive `pub fn` in `paladin-llm`
 
 ### Base-Layer Retirement (ENTITY)
@@ -242,10 +242,10 @@ Which phases cover which requirements. Updated during roadmap creation.
 | HYG-07 | Phase 69 | Pending |
 | HYG-08 | Phase 69 | Pending |
 | HYG-09 | Phase 69 | Pending |
-| MODEL-01 | Phase 67 | Pending |
+| MODEL-01 | Phase 67 | Complete |
 | MODEL-02 | Phase 67 | Pending |
 | MODEL-03 | Phase 67 | Pending |
-| MODEL-04 | Phase 67 | Pending |
+| MODEL-04 | Phase 67 | Complete |
 | MODEL-05 | Phase 67 | Pending |
 | ENTITY-06 | Phase 62 | Complete |
 | ENTITY-07 | Phase 62 | Complete |

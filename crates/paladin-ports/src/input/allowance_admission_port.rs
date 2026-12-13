@@ -158,7 +158,7 @@ pub trait AllowanceAdmissionPort: Send + Sync {
     /// async fn main() -> Result<(), Box<dyn std::error::Error>> {
     ///     let port = AlwaysAdmits;
     ///     let subject = RunAttribution::new(TenantId::new("acme")?, "svc-a");
-    ///     let admission = port.admit_for_model(&subject, None, "gpt-4").await?;
+    ///     let admission = port.admit_for_model(&subject, None, "gpt-4o-mini").await?;
     ///     // The default delegates to `admit` and derives no budget.
     ///     assert!(admission.derived_budget().is_none());
     ///     Ok(())
@@ -171,6 +171,76 @@ pub trait AllowanceAdmissionPort: Send + Sync {
         model: &str,
     ) -> Result<Admission, AdmissionError> {
         let _ = model;
+        self.admit(subject, run_id).await
+    }
+
+    /// Check `subject`'s allowances for a workflow run whose graph can call every model in
+    /// `models` (MODEL-04, Phase 67 D-09, D-12, D-13).
+    ///
+    /// The default body ignores `models` and calls [`AllowanceAdmissionPort::admit`], so no
+    /// existing implementor breaks and a port that does not meter refuses nothing. An
+    /// implementor that meters (the Treasurer) should override it and keep this contract: a
+    /// principal with no configured allowance, or with no ceiling, is admitted for any `models`
+    /// (D-13); a principal with a ceiling and any model that has no price row is refused with
+    /// [`AdmissionError::ModelUnpriced`] naming the **first** unpriced model in the order
+    /// given, so callers that pass a sorted list get a stable answer. No token budget is
+    /// derived (the returned [`Admission::derived_budget`] is `None`): a workflow's engine nodes
+    /// are guarded per superstep rather than by one per-run budget, so admission only decides
+    /// whether every model can be metered at all. An empty `models` slice checks nothing beyond
+    /// [`AllowanceAdmissionPort::admit`].
+    ///
+    /// # Errors
+    ///
+    /// Everything [`AllowanceAdmissionPort::admit`] returns, plus
+    /// [`AdmissionError::ModelUnpriced`] when a ceiling applies and a model in `models` has no
+    /// price row.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use async_trait::async_trait;
+    /// use paladin_core::platform::container::allowance::Admission;
+    /// use paladin_core::platform::container::principal::{RunAttribution, TenantId};
+    /// use paladin_core::platform::container::run::RunId;
+    /// use paladin_ports::input::allowance_admission_port::{AdmissionError, AllowanceAdmissionPort};
+    ///
+    /// // An implementor of only the required methods: it inherits the default `admit_for_models`.
+    /// struct AlwaysAdmits;
+    ///
+    /// #[async_trait]
+    /// impl AllowanceAdmissionPort for AlwaysAdmits {
+    ///     async fn admit(
+    ///         &self,
+    ///         _subject: &RunAttribution,
+    ///         _run_id: Option<&RunId>,
+    ///     ) -> Result<Admission, AdmissionError> {
+    ///         Ok(Admission::none())
+    ///     }
+    ///
+    ///     async fn confirm(&self, _admission: &Admission) {}
+    ///
+    ///     async fn abandon(&self, _admission: &Admission) {}
+    /// }
+    ///
+    /// #[tokio::main]
+    /// async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    ///     let port = AlwaysAdmits;
+    ///     let subject = RunAttribution::new(TenantId::new("acme")?, "svc-a");
+    ///     let admission = port
+    ///         .admit_for_models(&subject, None, &["gpt-4o-mini", "gpt-3.5-turbo"])
+    ///         .await?;
+    ///     // The default delegates to `admit` and derives no budget.
+    ///     assert!(admission.derived_budget().is_none());
+    ///     Ok(())
+    /// }
+    /// ```
+    async fn admit_for_models(
+        &self,
+        subject: &RunAttribution,
+        run_id: Option<&RunId>,
+        models: &[&str],
+    ) -> Result<Admission, AdmissionError> {
+        let _ = models;
         self.admit(subject, run_id).await
     }
 
@@ -210,6 +280,18 @@ mod tests {
         let subject = RunAttribution::new(TenantId::new("acme").unwrap(), "svc-a");
         let admission = port
             .admit_for_model(&subject, None, "any-model")
+            .await
+            .unwrap();
+        assert_eq!(port.0.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert!(admission.derived_budget().is_none());
+    }
+
+    #[tokio::test]
+    async fn the_default_admit_for_models_delegates_to_admit_with_no_budget() {
+        let port = CountingPort(std::sync::atomic::AtomicUsize::new(0));
+        let subject = RunAttribution::new(TenantId::new("acme").unwrap(), "svc-a");
+        let admission = port
+            .admit_for_models(&subject, None, &["any-model", "another-model"])
             .await
             .unwrap();
         assert_eq!(port.0.load(std::sync::atomic::Ordering::SeqCst), 1);

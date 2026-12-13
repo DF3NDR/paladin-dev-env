@@ -218,7 +218,7 @@ impl Treasurer {
     /// # async fn main() -> Result<(), Box<dyn std::error::Error>> {
     /// let usd = CurrencyCode::new("USD")?;
     /// let prices = PriceTable::new(usd.clone())
-    ///     .with_row("gpt-4", PriceRow::new(2_500_000_000, 10_000_000_000)?);
+    ///     .with_row("gpt-4o-mini", PriceRow::new(2_500_000_000, 10_000_000_000)?);
     /// let treasurer = Treasurer::new(
     ///     AllowancePolicy::new(usd, 80),
     ///     Arc::new(InMemoryTreasuryLedger::new()),
@@ -226,7 +226,7 @@ impl Treasurer {
     /// .with_pricing(Arc::new(prices));
     /// let subject = RunAttribution::new(TenantId::new("acme")?, "svc-a");
     /// // No allowance configured for this principal: admitted with no derived budget.
-    /// let admission = treasurer.admit_for_model(&subject, None, "gpt-4").await?;
+    /// let admission = treasurer.admit_for_model(&subject, None, "gpt-4o-mini").await?;
     /// assert!(admission.derived_budget().is_none());
     /// # Ok(())
     /// # }
@@ -538,16 +538,39 @@ fn backend(message: impl Into<String>) -> AdmissionError {
     }
 }
 
+/// What [`Treasurer::admit_inner`] checks against the price table once the allowances have
+/// admitted (crate-private).
+#[derive(Clone, Copy)]
+enum ModelCheck<'a> {
+    /// [`AllowanceAdmissionPort::admit`]: no model is known.
+    None,
+    /// [`AllowanceAdmissionPort::admit_for_model`]: derive the per-run token budget for one
+    /// agent model.
+    Derive(&'a str),
+    /// [`AllowanceAdmissionPort::admit_for_models`]: every model a workflow graph can call must
+    /// have a price row; no budget is derived (engine nodes are guarded per superstep).
+    Coverage(&'a [&'a str]),
+}
+
 impl Treasurer {
-    /// The one admission body behind both [`AllowanceAdmissionPort::admit`] (`model: None`) and
-    /// [`AllowanceAdmissionPort::admit_for_model`] (`model: Some`). The derivation sits after the
-    /// exhausted check and before any notice claim, so a refused derivation (an unpriced model, a
-    /// zero budget) claims nothing.
+    /// Whether `model` has no `treasurer.pricing` row (an absent table prices nothing).
+    fn is_unpriced(&self, model: &str) -> bool {
+        self.pricing
+            .as_ref()
+            .and_then(|table| table.row(model))
+            .is_none()
+    }
+
+    /// The one admission body behind [`AllowanceAdmissionPort::admit`] ([`ModelCheck::None`]),
+    /// [`AllowanceAdmissionPort::admit_for_model`] ([`ModelCheck::Derive`]) and
+    /// [`AllowanceAdmissionPort::admit_for_models`] ([`ModelCheck::Coverage`]). The model check
+    /// sits after the exhausted check and before any notice claim, so a refused check (an
+    /// unpriced model, a zero budget) claims nothing.
     async fn admit_inner(
         &self,
         subject: &RunAttribution,
         run_id: Option<&RunId>,
-        model: Option<&str>,
+        check: ModelCheck<'_>,
     ) -> Result<Admission, AdmissionError> {
         // The one shared evaluation (Phase 42 D-17): the same ceiling order, one truncated
         // store-clock read and `balance >= ceiling` predicate the mid-run boundary guard uses.
@@ -573,9 +596,19 @@ impl Treasurer {
         // ALLOW-05 (D-09, D-10): with the model known, convert the remaining allowance into the
         // run's token budget. A refusal here (zero budget, unpriced model) precedes every notice
         // claim, so nothing needs giving back.
-        let derived = match model {
-            Some(model) => self.derive_from(&evaluation, model)?,
-            None => None,
+        let derived = match check {
+            ModelCheck::Derive(model) => self.derive_from(&evaluation, model)?,
+            ModelCheck::Coverage(models) => {
+                // MODEL-04 (D-09, D-12): the same exact, case-sensitive `PriceTable::row` lookup
+                // `derive_from` uses, so admission, dispatch and the boot warning cannot disagree.
+                if let Some(model) = models.iter().copied().find(|model| self.is_unpriced(model)) {
+                    return Err(AdmissionError::ModelUnpriced {
+                        model: model.to_string(),
+                    });
+                }
+                None
+            }
+            ModelCheck::None => None,
         };
 
         // Ceilings whose balance has reached its warn threshold; claimed only because every
@@ -610,7 +643,7 @@ impl AllowanceAdmissionPort for Treasurer {
         subject: &RunAttribution,
         run_id: Option<&RunId>,
     ) -> Result<Admission, AdmissionError> {
-        self.admit_inner(subject, run_id, None).await
+        self.admit_inner(subject, run_id, ModelCheck::None).await
     }
 
     /// The model-aware admission (ALLOW-05, D-09, D-10): [`AllowanceAdmissionPort::admit`] plus
@@ -626,7 +659,27 @@ impl AllowanceAdmissionPort for Treasurer {
         run_id: Option<&RunId>,
         model: &str,
     ) -> Result<Admission, AdmissionError> {
-        self.admit_inner(subject, run_id, Some(model)).await
+        self.admit_inner(subject, run_id, ModelCheck::Derive(model))
+            .await
+    }
+
+    /// The workflow admission (MODEL-04, D-09, D-12, D-13):
+    /// [`AllowanceAdmissionPort::admit`] plus a price-table coverage check of every model the
+    /// workflow graph can call.
+    ///
+    /// A principal with no allowance entry, or with no ceiling, is admitted before any check
+    /// (D-13). A principal with a ceiling is refused with [`AdmissionError::ModelUnpriced`]
+    /// naming the first model in `models` that has no `treasurer.pricing` row, before any
+    /// notice claim; an already-exhausted ceiling is refused as exhausted first, as for
+    /// [`AllowanceAdmissionPort::admit_for_model`]. No token budget is derived.
+    async fn admit_for_models(
+        &self,
+        subject: &RunAttribution,
+        run_id: Option<&RunId>,
+        models: &[&str],
+    ) -> Result<Admission, AdmissionError> {
+        self.admit_inner(subject, run_id, ModelCheck::Coverage(models))
+            .await
     }
 
     /// Deliver the operator notices this admission won (D-17): when an

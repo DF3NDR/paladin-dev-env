@@ -8,7 +8,7 @@
 //! indirectly — validation is built over the plain node map and edge vector
 //! instead.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -741,6 +741,69 @@ impl WarGraph {
     /// Look up a node's declaration by id.
     pub fn node(&self, id: &NodeId) -> Option<&NodeSpec> {
         self.nodes.get(id)
+    }
+
+    /// Every model this graph can call, sorted and de-duplicated (MODEL-04, D-09).
+    ///
+    /// Takes each [`NodeSpec::Paladin`] node's `paladin.data.model`, and recurses into the
+    /// child graph of each [`NodeSpec::Battalion`] node, so a model reachable only through a
+    /// nested subgraph is listed. [`NodeSpec::Function`] and [`NodeSpec::Gate`] nodes call no
+    /// model and contribute nothing, and neither does any variant added later to this
+    /// `#[non_exhaustive]` enum. A graph with no Paladin node yields an empty set.
+    ///
+    /// The result is the list admission checks against the price table, so the sorted order
+    /// is what makes "the first unpriced model" the same model on every run.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use paladin_battalion::engine::graph::{EngineLimits, NodeSpec, WarGraph};
+    /// use paladin_battalion::engine::InputMapping;
+    /// use paladin_core::base::entity::Entity;
+    /// use paladin_core::platform::container::battlefield::{
+    ///     BattlefieldSchema, DispatchRule, FieldName, FieldSpec,
+    /// };
+    /// use paladin_core::platform::container::paladin::PaladinData;
+    /// use paladin_core::platform::container::waypoint::NodeId;
+    ///
+    /// let schema = BattlefieldSchema::new(vec![FieldSpec::new(
+    ///     FieldName::new("result").unwrap(),
+    ///     DispatchRule::LastWrite,
+    ///     None,
+    ///     false,
+    /// )]);
+    /// let mut graph = WarGraph::new(schema, EngineLimits::default());
+    /// let data = PaladinData {
+    ///     model: "gpt-4o-mini".to_string(),
+    ///     ..Default::default()
+    /// };
+    /// graph.add_node(
+    ///     NodeId::new("worker"),
+    ///     NodeSpec::paladin(
+    ///         Entity::new(data, None),
+    ///         InputMapping::new("hi"),
+    ///         FieldName::new("result").unwrap(),
+    ///     ),
+    /// );
+    /// assert_eq!(graph.node_models().into_iter().collect::<Vec<_>>(), ["gpt-4o-mini"]);
+    /// ```
+    pub fn node_models(&self) -> BTreeSet<&str> {
+        let mut models = BTreeSet::new();
+        self.collect_node_models(&mut models);
+        models
+    }
+
+    /// Adds this graph's models, and those of every nested subgraph, to `models`.
+    fn collect_node_models<'a>(&'a self, models: &mut BTreeSet<&'a str>) {
+        for id in &self.node_order {
+            match self.nodes.get(id) {
+                Some(NodeSpec::Paladin { paladin, .. }) => {
+                    models.insert(paladin.data.model.as_str());
+                }
+                Some(NodeSpec::Battalion { graph, .. }) => graph.collect_node_models(models),
+                _ => {}
+            }
+        }
     }
 
     /// Validate structural invariants. Does NOT reject cycles (ENG-FR-02):
@@ -3295,7 +3358,7 @@ mod tests {
                 notes_dispatch: DispatchRule::Append,
                 worker_output_field: "notes",
                 worker_prompt: "process {status}",
-                worker_model: "gpt-4",
+                worker_model: "gpt-4o-mini",
                 worker_input_template: "process {status}",
                 limits: EngineLimits::default(),
             }
@@ -3643,7 +3706,7 @@ mod tests {
         fn graph_with_schema(schema: Option<SchemaRef>) -> WarGraph {
             let mut graph = WarGraph::new(one_field_schema(), EngineLimits::default());
             let mut spec = NodeSpec::paladin(
-                make_fixture_paladin("worker", "prompt", "gpt-4"),
+                make_fixture_paladin("worker", "prompt", "gpt-4o-mini"),
                 InputMapping::new("prompt"),
                 FieldName::new("result").unwrap(),
             );
@@ -3687,7 +3750,7 @@ mod tests {
     #[test]
     fn node_spec_paladin_constructor_is_preserved() {
         let plain = NodeSpec::paladin(
-            make_fixture_paladin("worker", "prompt", "gpt-4"),
+            make_fixture_paladin("worker", "prompt", "gpt-4o-mini"),
             InputMapping::new("prompt"),
             FieldName::new("out").unwrap(),
         );
@@ -3700,7 +3763,7 @@ mod tests {
         ));
 
         let with_schema = NodeSpec::paladin(
-            make_fixture_paladin("worker", "prompt", "gpt-4"),
+            make_fixture_paladin("worker", "prompt", "gpt-4o-mini"),
             InputMapping::new("prompt"),
             FieldName::new("out").unwrap(),
         )
@@ -3730,7 +3793,7 @@ mod tests {
         graph.add_node(
             NodeId::new("worker"),
             NodeSpec::paladin(
-                make_fixture_paladin("worker", "prompt", "gpt-4"),
+                make_fixture_paladin("worker", "prompt", "gpt-4o-mini"),
                 InputMapping::new("prompt"),
                 FieldName::new("status").unwrap(),
             )
@@ -3775,7 +3838,7 @@ mod tests {
         graph.add_node(
             NodeId::new("node_a"),
             NodeSpec::paladin(
-                make_fixture_paladin("node_a", "prompt", "gpt-4"),
+                make_fixture_paladin("node_a", "prompt", "gpt-4o-mini"),
                 InputMapping::new("prompt"),
                 FieldName::new("out_a").unwrap(),
             )
@@ -3784,7 +3847,7 @@ mod tests {
         graph.add_node(
             NodeId::new("node_b"),
             NodeSpec::paladin(
-                make_fixture_paladin("node_b", "prompt", "gpt-4"),
+                make_fixture_paladin("node_b", "prompt", "gpt-4o-mini"),
                 InputMapping::new("prompt"),
                 FieldName::new("out_b").unwrap(),
             )
@@ -3815,7 +3878,7 @@ mod tests {
         graph.add_node(
             NodeId::new("worker"),
             NodeSpec::paladin_with_directive_parser(
-                make_fixture_paladin("worker", "prompt", "gpt-4"),
+                make_fixture_paladin("worker", "prompt", "gpt-4o-mini"),
                 InputMapping::new("prompt"),
                 FieldName::new("status").unwrap(),
                 DirectiveParser::StructuredDirective {
@@ -3850,7 +3913,7 @@ mod tests {
         graph.add_node(
             NodeId::new("worker"),
             NodeSpec::paladin(
-                make_fixture_paladin("worker", "prompt", "gpt-4"),
+                make_fixture_paladin("worker", "prompt", "gpt-4o-mini"),
                 InputMapping::new("prompt"),
                 FieldName::new("total").unwrap(),
             )
@@ -4080,7 +4143,7 @@ mod tests {
         plain.add_node(
             NodeId::new("worker"),
             NodeSpec::paladin(
-                make_fixture_paladin("worker", "prompt", "gpt-4"),
+                make_fixture_paladin("worker", "prompt", "gpt-4o-mini"),
                 InputMapping::new("prompt"),
                 FieldName::new("result").unwrap(),
             ),
@@ -4091,7 +4154,7 @@ mod tests {
         structured.add_node(
             NodeId::new("worker"),
             NodeSpec::paladin_with_directive_parser(
-                make_fixture_paladin("worker", "prompt", "gpt-4"),
+                make_fixture_paladin("worker", "prompt", "gpt-4o-mini"),
                 InputMapping::new("prompt"),
                 FieldName::new("result").unwrap(),
                 DirectiveParser::StructuredDirective {
@@ -4112,7 +4175,7 @@ mod tests {
         fail_run.add_node(
             NodeId::new("worker"),
             NodeSpec::paladin_with_directive_parser(
-                make_fixture_paladin("worker", "prompt", "gpt-4"),
+                make_fixture_paladin("worker", "prompt", "gpt-4o-mini"),
                 InputMapping::new("prompt"),
                 FieldName::new("result").unwrap(),
                 DirectiveParser::StructuredDirective {
@@ -4126,7 +4189,7 @@ mod tests {
         fallback.add_node(
             NodeId::new("worker"),
             NodeSpec::paladin_with_directive_parser(
-                make_fixture_paladin("worker", "prompt", "gpt-4"),
+                make_fixture_paladin("worker", "prompt", "gpt-4o-mini"),
                 InputMapping::new("prompt"),
                 FieldName::new("result").unwrap(),
                 DirectiveParser::StructuredDirective {
@@ -6868,5 +6931,27 @@ mod tests {
             }
             other => panic!("expected HandlerNotAllowedOnWorkerTemplate, got {other:?}"),
         }
+    }
+
+    // --- MODEL-04 (D-09): node-model enumeration for workflow admission.
+
+    fn paladin_node(name: &str, model: &str) -> NodeSpec {
+        NodeSpec::paladin(
+            make_fixture_paladin(name, "prompt", model),
+            InputMapping::new("prompt"),
+            FieldName::new("result").unwrap(),
+        )
+    }
+
+    #[test]
+    fn node_models_lists_each_paladin_model_once_in_order() {
+        let mut graph = WarGraph::new(one_field_schema(), EngineLimits::default());
+        graph.add_node(NodeId::new("c"), paladin_node("c", "gpt-4o-mini"));
+        graph.add_node(NodeId::new("a"), paladin_node("a", "claude-sonnet"));
+        graph.add_node(NodeId::new("b"), paladin_node("b", "gpt-4o-mini"));
+        graph.add_node(NodeId::new("d"), paladin_node("d", "gpt-3.5-turbo"));
+
+        let models: Vec<&str> = graph.node_models().into_iter().collect();
+        assert_eq!(models, ["claude-sonnet", "gpt-3.5-turbo", "gpt-4o-mini"]);
     }
 }

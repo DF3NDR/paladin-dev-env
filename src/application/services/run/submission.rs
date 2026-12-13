@@ -87,6 +87,29 @@ fn map_queue_error(err: QueueError) -> RunSubmissionError {
     }
 }
 
+/// The models the resolved assistant can call, which admission checks against the Treasurer's
+/// price table (Phase 42 D-09/D-10, Phase 67 D-09/D-12). Private to this module: it is derived
+/// from the resolved assistant, never from the request.
+enum AdmissionModels<'a> {
+    /// Nothing to check beyond the allowance itself: plain `admit`.
+    None,
+    /// An agent-kind assistant's one model: `admit_for_model` (derives a per-run token budget).
+    Agent(&'a str),
+    /// A workflow graph's node models, sorted and de-duplicated: `admit_for_models` (coverage
+    /// only; engine nodes are guarded per superstep).
+    Workflow(Vec<&'a str>),
+}
+
+impl<'a> AdmissionModels<'a> {
+    /// What admission checks for `runnable`.
+    fn for_runnable(runnable: &'a Runnable) -> Self {
+        match runnable {
+            Runnable::Agent(paladin) => Self::Agent(paladin.data.model.as_str()),
+            Runnable::Workflow(graph) => Self::Workflow(graph.node_models().into_iter().collect()),
+        }
+    }
+}
+
 /// Map an [`AllowanceAdmissionPort::admit`] failure (Phase 41): a refusal is the typed
 /// [`RunSubmissionError::AllowanceExhausted`]; a backend failure stays a `Backend` error (the
 /// request is not admitted -- fail closed, D-10). An unpriced model under a ceiling (Phase 42,
@@ -483,30 +506,40 @@ impl RunSubmissionService {
     /// persisted. Admission is a check only (D-05): the role never reaches the Treasurer, so an
     /// `Admin` principal is bound exactly like a `User` (D-09).
     ///
-    /// `model` is the resolved agent-kind assistant's model (Phase 42, D-09/D-10): when `Some`,
-    /// admission goes through `admit_for_model`, so an unpriced model under a ceiling is
-    /// [`RunSubmissionError::ModelUnpriced`] and a derived budget of zero is
-    /// `AllowanceExhausted`, both before any row is written. A workflow assistant passes `None`
-    /// and keeps today's `admit` (engine nodes are guarded per superstep, not by a derived
-    /// budget). The model comes from the resolved assistant, never from the request.
+    /// `models` is what the resolved assistant can call (Phase 42 D-09/D-10, Phase 67 D-09/D-12),
+    /// never anything from the request:
+    ///
+    /// - [`AdmissionModels::Agent`]: admission goes through `admit_for_model`, so an unpriced
+    ///   model under a ceiling is [`RunSubmissionError::ModelUnpriced`] and a derived budget of
+    ///   zero is `AllowanceExhausted`, both before any row is written.
+    /// - [`AdmissionModels::Workflow`]: admission goes through `admit_for_models`, so a graph
+    ///   naming any unpriced model under a ceiling is [`RunSubmissionError::ModelUnpriced`]
+    ///   before any row is written. No budget is derived (engine nodes are guarded per
+    ///   superstep).
+    /// - [`AdmissionModels::None`]: today's plain `admit`.
     async fn admit_and_persist(
         &self,
         run: &mut Run,
         use_latest: bool,
-        model: Option<&str>,
+        models: AdmissionModels<'_>,
     ) -> Result<(), RunSubmissionError> {
         // The guard is armed the moment the admission exists. The persistence task disarms it
         // by settling; dropped armed (the task never ran or panicked) it gives the admission
         // back as a last resort.
         let settlement = match (&self.treasurer, &run.submitted_by) {
             (Some(treasurer), Some(subject)) => {
-                let admission = match model {
-                    Some(model) => {
+                let admission = match &models {
+                    AdmissionModels::Agent(model) => {
                         treasurer
                             .admit_for_model(subject, Some(&run.run_id), model)
                             .await
                     }
-                    None => treasurer.admit(subject, Some(&run.run_id)).await,
+                    AdmissionModels::Workflow(models) => {
+                        treasurer
+                            .admit_for_models(subject, Some(&run.run_id), models)
+                            .await
+                    }
+                    AdmissionModels::None => treasurer.admit(subject, Some(&run.run_id)).await,
                 }
                 .map_err(map_admission_error)?;
                 Some(AdmissionSettlement::new(
@@ -616,13 +649,11 @@ impl RunSubmissionPort for RunSubmissionService {
         //
         // Phase 42 D-09/D-10: an agent-kind assistant is admitted WITH its model, so an
         // unpriced model under a ceiling is refused here (422) and a zero derived budget is a
-        // 429, instead of surfacing later as a run that cannot be metered.
-        let agent_model = match &resolved.runnable {
-            Runnable::Agent(paladin) => Some(paladin.data.model.as_str()),
-            _ => None,
-        };
-        self.admit_and_persist(&mut run, use_latest, agent_model)
-            .await?;
+        // 429, instead of surfacing later as a run that cannot be metered. Phase 67 D-09: a
+        // workflow assistant is admitted with every model its graph names, so an unpriced node
+        // model under a ceiling is refused the same way (schedule-fired runs take this path).
+        let models = AdmissionModels::for_runnable(&resolved.runnable);
+        self.admit_and_persist(&mut run, use_latest, models).await?;
 
         Ok(RunAccepted {
             run_id: run.run_id,
@@ -795,7 +826,8 @@ impl RunSubmissionPort for RunSubmissionService {
         // Phase 41 D-06/D-07: a fork starts spend exactly like a submit, so it runs the same
         // admit -> insert -> enqueue -> confirm / abandon lifecycle. The fork's run row pins the
         // assistant version it copied, so `use_latest` is `false` (a plain `insert`).
-        self.admit_and_persist(&mut run, false, None).await?;
+        self.admit_and_persist(&mut run, false, AdmissionModels::None)
+            .await?;
 
         Ok(RunAccepted {
             run_id: run.run_id,
@@ -826,6 +858,38 @@ mod tests {
             BattlefieldSchema::new(vec![]),
             EngineLimits::default(),
         ))
+    }
+
+    /// A graph with one Paladin node per entry of `models`, registered in the given order
+    /// (Phase 67 D-09: workflow admission reads the models the graph names).
+    pub(super) fn graph_on_models(models: &[&str]) -> Arc<WarGraph> {
+        use paladin_battalion::engine::{InputMapping, NodeSpec};
+        use paladin_core::base::entity::Entity;
+        use paladin_core::platform::container::battlefield::FieldName;
+        use paladin_core::platform::container::paladin::PaladinData;
+        use paladin_core::platform::container::waypoint::NodeId;
+
+        let mut graph = WarGraph::new(BattlefieldSchema::new(vec![]), EngineLimits::default());
+        for (index, model) in models.iter().enumerate() {
+            let name = format!("node-{index}");
+            graph.add_node(
+                NodeId::new(name.clone()),
+                NodeSpec::paladin(
+                    Entity::new(
+                        PaladinData {
+                            name: name.clone(),
+                            system_prompt: "system".to_string(),
+                            model: (*model).to_string(),
+                            ..Default::default()
+                        },
+                        Some(name),
+                    ),
+                    InputMapping::new("hi"),
+                    FieldName::new("result").unwrap(),
+                ),
+            );
+        }
+        Arc::new(graph)
     }
 
     fn service_with(
@@ -2989,7 +3053,7 @@ mod tests {
         )
         .with_submitted_by(acme_admin().attribution());
         let err = service
-            .admit_and_persist(&mut racing, false, None)
+            .admit_and_persist(&mut racing, false, AdmissionModels::None)
             .await
             .unwrap_err();
 
@@ -3063,7 +3127,7 @@ mod tests {
                 SettlementKey::new(RunId::new_v7(), 0, 0),
                 2_500_000_000,
                 usd(),
-                "gpt-4",
+                "gpt-4o-mini",
             ))
             .await
             .unwrap();
@@ -3163,7 +3227,7 @@ mod tests {
                 SettlementKey::new(RunId::new_v7(), 0, 0),
                 2_000_000_000,
                 usd(),
-                "gpt-4",
+                "gpt-4o-mini",
             ))
             .await
             .unwrap();
@@ -3258,18 +3322,19 @@ mod tests {
 
 /// Phase 42 (42-09, D-09, D-10): `POST /runs` admits an agent-kind assistant WITH its model, so
 /// an unpriced model under a ceiling and a zero derived budget are both refused before any run
-/// row is written; a workflow assistant keeps today's model-less `admit`.
+/// row is written. Phase 67 (D-09, D-13): a workflow assistant is admitted with every model its
+/// graph names, so an unpriced node model under a ceiling is refused the same way, and a
+/// principal with no ceiling is never refused.
 #[cfg(test)]
 mod agent_model_admission_tests {
+    use super::tests::graph_on_models;
     use super::*;
     use crate::application::services::run::resolver::{
         CodeWorkflowResolver, ResolvedAssistant, Runnable,
     };
     use crate::application::services::treasurer::{AllowancePolicy, ScopeAllowance, Treasurer};
-    use paladin_battalion::engine::{EngineLimits, WarGraph};
     use paladin_core::base::entity::Entity;
     use paladin_core::platform::container::allowance::Admission;
-    use paladin_core::platform::container::battlefield::BattlefieldSchema;
     use paladin_core::platform::container::cost::{Cost, CurrencyCode, PriceRow, PriceTable};
     use paladin_core::platform::container::paladin::PaladinData;
     use paladin_core::platform::container::principal::{RunAttribution, TenantId};
@@ -3328,6 +3393,7 @@ mod agent_model_admission_tests {
     struct RecordingAdmission {
         plain_admits: Mutex<u32>,
         model_admits: Mutex<Vec<String>>,
+        workflow_admits: Mutex<Vec<Vec<String>>>,
     }
 
     #[async_trait]
@@ -3348,6 +3414,19 @@ mod agent_model_admission_tests {
             model: &str,
         ) -> Result<Admission, AdmissionError> {
             self.model_admits.lock().unwrap().push(model.to_string());
+            Ok(Admission::none())
+        }
+
+        async fn admit_for_models(
+            &self,
+            _subject: &RunAttribution,
+            _run_id: Option<&RunId>,
+            models: &[&str],
+        ) -> Result<Admission, AdmissionError> {
+            self.workflow_admits
+                .lock()
+                .unwrap()
+                .push(models.iter().map(|m| (*m).to_string()).collect());
             Ok(Admission::none())
         }
 
@@ -3379,28 +3458,38 @@ mod agent_model_admission_tests {
         ledger: Arc<InMemoryTreasuryLedger>,
     }
 
-    /// A real `Treasurer` with a lifetime ceiling for `svc-a`, priced only for `gpt-4`, over
+    /// A real `Treasurer` with a lifetime ceiling for `svc-a`, priced only for `gpt-4o-mini`, over
     /// an agent-kind assistant on `model`.
     fn fixture(model: &'static str) -> Fixture {
+        fixture_over(Arc::new(AgentResolver { model }), true)
+    }
+
+    /// The same Treasurer over a workflow assistant `agent-1` whose graph has one Paladin node
+    /// per entry of `models`. With `capped` false the principal has no allowance entry at all.
+    fn workflow_fixture(models: &[&str], capped: bool) -> Fixture {
+        let resolver = CodeWorkflowResolver::new().register("agent-1", graph_on_models(models));
+        fixture_over(Arc::new(resolver), capped)
+    }
+
+    fn fixture_over(resolver: Arc<dyn AssistantResolver>, capped: bool) -> Fixture {
         let repository: Arc<dyn RunRepositoryPort> = Arc::new(InMemoryRunRepository::new());
         let queue: Arc<dyn RunQueuePort> = Arc::new(InMemoryRunQueue::new());
         let ledger = Arc::new(InMemoryTreasuryLedger::new());
         let ledger_port: Arc<dyn TreasuryLedgerPort> = ledger.clone();
-        let policy = AllowancePolicy::new(usd(), 80).with_api_key(
-            "svc-a",
-            ScopeAllowance::new(86_400, i64::MAX).with_lifetime(CEILING_NANOS),
-        );
+        let mut policy = AllowancePolicy::new(usd(), 80);
+        if capped {
+            policy = policy.with_api_key(
+                "svc-a",
+                ScopeAllowance::new(86_400, i64::MAX).with_lifetime(CEILING_NANOS),
+            );
+        }
         let prices = Arc::new(PriceTable::new(usd()).with_row(
-            "gpt-4",
+            "gpt-4o-mini",
             PriceRow::new(PRICE_PER_MILLION, PRICE_PER_MILLION).unwrap(),
         ));
         let treasurer = Arc::new(Treasurer::new(policy, ledger_port).with_pricing(prices));
-        let service = RunSubmissionService::new(
-            repository.clone(),
-            queue.clone(),
-            Arc::new(AgentResolver { model }),
-        )
-        .with_treasurer(treasurer);
+        let service = RunSubmissionService::new(repository.clone(), queue.clone(), resolver)
+            .with_treasurer(treasurer);
         Fixture {
             service,
             repository,
@@ -3435,14 +3524,17 @@ mod agent_model_admission_tests {
     /// a priced model with real headroom is admitted and persisted (the control).
     #[tokio::test]
     async fn submit_agent_kind_with_a_zero_derived_budget_is_refused_allowance_exhausted() {
-        let f = fixture("gpt-4");
+        let f = fixture("gpt-4o-mini");
         // 5_000 nanos of headroom is half a token at 10_000 nanos per token.
         f.ledger
             .settle(SettleRequest::unreserved(
                 LedgerScope::new("acme", "svc-a"),
                 SettlementKey::new(RunId::new_v7(), 1, 1),
                 Cost::new(CEILING_NANOS - 5_000, usd()),
-                std::collections::BTreeMap::from([("gpt-4".to_string(), CEILING_NANOS - 5_000)]),
+                std::collections::BTreeMap::from([(
+                    "gpt-4o-mini".to_string(),
+                    CEILING_NANOS - 5_000,
+                )]),
             ))
             .await
             .unwrap();
@@ -3456,7 +3548,7 @@ mod agent_model_admission_tests {
         assert_nothing_written(&f).await;
 
         // Control: with real headroom the same priced model is admitted and persisted.
-        let f = fixture("gpt-4");
+        let f = fixture("gpt-4o-mini");
         f.service.submit(request()).await.expect("admitted");
         let runs = f.repository.list(RunQuery::default()).await.unwrap();
         assert_eq!(runs.items.len(), 1);
@@ -3464,9 +3556,9 @@ mod agent_model_admission_tests {
     }
 
     /// An agent-kind assistant is admitted with its OWN model (the resolved assistant's, never
-    /// the request's); a workflow assistant keeps the model-less `admit`.
+    /// the request's); a workflow assistant is admitted with the models its graph names.
     #[tokio::test]
-    async fn submit_workflow_assistant_keeps_admit_and_agent_kind_admits_with_its_model() {
+    async fn submit_workflow_assistant_admits_its_node_models_and_agent_kind_its_model() {
         // Agent-kind: `admit_for_model` with the resolved assistant's model.
         let admission = Arc::new(RecordingAdmission::default());
         let repository: Arc<dyn RunRepositoryPort> = Arc::new(InMemoryRunRepository::new());
@@ -3474,29 +3566,69 @@ mod agent_model_admission_tests {
         let service = RunSubmissionService::new(
             repository,
             queue,
-            Arc::new(AgentResolver { model: "gpt-4" }),
+            Arc::new(AgentResolver {
+                model: "gpt-4o-mini",
+            }),
         )
         .with_treasurer(admission.clone());
         service.submit(request()).await.unwrap();
         assert_eq!(
             *admission.model_admits.lock().unwrap(),
-            vec!["gpt-4".to_string()]
+            vec!["gpt-4o-mini".to_string()]
         );
         assert_eq!(*admission.plain_admits.lock().unwrap(), 0);
+        assert!(admission.workflow_admits.lock().unwrap().is_empty());
 
-        // Workflow: the model-less `admit`, no model lookup.
+        // Workflow: `admit_for_models` with the graph's models, sorted and de-duplicated (Phase
+        // 67 D-09); neither the plain `admit` nor the single-model entry point is called.
         let admission = Arc::new(RecordingAdmission::default());
         let repository: Arc<dyn RunRepositoryPort> = Arc::new(InMemoryRunRepository::new());
         let queue: Arc<dyn RunQueuePort> = Arc::new(InMemoryRunQueue::new());
-        let graph = Arc::new(WarGraph::new(
-            BattlefieldSchema::new(vec![]),
-            EngineLimits::default(),
-        ));
-        let resolver = CodeWorkflowResolver::new().register("agent-1", graph);
+        let resolver = CodeWorkflowResolver::new().register(
+            "agent-1",
+            graph_on_models(&["gpt-4o-mini", "claude-sonnet", "gpt-4o-mini"]),
+        );
         let service = RunSubmissionService::new(repository, queue, Arc::new(resolver))
             .with_treasurer(admission.clone());
         service.submit(request()).await.unwrap();
+        assert_eq!(
+            *admission.workflow_admits.lock().unwrap(),
+            vec![vec!["claude-sonnet".to_string(), "gpt-4o-mini".to_string()]]
+        );
         assert!(admission.model_admits.lock().unwrap().is_empty());
-        assert_eq!(*admission.plain_admits.lock().unwrap(), 1);
+        assert_eq!(*admission.plain_admits.lock().unwrap(), 0);
+    }
+
+    /// MODEL-04 / D-09: a workflow whose graph names a model with no price row, under a
+    /// ceiling, is refused `ModelUnpriced` naming it, and nothing is persisted.
+    #[tokio::test]
+    async fn a_workflow_with_an_unpriced_node_model_under_a_ceiling_is_refused() {
+        let f = workflow_fixture(&["gpt-4o-mini", "gpt-3.5-turbo"], true);
+
+        let err = f.service.submit(request()).await.unwrap_err();
+
+        assert!(
+            matches!(&err, RunSubmissionError::ModelUnpriced { model } if model == "gpt-3.5-turbo"),
+            "{err:?}"
+        );
+        assert_nothing_written(&f).await;
+    }
+
+    /// MODEL-04 boundary: every node model priced is admitted and persisted, with a ceiling in
+    /// force and no derived budget; the refusal names the FIRST unpriced model in sorted order.
+    #[tokio::test]
+    async fn a_fully_priced_workflow_is_admitted_with_no_derived_budget() {
+        let f = workflow_fixture(&["gpt-4o-mini"], true);
+        f.service.submit(request()).await.expect("admitted");
+        let runs = f.repository.list(RunQuery::default()).await.unwrap();
+        assert_eq!(runs.items.len(), 1);
+        assert_eq!(f.queue.depth().await.unwrap(), 1);
+
+        let f = workflow_fixture(&["zeta-model", "alpha-model", "gpt-4o-mini"], true);
+        let err = f.service.submit(request()).await.unwrap_err();
+        assert!(
+            matches!(&err, RunSubmissionError::ModelUnpriced { model } if model == "alpha-model"),
+            "{err:?}"
+        );
     }
 }

@@ -5,12 +5,12 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 67
 current_phase_name: Model Registry, Pricing & Reasoning Budget
 status: planning
-stopped_at: Completed 66-23-PLAN.md
-last_updated: "2026-12-12T16:49:22.724Z"
+stopped_at: Phase 67 context gathered
+last_updated: "2026-12-13T18:30:53.459Z"
 last_activity: 2026-12-12
 last_activity_desc: Phase 66 complete, transitioned to Phase 67
 progress:
-  total_phases: 8
+  total_phases: 9
   completed_phases: 8
   total_plans: 81
   completed_plans: 81
@@ -1233,9 +1233,9 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-12T16:32:52.156Z
-Stopped at: Completed 66-23-PLAN.md
-Resume file: None
+Last session: 2026-12-13T18:30:53.411Z
+Stopped at: Phase 67 context gathered
+Resume file: .planning/phases/67-model-registry-pricing-reasoning-budget/67-CONTEXT.md
 
 ## Operator Next Steps
 

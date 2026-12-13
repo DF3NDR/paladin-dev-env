@@ -9017,7 +9017,7 @@ mod agent_loop_cost_tests {
             .await
             .expect("spend by model succeeds");
         assert_eq!(by_model.len(), 1, "both calls named the same model");
-        assert_eq!(by_model[0].group, "gpt-4");
+        assert_eq!(by_model[0].group, "gpt-4o-mini");
         assert_eq!(by_model[0].amount, cost);
     }
 

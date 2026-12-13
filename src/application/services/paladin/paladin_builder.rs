@@ -16,7 +16,7 @@
 //!     .system_prompt("You are a helpful coding assistant")
 //!     .name("CodePaladin")
 //!     .user_name("Developer")
-//!     .model("gpt-4")
+//!     .model("gpt-4o-mini")
 //!     .temperature(0.7)
 //!     .max_loops(5)
 //!     .add_stop_word("STOP")
@@ -72,7 +72,7 @@ use uuid::Uuid;
 /// let paladin = PaladinBuilder::new(llm_port)
 ///     .system_prompt("You are an AI assistant")
 ///     .name("Assistant")
-///     .model("gpt-4")
+///     .model("gpt-4o-mini")
 ///     .temperature(0.8)
 ///     .build().await?;
 /// # Ok(())
@@ -220,7 +220,7 @@ impl PaladinBuilder {
     ///
     /// # Arguments
     ///
-    /// * `model` - The model identifier (e.g., "gpt-4", "gpt-3.5-turbo")
+    /// * `model` - The model identifier (e.g., "gpt-4o-mini")
     ///
     /// # Example
     ///
@@ -230,7 +230,7 @@ impl PaladinBuilder {
     /// # use std::sync::Arc;
     /// # fn example(llm_port: Arc<dyn LlmPort>) {
     /// let builder = PaladinBuilder::new(llm_port)
-    ///     .model("gpt-4");
+    ///     .model("gpt-4o-mini");
     /// # }
     /// ```
     pub fn model(mut self, model: impl Into<String>) -> Self {
@@ -1496,7 +1496,7 @@ impl PaladinBuilder {
     /// # async fn example(llm_port: Arc<dyn LlmPort>) -> Result<(), Box<dyn std::error::Error>> {
     /// let paladin = PaladinBuilder::new(llm_port)
     ///     .system_prompt("You are an AI assistant")
-    ///     .model("gpt-4")
+    ///     .model("gpt-4o-mini")
     ///     .build().await?;
     /// # Ok(())
     /// # }
@@ -2869,7 +2869,7 @@ mod tests {
         let restored_builder = result.unwrap();
         assert_eq!(restored_builder.data.system_prompt, "Restored prompt");
         assert_eq!(restored_builder.data.name, "RestoredPaladin");
-        assert_eq!(restored_builder.data.model, "gpt-4");
+        assert_eq!(restored_builder.data.model, "gpt-4o-mini");
     }
 
     // Mock for internal tests
@@ -3222,7 +3222,7 @@ mod tests {
                     system_prompt: "Restored prompt".to_string(),
                     name: "RestoredPaladin".to_string(),
                     user_name: "User".to_string(),
-                    model: "gpt-4".to_string(),
+                    model: "gpt-4o-mini".to_string(),
                     temperature: 0.8,
                     max_loops: MaxLoops::Fixed(5),
                     stop_words: vec![],

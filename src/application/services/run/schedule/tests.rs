@@ -906,7 +906,7 @@ mod allowance {
             // model must carry a `treasurer.pricing` row or the tick is refused.
             let config: TreasurerConfig = serde_json::from_value(serde_json::json!({
                 "currency": "USD",
-                "pricing": { "gpt-4": { "prompt": "10.00", "completion": "10.00" } },
+                "pricing": { "gpt-4o-mini": { "prompt": "10.00", "completion": "10.00" } },
                 "allowance": allowance,
             }))
             .unwrap();
@@ -933,7 +933,7 @@ mod allowance {
                     SettlementKey::new(RunId::new_v7(), 0, 0),
                     2_500_000_000,
                     usd(),
-                    "gpt-4",
+                    "gpt-4o-mini",
                 ))
                 .await
                 .unwrap();

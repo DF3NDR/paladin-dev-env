@@ -47,7 +47,7 @@ impl LlmPort for MockLlmPort {
     }
 
     async fn get_available_models(&self) -> Result<Vec<String>, LlmError> {
-        Ok(vec!["gpt-4".to_string(), "gpt-4-turbo".to_string()])
+        Ok(vec!["gpt-4o-mini".to_string(), "gpt-4-turbo".to_string()])
     }
 
     fn get_provider_name(&self) -> &'static str {
@@ -66,7 +66,7 @@ async fn test_paladin_builder_creates_valid_paladin() {
     let result = PaladinBuilder::new(llm_port)
         .system_prompt("You are a helpful assistant")
         .name("TestPaladin")
-        .model("gpt-4")
+        .model("gpt-4o-mini")
         .build()
         .await;
 
@@ -74,7 +74,7 @@ async fn test_paladin_builder_creates_valid_paladin() {
     let paladin = result.unwrap();
     assert_eq!(paladin.data.system_prompt, "You are a helpful assistant");
     assert_eq!(paladin.data.name, "TestPaladin");
-    assert_eq!(paladin.data.model, "gpt-4");
+    assert_eq!(paladin.data.model, "gpt-4o-mini");
     assert_eq!(paladin.data.status, PaladinStatus::Idle);
 }
 

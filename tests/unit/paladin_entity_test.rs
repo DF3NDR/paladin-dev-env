@@ -38,7 +38,7 @@ fn test_paladin_data_serialization_roundtrip() {
         system_prompt: "You are a helpful assistant".to_string(),
         name: "TestPaladin".to_string(),
         user_name: "TestUser".to_string(),
-        model: "gpt-4".to_string(),
+        model: "gpt-4o-mini".to_string(),
         temperature: 0.7,
         max_loops: MaxLoops::Fixed(5),
         stop_words: vec!["STOP".to_string(), "END".to_string()],
@@ -70,7 +70,7 @@ fn test_paladin_data_clone() {
         system_prompt: "Original prompt".to_string(),
         name: "Original".to_string(),
         user_name: "User".to_string(),
-        model: "gpt-4".to_string(),
+        model: "gpt-4o-mini".to_string(),
         temperature: 0.5,
         max_loops: MaxLoops::Fixed(3),
         stop_words: vec!["STOP".to_string()],
@@ -93,7 +93,7 @@ fn test_paladin_node_creation() {
         system_prompt: "You are a code reviewer".to_string(),
         name: "CodeReviewer".to_string(),
         user_name: "Developer".to_string(),
-        model: "gpt-4".to_string(),
+        model: "gpt-4o-mini".to_string(),
         temperature: 0.3,
         max_loops: MaxLoops::Fixed(5),
         stop_words: vec!["DONE".to_string()],
@@ -117,7 +117,7 @@ fn test_paladin_default() {
 
     assert_eq!(data.name, "Paladin");
     assert_eq!(data.user_name, "User");
-    assert_eq!(data.model, "gpt-4");
+    assert_eq!(data.model, "gpt-4o-mini");
     assert_eq!(data.temperature, 0.7);
     assert_eq!(data.max_loops, MaxLoops::Fixed(3));
     assert_eq!(data.status, PaladinStatus::Idle);

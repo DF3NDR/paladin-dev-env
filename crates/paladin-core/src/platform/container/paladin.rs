@@ -14,7 +14,7 @@
 //!     system_prompt: "You are a helpful assistant".to_string(),
 //!     name: "MyPaladin".to_string(),
 //!     user_name: "User".to_string(),
-//!     model: "gpt-4".to_string(),
+//!     model: "gpt-4o-mini".to_string(),
 //!     temperature: 0.7,
 //!     max_loops: MaxLoops::Fixed(3),
 //!     stop_words: vec!["STOP".to_string()],
@@ -152,7 +152,7 @@ pub struct PaladinData {
     /// Name to use for the user in conversations
     pub user_name: String,
 
-    /// LLM model identifier (e.g., "gpt-4", "claude-3")
+    /// LLM model identifier (e.g., "gpt-4o-mini", "claude-3")
     pub model: String,
 
     /// Response randomness (0.0 = deterministic, 1.0 = maximum randomness)
@@ -237,7 +237,7 @@ pub struct PaladinData {
 ///     system_prompt: "You are a code reviewer".to_string(),
 ///     name: "CodeReviewer".to_string(),
 ///     user_name: "Developer".to_string(),
-///     model: "gpt-4".to_string(),
+///     model: "gpt-4o-mini".to_string(),
 ///     temperature: 0.3,
 ///     max_loops: MaxLoops::Fixed(5),
 ///     stop_words: vec!["DONE".to_string()],
@@ -263,7 +263,7 @@ impl Default for PaladinData {
     /// - `system_prompt`: Empty string (must be set before use)
     /// - `name`: "Paladin"
     /// - `user_name`: "User"
-    /// - `model`: "gpt-4"
+    /// - `model`: "gpt-4o-mini"
     /// - `temperature`: 0.7
     /// - `max_loops`: MaxLoops::Fixed(3)
     /// - `stop_words`: Empty vector
@@ -280,7 +280,7 @@ impl Default for PaladinData {
             system_prompt: String::new(),
             name: "Paladin".to_string(),
             user_name: "User".to_string(),
-            model: "gpt-4".to_string(),
+            model: "gpt-4o-mini".to_string(),
             temperature: 0.7,
             max_loops: MaxLoops::default(),
             stop_words: Vec::new(),
@@ -383,7 +383,7 @@ mod tests {
         let data = PaladinData::default();
         assert_eq!(data.name, "Paladin");
         assert_eq!(data.user_name, "User");
-        assert_eq!(data.model, "gpt-4");
+        assert_eq!(data.model, "gpt-4o-mini");
         assert_eq!(data.temperature, 0.7);
         assert_eq!(data.max_loops, MaxLoops::Fixed(3));
         assert_eq!(data.status, PaladinStatus::Idle);

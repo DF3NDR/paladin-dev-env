@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 67
 current_phase_name: model-registry-pricing-reasoning-budget
 status: executing
-stopped_at: Phase 67 context gathered
-last_updated: "2026-12-13T20:28:43.925Z"
+stopped_at: Completed 67-01-PLAN.md
+last_updated: "2026-12-13T20:49:44.185Z"
 last_activity: 2026-12-13
 last_activity_desc: Phase 67 execution started
 progress:
   total_phases: 9
   completed_phases: 8
   total_plans: 100
-  completed_plans: 81
+  completed_plans: 82
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 67 (model-registry-pricing-reasoning-budget) — EXECUTING
-Plan: 1 of 19
-Status: Executing Phase 67
+Plan: 2 of 19
+Status: Ready to execute
 Last activity: 2026-12-13 — Phase 67 execution started
 
-Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([████████░░] 82%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -536,6 +536,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 66 P21 | 10min | 3 tasks | 5 files |
 | Phase 66 P22 | ~25min | 3 tasks | 10 files |
 | Phase 66 P23 | 35min | 2 tasks | 1 files |
+| Phase 67 P01 | ~35min | 2 tasks | 12 files |
 
 ## Accumulated Context
 
@@ -696,6 +697,7 @@ kept here:
 - [Phase ?]: D-22 (owner, 2026-12-12): fail-closed until an operator adds a row satisfies RESP-09; no pro-tier price supplied
 - [Phase ?]: D-23 (owner, 2026-12-12): variant-non-exhaustive - VisionError::PostSendFailure(String) plus #[non_exhaustive] on VisionError (plan 66-22)
 - [Phase ?]: [Phase 66-23]: Coverage matrix capability cells reworded to the post-probe rulings (13, 10) within gate limits; no INTEGRATE/OPT-OUT decision changed; all local gates green on the final tree
+- [Phase ?]: [67-01] Unset reasoning_budget_policy resolves to warn; unset floor makes every policy inert; raise logs every call, warn deduplicated per (model, cap) per adapter
 
 ### Pending Todos
 
@@ -1233,9 +1235,9 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-13T18:30:53.411Z
-Stopped at: Phase 67 context gathered
-Resume file: .planning/phases/67-model-registry-pricing-reasoning-budget/67-CONTEXT.md
+Last session: 2026-12-13T20:49:44.155Z
+Stopped at: Completed 67-01-PLAN.md
+Resume file: None
 
 ## Operator Next Steps
 

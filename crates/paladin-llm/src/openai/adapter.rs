@@ -3917,6 +3917,40 @@ mod tests {
                 )
             }
 
+            /// The chat adapter of [`Self::adapter`], with a `gpt-4o` override that makes the
+            /// model reasoning and carries the reasoning-budget policy and floor.
+            fn adapter_with_reasoning_budget(
+                base_url: &str,
+                policy: crate::reasoning_budget::ReasoningBudgetPolicy,
+                floor: u32,
+            ) -> Option<Arc<dyn LlmPort>> {
+                let budgeted = crate::registry::ModelOverride {
+                    reasoning: Some(true),
+                    reasoning_budget_policy: Some(policy),
+                    reasoning_budget_floor: Some(floor),
+                    ..crate::registry::ModelOverride::default()
+                };
+                Some(Arc::new(
+                    OpenAIAdapter::new(OpenAIConfig {
+                        api_key: "test-key".to_string(),
+                        base_url: base_url.to_string(),
+                        organization: None,
+                        timeout_seconds: 5,
+                        max_retries: 0,
+                        max_tokens: Some(4096),
+                        context_window: None,
+                        model: OPENAI_DEFAULT_MODEL.to_string(),
+                        model_overrides: BTreeMap::from([(
+                            Self::default_model().to_string(),
+                            budgeted,
+                        )]),
+                        reasoning_effort: None,
+                        reasoning_fallback: None,
+                    })
+                    .expect("test config must build a valid adapter"),
+                ))
+            }
+
             fn success_body() -> String {
                 json!({
                     "id": "cmpl-1",

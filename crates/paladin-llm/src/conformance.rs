@@ -49,7 +49,11 @@
 //! last two driven by [`ConformanceFixture::effort_wire_value`]. Plan 51-20 (gap closure G-2)
 //! added `check_reasoning_agrees_with_send_time_admission`, for twenty-five: on every adapter,
 //! [`LlmPort::check_reasoning`] refuses exactly when `generate` refuses `reasoning_effort`, with
-//! equal error text, across models, efforts and fallbacks. A
+//! equal error text, across models, efforts and fallbacks. Phase 67 (plan 67-01, REASON-08) added
+//! three reasoning-budget cases, for twenty-eight: `reasoning_budget_warn_and_ignore_leave_the_body_unchanged`,
+//! `reasoning_budget_refuse_sends_nothing` and `reasoning_budget_raise_sends_the_floor`, driven by
+//! [`ConformanceFixture::adapter_with_reasoning_budget`]; a fixture that has not implemented it
+//! yet returns early from them. A
 //! vendor that
 //! lacks a feature never skips a case: it states its documented alternative shape through the
 //! fixture ([`RefusalShape::ContentFilterOnly`], [`MalformedFrame::SkippedWithWarning`]), so every
@@ -74,8 +78,12 @@ use paladin_ports::output::llm_port::{
 use paladin_ports::output::model_profile::EffortSupport;
 use serde_json::Value;
 
+use crate::reasoning_budget::ReasoningBudgetPolicy;
 use crate::redaction::RESPONSE_EXCERPT_CHAR_BUDGET;
-use crate::sampling::{PARAMS_OMITTED_METADATA_KEY, RESPONSE_FORMAT_ADJUSTED_METADATA_KEY};
+use crate::sampling::{
+    MAX_TOKENS_EFFECTIVE_METADATA_KEY, MAX_TOKENS_REQUESTED_METADATA_KEY,
+    PARAMS_OMITTED_METADATA_KEY, RESPONSE_FORMAT_ADJUSTED_METADATA_KEY,
+};
 use crate::usage_reconcile::USAGE_UNRECONCILED_METADATA_KEY;
 
 /// Which response-wire shape a [`ConformanceFixture`]'s adapter speaks.
@@ -219,6 +227,21 @@ pub trait ConformanceFixture {
     /// body is its own file, and the first one's file is never touched.
     fn golden_name() -> &'static str {
         Self::provider_name()
+    }
+
+    /// Build the same adapter as [`Self::adapter`], with a `model_overrides` entry for
+    /// [`Self::default_model`] that sets `reasoning: Some(true)`, the given reasoning-budget
+    /// `policy` and the given `floor` (Phase 67, REASON-08).
+    ///
+    /// The default returns `None`, which makes the three reasoning-budget cases return early for
+    /// a fixture that has not joined yet. Plan 67-15 removes the default once every fixture
+    /// implements it, so the compiler then proves coverage.
+    fn adapter_with_reasoning_budget(
+        _base_url: &str,
+        _policy: ReasoningBudgetPolicy,
+        _floor: u32,
+    ) -> Option<Arc<dyn LlmPort>> {
+        None
     }
 
     /// What the adapter does with an unparsable frame after valid ones; see [`MalformedFrame`].
@@ -2036,6 +2059,209 @@ pub mod cases {
         );
     }
 
+    // ── Phase 67 plan 67-01: the operator reasoning-budget policy (REASON-08) ──
+
+    /// The output cap the budget cases send: below [`BUDGET_FLOOR`], so every policy fires.
+    const BUDGET_CAP: u32 = 64;
+    /// The operator floor the budget cases configure.
+    const BUDGET_FLOOR: u32 = 256;
+
+    /// What one budget-case request did: the raw body the adapter put on the wire (`None` when no
+    /// HTTP request reached the mock) and the call's result.
+    struct BudgetSend {
+        raw_body: Option<String>,
+        result: Result<LlmResponse, LlmError>,
+    }
+
+    /// Send the conformance request, capped at [`BUDGET_CAP`], through the adapter `build` makes
+    /// for the mock's URL. Returns `None` when `build` yields no adapter (a fixture that has not
+    /// implemented [`ConformanceFixture::adapter_with_reasoning_budget`] yet).
+    async fn send_with_budget<F: ConformanceFixture>(
+        build: impl FnOnce(&str) -> Option<Arc<dyn LlmPort>>,
+        response_body: String,
+    ) -> Option<BudgetSend> {
+        use std::sync::Mutex;
+
+        let captured: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+        let slot = Arc::clone(&captured);
+        let mut server = Server::new_async().await;
+        server
+            .mock("POST", Matcher::Any)
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body_from_request(move |req| {
+                let text = req.utf8_lossy_body().unwrap_or_default().into_owned();
+                if let Ok(mut guard) = slot.lock() {
+                    *guard = Some(text);
+                }
+                response_body.clone().into_bytes()
+            })
+            .expect_at_least(0)
+            .create_async()
+            .await;
+
+        let adapter = build(&server.url())?;
+        let mut request = request_for_model(F::default_model());
+        request.prompt.entity.data.parameters.max_tokens = Some(BUDGET_CAP);
+        let result = adapter.generate(request).await;
+        let raw_body = captured
+            .lock()
+            .expect("the capture slot is never poisoned")
+            .take();
+        Some(BudgetSend { raw_body, result })
+    }
+
+    /// Case (Phase 67, REASON-08, D-01/D-05): under `warn` and under `ignore` a reasoning model
+    /// whose cap is below the operator's floor is sent exactly the body an adapter with no budget
+    /// setting sends for the same request. The policy never edits a request it does not raise.
+    pub async fn reasoning_budget_warn_and_ignore_leave_the_body_unchanged<
+        F: ConformanceFixture,
+    >() {
+        let Some(baseline) =
+            send_with_budget::<F>(|url| Some(F::adapter(url)), F::success_body()).await
+        else {
+            return;
+        };
+        baseline.result.expect("the baseline request must succeed");
+        let baseline_body = baseline
+            .raw_body
+            .expect("the baseline adapter must have sent a request body");
+
+        for policy in [ReasoningBudgetPolicy::Warn, ReasoningBudgetPolicy::Ignore] {
+            let Some(sent) = send_with_budget::<F>(
+                |url| F::adapter_with_reasoning_budget(url, policy, BUDGET_FLOOR),
+                F::success_body(),
+            )
+            .await
+            else {
+                return;
+            };
+            let response = sent.result.unwrap_or_else(|error| {
+                panic!(
+                    "{}: `{policy}` must send the call: {error}",
+                    F::provider_name()
+                )
+            });
+            assert_eq!(
+                sent.raw_body.as_deref(),
+                Some(baseline_body.as_str()),
+                "{}: `{policy}` changed the wire body",
+                F::provider_name()
+            );
+            assert!(
+                !response
+                    .metadata
+                    .contains_key(MAX_TOKENS_REQUESTED_METADATA_KEY)
+                    && !response
+                        .metadata
+                        .contains_key(MAX_TOKENS_EFFECTIVE_METADATA_KEY),
+                "{}: `{policy}` must not record a raise: {:?}",
+                F::provider_name(),
+                response.metadata
+            );
+        }
+    }
+
+    /// Case (Phase 67, REASON-08, D-05): under `refuse` the call fails with
+    /// [`LlmError::UnsupportedParameter`] naming `max_tokens`, and no HTTP request is made.
+    pub async fn reasoning_budget_refuse_sends_nothing<F: ConformanceFixture>() {
+        let Some(sent) = send_with_budget::<F>(
+            |url| {
+                F::adapter_with_reasoning_budget(url, ReasoningBudgetPolicy::Refuse, BUDGET_FLOOR)
+            },
+            F::success_body(),
+        )
+        .await
+        else {
+            return;
+        };
+        let error = sent
+            .result
+            .expect_err("a cap below the floor must be refused");
+        assert!(
+            matches!(&error, LlmError::UnsupportedParameter { param, .. } if param == "max_tokens"),
+            "{}: expected UnsupportedParameter for max_tokens, got {error:?}",
+            F::provider_name()
+        );
+        assert!(
+            sent.raw_body.is_none(),
+            "{}: a refused call must send no HTTP request",
+            F::provider_name()
+        );
+    }
+
+    /// Case (Phase 67, REASON-08, D-03): under `raise` the wire body is
+    /// `tests/golden/reasoning_budget_raise/<golden_name>.json` (the request's cap lifted to the
+    /// floor) and the response metadata records the requested and the effective cap.
+    ///
+    /// Run with `UPDATE_REASONING_BUDGET_GOLDEN=1` to (re)write the file instead of comparing;
+    /// the compared text ignores one trailing newline, as for the unset-effort goldens.
+    pub async fn reasoning_budget_raise_sends_the_floor<F: ConformanceFixture>() {
+        let Some(sent) = send_with_budget::<F>(
+            |url| F::adapter_with_reasoning_budget(url, ReasoningBudgetPolicy::Raise, BUDGET_FLOOR),
+            F::success_body(),
+        )
+        .await
+        else {
+            return;
+        };
+        let response = sent.result.unwrap_or_else(|error| {
+            panic!(
+                "{}: a raised call must succeed: {error}",
+                F::provider_name()
+            )
+        });
+        let raw_body = sent
+            .raw_body
+            .expect("the raised call must have sent a request body");
+
+        assert_eq!(
+            response
+                .metadata
+                .get(MAX_TOKENS_REQUESTED_METADATA_KEY)
+                .map(String::as_str),
+            Some(BUDGET_CAP.to_string().as_str()),
+            "{}: the requested cap is recorded",
+            F::provider_name()
+        );
+        assert_eq!(
+            response
+                .metadata
+                .get(MAX_TOKENS_EFFECTIVE_METADATA_KEY)
+                .map(String::as_str),
+            Some(BUDGET_FLOOR.to_string().as_str()),
+            "{}: the effective cap is recorded",
+            F::provider_name()
+        );
+
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/golden/reasoning_budget_raise")
+            .join(format!("{}.json", F::golden_name()));
+        if std::env::var("UPDATE_REASONING_BUDGET_GOLDEN").is_ok_and(|v| v == "1") {
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir).expect("create the golden directory");
+            }
+            std::fs::write(&path, format!("{raw_body}\n")).expect("write the golden body");
+            return;
+        }
+        let golden = std::fs::read_to_string(&path).unwrap_or_else(|error| {
+            panic!(
+                "{}: cannot read the golden body {}: {error}. Bless it with \
+                 UPDATE_REASONING_BUDGET_GOLDEN=1 only from an adapter whose raise is intended.",
+                F::provider_name(),
+                path.display()
+            )
+        });
+        let golden = golden.strip_suffix('\n').unwrap_or(&golden);
+        assert!(
+            raw_body == golden,
+            "{}: the raised wire body changed. Golden file {} (bless switch \
+             UPDATE_REASONING_BUDGET_GOLDEN=1, only for an intended change).\n  golden: {golden}\n  actual: {raw_body}",
+            F::provider_name(),
+            path.display()
+        );
+    }
+
     // ── Phase 51 plan 51-12: effort admission and the seeded wire round trip ──
 
     /// The model ids `provider`'s seeded table lists, in table order (empty for a provider with
@@ -2391,14 +2617,14 @@ pub mod cases {
 /// [`ConformanceFixture`], plus a `CASE_COUNT` derived from the SAME identifier lists the tests
 /// are generated from -- so a case silently dropped from the lists shrinks `CASE_COUNT` too,
 /// which `suite_generates_the_full_case_list_for_a_fixture` (below) pins against the documented
-/// `25`, turning a silently-dropped case into a build/test failure rather than a quiet pass.
+/// `28`, turning a silently-dropped case into a build/test failure rather than a quiet pass.
 ///
 /// The lists are split in two groups: the ten transport cases (status mapping, streaming
-/// framing, redaction, redirects, rate limits) and the fifteen behaviour cases
+/// framing, redaction, redirects, rate limits) and the eighteen behaviour cases
 /// (capability truthfulness, structured output, empty completion, refusal, usage, vendor-total
 /// reconciliation, billed failures, the parameter policy, the unset-effort golden body, the
-/// unprofiled-model effort refusal, the seeded effort wire body, the seeded round trip and the
-/// pre-judging-equals-send-time parity).
+/// unprofiled-model effort refusal, the seeded effort wire body, the seeded round trip, the
+/// pre-judging-equals-send-time parity and the three reasoning-budget policy cases).
 /// `llm_conformance_suite!(Fixture)` generates both.
 /// `llm_conformance_suite!(Fixture, transport_only)` generates only the first group and exists
 /// for one caller, the macro's own
@@ -2444,6 +2670,9 @@ macro_rules! llm_conformance_suite {
                 seeded_effort_levels_reach_the_wire,
                 every_seeded_effort_level_round_trips_to_its_wire_body,
                 check_reasoning_agrees_with_send_time_admission,
+                reasoning_budget_warn_and_ignore_leave_the_body_unchanged,
+                reasoning_budget_refuse_sends_nothing,
+                reasoning_budget_raise_sends_the_floor,
             ]
         );
     };
@@ -2736,8 +2965,8 @@ mod tests {
     #[test]
     fn suite_generates_the_full_case_list_for_a_fixture() {
         assert_eq!(
-            CASE_COUNT, 25,
-            "llm_conformance_suite! must generate exactly the documented 25 fixed cases -- if this \
+            CASE_COUNT, 28,
+            "llm_conformance_suite! must generate exactly the documented 28 fixed cases -- if this \
              fails, a case was added to or removed from the macro's list without updating this \
              pinned expectation"
         );

@@ -667,7 +667,7 @@ async fn seeded_ledger() -> Arc<InMemoryTreasuryLedger> {
             LedgerScope::new("acme", "svc-a"),
             SettlementKey::new(RunId::new_v7(), 1, 1),
             Cost::new(100, usd()),
-            std::collections::BTreeMap::from([("gpt-4".to_string(), 100)]),
+            std::collections::BTreeMap::from([("gpt-4o-mini".to_string(), 100)]),
         ))
         .await
         .expect("the seed settlement is accepted");
@@ -2126,6 +2126,130 @@ async fn an_exhausted_ceiling_is_refused_by_admit_for_model_with_the_exhausted_f
 
     assert_eq!(refusal.balance.nanos(), C);
     assert_eq!(refusal.ceiling.nanos(), C);
+}
+
+// -- workflow admission: node-model coverage (MODEL-04, Phase 67 D-09, D-12, D-13) ----------
+
+async fn admit_models(
+    treasurer: &Treasurer,
+    key: &str,
+    models: &[&str],
+) -> Result<Admission, AdmissionError> {
+    treasurer
+        .admit_for_models(&subject("acme", key), None, models)
+        .await
+}
+
+#[tokio::test]
+async fn admit_for_models_without_an_allowance_entry_admits_with_no_budget_and_no_ledger_read() {
+    let ledger = FakeLedger::new(at(NOW));
+    // svc-b has no entry; the unpriced model must not matter without a ceiling.
+    let treasurer = priced(key_policy(), &ledger);
+
+    let admission = admit_models(&treasurer, "svc-b", &["no-such-model", "dear"])
+        .await
+        .expect("no entry is admitted");
+
+    assert!(admission.derived_budget().is_none());
+    assert!(admission.is_empty());
+    assert_eq!(ledger.store_now_calls(), 0);
+    assert!(ledger.balance_calls().is_empty());
+}
+
+#[tokio::test]
+async fn admit_for_models_for_a_principal_without_a_ceiling_admits_an_unpriced_graph() {
+    // The policy has an entry for another key only: svc-a has no ceiling of its own.
+    let ledger = FakeLedger::new(at(NOW));
+    let policy =
+        AllowancePolicy::new(usd(), 80).with_api_key("someone-else", ScopeAllowance::new(P, C));
+    let treasurer = priced(policy, &ledger);
+
+    let admission = admit_models(&treasurer, "svc-a", &["no-such-model"])
+        .await
+        .expect("a principal with no ceiling is admitted");
+
+    assert!(admission.derived_budget().is_none());
+    assert_eq!(ledger.store_now_calls(), 0);
+}
+
+#[tokio::test]
+async fn admit_for_models_with_every_model_priced_admits_with_no_derived_budget() {
+    let ledger = FakeLedger::new(at(NOW));
+    let treasurer = priced(derive_policy(1_000_000_000), &ledger);
+
+    let admission = admit_models(&treasurer, "svc-a", &["dear", "free", "reasoner"])
+        .await
+        .expect("every model is priced");
+
+    // Unlike `admit_for_model`, no budget: engine nodes are guarded per superstep.
+    assert!(admission.derived_budget().is_none());
+}
+
+#[tokio::test]
+async fn admit_for_models_with_one_unpriced_model_names_the_first_unpriced_in_order() {
+    let ledger = FakeLedger::new(at(NOW));
+    let treasurer = priced(derive_policy(1_000_000_000), &ledger);
+
+    match admit_models(&treasurer, "svc-a", &["dear", "mystery-a", "mystery-b"]).await {
+        Err(AdmissionError::ModelUnpriced { model }) => assert_eq!(model, "mystery-a"),
+        other => panic!("expected ModelUnpriced, got {other:?}"),
+    }
+    // Exactly one unpriced model, last in the list: still found.
+    match admit_models(&treasurer, "svc-a", &["dear", "free", "gpt-3.5-turbo"]).await {
+        Err(AdmissionError::ModelUnpriced { model }) => assert_eq!(model, "gpt-3.5-turbo"),
+        other => panic!("expected ModelUnpriced, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn admit_for_models_with_an_exhausted_ceiling_refuses_as_exhausted_not_unpriced() {
+    let ledger = FakeLedger::new(at(NOW)).with_row("acme", "svc-a", at(WS), C);
+    let treasurer = priced(key_policy(), &ledger);
+
+    let refusal = refusal_of(admit_models(&treasurer, "svc-a", &["dear", "mystery"]).await);
+
+    assert_eq!(refusal.balance.nanos(), C);
+    assert_eq!(refusal.ceiling.nanos(), C);
+}
+
+#[tokio::test]
+async fn admit_for_models_matches_a_price_row_exactly_so_a_case_difference_is_unpriced() {
+    // `PriceTable::row` is exact and case-sensitive, the lookup agent admission uses.
+    let ledger = FakeLedger::new(at(NOW));
+    let treasurer = priced(derive_policy(1_000_000_000), &ledger);
+
+    match admit_models(&treasurer, "svc-a", &["Dear"]).await {
+        Err(AdmissionError::ModelUnpriced { model }) => assert_eq!(model, "Dear"),
+        other => panic!("expected ModelUnpriced, got {other:?}"),
+    }
+    // And no prefix match: `dear-2` is not covered by the `dear` row.
+    match admit_models(&treasurer, "svc-a", &["dear-2"]).await {
+        Err(AdmissionError::ModelUnpriced { model }) => assert_eq!(model, "dear-2"),
+        other => panic!("expected ModelUnpriced, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn admit_for_models_with_no_price_table_refuses_a_capped_principal() {
+    let ledger = FakeLedger::new(at(NOW));
+    let treasurer = treasurer(derive_policy(1_000_000_000), &ledger);
+
+    assert!(matches!(
+        admit_models(&treasurer, "svc-a", &["dear"]).await,
+        Err(AdmissionError::ModelUnpriced { .. })
+    ));
+}
+
+#[tokio::test]
+async fn admit_for_models_with_an_empty_list_admits_a_capped_principal() {
+    let ledger = FakeLedger::new(at(NOW));
+    let treasurer = priced(derive_policy(1_000_000_000), &ledger);
+
+    let admission = admit_models(&treasurer, "svc-a", &[])
+        .await
+        .expect("nothing to check");
+
+    assert!(admission.derived_budget().is_none());
 }
 
 #[tokio::test]

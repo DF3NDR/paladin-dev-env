@@ -6954,4 +6954,51 @@ mod tests {
         let models: Vec<&str> = graph.node_models().into_iter().collect();
         assert_eq!(models, ["claude-sonnet", "gpt-3.5-turbo", "gpt-4o-mini"]);
     }
+
+    #[test]
+    fn node_models_recurses_into_nested_battalion_subgraphs() {
+        let mut grandchild = WarGraph::new(one_field_schema(), EngineLimits::default());
+        grandchild.add_node(NodeId::new("g"), paladin_node("g", "deep-model"));
+        let mut child = WarGraph::new(one_field_schema(), EngineLimits::default());
+        child.add_node(NodeId::new("c"), paladin_node("c", "child-model"));
+        child.add_node(
+            NodeId::new("sub"),
+            NodeSpec::battalion(StdArc::new(grandchild), StateMap::new()),
+        );
+        let mut parent = WarGraph::new(one_field_schema(), EngineLimits::default());
+        parent.add_node(NodeId::new("p"), paladin_node("p", "parent-model"));
+        parent.add_node(
+            NodeId::new("sub"),
+            NodeSpec::battalion(StdArc::new(child), StateMap::new()),
+        );
+
+        let models: Vec<&str> = parent.node_models().into_iter().collect();
+        assert_eq!(models, ["child-model", "deep-model", "parent-model"]);
+    }
+
+    #[test]
+    fn node_models_skips_function_and_gate_nodes() {
+        use paladin_core::platform::container::parley::ParleyKind;
+
+        let mut graph = WarGraph::new(one_field_schema(), EngineLimits::default());
+        graph.add_node(NodeId::new("f"), NodeSpec::Function(StdArc::new(NoopNode)));
+        graph.add_node(
+            NodeId::new("g"),
+            NodeSpec::gate(
+                GateRequestTemplate::new(ParleyKind::Approval, InputMapping::new("ok?")),
+                Some(FieldName::new("result").unwrap()),
+            ),
+        );
+        assert!(graph.node_models().is_empty());
+
+        graph.add_node(NodeId::new("p"), paladin_node("p", "gpt-4o-mini"));
+        let models: Vec<&str> = graph.node_models().into_iter().collect();
+        assert_eq!(models, ["gpt-4o-mini"]);
+    }
+
+    #[test]
+    fn an_empty_graph_names_no_model() {
+        let graph = WarGraph::new(one_field_schema(), EngineLimits::default());
+        assert!(graph.node_models().is_empty());
+    }
 }

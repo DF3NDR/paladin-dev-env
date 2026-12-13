@@ -826,8 +826,14 @@ impl RunSubmissionPort for RunSubmissionService {
         // Phase 41 D-06/D-07: a fork starts spend exactly like a submit, so it runs the same
         // admit -> insert -> enqueue -> confirm / abandon lifecycle. The fork's run row pins the
         // assistant version it copied, so `use_latest` is `false` (a plain `insert`).
-        self.admit_and_persist(&mut run, false, AdmissionModels::None)
-            .await?;
+        //
+        // Phase 67 D-12: a workflow fork is held to the same node-model check as a submit; any
+        // other runnable keeps the plain `admit` a fork has always used.
+        let models = match &resolved.runnable {
+            Runnable::Workflow(_) => AdmissionModels::for_runnable(&resolved.runnable),
+            _ => AdmissionModels::None,
+        };
+        self.admit_and_persist(&mut run, false, models).await?;
 
         Ok(RunAccepted {
             run_id: run.run_id,
@@ -2844,10 +2850,15 @@ mod tests {
 
     impl ForkFixture {
         async fn new() -> Self {
+            Self::with_graph(empty_graph()).await
+        }
+
+        /// The same fixture over a thread whose assistant `wf1` runs `graph`.
+        async fn with_graph(graph: Arc<WarGraph>) -> Self {
             let repository: Arc<dyn RunRepositoryPort> = Arc::new(InMemoryRunRepository::new());
             let queue: Arc<dyn RunQueuePort> = Arc::new(InMemoryRunQueue::new());
             let resolver: Arc<dyn AssistantResolver> =
-                Arc::new(CodeWorkflowResolver::new().register("wf1", empty_graph()));
+                Arc::new(CodeWorkflowResolver::new().register("wf1", graph));
             let waypoints: Arc<dyn WaypointPort> = Arc::new(InMemoryWaypointStore::new());
             let fixture = Self {
                 repository,
@@ -3019,6 +3030,58 @@ mod tests {
             Some(accepted.run_id),
             "admit is called with the new run's id"
         );
+    }
+
+    /// Phase 67 D-12: a fork of a workflow thread is admitted through the same node-model check
+    /// as a submit -- an unpriced node model under a ceiling is refused before any row, and a
+    /// fully priced graph is admitted. The principal is `acme`/`ops` with a lifetime ceiling.
+    #[tokio::test]
+    async fn a_fork_of_a_workflow_with_an_unpriced_node_model_is_refused() {
+        use crate::application::services::treasurer::{AllowancePolicy, ScopeAllowance, Treasurer};
+        use paladin_core::platform::container::cost::{CurrencyCode, PriceRow, PriceTable};
+        use paladin_ports::output::treasury_ledger_port::TreasuryLedgerPort;
+        use paladin_storage::treasury::in_memory::InMemoryTreasuryLedger;
+
+        fn treasurer() -> Arc<Treasurer> {
+            let usd = CurrencyCode::new("USD").unwrap();
+            let ledger: Arc<dyn TreasuryLedgerPort> = Arc::new(InMemoryTreasuryLedger::new());
+            let policy = AllowancePolicy::new(usd.clone(), 80).with_api_key(
+                "ops",
+                ScopeAllowance::new(86_400, i64::MAX).with_lifetime(1_500_000),
+            );
+            let prices = Arc::new(PriceTable::new(usd).with_row(
+                "gpt-4o-mini",
+                PriceRow::new(1_000_000_000, 1_000_000_000).unwrap(),
+            ));
+            Arc::new(Treasurer::new(policy, ledger).with_pricing(prices))
+        }
+
+        // One unpriced node model: refused, nothing written.
+        let fixture =
+            ForkFixture::with_graph(graph_on_models(&["gpt-4o-mini", "gpt-3.5-turbo"])).await;
+        let depth_before = fixture.queue.depth().await.unwrap();
+        let runs_before = fixture.run_count().await;
+        let service = fixture.service(None).with_treasurer(treasurer());
+        let err = service
+            .fork(fixture.fork_by(Some(acme_admin())))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&err, RunSubmissionError::ModelUnpriced { model } if model == "gpt-3.5-turbo"),
+            "{err:?}"
+        );
+        assert_eq!(fixture.queue.depth().await.unwrap(), depth_before);
+        assert_eq!(fixture.run_count().await, runs_before, "no run is inserted");
+
+        // Control: every node model priced -> the same fork is admitted and persisted.
+        let fixture = ForkFixture::with_graph(graph_on_models(&["gpt-4o-mini"])).await;
+        let runs_before = fixture.run_count().await;
+        let service = fixture.service(None).with_treasurer(treasurer());
+        service
+            .fork(fixture.fork_by(Some(acme_admin())))
+            .await
+            .expect("a fully priced workflow fork is admitted");
+        assert_eq!(fixture.run_count().await, runs_before + 1);
     }
 
     #[tokio::test]
@@ -3629,6 +3692,35 @@ mod agent_model_admission_tests {
         assert!(
             matches!(&err, RunSubmissionError::ModelUnpriced { model } if model == "alpha-model"),
             "{err:?}"
+        );
+    }
+
+    /// D-13: a principal with no allowance entry is admitted for the very same unpriced graph.
+    #[tokio::test]
+    async fn a_workflow_with_an_unpriced_node_model_is_admitted_without_a_ceiling() {
+        let f = workflow_fixture(&["gpt-4o-mini", "gpt-3.5-turbo"], false);
+        f.service.submit(request()).await.expect("admitted");
+        let runs = f.repository.list(RunQuery::default()).await.unwrap();
+        assert_eq!(runs.items.len(), 1);
+    }
+
+    /// A workflow graph with no Paladin node names no model: it is admitted through
+    /// `admit_for_models` with an empty list, under a ceiling.
+    #[tokio::test]
+    async fn a_workflow_with_no_paladin_node_is_admitted_through_an_empty_model_list() {
+        let f = workflow_fixture(&[], true);
+        f.service.submit(request()).await.expect("admitted");
+
+        let admission = Arc::new(RecordingAdmission::default());
+        let repository: Arc<dyn RunRepositoryPort> = Arc::new(InMemoryRunRepository::new());
+        let queue: Arc<dyn RunQueuePort> = Arc::new(InMemoryRunQueue::new());
+        let resolver = CodeWorkflowResolver::new().register("agent-1", graph_on_models(&[]));
+        let service = RunSubmissionService::new(repository, queue, Arc::new(resolver))
+            .with_treasurer(admission.clone());
+        service.submit(request()).await.unwrap();
+        assert_eq!(
+            *admission.workflow_admits.lock().unwrap(),
+            vec![Vec::<String>::new()]
         );
     }
 }

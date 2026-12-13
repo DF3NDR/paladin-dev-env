@@ -37,8 +37,8 @@ system_prompt: |
 # ============================================================================
 
 # Model selection
-# - gpt-4: Most capable, higher cost (recommended for complex tasks)
-# - gpt-3.5-turbo: Faster, lower cost (good for simple tasks)
+# - gpt-5.4-mini: Higher cost (recommended for complex tasks)
+# - gpt-4o-mini: Lower cost (good for simple tasks)
 # - deepseek-chat: Cost-effective alternative with good performance
 model: "gpt-4o-mini"
 

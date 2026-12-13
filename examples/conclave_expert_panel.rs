@@ -242,7 +242,7 @@ fn create_expert(name: &str, system_prompt: &str) -> Paladin {
         system_prompt: system_prompt.to_string(),
         name: name.to_string(),
         user_name: "User".to_string(),
-        model: "gpt-4o".to_string(),
+        model: "gpt-4o-mini".to_string(),
         temperature: 0.7,
         max_loops: MaxLoops::Fixed(1),
         stop_words: vec![],

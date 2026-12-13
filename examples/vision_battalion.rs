@@ -29,7 +29,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::env::var("OPENAI_API_KEY").expect("OPENAI_API_KEY environment variable not set");
 
     // `OpenAIConfig` is `#[non_exhaustive]`: build it with `new` and set what differs.
-    let config = OpenAIConfig::new(openai_api_key, "gpt-4o".to_string())
+    let config = OpenAIConfig::new(openai_api_key, "gpt-4o-mini".to_string())
         .with_timeout_seconds(300)
         .with_max_retries(3);
     let llm_port: Arc<dyn LlmPort> =

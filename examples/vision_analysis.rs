@@ -31,7 +31,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let api_key = env::var("OPENAI_API_KEY").expect("OPENAI_API_KEY environment variable not set");
 
     // `OpenAIConfig` is `#[non_exhaustive]`: build it with `new` and set what differs.
-    let config = OpenAIConfig::new(api_key, "gpt-4o".to_string())
+    let config = OpenAIConfig::new(api_key, "gpt-4o-mini".to_string())
         .with_timeout_seconds(300)
         .with_max_retries(3);
 
@@ -42,7 +42,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let capabilities = llm_adapter.get_capabilities();
     if !capabilities.supports_vision {
         eprintln!("❌ Error: Selected model does not support vision!");
-        eprintln!("Please use a vision-capable model like gpt-4o or gpt-4-vision-preview");
+        eprintln!("Please use a vision-capable model like gpt-4o-mini");
         std::process::exit(1);
     }
     println!("✅ Vision support confirmed\n");
@@ -66,7 +66,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
              Focus on key objects, scenes, actions, colors, and composition.",
         )
         .enable_vision(true) // ⚠️  Critical: Enable vision capabilities
-        .model("gpt-4o")
+        .model("gpt-4o-mini")
         .temperature(0.7)
         .max_loops(1)
         .timeout_seconds(120)

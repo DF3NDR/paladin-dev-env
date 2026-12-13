@@ -728,7 +728,7 @@ Plans:
 - [x] 67-01-PLAN.md — Tracer: per-model reasoning-budget policy and floor on the OpenAI chat wire, the pure judge, metadata keys, the conformance hook (REASON-08) (wave 1)
 - [x] 67-02-PLAN.md — Tracer: workflow runs on unpriced node models refused at admission for capped principals; `WarGraph::node_models`, `admit_for_models`; facade baseline refreshed (MODEL-04, MODEL-01) (wave 1)
 - [x] 67-04-PLAN.md — Tracer: every shipped default model id to `gpt-4o-mini` with its coupled tests; deployable configs; tokenizer kept (MODEL-01, MODEL-03) (wave 1)
-- [ ] 67-19-PLAN.md — Tracer: examples/ swept to seeded OpenAI ids, including the four MODEL-02 example sites (MODEL-02, MODEL-03) (wave 1)
+- [x] 67-19-PLAN.md — Tracer: examples/ swept to seeded OpenAI ids, including the four MODEL-02 example sites (MODEL-02, MODEL-03) (wave 1)
 
 **Wave 2** *(blocked on Wave 1; disjoint files)*
 

@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 67
 current_phase_name: model-registry-pricing-reasoning-budget
 status: executing
-stopped_at: Completed 67-02-PLAN.md
-last_updated: "2026-12-13T21:12:58.979Z"
+stopped_at: Completed 67-04-PLAN.md
+last_updated: "2026-12-13T22:59:46.081Z"
 last_activity: 2026-12-13
 last_activity_desc: Phase 67 execution started
 progress:
   total_phases: 9
   completed_phases: 8
   total_plans: 100
-  completed_plans: 83
+  completed_plans: 84
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 67 (model-registry-pricing-reasoning-budget) — EXECUTING
-Plan: 3 of 19
+Plan: 4 of 19
 Status: Ready to execute
 Last activity: 2026-12-13 — Phase 67 execution started
 
-Progress: [████████████████████] 25/25 plans ([████████░░] 83%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([████████░░] 84%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -538,6 +538,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 66 P23 | 35min | 2 tasks | 1 files |
 | Phase 67 P01 | ~35min | 2 tasks | 12 files |
 | Phase 67 P02 | continuation | 2 tasks | 6 files |
+| Phase 67 P04 | tracer+continuation | 3 tasks | 20 files |
 
 ## Accumulated Context
 
@@ -700,6 +701,7 @@ kept here:
 - [Phase ?]: [Phase 66-23]: Coverage matrix capability cells reworded to the post-probe rulings (13, 10) within gate limits; no INTEGRATE/OPT-OUT decision changed; all local gates green on the final tree
 - [Phase ?]: [67-01] Unset reasoning_budget_policy resolves to warn; unset floor makes every policy inert; raise logs every call, warn deduplicated per (model, cap) per adapter
 - [Phase ?]: 67-02: workflow admission refuses the first unpriced node model (sorted) for capped principals on submit, schedule and fork; uncapped principals unaffected
+- [Phase ?]: 67-04: gpt-4o-mini is the single served default model id for entity, builder, services, doc-examples and deployable configs; Garrison tokenizer gpt-4 kept as tiktoken selector (D-23)
 
 ### Pending Todos
 
@@ -1237,8 +1239,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-13T21:12:58.952Z
-Stopped at: Completed 67-02-PLAN.md
+Last session: 2026-12-13T22:59:46.036Z
+Stopped at: Completed 67-04-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

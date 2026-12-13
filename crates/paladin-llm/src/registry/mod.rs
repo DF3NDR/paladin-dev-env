@@ -49,6 +49,8 @@ use paladin_ports::output::model_profile::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::reasoning_budget::{ReasoningBudget, ReasoningBudgetPolicy};
+
 /// The `LlmResponse.metadata` key under which an adapter records that the request's model has
 /// neither a seeded entry nor an override, so the adapter-wide fallback profile applied. The
 /// value is the model id.
@@ -431,6 +433,21 @@ pub struct ModelOverride {
     /// provider's block that sets it is refused at config load. This is not a profile field, so
     /// [`apply_to`](Self::apply_to) ignores it.
     pub timeout_seconds: Option<u64>,
+    /// What to do when this model's effective `max_tokens` is below the operator's reasoning
+    /// floor (Phase 67, REASON-08, D-02): `ignore`, `warn`, `refuse` or `raise`. YAML key
+    /// `llm.<provider>.models.<model-id>.reasoning_budget_policy`.
+    ///
+    /// Unset means the provider-level value, else `warn`. Applies to every provider (unlike
+    /// [`wire`](Self::wire)). Inert unless a floor is in force. This is not a profile field, so
+    /// [`apply_to`](Self::apply_to) ignores it.
+    pub reasoning_budget_policy: Option<ReasoningBudgetPolicy>,
+    /// The smallest `max_tokens` the operator accepts for this reasoning model (Phase 67,
+    /// REASON-08, D-02). YAML key `llm.<provider>.models.<model-id>.reasoning_budget_floor`.
+    ///
+    /// Paladin ships no floor value: unset means the provider-level value, else no floor, and
+    /// nothing fires. Must be at least 1. Applies to every provider (unlike [`wire`](Self::wire)).
+    /// This is not a profile field, so [`apply_to`](Self::apply_to) ignores it.
+    pub reasoning_budget_floor: Option<u32>,
 }
 
 /// Which OpenAI wire serves a model (Phase 66, D-09): the Chat Completions wire or the Responses
@@ -570,8 +587,8 @@ impl ModelOverride {
     /// Rejects: a zero context window; a zero maximum output; a maximum output above the context
     /// window (when both are set here); a `Range` with `lo > hi`; any non-finite bound or fixed
     /// value; `Supported { max: Some(0) }` stop sequences; and an `effort` whose levels are
-    /// unsorted, repeated, overlap the coerced list or carry an invalid budget span; and a zero
-    /// `timeout_seconds`.
+    /// unsorted, repeated, overlap the coerced list or carry an invalid budget span; a zero
+    /// `timeout_seconds`; and a zero `reasoning_budget_floor`.
     ///
     /// # Errors
     ///
@@ -598,7 +615,16 @@ impl ModelOverride {
         if self.timeout_seconds == Some(0) {
             return Err("timeout_seconds must be at least 1".to_string());
         }
+        if self.reasoning_budget_floor == Some(0) {
+            return Err("reasoning_budget_floor must be at least 1".to_string());
+        }
         Ok(())
+    }
+
+    /// This override's reasoning-budget statement (policy and floor) as the typed pair the
+    /// reasoning-budget judge resolves against the provider-level one.
+    pub(crate) fn reasoning_budget(&self) -> ReasoningBudget {
+        ReasoningBudget::new(self.reasoning_budget_policy, self.reasoning_budget_floor)
     }
 
     /// Lay this override over `base`: every field set here replaces the base value, every field
@@ -1233,6 +1259,76 @@ mod tests {
             ..ModelOverride::default()
         };
         assert!(one.validate().is_ok());
+    }
+
+    /// Phase 67 (REASON-08, D-02): the policy and floor keys round trip through serde and the
+    /// `config` loader, and the typed accessor carries both.
+    #[test]
+    fn the_reasoning_budget_keys_round_trip_through_serde() {
+        let parsed = parse("reasoning_budget_policy: raise\nreasoning_budget_floor: 2048")
+            .expect("the two keys parse");
+        assert_eq!(
+            parsed.reasoning_budget_policy,
+            Some(ReasoningBudgetPolicy::Raise)
+        );
+        assert_eq!(parsed.reasoning_budget_floor, Some(2048));
+        assert_eq!(
+            parsed.reasoning_budget(),
+            ReasoningBudget::new(Some(ReasoningBudgetPolicy::Raise), Some(2048))
+        );
+        let json = serde_json::to_string(&parsed).expect("serialises");
+        assert_eq!(
+            serde_json::from_str::<ModelOverride>(&json).unwrap(),
+            parsed
+        );
+        assert_eq!(
+            ModelOverride::default().reasoning_budget(),
+            ReasoningBudget::default()
+        );
+    }
+
+    /// A misspelt policy fails at load and the error names the four valid values.
+    #[test]
+    fn a_misspelt_reasoning_budget_policy_names_the_four_valid_values() {
+        let error = parse("reasoning_budget_policy: rise").expect_err("`rise` is not a policy");
+        let error = error.to_string();
+        for valid in ["ignore", "warn", "refuse", "raise"] {
+            assert!(error.contains(valid), "`{valid}` missing from: {error}");
+        }
+    }
+
+    /// A zero floor is refused naming the field; one token is accepted.
+    #[test]
+    fn a_zero_reasoning_budget_floor_is_refused_naming_the_field() {
+        let zero = ModelOverride {
+            reasoning_budget_floor: Some(0),
+            ..ModelOverride::default()
+        };
+        let error = zero.validate().expect_err("zero is refused");
+        assert!(error.contains("reasoning_budget_floor"), "{error}");
+        let one = ModelOverride {
+            reasoning_budget_floor: Some(1),
+            ..ModelOverride::default()
+        };
+        assert!(one.validate().is_ok());
+    }
+
+    /// Neither reasoning-budget key is a profile field, so `apply_to` leaves the profile alone.
+    #[test]
+    fn apply_to_ignores_the_reasoning_budget_keys() {
+        let bare = ModelOverride {
+            context_window: Some(900),
+            ..ModelOverride::default()
+        };
+        let with_budget = ModelOverride {
+            reasoning_budget_policy: Some(ReasoningBudgetPolicy::Refuse),
+            reasoning_budget_floor: Some(2048),
+            ..bare.clone()
+        };
+        assert_eq!(
+            with_budget.apply_to(profile_a()),
+            bare.apply_to(profile_a())
+        );
     }
 
     /// None of the three Phase 66 keys is a profile field, so `apply_to` ignores them.

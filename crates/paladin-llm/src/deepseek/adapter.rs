@@ -788,6 +788,7 @@ impl DeepSeekAdapter {
             unprofiled_model,
             reasoning_requested: resolved.map(|r| r.requested.to_string()),
             reasoning_effective: resolved.map(|r| r.effective.to_string()),
+            ..RequestNotes::default()
         };
         Ok((body, notes))
     }

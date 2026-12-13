@@ -29,6 +29,10 @@
 //! maximum is different in kind: it is refused before anything is sent (`check_max_tokens`),
 //! never clamped, because a truncated answer is not the one the caller asked for.
 //!
+//! The operator's `raise` reasoning-budget policy (Phase 67, D-03) adds two keys, stamped only on
+//! a call whose cap it lifted: [`MAX_TOKENS_REQUESTED_METADATA_KEY`] and
+//! [`MAX_TOKENS_EFFECTIVE_METADATA_KEY`].
+//!
 //! Streamed calls have no metadata channel yet, so a streamed omission is visible through the
 //! `warn!` only (owner reading R-1 in ADR-0061 decides whether the keys also reach the stream's
 //! terminal chunk).
@@ -78,6 +82,20 @@ pub const PARAMS_OMITTED_METADATA_KEY: &str = "paladin.params_omitted";
 ///
 /// Absent when the requested format reached the wire unchanged or none was requested.
 pub const RESPONSE_FORMAT_ADJUSTED_METADATA_KEY: &str = "paladin.response_format_adjusted";
+
+/// The `LlmResponse.metadata` key under which an adapter records the `max_tokens` the request
+/// carried when the operator's `raise` reasoning-budget policy lifted it (Phase 67, D-03). The
+/// value is the integer in decimal.
+///
+/// Absent unless a cap was raised; always paired with [`MAX_TOKENS_EFFECTIVE_METADATA_KEY`].
+pub const MAX_TOKENS_REQUESTED_METADATA_KEY: &str = "paladin.max_tokens_requested";
+
+/// The `LlmResponse.metadata` key under which an adapter records the `max_tokens` it actually
+/// sent after the operator's `raise` reasoning-budget policy lifted the request's cap to the floor
+/// (Phase 67, D-03). The value is the integer in decimal.
+///
+/// Absent unless a cap was raised; always paired with [`MAX_TOKENS_REQUESTED_METADATA_KEY`].
+pub const MAX_TOKENS_EFFECTIVE_METADATA_KEY: &str = "paladin.max_tokens_effective";
 
 /// What [`apply`] decided to send.
 ///
@@ -370,9 +388,10 @@ pub(crate) fn check_max_tokens(
 /// after the `warn!` has been emitted.
 ///
 /// One type for every adapter -- the compat engine and the four bespoke wires -- so the five
-/// metadata keys are stamped identically everywhere. The last two are the reasoning-effort keys
+/// metadata keys are stamped identically everywhere. The next two are the reasoning-effort keys
 /// (Phase 51, D-11); they are set only when the request set an effort, so an unset effort
-/// leaves the metadata exactly as it was.
+/// leaves the metadata exactly as it was. The last two (Phase 67, D-03) are set only when the
+/// operator's `raise` reasoning-budget policy lifted the cap.
 #[derive(Debug, Default)]
 pub(crate) struct RequestNotes {
     /// Comma-joined omitted parameter names, when any ([`PARAMS_OMITTED_METADATA_KEY`]).
@@ -390,6 +409,12 @@ pub(crate) struct RequestNotes {
     /// set one ([`REASONING_EFFECTIVE_METADATA_KEY`]). Differs from the requested value only when
     /// the caller chose a substituting fallback.
     pub reasoning_effective: Option<String>,
+    /// The `max_tokens` the request carried, in decimal, when the `raise` reasoning-budget policy
+    /// lifted it ([`MAX_TOKENS_REQUESTED_METADATA_KEY`]).
+    pub max_tokens_requested: Option<String>,
+    /// The `max_tokens` actually sent after a `raise`, in decimal
+    /// ([`MAX_TOKENS_EFFECTIVE_METADATA_KEY`]).
+    pub max_tokens_effective: Option<String>,
 }
 
 impl RequestNotes {
@@ -410,6 +435,12 @@ impl RequestNotes {
         }
         if let Some(effective) = self.reasoning_effective {
             metadata.insert(REASONING_EFFECTIVE_METADATA_KEY.to_string(), effective);
+        }
+        if let Some(requested) = self.max_tokens_requested {
+            metadata.insert(MAX_TOKENS_REQUESTED_METADATA_KEY.to_string(), requested);
+        }
+        if let Some(effective) = self.max_tokens_effective {
+            metadata.insert(MAX_TOKENS_EFFECTIVE_METADATA_KEY.to_string(), effective);
         }
         metadata
     }

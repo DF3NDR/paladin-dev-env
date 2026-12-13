@@ -20,6 +20,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use crate::reasoning::{self, SubstitutionLog, WireCaps, mask_effort};
+use crate::reasoning_budget::{self, BudgetLog, BudgetVerdict, ReasoningBudget};
 use crate::redaction::RedactedKey;
 use crate::registry::{
     DEFAULT_MAX_RETRIES, ModelOverride, ModelRegistry, config_knob_builders, is_http_url, seeded,
@@ -550,6 +551,9 @@ pub struct OpenAIAdapter {
     /// Which (model, requested, effective) effort substitutions this instance has already warned
     /// about (Phase 51, D-06).
     pub(super) substitutions: SubstitutionLog,
+    /// Which (model, cap) reasoning-budget `warn` verdicts this instance has already logged
+    /// (Phase 67, D-05); `raise` lines are never deduplicated.
+    pub(super) budget_log: BudgetLog,
     /// The models this instance has already warned are running on the unmeasured built-in
     /// Responses timeout (Phase 66, D-02): one warning per model per instance.
     pub(super) responses_timeout_warned: Mutex<HashSet<String>>,
@@ -642,6 +646,7 @@ impl OpenAIAdapter {
             format_log: FormatLog::new(),
             usage_log: UsageLog::new(),
             substitutions: SubstitutionLog::new(),
+            budget_log: BudgetLog::new(),
             responses_timeout_warned: Mutex::new(HashSet::new()),
         })
     }
@@ -698,6 +703,48 @@ impl OpenAIAdapter {
         // `None` sends no output-cap key. Either is held to the model's maximum output. The wire
         // name is `max_completion_tokens` (the `OpenAIRequest` field's serde rename).
         let max_tokens = params.max_tokens.or(self.config.max_tokens);
+
+        // Phase 67 (REASON-08): the operator's reasoning floor is judged on the effective cap
+        // before the profile's maximum is checked, so a `raise` is itself held to that maximum.
+        // The provider-level statement is empty until plan 67-05 adds `OpenAIConfig`'s own; with
+        // no floor in force nothing fires and the body, the log and the metadata are unchanged.
+        let model_budget = self
+            .config
+            .model_overrides
+            .get(&request.model)
+            .map_or_else(ReasoningBudget::default, |over| over.reasoning_budget());
+        let budget = reasoning_budget::resolve(
+            OPENAI_PROVIDER,
+            &request.model,
+            ReasoningBudget::default(),
+            model_budget,
+        );
+        let mut max_tokens_requested = None;
+        let mut max_tokens_effective = None;
+        let max_tokens = match reasoning_budget::judge(
+            &budget,
+            OPENAI_PROVIDER,
+            &request.model,
+            &profile,
+            max_tokens,
+        )? {
+            BudgetVerdict::Pass => max_tokens,
+            BudgetVerdict::Warn { cap, floor } => {
+                self.budget_log
+                    .record_warn(OPENAI_PROVIDER, &request.model, cap, floor);
+                max_tokens
+            }
+            BudgetVerdict::Raise {
+                requested,
+                effective,
+            } => {
+                self.budget_log
+                    .record_raise(OPENAI_PROVIDER, &request.model, requested, effective);
+                max_tokens_requested = Some(requested.to_string());
+                max_tokens_effective = Some(effective.to_string());
+                Some(effective)
+            }
+        };
         sampling::check_max_tokens(OPENAI_PROVIDER, &request.model, &profile, max_tokens)?;
 
         // Phase 51 (D-00f): an explicit effort is sent exactly or refused here, before any HTTP
@@ -762,6 +809,8 @@ impl OpenAIAdapter {
             unprofiled_model,
             reasoning_requested: resolved.map(|r| r.requested.to_string()),
             reasoning_effective: resolved.map(|r| r.effective.to_string()),
+            max_tokens_requested,
+            max_tokens_effective,
         };
         Ok((body, notes))
     }
@@ -3576,6 +3625,240 @@ mod tests {
                 outcome,
                 Err(LlmError::UnsupportedParameter { .. })
             ));
+        }
+    }
+
+    // ── Phase 67 (REASON-08, D-01..D-05): the operator's reasoning-budget policy and floor ──
+
+    mod reasoning_budget_wiring {
+        use super::*;
+        use crate::registry::ModelOverride;
+        use crate::sampling::{
+            MAX_TOKENS_EFFECTIVE_METADATA_KEY, MAX_TOKENS_REQUESTED_METADATA_KEY,
+        };
+        use mockito::Server;
+        use paladin_core::platform::container::prompt::UserPrompt;
+        use serde_json::json;
+        use std::sync::{Arc, Mutex};
+
+        const MODEL: &str = "gpt-4o-mini";
+        const FLOOR_KEY: &str = "llm.openai.models.gpt-4o-mini.reasoning_budget_floor";
+
+        fn ok_body() -> Vec<u8> {
+            json!({
+                "id": "cmpl-1",
+                "model": MODEL,
+                "choices": [{
+                    "index": 0,
+                    "message": {"role": "assistant", "content": "ok"},
+                    "finish_reason": "stop"
+                }],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}
+            })
+            .to_string()
+            .into_bytes()
+        }
+
+        /// A `ModelOverride` read from YAML text, through the loader application settings use.
+        fn override_from(yaml: &str) -> ModelOverride {
+            config::Config::builder()
+                .add_source(config::File::from_str(yaml, config::FileFormat::Yaml))
+                .build()
+                .expect("the YAML builds")
+                .try_deserialize()
+                .expect("the block deserializes")
+        }
+
+        fn request_capped(max_tokens: Option<u32>) -> LlmRequest {
+            let mut request = LlmRequest::new(
+                MODEL,
+                PromptItem::new(PromptType::User(UserPrompt {
+                    query: "Hello".to_string(),
+                    context: None,
+                }))
+                .expect("a user prompt must build"),
+            );
+            request.prompt.entity.data.parameters.max_tokens = max_tokens;
+            request
+        }
+
+        /// Send a request with `max_tokens` through an adapter whose `gpt-4o-mini` block is
+        /// `yaml`. Returns the raw body (`None` when no HTTP request was made) and the result.
+        async fn send(
+            yaml: &str,
+            max_tokens: Option<u32>,
+        ) -> (Option<String>, Result<LlmResponse, LlmError>) {
+            let mut server = Server::new_async().await;
+            let captured: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+            let slot = Arc::clone(&captured);
+            server
+                .mock("POST", "/chat/completions")
+                .with_status(200)
+                .with_body_from_request(move |req| {
+                    *slot.lock().unwrap() =
+                        Some(req.utf8_lossy_body().unwrap_or_default().into_owned());
+                    ok_body()
+                })
+                .expect_at_least(0)
+                .create_async()
+                .await;
+            let config =
+                OpenAIConfig::new("test-key".to_string(), OPENAI_DEFAULT_MODEL.to_string())
+                    .with_base_url(server.url())
+                    .with_model_overrides(BTreeMap::from([(
+                        MODEL.to_string(),
+                        override_from(yaml),
+                    )]));
+            let adapter = OpenAIAdapter::new(config).expect("a valid override builds");
+            let result = adapter.generate(request_capped(max_tokens)).await;
+            let body = captured.lock().unwrap().take();
+            (body, result)
+        }
+
+        fn sent_cap(body: Option<String>) -> serde_json::Value {
+            let body: serde_json::Value =
+                serde_json::from_str(&body.expect("a request reached the wire")).unwrap();
+            body["max_completion_tokens"].clone()
+        }
+
+        fn block(policy: &str, floor: u32) -> String {
+            format!(
+                "reasoning: true\nreasoning_budget_policy: {policy}\nreasoning_budget_floor: {floor}\n"
+            )
+        }
+
+        #[tokio::test]
+        async fn refuse_fails_before_http_naming_the_model_cap_floor_and_key() {
+            let (body, result) = send(&block("refuse", 2048), Some(1000)).await;
+            assert!(body.is_none(), "a refused call sends no HTTP request");
+            let error = result.expect_err("1000 is below the floor of 2048");
+            assert!(
+                matches!(&error, LlmError::UnsupportedParameter { param, .. } if param == "max_tokens"),
+                "{error:?}"
+            );
+            let text = error.to_string();
+            for needle in ["max_tokens", MODEL, "1000", "2048", FLOOR_KEY] {
+                assert!(text.contains(needle), "`{needle}` missing from: {text}");
+            }
+        }
+
+        #[tokio::test]
+        async fn refuse_lets_a_cap_equal_to_the_floor_through() {
+            let (body, result) = send(&block("refuse", 2048), Some(2048)).await;
+            result.expect("a cap equal to the floor does not fire");
+            assert_eq!(sent_cap(body), 2048);
+        }
+
+        #[tokio::test]
+        async fn raise_sends_the_floor_and_records_both_values() {
+            let (body, result) = send(&block("raise", 2048), Some(1000)).await;
+            let response = result.expect("a raised call succeeds");
+            assert_eq!(sent_cap(body), 2048);
+            assert_eq!(response.metadata[MAX_TOKENS_REQUESTED_METADATA_KEY], "1000");
+            assert_eq!(response.metadata[MAX_TOKENS_EFFECTIVE_METADATA_KEY], "2048");
+        }
+
+        #[tokio::test]
+        async fn warn_and_ignore_send_the_explicit_cap_unchanged_and_add_no_metadata() {
+            for policy in ["warn", "ignore"] {
+                let (body, result) = send(&block(policy, 2048), Some(1000)).await;
+                let response = result.expect("the call is sent");
+                assert_eq!(sent_cap(body), 1000, "{policy}");
+                assert!(
+                    !response
+                        .metadata
+                        .contains_key(MAX_TOKENS_REQUESTED_METADATA_KEY)
+                        && !response
+                            .metadata
+                            .contains_key(MAX_TOKENS_EFFECTIVE_METADATA_KEY),
+                    "{policy}: {:?}",
+                    response.metadata
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn an_unset_policy_defaults_to_warn() {
+            let (body, result) = send(
+                "reasoning: true\nreasoning_budget_floor: 2048\n",
+                Some(1000),
+            )
+            .await;
+            result.expect("warn sends the request");
+            assert_eq!(sent_cap(body), 1000);
+        }
+
+        #[tokio::test]
+        async fn with_no_floor_every_policy_is_inert() {
+            for policy in ["ignore", "warn", "refuse", "raise"] {
+                let yaml = format!("reasoning: true\nreasoning_budget_policy: {policy}\n");
+                let (body, result) = send(&yaml, Some(1000)).await;
+                let response = result.expect("no floor, nothing fires");
+                assert_eq!(sent_cap(body), 1000, "{policy}");
+                assert!(
+                    !response
+                        .metadata
+                        .contains_key(MAX_TOKENS_REQUESTED_METADATA_KEY),
+                    "{policy}"
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn raise_lifts_the_compiled_default_only_when_the_floor_is_above_it() {
+            // No cap on the request: the 4096 default is the effective cap.
+            let (body, result) = send(&block("raise", 8000), None).await;
+            let response = result.expect("raised");
+            assert_eq!(sent_cap(body), 8000);
+            assert_eq!(response.metadata[MAX_TOKENS_REQUESTED_METADATA_KEY], "4096");
+            assert_eq!(response.metadata[MAX_TOKENS_EFFECTIVE_METADATA_KEY], "8000");
+
+            let (body, result) = send(&block("raise", 3000), None).await;
+            let response = result.expect("not raised");
+            assert_eq!(sent_cap(body), 4096);
+            assert!(
+                !response
+                    .metadata
+                    .contains_key(MAX_TOKENS_REQUESTED_METADATA_KEY)
+            );
+        }
+
+        #[tokio::test]
+        async fn a_non_reasoning_model_is_never_judged() {
+            let yaml =
+                "reasoning: false\nreasoning_budget_policy: refuse\nreasoning_budget_floor: 2048\n";
+            let (body, result) = send(yaml, Some(1000)).await;
+            result.expect("a model that does not reason is not judged");
+            assert_eq!(sent_cap(body), 1000);
+        }
+
+        #[tokio::test]
+        async fn raise_to_a_floor_above_the_profile_maximum_is_refused_before_http() {
+            let yaml = format!("{}max_output_tokens: 3000\n", block("raise", 5000));
+            let (body, result) = send(&yaml, Some(1000)).await;
+            assert!(body.is_none(), "no HTTP request");
+            let text = result.expect_err("5000 cannot be reached").to_string();
+            for needle in ["5000", "3000", FLOOR_KEY] {
+                assert!(text.contains(needle), "`{needle}` missing from: {text}");
+            }
+        }
+
+        #[tokio::test]
+        async fn the_effective_cap_is_still_held_to_the_profile_maximum_after_the_judgement() {
+            // A cap above the floor is not the policy's business, but the profile maximum still
+            // refuses it afterwards (`check_max_tokens`).
+            let yaml = format!("{}max_output_tokens: 3000\n", block("raise", 2000));
+            let (body, result) = send(&yaml, Some(5000)).await;
+            assert!(body.is_none(), "no HTTP request");
+            assert!(
+                matches!(result, Err(LlmError::InvalidPrompt(_))),
+                "{result:?}"
+            );
+
+            // A raise to a floor at or under the maximum is sent.
+            let (body, result) = send(&yaml, Some(100)).await;
+            result.expect("raised within the maximum");
+            assert_eq!(sent_cap(body), 2000);
         }
     }
 

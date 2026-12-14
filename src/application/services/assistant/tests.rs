@@ -17,6 +17,8 @@ use paladin_storage::assistant::in_memory::InMemoryAssistantRepository;
 use super::resolver::{ChainedResolver, StoredAssistantResolver};
 use super::service::AssistantService;
 use super::validator::{AssistantValidator, Validated};
+use crate::application::services::treasurer::coverage::{CoverageVerdict, PricingCoverage};
+use paladin_core::platform::container::cost::{CurrencyCode, PriceRow, PriceTable};
 
 fn validator() -> AssistantValidator {
     AssistantValidator::new(Arc::new(EngineRegistries::new()))
@@ -545,4 +547,211 @@ async fn submit_without_version_freezes_latest() {
         run_after_publish.assistant.version, 1,
         "the already-persisted run must still report v1, never the newly-published v2"
     );
+}
+
+// --- Pricing coverage at create and publish (MODEL-04, D-11, D-13) -------
+
+/// A two-node workflow body: node `a` on `model_a`, node `b` on `model_b`.
+fn priced_workflow_body(model_a: &str, model_b: &str) -> serde_json::Value {
+    let node = |id: &str, model: &str| {
+        serde_json::json!({
+            "id": id,
+            "kind": "paladin",
+            "paladin": {
+                "name": id,
+                "model": model,
+                "system_prompt": "Work",
+                "input_template": "hi",
+                "output_field": format!("out_{id}")
+            }
+        })
+    };
+    serde_json::json!({
+        "schema_version": "1",
+        "entry": ["a"],
+        "nodes": [node("a", model_a), node("b", model_b)],
+        "edges": [{ "from": "a", "to": "b" }],
+        "schema": { "fields": [
+            { "name": "out_a", "kind": "string", "reducer": "last_write", "default": "", "required": false },
+            { "name": "out_b", "kind": "string", "reducer": "last_write", "default": "", "required": false }
+        ] }
+    })
+}
+
+fn price_table(models: &[&str]) -> Arc<PriceTable> {
+    let mut table = PriceTable::new(CurrencyCode::new("USD").expect("usd"));
+    for model in models {
+        table = table.with_row(*model, PriceRow::new(1, 1).expect("a row"));
+    }
+    Arc::new(table)
+}
+
+fn service_with_coverage(
+    coverage: PricingCoverage,
+) -> (AssistantService, Arc<InMemoryAssistantRepository>) {
+    let (service, repository) = service();
+    (service.with_pricing_coverage(coverage), repository)
+}
+
+fn workflow_publish(body: serde_json::Value) -> PublishAssistant {
+    PublishAssistant {
+        definition: AssistantDefinition {
+            kind: AssistantKind::Workflow,
+            body,
+        },
+        created_by: None,
+        note: None,
+    }
+}
+
+#[tokio::test]
+async fn creating_a_workflow_with_an_unpriced_node_under_the_treasurer_is_refused() {
+    let (service, _repository) =
+        service_with_coverage(PricingCoverage::new(price_table(&["gpt-4o-mini"]), true));
+    let id = AssistantId::new("wf-unpriced-create").unwrap();
+    let err = service
+        .create(
+            &id,
+            workflow_publish(priced_workflow_body("gpt-4o-mini", "gpt-3.5-turbo")),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&err, AssistantAdminError::ModelUnpriced { models } if models == &["gpt-3.5-turbo"]),
+        "got {err:?}"
+    );
+    assert!(
+        service.get(&id).await.unwrap().is_none(),
+        "nothing must be persisted"
+    );
+}
+
+#[tokio::test]
+async fn a_refusal_lists_every_unpriced_model_sorted() {
+    let (service, _repository) =
+        service_with_coverage(PricingCoverage::new(price_table(&[]), true));
+    let id = AssistantId::new("wf-unpriced-all").unwrap();
+    let err = service
+        .create(
+            &id,
+            workflow_publish(priced_workflow_body("zeta-model", "alpha-model")),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&err, AssistantAdminError::ModelUnpriced { models } if models == &["alpha-model", "zeta-model"]),
+        "got {err:?}"
+    );
+}
+
+#[tokio::test]
+async fn publishing_a_workflow_version_with_an_unpriced_node_under_the_treasurer_is_refused() {
+    let (service, _repository) =
+        service_with_coverage(PricingCoverage::new(price_table(&["gpt-4o-mini"]), true));
+    let id = AssistantId::new("wf-unpriced-publish").unwrap();
+    service
+        .create(
+            &id,
+            workflow_publish(priced_workflow_body("gpt-4o-mini", "gpt-4o-mini")),
+        )
+        .await
+        .unwrap();
+    let err = service
+        .publish_version(
+            &id,
+            workflow_publish(priced_workflow_body("gpt-4o-mini", "gpt-3.5-turbo")),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&err, AssistantAdminError::ModelUnpriced { models } if models == &["gpt-3.5-turbo"]),
+        "got {err:?}"
+    );
+    assert_eq!(
+        service.get(&id).await.unwrap().unwrap().latest,
+        1,
+        "the refused version must not be appended"
+    );
+}
+
+#[tokio::test]
+async fn a_fully_priced_workflow_is_stored_under_the_treasurer() {
+    let (service, _repository) =
+        service_with_coverage(PricingCoverage::new(price_table(&["gpt-4o-mini"]), true));
+    let id = AssistantId::new("wf-priced").unwrap();
+    service
+        .create(
+            &id,
+            workflow_publish(priced_workflow_body("gpt-4o-mini", "gpt-4o-mini")),
+        )
+        .await
+        .unwrap();
+    assert!(service.get(&id).await.unwrap().is_some());
+}
+
+/// D-13: with no Treasurer an unpriced workflow is stored and each unpriced model is reported
+/// once through the shared warn-once set, with an empty price table as with a populated one.
+/// Uses real unseeded ids no other test in this binary claims (D-22).
+#[tokio::test]
+async fn without_the_treasurer_an_unpriced_workflow_is_stored_and_reported() {
+    for (suffix, rows, model) in [
+        ("empty", &[][..], "gpt-3.5-turbo-16k"),
+        ("rows", &["gpt-4o-mini"][..], "gpt-4-32k-0613"),
+    ] {
+        let coverage = PricingCoverage::new(price_table(rows), false);
+        assert_eq!(
+            coverage.verdict([model]),
+            CoverageVerdict::Report(vec![model.to_owned()])
+        );
+        let (service, _repository) = service_with_coverage(coverage);
+        let id = AssistantId::new(format!("wf-report-{suffix}")).unwrap();
+        service
+            .create(&id, workflow_publish(priced_workflow_body(model, model)))
+            .await
+            .unwrap();
+        assert!(
+            service.get(&id).await.unwrap().is_some(),
+            "stored ({suffix})"
+        );
+        assert!(
+            !paladin_llm::pricing::claim_unpriced_model_warning(model),
+            "{model} was claimed by the create ({suffix})"
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_agent_assistant_is_not_checked() {
+    let (service, _repository) =
+        service_with_coverage(PricingCoverage::new(price_table(&[]), true));
+    let id = AssistantId::new("agent-unchecked").unwrap();
+    let mut body = valid_agent_body();
+    body["model"] = serde_json::json!("some-unpriced-agent-model");
+    service
+        .create(
+            &id,
+            PublishAssistant {
+                definition: AssistantDefinition {
+                    kind: AssistantKind::Agent,
+                    body,
+                },
+                created_by: None,
+                note: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert!(service.get(&id).await.unwrap().is_some());
+}
+
+#[tokio::test]
+async fn a_gate_only_workflow_names_no_model_and_is_stored_under_the_treasurer() {
+    let (service, _repository) =
+        service_with_coverage(PricingCoverage::new(price_table(&[]), true));
+    let id = AssistantId::new("wf-gate-only").unwrap();
+    service
+        .create(&id, workflow_publish(valid_workflow_body()))
+        .await
+        .unwrap();
+    assert!(service.get(&id).await.unwrap().is_some());
 }

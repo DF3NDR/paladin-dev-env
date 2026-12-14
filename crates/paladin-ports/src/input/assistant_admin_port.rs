@@ -97,6 +97,20 @@ pub enum AssistantAdminError {
         /// The assistant whose version numbering conflicted.
         assistant_id: AssistantId,
     },
+    /// A workflow definition names a model with no `treasurer.pricing` row, so an allowance
+    /// cannot meter it — nothing was persisted.
+    ///
+    /// Returned only while the Treasurer is active (an allowance is configured): without one
+    /// an unpriced model is reported once per process and the definition is stored (D-11,
+    /// D-13). `models` is sorted, de-duplicated and never empty.
+    #[error(
+        "workflow node model(s) {} have no treasurer.pricing row, so an allowance cannot meter them",
+        models.join(", ")
+    )]
+    ModelUnpriced {
+        /// Every unpriced node model of the submitted workflow, sorted and de-duplicated.
+        models: Vec<String>,
+    },
     /// The underlying backend failed.
     #[error("assistant admin backend error: {source}")]
     Backend {

@@ -17,6 +17,10 @@ Pins are already decided by the roadmap and not reopened: `fastembed =7.1.0`, `o
 `deny.toml` uses `all-features = true`. Rebase: take `main`'s `Cargo.lock` and let cargo add the new
 packages once (conflicts are exactly `Cargo.lock` and two CHANGELOGs).
 
+**Correction (2026-12-14, plan-phase):** PR #68 is already merged (`b5e7eb8`, 2026-12-03) and the
+adapter is at `HEAD` and on `main`. This is a hardening phase on the landed code; the "rebase"
+sentence above is superseded by D-11.
+
 </domain>
 
 <decisions>
@@ -33,10 +37,14 @@ packages once (conflicts are exactly `Cargo.lock` and two CHANGELOGs).
   non-regular file). A test asserts no setup variant maps to `NetworkError` or `RateLimited`.
 
 ### Telemetry guard (EMBED-06)
-- **D-03:** The `ORT_DISABLE_TELEMETRY=1` env check becomes **platform-conditional**: kept (refusing)
-  where ONNX Runtime documents telemetry (Windows), skipped on Linux, the only supported platform.
-  `with_telemetry(false)` is still called on every platform. The Windows branch is dormant until
-  EMBED-11 (per-platform pins).
+- **D-03 (revised 2026-12-14 at plan-phase, owner-confirmed after the D-04 verification):** The
+  `ORT_DISABLE_TELEMETRY=1` env check stays **unconditional on every platform** (refusing when
+  unset). The earlier platform-conditional shape is withdrawn: the pinned ONNX Runtime 1.31.0 ships
+  cross-platform 1DS telemetry that is on by default in official Linux builds, and the variable is
+  the only complete opt-out. `with_telemetry(false)` is still called. The code comment, the error
+  text and the setup recipe cite `docs/Privacy.md` and
+  `onnxruntime/core/platform/telemetry_environment.h` at tag `v1.31.0`, and say the API switch is
+  partial. Evidence: 68-RESEARCH.md §"D-04 verification".
 - **D-04:** The citation is not decided on the roadmap's claim. The phase researcher verifies from
   ONNX Runtime docs/source what telemetry exists, its platform scope, and whether the env var is
   real. The citation goes into the code comment and the setup recipe. If verification contradicts
@@ -50,10 +58,12 @@ packages once (conflicts are exactly `Cargo.lock` and two CHANGELOGs).
   CHANGELOG entry (root and `paladin-ports`). Every other embedder sets `truncated: false` (or its
   real value). — **Reversibility:** one-way — a published field and constructor on a
   `paladin-ports` type; removal is another break.
-- **D-06:** `token_count` reports the **real, uncapped** pre-truncation count. `truncated` is true
-  iff the input exceeded the 512-token window. Tokenize once. If `fastembed` 7.1.0 cannot expose the
-  full encoding, the researcher says so and the planner picks the closest honest alternative (flag
-  it, do not silently cap).
+- **D-06 (amended 2026-12-14 at plan-phase, owner-confirmed):** `token_count` reports the **real,
+  uncapped** pre-truncation count. `truncated` is true iff the input exceeded the 512-token window.
+  `fastembed` 7.1.0 cannot expose the full encoding from its single tokenization, so the count comes
+  from a **count-only second tokenization** through fastembed's public tokenizer (cloned, truncation
+  and padding off). "Tokenize once" is withdrawn; the deviation is documented, and the docs state
+  that the count includes special tokens. Do not silently cap.
 
 ### Sanctum cross-embedder claim (EMBED-07)
 - **D-07:** Verify first. `docs/src/user-guides/memory-management.md:605` says a Sanctum snapshot
@@ -75,8 +85,26 @@ packages once (conflicts are exactly `Cargo.lock` and two CHANGELOGs).
   sanity checks). The phase closes `human_needed` until that file exists. The treatment is stated in
   the docs, and the workspace 82 % floor is re-measured, not assumed (ADR-0006).
 
+### Runtime library pin source (EMBED-04, owner decision 2026-12-14 at plan-phase)
+- **D-10:** Re-pin the ONNX Runtime library to the **GitHub release tarball** artifact
+  (`onnxruntime-linux-x64-1.31.0.tgz`, `libonnxruntime.so.1.31.0`, 29,345,384 bytes, sha256
+  `469849977cb60744ea160927e1a3a0643fd4c55c0aff743251c6d293402e334e` per 68-RESEARCH.md). The current
+  pin matches the PyPI `manylinux_2_28_x86_64` wheel member instead. Update the size and digest
+  constants and every test that names them, and write the setup recipe around the GitHub release.
+  The executor re-verifies the digest against the downloaded tarball before changing the constants.
+  — **Reversibility:** costly — a published pin operators provision against.
+
+### EMBED-01 closure (owner decision 2026-12-14 at plan-phase)
+- **D-11:** PR #68 was already merged on 2026-12-03 (merge commit `b5e7eb8`). EMBED-01 closes **on
+  evidence**: a verification task re-runs the lock-consistency, path-version and conflict-marker
+  checks and records them. REQUIREMENTS EMBED-01, ROADMAP Phase 68 success criterion 1 and the
+  `<domain>` text above are reworded to the merged reality (on `main`, lockfile consistent, path
+  versions correct). No rebase, no revert.
+
 ### Claude's Discretion
 - Exact names of the new constructor and the `is_permanent()` classifier's variant grouping.
+- Fixing the two unresolved rustdoc links Phase 67 left at `crates/paladin-llm/src/sampling.rs:33-34`
+  inside this phase, as a prerequisite for EMBED-09's `cargo doc -D warnings` bar.
 - Wording of the setup recipe and the `fastembed` / `ort` pin comment (it must state the real
   reason: `ort` 2.0 has no stable release and no security-patch commitment; the MSRV reason lapsed
   with Phase 63).

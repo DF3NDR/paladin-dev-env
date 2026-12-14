@@ -991,7 +991,6 @@ impl CompatEngine {
             reasoning_effective: resolved.map(|r| r.effective.to_string()),
             max_tokens_requested: budget.requested,
             max_tokens_effective: budget.effective,
-            ..RequestNotes::default()
         };
         Ok((body, notes))
     }

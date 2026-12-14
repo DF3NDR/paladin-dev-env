@@ -136,6 +136,12 @@ pub struct OpenAIConfig {
     /// not one the request's model accepts; a request's own fallback wins. `None` (the default)
     /// means refuse. Set with [`with_reasoning_fallback`](Self::with_reasoning_fallback).
     pub reasoning_fallback: Option<ReasoningFallback>,
+    /// The provider-level reasoning-budget policy and floor (Phase 67, REASON-08, D-02): YAML keys
+    /// `llm.openai.reasoning_budget_policy` and `llm.openai.reasoning_budget_floor`. A per-model
+    /// value in [`model_overrides`](Self::model_overrides) wins over it, field by field. Paladin ships
+    /// no floor (D-01), so the default is inert: nothing fires until an operator sets a floor. Set
+    /// with [`with_reasoning_budget`](Self::with_reasoning_budget).
+    pub reasoning_budget: ReasoningBudget,
 }
 
 /// Prints every field except the API key, which is shown as `<redacted>` (D-00a): the key is a
@@ -155,6 +161,7 @@ impl std::fmt::Debug for OpenAIConfig {
             .field("model_overrides", &self.model_overrides)
             .field("reasoning_effort", &self.reasoning_effort)
             .field("reasoning_fallback", &self.reasoning_fallback)
+            .field("reasoning_budget", &self.reasoning_budget)
             .finish()
     }
 }
@@ -206,6 +213,7 @@ impl OpenAIConfig {
             model_overrides: BTreeMap::new(),
             reasoning_effort: None,
             reasoning_fallback: None,
+            reasoning_budget: ReasoningBudget::default(),
         })
     }
 
@@ -245,7 +253,33 @@ impl OpenAIConfig {
             model_overrides: BTreeMap::new(),
             reasoning_effort: None,
             reasoning_fallback: None,
+            reasoning_budget: ReasoningBudget::default(),
         }
+    }
+
+    /// Set the provider-level reasoning-budget policy and floor (Phase 67, REASON-08, D-02):
+    /// what happens to a request whose output cap is below the floor on a model that reasons.
+    ///
+    /// The YAML keys are `llm.openai.reasoning_budget_policy` and
+    /// `llm.openai.reasoning_budget_floor`. A per-model value in
+    /// [`model_overrides`](Self::model_overrides) wins over this one, field by field. Paladin
+    /// ships no floor (D-01): left at the default this does nothing.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use paladin_llm::openai::adapter::{OPENAI_DEFAULT_MODEL, OpenAIConfig};
+    /// use paladin_llm::reasoning_budget::{ReasoningBudget, ReasoningBudgetPolicy};
+    ///
+    /// let budget = ReasoningBudget::new(Some(ReasoningBudgetPolicy::Refuse), Some(2048));
+    /// let config = OpenAIConfig::new("sk-example".to_string(), OPENAI_DEFAULT_MODEL.to_string())
+    ///     .with_reasoning_budget(budget);
+    /// assert_eq!(config.reasoning_budget, budget);
+    /// ```
+    #[must_use]
+    pub fn with_reasoning_budget(mut self, budget: ReasoningBudget) -> Self {
+        self.reasoning_budget = budget;
+        self
     }
 
     /// Validate the configuration fields.
@@ -706,8 +740,9 @@ impl OpenAIAdapter {
 
         // Phase 67 (REASON-08): the operator's reasoning floor is judged on the effective cap
         // before the profile's maximum is checked, so a `raise` is itself held to that maximum.
-        // The provider-level statement is empty until plan 67-05 adds `OpenAIConfig`'s own; with
-        // no floor in force nothing fires and the body, the log and the metadata are unchanged.
+        // The provider-level statement is `OpenAIConfig::reasoning_budget`; a per-model value
+        // overrides it field by field. With no floor in force nothing fires and the body, the
+        // log and the metadata are unchanged.
         let model_budget = self
             .config
             .model_overrides
@@ -716,7 +751,7 @@ impl OpenAIAdapter {
         let budget = reasoning_budget::resolve(
             OPENAI_PROVIDER,
             &request.model,
-            ReasoningBudget::default(),
+            self.config.reasoning_budget,
             model_budget,
         );
         let mut max_tokens_requested = None;
@@ -1500,6 +1535,7 @@ mod tests {
             model_overrides: BTreeMap::new(),
             reasoning_effort: None,
             reasoning_fallback: None,
+            reasoning_budget: ReasoningBudget::default(),
         };
         assert!(invalid_config.validate().is_err());
     }
@@ -1640,6 +1676,7 @@ mod tests {
             model_overrides: BTreeMap::new(),
             reasoning_effort: None,
             reasoning_fallback: None,
+            reasoning_budget: ReasoningBudget::default(),
         };
         assert!(config.validate().is_err());
     }
@@ -1692,6 +1729,7 @@ mod tests {
                 model_overrides: BTreeMap::new(),
                 reasoning_effort: None,
                 reasoning_fallback: None,
+                reasoning_budget: ReasoningBudget::default(),
             })
             .expect("test config must build a valid adapter")
         }
@@ -1791,6 +1829,7 @@ mod tests {
                 model_overrides: BTreeMap::new(),
                 reasoning_effort: None,
                 reasoning_fallback: None,
+                reasoning_budget: ReasoningBudget::default(),
             })
             .expect("test config must build a valid adapter");
 
@@ -1900,6 +1939,7 @@ mod tests {
                 model_overrides: BTreeMap::new(),
                 reasoning_effort: None,
                 reasoning_fallback: None,
+                reasoning_budget: ReasoningBudget::default(),
             })
             .expect("test config must build a valid adapter")
         }
@@ -2195,6 +2235,7 @@ mod tests {
                 model_overrides: BTreeMap::new(),
                 reasoning_effort: None,
                 reasoning_fallback: None,
+                reasoning_budget: ReasoningBudget::default(),
             })
             .expect("test config must build a valid adapter")
         }
@@ -2339,6 +2380,7 @@ mod tests {
                 model_overrides: BTreeMap::new(),
                 reasoning_effort: None,
                 reasoning_fallback: None,
+                reasoning_budget: ReasoningBudget::default(),
             })
             .expect("test config must build a valid adapter")
         }
@@ -2445,6 +2487,7 @@ mod tests {
                 model_overrides: BTreeMap::new(),
                 reasoning_effort: None,
                 reasoning_fallback: None,
+                reasoning_budget: ReasoningBudget::default(),
             })
             .expect("test config must build a valid adapter")
         }
@@ -2679,6 +2722,7 @@ mod tests {
                 model_overrides: BTreeMap::new(),
                 reasoning_effort: None,
                 reasoning_fallback: None,
+                reasoning_budget: ReasoningBudget::default(),
             })
             .expect("test config must build a valid adapter")
         }
@@ -3688,6 +3732,15 @@ mod tests {
             yaml: &str,
             max_tokens: Option<u32>,
         ) -> (Option<String>, Result<LlmResponse, LlmError>) {
+            send_with_provider_budget(yaml, ReasoningBudget::default(), max_tokens).await
+        }
+
+        /// [`send`] with a provider-level budget on the adapter config as well (plan 67-05).
+        async fn send_with_provider_budget(
+            yaml: &str,
+            provider_budget: ReasoningBudget,
+            max_tokens: Option<u32>,
+        ) -> (Option<String>, Result<LlmResponse, LlmError>) {
             let mut server = Server::new_async().await;
             let captured: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
             let slot = Arc::clone(&captured);
@@ -3705,6 +3758,7 @@ mod tests {
             let config =
                 OpenAIConfig::new("test-key".to_string(), OPENAI_DEFAULT_MODEL.to_string())
                     .with_base_url(server.url())
+                    .with_reasoning_budget(provider_budget)
                     .with_model_overrides(BTreeMap::from([(
                         MODEL.to_string(),
                         override_from(yaml),
@@ -3740,6 +3794,62 @@ mod tests {
             for needle in ["max_tokens", MODEL, "1000", "2048", FLOOR_KEY] {
                 assert!(text.contains(needle), "`{needle}` missing from: {text}");
             }
+        }
+
+        // ── Plan 67-05 (D-02): the provider-level statement, with a per-model override ──
+
+        const PROVIDER_FLOOR_KEY: &str = "llm.openai.reasoning_budget_floor";
+
+        fn provider_refuse(floor: u32) -> ReasoningBudget {
+            use crate::reasoning_budget::ReasoningBudgetPolicy;
+            ReasoningBudget::new(Some(ReasoningBudgetPolicy::Refuse), Some(floor))
+        }
+
+        #[tokio::test]
+        async fn a_provider_level_floor_applies_to_a_reasoning_model_and_names_its_own_key() {
+            let (body, result) =
+                send_with_provider_budget("reasoning: true\n", provider_refuse(2048), Some(1000))
+                    .await;
+            assert!(body.is_none(), "a refused call sends no HTTP request");
+            let text = result
+                .expect_err("1000 is below the provider-level floor of 2048")
+                .to_string();
+            for needle in [MODEL, "1000", "2048", PROVIDER_FLOOR_KEY] {
+                assert!(text.contains(needle), "`{needle}` missing from: {text}");
+            }
+        }
+
+        #[tokio::test]
+        async fn a_per_model_policy_overrides_the_provider_level_policy_field_by_field() {
+            // The per-model `ignore` wins for the policy; the floor still comes from the provider.
+            let (body, result) = send_with_provider_budget(
+                "reasoning: true\nreasoning_budget_policy: ignore\n",
+                provider_refuse(2048),
+                Some(1000),
+            )
+            .await;
+            result.expect("the per-model `ignore` lets the request through");
+            assert_eq!(sent_cap(body), 1000);
+
+            // A per-model floor replaces the provider floor: 500 is below 1000 but a cap of 1000
+            // meets it.
+            let (body, result) = send_with_provider_budget(
+                "reasoning: true\nreasoning_budget_floor: 500\n",
+                provider_refuse(2048),
+                Some(1000),
+            )
+            .await;
+            result.expect("the per-model floor of 500 is met");
+            assert_eq!(sent_cap(body), 1000);
+        }
+
+        #[tokio::test]
+        async fn a_provider_level_floor_leaves_a_non_reasoning_model_alone() {
+            let (body, result) =
+                send_with_provider_budget("reasoning: false\n", provider_refuse(2048), Some(1000))
+                    .await;
+            result.expect("a model that does not reason is not judged");
+            assert_eq!(sent_cap(body), 1000);
         }
 
         #[tokio::test]
@@ -3912,6 +4022,7 @@ mod tests {
                         model_overrides: BTreeMap::new(),
                         reasoning_effort: None,
                         reasoning_fallback: None,
+                        reasoning_budget: ReasoningBudget::default(),
                     })
                     .expect("test config must build a valid adapter"),
                 )
@@ -3946,6 +4057,7 @@ mod tests {
                         )]),
                         reasoning_effort: None,
                         reasoning_fallback: None,
+                        reasoning_budget: ReasoningBudget::default(),
                     })
                     .expect("test config must build a valid adapter"),
                 ))
@@ -4094,6 +4206,7 @@ mod tests {
                         model_overrides,
                         reasoning_effort: None,
                         reasoning_fallback: None,
+                        reasoning_budget: ReasoningBudget::default(),
                     })
                     .expect("test config must build a valid adapter"),
                 )
@@ -4176,6 +4289,7 @@ mod tests {
                 model_overrides: overrides,
                 reasoning_effort: None,
                 reasoning_fallback: None,
+                reasoning_budget: ReasoningBudget::default(),
             })
             .expect("test config must build a valid adapter")
         }
@@ -4524,6 +4638,7 @@ mod tests {
                 model_overrides: BTreeMap::new(),
                 reasoning_effort: None,
                 reasoning_fallback: None,
+                reasoning_budget: ReasoningBudget::default(),
             })
             .expect("test config must build a valid adapter")
         }
@@ -4801,6 +4916,7 @@ mod tests {
                 model_overrides: BTreeMap::new(),
                 reasoning_effort: None,
                 reasoning_fallback: None,
+                reasoning_budget: ReasoningBudget::default(),
             })
             .expect("test config must build a valid adapter")
         }
@@ -5092,6 +5208,7 @@ mod tests {
                 model_overrides: BTreeMap::new(),
                 reasoning_effort: None,
                 reasoning_fallback: None,
+                reasoning_budget: ReasoningBudget::default(),
             })
             .expect("test config must build a valid adapter")
         }

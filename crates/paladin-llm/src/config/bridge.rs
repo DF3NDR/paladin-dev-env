@@ -170,6 +170,7 @@ fn openai_config(layered: Layered, organization: Option<String>) -> OpenAIConfig
         model_overrides: layered.model_overrides,
         reasoning_effort: layered.reasoning_effort,
         reasoning_fallback: layered.reasoning_fallback,
+        reasoning_budget: layered.reasoning_budget,
     }
 }
 
@@ -1162,6 +1163,38 @@ llm:
                 .expect("the alias override");
             assert_eq!(alias.wire, Some(OpenAiWire::Chat));
             assert_eq!(alias.timeout_seconds, None);
+        }
+
+        /// Plan 67-05 (D-02, REASON-08): the provider-level `reasoning_budget_policy` and
+        /// `reasoning_budget_floor` reach `OpenAIConfig.reasoning_budget`, and a block that sets
+        /// neither leaves it at the inert default (D-01).
+        #[test]
+        fn openai_reasoning_budget_keys_reach_the_adapter_config() {
+            use crate::reasoning_budget::{ReasoningBudget, ReasoningBudgetPolicy};
+
+            let yaml = r#"
+llm:
+  openai:
+    api_key: "sk-block"
+    reasoning_budget_policy: refuse
+    reasoning_budget_floor: 2048
+"#;
+            let llm = config::Config::builder()
+                .add_source(config::File::from_str(yaml, config::FileFormat::Yaml))
+                .build()
+                .expect("the YAML must parse")
+                .get::<crate::config::llm::LlmConfig>("llm")
+                .expect("the llm section must deserialize");
+            let block = llm.openai.expect("the openai block");
+            let config = openai_from_layers(Some(&block), None, &env_of(&[])).unwrap();
+            assert_eq!(
+                config.reasoning_budget,
+                ReasoningBudget::new(Some(ReasoningBudgetPolicy::Refuse), Some(2048))
+            );
+
+            let bare = LlmProviderConfig::new("sk-block");
+            let config = openai_from_layers(Some(&bare), None, &env_of(&[])).unwrap();
+            assert_eq!(config.reasoning_budget, ReasoningBudget::default());
         }
 
         #[test]

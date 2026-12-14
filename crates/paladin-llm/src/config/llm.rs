@@ -8,6 +8,7 @@ use paladin_ports::output::llm_port::{ReasoningEffort, ReasoningFallback};
 
 use crate::provider_factory::provider_names;
 use crate::reasoning::ReasoningWire;
+use crate::reasoning_budget::ReasoningBudgetPolicy;
 use crate::redaction::RedactedKey;
 use crate::registry::ModelOverride;
 
@@ -93,6 +94,25 @@ pub struct LlmProviderConfig {
     /// Paladin release, after the dated probe.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_wire: Option<ReasoningWire>,
+    /// The provider-level reasoning-budget policy (Phase 67, REASON-08, D-02). YAML key
+    /// `reasoning_budget_policy`: `ignore`, `warn`, `refuse` or `raise`. Says what happens to a
+    /// request whose output cap (`max_tokens`) is below the floor and whose model reasons.
+    ///
+    /// Applies to every model of this provider; a `reasoning_budget_policy` under
+    /// [`models`](Self::models) wins for that model, field by field. Unset means `warn`, which
+    /// changes no request bytes. Inert while no floor is set. Any other spelling is refused at
+    /// load, naming the four valid ones.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_budget_policy: Option<ReasoningBudgetPolicy>,
+    /// The provider-level reasoning-budget floor (Phase 67, REASON-08, D-02). YAML key
+    /// `reasoning_budget_floor`: the smallest output cap, in tokens, the operator accepts for a
+    /// reasoning model; at least 1 (a zero floor is refused at load, naming this key).
+    ///
+    /// Paladin ships no floor and recommends none (D-01): unset, no policy has any effect, so a
+    /// deployment that sets nothing sends exactly the bytes it sent before. A
+    /// `reasoning_budget_floor` under [`models`](Self::models) wins for that model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_budget_floor: Option<u32>,
 }
 
 impl std::fmt::Debug for LlmProviderConfig {
@@ -110,6 +130,8 @@ impl std::fmt::Debug for LlmProviderConfig {
             .field("reasoning_effort", &self.reasoning_effort)
             .field("reasoning_fallback", &self.reasoning_fallback)
             .field("reasoning_wire", &self.reasoning_wire)
+            .field("reasoning_budget_policy", &self.reasoning_budget_policy)
+            .field("reasoning_budget_floor", &self.reasoning_budget_floor)
             .finish()
     }
 }
@@ -132,6 +154,8 @@ impl LlmProviderConfig {
             reasoning_effort: None,
             reasoning_fallback: None,
             reasoning_wire: None,
+            reasoning_budget_policy: None,
+            reasoning_budget_floor: None,
         }
     }
 
@@ -226,6 +250,35 @@ impl LlmProviderConfig {
     #[must_use]
     pub fn with_reasoning_wire(mut self, wire: ReasoningWire) -> Self {
         self.reasoning_wire = Some(wire);
+        self
+    }
+
+    /// Set the provider-level reasoning-budget policy (`reasoning_budget_policy`, Phase 67
+    /// D-02).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use paladin_llm::config::LlmProviderConfig;
+    /// use paladin_llm::reasoning_budget::ReasoningBudgetPolicy;
+    ///
+    /// let block = LlmProviderConfig::new("")
+    ///     .with_reasoning_budget_policy(ReasoningBudgetPolicy::Raise)
+    ///     .with_reasoning_budget_floor(2048);
+    /// assert_eq!(block.reasoning_budget_policy, Some(ReasoningBudgetPolicy::Raise));
+    /// assert_eq!(block.reasoning_budget_floor, Some(2048));
+    /// ```
+    #[must_use]
+    pub fn with_reasoning_budget_policy(mut self, policy: ReasoningBudgetPolicy) -> Self {
+        self.reasoning_budget_policy = Some(policy);
+        self
+    }
+
+    /// Set the provider-level reasoning-budget floor in tokens (`reasoning_budget_floor`,
+    /// Phase 67 D-02). A zero floor is refused when the block is loaded.
+    #[must_use]
+    pub fn with_reasoning_budget_floor(mut self, floor: u32) -> Self {
+        self.reasoning_budget_floor = Some(floor);
         self
     }
 }
@@ -735,7 +788,7 @@ llm:
   openai:
     api_key: "${OPENAI_API_KEY}"
     base_url: "https://api.openai.com/v1"
-    default_model: "gpt-4"
+    default_model: "gpt-4o-mini"
     default_temperature: 0.7
     timeout_seconds: 300
     max_retries: 3
@@ -754,7 +807,7 @@ llm:
             openai.base_url.as_deref(),
             Some("https://api.openai.com/v1")
         );
-        assert_eq!(openai.default_model.as_deref(), Some("gpt-4"));
+        assert_eq!(openai.default_model.as_deref(), Some("gpt-4o-mini"));
         assert_eq!(openai.default_temperature, Some(0.7));
         assert_eq!(openai.timeout_seconds, Some(300));
         assert_eq!(openai.max_retries, Some(3));

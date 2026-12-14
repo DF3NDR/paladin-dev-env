@@ -57,6 +57,7 @@ use paladin_ports::output::llm_port::{ReasoningEffort, ReasoningFallback};
 
 use crate::config::llm::LlmProviderConfig;
 use crate::reasoning::{ReasoningWire, SELF_HOSTED_PROVIDERS};
+use crate::reasoning_budget::ReasoningBudget;
 use crate::registry::{
     ModelOverride, OPENAI_PROBED_SUMMARY_LEVELS, REASONING_DEFAULT_TIMEOUT_SECONDS,
 };
@@ -219,6 +220,10 @@ pub(crate) struct Layered {
     /// The block's declared reasoning wire (Phase 51, D-10), carried only for `ollama` and
     /// `openai-compatible`; any other provider's block that sets it is a resolve problem.
     pub(crate) reasoning_wire: Option<ReasoningWire>,
+    /// The block's provider-level reasoning-budget policy and floor (Phase 67, D-02), carried to
+    /// every adapter config. Block only: no environment variable, and no compiled floor (D-01),
+    /// so unset stays unset.
+    pub(crate) reasoning_budget: ReasoningBudget,
 }
 
 impl std::fmt::Debug for Layered {
@@ -235,6 +240,7 @@ impl std::fmt::Debug for Layered {
             .field("reasoning_effort", &self.reasoning_effort)
             .field("reasoning_fallback", &self.reasoning_fallback)
             .field("reasoning_wire", &self.reasoning_wire)
+            .field("reasoning_budget", &self.reasoning_budget)
             .finish()
     }
 }
@@ -569,6 +575,10 @@ fn resolve(
         reasoning_effort: block.and_then(|b| b.reasoning_effort),
         reasoning_fallback: block.and_then(|b| b.reasoning_fallback),
         reasoning_wire,
+        reasoning_budget: ReasoningBudget::new(
+            block.and_then(|b| b.reasoning_budget_policy),
+            block.and_then(|b| b.reasoning_budget_floor),
+        ),
     };
     (layered, problems)
 }

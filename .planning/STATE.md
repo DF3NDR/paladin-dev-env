@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 67
 current_phase_name: model-registry-pricing-reasoning-budget
 status: executing
-stopped_at: Completed 67-03-PLAN.md
-last_updated: "2026-12-14T00:53:53.589Z"
+stopped_at: Completed 67-05-PLAN.md
+last_updated: "2026-12-14T01:12:21.247Z"
 last_activity: 2026-12-13
 last_activity_desc: Phase 67 execution started
 progress:
   total_phases: 9
   completed_phases: 8
   total_plans: 100
-  completed_plans: 86
+  completed_plans: 87
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 67 (model-registry-pricing-reasoning-budget) — EXECUTING
-Plan: 6 of 19
+Plan: 7 of 19
 Status: Ready to execute
 Last activity: 2026-12-13 — Phase 67 execution started
 
-Progress: [████████████████████] 25/25 plans ([█████████░] 86%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([█████████░] 87%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -541,6 +541,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 67 P04 | tracer+continuation | 3 tasks | 20 files |
 | Phase 67 P19 | tracer+continuation | 2 tasks | 17 files |
 | Phase 67 P03 | n/a | 3 tasks | 30 files |
+| Phase 67 P05 | 45min | 3 tasks | 14 files |
 
 ## Accumulated Context
 
@@ -706,6 +707,7 @@ kept here:
 - [Phase ?]: 67-04: gpt-4o-mini is the single served default model id for entity, builder, services, doc-examples and deployable configs; Garrison tokenizer gpt-4 kept as tiktoken selector (D-23)
 - [Phase ?]: 67-19: examples use gpt-4o-mini (default/vision) and gpt-5.4-mini (second distinct model); comments keep original recommendation shape
 - [Phase ?]: 67-03: unseeded OpenAI ids in docs/src become gpt-4o-mini (second id gpt-5.4-mini); gpt-5-pro lines allowlisted per owner decision 2026-12-10
+- [Phase ?]: 67-05: with_reasoning_budget lives once in the config_knob_builders! @common arm; per-model reasoning-budget load checks run for every provider; a per-model floor above max_output_tokens is refused at load under every policy
 
 ### Pending Todos
 
@@ -1243,8 +1245,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-14T00:53:53.565Z
-Stopped at: Completed 67-03-PLAN.md
+Last session: 2026-12-14T01:12:21.224Z
+Stopped at: Completed 67-05-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

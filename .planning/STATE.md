@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 67
 current_phase_name: model-registry-pricing-reasoning-budget
 status: executing
-stopped_at: Completed 67-07-PLAN.md
-last_updated: "2026-12-14T01:30:43.238Z"
+stopped_at: Completed 67-08-PLAN.md
+last_updated: "2026-12-14T01:35:01.799Z"
 last_activity: 2026-12-13
 last_activity_desc: Phase 67 execution started
 progress:
   total_phases: 9
   completed_phases: 8
   total_plans: 100
-  completed_plans: 89
+  completed_plans: 90
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 67 (model-registry-pricing-reasoning-budget) — EXECUTING
-Plan: 9 of 19
+Plan: 10 of 19
 Status: Ready to execute
 Last activity: 2026-12-13 — Phase 67 execution started
 
-Progress: [████████████████████] 25/25 plans ([█████████░] 89%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([█████████░] 90%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -544,6 +544,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 67 P05 | 45min | 3 tasks | 14 files |
 | Phase 67 P06 | ~1h | 2 tasks | 8 files |
 | Phase 67 P07 | ~25min | 2 tasks | 25 files |
+| Phase 67 P08 | 15min | 2 tasks | 20 files |
 
 ## Accumulated Context
 
@@ -712,6 +713,7 @@ kept here:
 - [Phase ?]: 67-05: with_reasoning_budget lives once in the config_knob_builders! @common arm; per-model reasoning-budget load checks run for every provider; a per-model floor above max_output_tokens is refused at load under every policy
 - [Phase ?]: 67-06: boot pricing check is one async fn (check_boot_pricing); D-10 refusal and D-13 report share PricingCoverage with create/update (67-14)
 - [Phase ?]: 67-07: CLI generators and tests name gpt-4o-mini; a second distinct id is gpt-5.4-mini; no D-22 tests needed
+- [Phase ?]: 67-08: second distinct served id in a snippet is gpt-5.4-mini (CadenceKey doc test); sweep found conclave.rs:476 gpt-4o fixture outside plan scope
 
 ### Pending Todos
 
@@ -1249,8 +1251,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-14T01:30:43.213Z
-Stopped at: Completed 67-07-PLAN.md
+Last session: 2026-12-14T01:35:01.777Z
+Stopped at: Completed 67-08-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

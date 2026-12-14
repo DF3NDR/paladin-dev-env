@@ -30,8 +30,9 @@
 //! never clamped, because a truncated answer is not the one the caller asked for.
 //!
 //! The operator's `raise` reasoning-budget policy (Phase 67, D-03) adds two keys, stamped only on
-//! a call whose cap it lifted: [`MAX_TOKENS_REQUESTED_METADATA_KEY`] and
-//! [`MAX_TOKENS_EFFECTIVE_METADATA_KEY`].
+//! a call whose cap it lifted:
+//! [`MAX_TOKENS_REQUESTED_METADATA_KEY`](crate::sampling::MAX_TOKENS_REQUESTED_METADATA_KEY) and
+//! [`MAX_TOKENS_EFFECTIVE_METADATA_KEY`](crate::sampling::MAX_TOKENS_EFFECTIVE_METADATA_KEY).
 //!
 //! Streamed calls have no metadata channel yet, so a streamed omission is visible through the
 //! `warn!` only (owner reading R-1 in ADR-0061 decides whether the keys also reach the stream's

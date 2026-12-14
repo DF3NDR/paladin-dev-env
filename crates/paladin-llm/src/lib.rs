@@ -23,6 +23,7 @@
 //! | `mock` (default) | Testing | [`mock::MockLlmAdapter`], [`mock::MultiStepMockLlmPort`] |
 //! | *(none — always compiled)* | Model fallback chain over any of the above | [`fallback::FallbackLlmAdapter`] |
 //! | `openai-embeddings` | OpenAI Embeddings | `openai::OpenAIEmbeddingAdapter` |
+//! | `local-embeddings` | Offline local embeddings (ONNX Runtime; Linux x86_64 only; not in `default` or `full`) | `local::embedding::LocalEmbeddingAdapter`, `local::embedding::LocalEmbeddingError` |
 //! | `vision` | Vision (multimodal) | Extends OpenAI and Anthropic adapters |
 //!
 //! ## Architecture

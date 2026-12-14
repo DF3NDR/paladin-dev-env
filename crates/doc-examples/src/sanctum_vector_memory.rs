@@ -25,12 +25,8 @@ struct MockEmbedder;
 #[async_trait]
 impl EmbeddingPort for MockEmbedder {
     async fn embed_text(&self, text: &str) -> Result<Embedding, EmbeddingError> {
-        Ok(Embedding {
-            vector: vec![0.0_f32; 8],
-            model: "mock-embedder".to_string(),
-            dimension: 8,
-            token_count: Some(text.split_whitespace().count() as u32),
-        })
+        Ok(Embedding::new(vec![0.0_f32; 8], "mock-embedder", 8)
+            .with_token_count(text.split_whitespace().count() as u32))
     }
 
     async fn embed_batch(&self, texts: &[&str]) -> Result<Vec<Embedding>, EmbeddingError> {

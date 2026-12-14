@@ -305,12 +305,8 @@ mod tests {
             for (i, byte) in text.bytes().enumerate() {
                 vector[i % dimension] += byte as f32;
             }
-            Ok(Embedding {
-                vector,
-                model: "deterministic-mock".to_string(),
-                dimension,
-                token_count: Some(text.split_whitespace().count() as u32),
-            })
+            Ok(Embedding::new(vector, "deterministic-mock", dimension)
+                .with_token_count(text.split_whitespace().count() as u32))
         }
 
         async fn embed_batch(&self, texts: &[&str]) -> Result<Vec<Embedding>, EmbeddingError> {

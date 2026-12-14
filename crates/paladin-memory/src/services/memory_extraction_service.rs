@@ -442,12 +442,11 @@ mod tests {
                     "Mock embedding failure".to_string(),
                 ))
             } else {
-                Ok(Embedding {
-                    vector: vec![0.1; self.dimension],
-                    model: "mock-embedding-model".to_string(),
-                    dimension: self.dimension,
-                    token_count: None,
-                })
+                Ok(Embedding::new(
+                    vec![0.1; self.dimension],
+                    "mock-embedding-model",
+                    self.dimension,
+                ))
             }
         }
 
@@ -459,11 +458,12 @@ mod tests {
             } else {
                 Ok(texts
                     .iter()
-                    .map(|_| Embedding {
-                        vector: vec![0.1; self.dimension],
-                        model: "mock-embedding-model".to_string(),
-                        dimension: self.dimension,
-                        token_count: None,
+                    .map(|_| {
+                        Embedding::new(
+                            vec![0.1; self.dimension],
+                            "mock-embedding-model",
+                            self.dimension,
+                        )
                     })
                     .collect())
             }

@@ -25,6 +25,8 @@ and this project follows lockstep workspace versioning.
 
 - `TimeoutPolicy` and `PaladinError::transience` rustdoc state the Phase 66 D-21 exception: a bound that cuts an attempt with a non-resendable model request in flight is classified `Permanent` (the Paladin wall clock reports it as `PaladinError::LlmFailure`), where every other timed-out attempt stays `Transient`. Documentation only; no API change. See MIGRATION 12.1 M-B-73.
 
+- `PaladinData::default()` names `gpt-4o-mini` (it was `gpt-4`), so a Paladin or `PaladinBuilder` that never sets the model sends `gpt-4o-mini`; rustdoc examples and tests name seeded ids instead of the retired `gpt-4` (MODEL-01, MODEL-03; MIGRATION 12.1 M-B-79). This crate is published as `paladin-ai-core`.
+
 ### Removed
 
 - `Field<T>` (`base::entity::field`) and the comment-only `base::component::element` module

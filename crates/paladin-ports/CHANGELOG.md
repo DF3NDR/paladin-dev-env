@@ -43,6 +43,13 @@ and this project follows lockstep workspace versioning.
     no model, URL or key.
   All five are additive.
 
+- `AllowanceAdmissionPort::admit_for_models(&self, subject, run_id, models: &[&str])`, a provided method whose default delegates to `admit` and derives no budget; the facade `Treasurer` overrides it so a workflow run naming a model with no price row is refused for a principal with a ceiling (MODEL-04). Additive; MIGRATION 12.2.
+- `AssistantAdminError::ModelUnpriced { models: Vec<String> }` (MODEL-04): returned by assistant create and publish for a workflow definition that names models with no `treasurer.pricing` row while an allowance is configured. Declared after `Backend`, so existing discriminants are unchanged; the enum is `#[non_exhaustive]`, so a downstream `match` already has a wildcard arm. MIGRATION 12.2.
+
+### Changed
+
+- Rustdoc examples name `gpt-4o-mini` (and `gpt-5.4-mini` where a doc test needs a second id) instead of the retired `gpt-4` (MODEL-01, MODEL-03).
+
 ### Removed
 
 - The `ContentListRepository` trait (ADR-0067, D-10). The `ContentList` type in `paladin-ai-core`

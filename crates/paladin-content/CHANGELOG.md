@@ -7,6 +7,10 @@ and this project follows lockstep workspace versioning.
 
 ## [Unreleased]
 
+### Changed
+
+- `LlmContentAnalysisConfig::default()` sets `llm_config.model` to `gpt-4o-mini` (it was `gpt-3.5-turbo`) (MODEL-01; MIGRATION 12.1 M-B-81).
+
 ### Removed
 
 - `FileContentFetcher::ingest_content` and its unfinished-ingestion refusal (ADR-0067, D-11), because

@@ -7,9 +7,15 @@ and this project follows lockstep workspace versioning.
 
 ## [Unreleased]
 
+### Added
+
+- `WarGraph::node_models(&self) -> BTreeSet<&str>` and `WarGraphDoc::node_models(&self) -> BTreeSet<&str>`: the model of every Paladin node, recursing into Battalion subgraphs, sorted and de-duplicated, with no entry for function or gate nodes. Treasurer admission, the boot pricing check and the assistant create/publish guard read them (MODEL-04, MODEL-05).
+
 ### Changed
 
 - The superstep engine no longer re-sends a Responses-wire call that its per-attempt Aegis bound (`run_timeout` or `idle_timeout`) cut while it may have been sent (Phase 66, D-21; RESP-05, RESP-10): the node error keeps its `Timeout(kind)` source but is `Permanent`, so no retry predicate admits it. An attempt that left no such send in flight, and an `EngineRun` budget cut, are classified and retried as before. See MIGRATION 12.1 M-B-73.
+
+- Rustdoc examples and tests name `gpt-4o-mini` (and `gpt-5.4-mini` or `gpt-3.5-turbo` where a test needs a second or an unpriced id) instead of the retired `gpt-4` (MODEL-01, MODEL-03).
 
 ## [0.11.1] - 2026-11-06
 

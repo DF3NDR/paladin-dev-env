@@ -536,24 +536,32 @@ No benches and no markdown snippets construct it (`ml_port.rs:57` is an unrelate
 | A8 | The effective token window equals `spec.max_length` (512) because `tokenizer_config.json` `model_max_length` is 512 | D-06 | `truncated` would mis-fire if the file said less; the real test should assert it |
 | A9 | The PyPI cp312 and cp313 x86_64 wheels carry the pinned library; other cp versions (cp310, cp311, cp314) were not checked | Recipe | Recipe names only the two verified wheels |
 
-## Open Questions
+## Open Questions (RESOLVED)
+
+All five were settled by the owner at plan-phase on 2026-12-14 and recorded in 68-CONTEXT.md. The
+text of each question is kept as written; the `RESOLVED` line under each one is the decision.
 
 1. **EMBED-01 wording (needs an explicit owner decision).**
    - Known: merged, lock consistent, path versions correct, resolution method inferred as cargo's.
    - Unclear: whether the owner accepts closing on evidence and rewording REQUIREMENTS EMBED-01, ROADMAP criterion 1 and CONTEXT `<domain>`.
    - Recommendation: Option A. Do not pick silently.
+   - **RESOLVED (D-11):** Option A, as recommended. EMBED-01 closes on re-run evidence. REQUIREMENTS EMBED-01, ROADMAP criterion 1 and CONTEXT `<domain>` are reworded to describe the merged state, with no rebase and no revert (plan 68-09 Task 1).
 2. **D-03 re-opened (needs owner confirmation; D-04 requires it).**
    - Known: the pinned runtime carries Linux telemetry; the variable is real and the only full opt-out.
    - Recommendation: unconditional guard, cited; drop the Windows-only branch (it has no correct shape at 1.31.0).
+   - **RESOLVED (D-03, revised):** as recommended. The `ORT_DISABLE_TELEMETRY=1` guard stays unconditional on every platform and is cited to `docs/Privacy.md` and `telemetry_environment.h` at `v1.31.0`; `with_telemetry(false)` is kept but described as partial (plans 68-06 Task 3 and 68-08 Task 1).
 3. **D-06 "tokenize once".**
    - Known: not exactly achievable through `fastembed` 7.1.0; option A is exact with two tokenizations, option B keeps one pass for inputs under the window.
    - Recommendation: A, documented. Confirm.
+   - **RESOLVED (D-06, amended):** option A, as recommended. `token_count` is the real, uncapped count from a second, count-only tokenization (special tokens included), and the "tokenize once" requirement is withdrawn with the deviation documented (plan 68-07 Task 1).
 4. **Runtime pin source (EMBED-04, D-08).**
    - Known: the pin is the PyPI wheel member.
    - Choice: keep the pin and write the wheel-based recipe (recommended: no constant churn, both artifacts are official), or re-pin to the GitHub tarball library.
+   - **RESOLVED (D-10), overriding the recommendation above:** the owner chose to re-pin to the GitHub release tarball library (`onnxruntime-linux-x64-1.31.0.tgz`, `libonnxruntime.so.1.31.0`, 29,345,384 bytes, sha256 `469849977cb60744ea160927e1a3a0643fd4c55c0aff743251c6d293402e334e`), re-verified against a freshly downloaded tarball before the constants change. The wheel-based recipe is superseded (plans 68-06 Task 2 and 68-08).
 5. **`cargo doc -D warnings` red from Phase 67.**
    - Known: two unresolved links, `sampling.rs:33-34`.
    - Choice: fix inside Phase 68 as a one-line prerequisite (recommended, since EMBED-09 cannot pass otherwise) or have Phase 67 own it.
+   - **RESOLVED (CONTEXT, Claude's Discretion):** fixed inside Phase 68 as the EMBED-09 prerequisite, as recommended (plan 68-03 Task 1).
 
 ## Environment Availability
 

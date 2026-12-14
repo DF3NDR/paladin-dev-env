@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 68
 current_phase_name: local-embeddings-pr-68
 status: executing
-stopped_at: Phase 68 context gathered
-last_updated: "2026-12-14T21:24:11.409Z"
+stopped_at: Completed 68-01-PLAN.md
+last_updated: "2026-12-14T21:48:29.609Z"
 last_activity: 2026-12-14
 last_activity_desc: Phase 68 execution started
 progress:
   total_phases: 10
   completed_phases: 9
   total_plans: 109
-  completed_plans: 100
+  completed_plans: 101
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 68 (local-embeddings-pr-68) — EXECUTING
-Plan: 1 of 9
-Status: Executing Phase 68
+Plan: 2 of 9
+Status: Ready to execute
 Last activity: 2026-12-14 — Phase 68 execution started
 
-Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([█████████░] 93%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -556,6 +556,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 67 P16 | 40min | 2 tasks | 13 files |
 | Phase 67 P17 | 45min | 2 tasks | 8 files |
 | Phase 67 P18 | continuation | 3 tasks | 12 files |
+| Phase 68 P01 | n/a | 3 tasks | 14 files |
 
 ## Accumulated Context
 
@@ -733,6 +734,7 @@ kept here:
 - [Phase ?]: 67-16: run admission 422 carries details.model only; details.models exists only on assistant create/publish
 - [Phase ?]: 67-16: reasoning-budget MIGRATION/CHANGELOG rows were written in 67-16 per orchestrator brief; 67-18 extends them, no duplicates
 - [Phase ?]: 67-17: the model-id gate lexes non-test Rust (strings and comments only) and cuts test code only at a test-guarded mod; test code is not gated on membership; allowlist matches the raw source line
+- [Phase ?]: 68-01: Embedding::new keeps dimension explicit (never derived from vector.len()); fields unchanged until 68-05 adds truncated and non_exhaustive
 
 ### Pending Todos
 
@@ -1270,9 +1272,9 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-14T18:12:46.657Z
-Stopped at: Phase 68 context gathered
-Resume file: .planning/phases/68-local-embeddings-pr-68/68-CONTEXT.md
+Last session: 2026-12-14T21:48:29.583Z
+Stopped at: Completed 68-01-PLAN.md
+Resume file: None
 
 ## Operator Next Steps
 

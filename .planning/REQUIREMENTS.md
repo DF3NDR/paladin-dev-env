@@ -115,7 +115,7 @@ These land before any of them.
 ### Reasoning Budget (REASON)
 
 - [x] **REASON-08**: An operator can set a reasoning-budget policy (`ignore`, `warn`, `refuse`, opt-in `raise`) whose default changes no existing request; an explicit `max_tokens` is never silently raised
-- [ ] **REASON-09**: An empty completion caused by reasoning spending the budget reports the effort and `reasoning_tokens` in its error
+- [x] **REASON-09**: An empty completion caused by reasoning spending the budget reports the effort and `reasoning_tokens` in its error
 - [ ] **REASON-10**: The docs explain the OpenAI compiled 4096 default and how to budget for reasoning models
 
 ### Local Embeddings (EMBED)
@@ -268,7 +268,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | RESP-09 | Phase 66 | Complete (owner override D-22, 2026-12-12: fail-closed, no price rows seeded) |
 | RESP-10 | Phase 66 | Gaps Found |
 | REASON-08 | Phase 67 | Complete |
-| REASON-09 | Phase 67 | Pending |
+| REASON-09 | Phase 67 | Complete |
 | REASON-10 | Phase 67 | Pending |
 | EMBED-01 | Phase 68 | Pending |
 | EMBED-02 | Phase 68 | Pending |

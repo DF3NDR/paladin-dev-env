@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 67
 current_phase_name: model-registry-pricing-reasoning-budget
 status: executing
-stopped_at: Completed 67-14-PLAN.md
-last_updated: "2026-12-14T03:07:12.395Z"
+stopped_at: Completed 67-15-PLAN.md
+last_updated: "2026-12-14T04:04:20.413Z"
 last_activity: 2026-12-13
 last_activity_desc: Phase 67 execution started
 progress:
   total_phases: 9
   completed_phases: 8
   total_plans: 100
-  completed_plans: 96
+  completed_plans: 97
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 67 (model-registry-pricing-reasoning-budget) — EXECUTING
-Plan: 16 of 19
+Plan: 17 of 19
 Status: Ready to execute
 Last activity: 2026-12-13 — Phase 67 execution started
 
-Progress: [████████████████████] 25/25 plans ([██████████] 96%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([██████████] 97%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -551,6 +551,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 67 P12 | 50min | 2 tasks | 11 files |
 | Phase 67 P13 | 45min | 2 tasks | 14 files |
 | Phase 67 P14 | 40min | 2 tasks | 8 files |
+| Phase 67 P15 | 70min | 2 tasks | 13 files |
 
 ## Accumulated Context
 
@@ -724,6 +725,7 @@ kept here:
 - [Phase ?]: 67-12: Responses-wire minimum-16 check runs on the effective cap after the reasoning-budget judge; BudgetLog::apply is the shared seam for DeepSeek, Anthropic and Gemini
 - [Phase ?]: 67-13: compat engine judges the effective cap with BudgetLog::apply; per-model budgets read via registry::budgets_by_model before overrides move into the registry
 - [Phase ?]: 67-14: AssistantAdminError::ModelUnpriced is declared after Backend so Backend's discriminant is unchanged (semver gate); coverage enforcing iff Treasurer built
+- [Phase ?]: 67-15: effort and output cap travel on RequestNotes (new crate-private output_cap); CompletionFacts reports absent values by value ('not set (vendor default)', 'not reported', 'none sent')
 
 ### Pending Todos
 
@@ -1261,8 +1263,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-14T03:07:12.365Z
-Stopped at: Completed 67-14-PLAN.md
+Last session: 2026-12-14T04:04:20.389Z
+Stopped at: Completed 67-15-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

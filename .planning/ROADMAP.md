@@ -749,7 +749,7 @@ Plans:
 
 **Wave 4** *(blocked on Wave 3; disjoint files)*
 
-- [ ] 67-15-PLAN.md — Enriched `EmptyCompletion` detail on every adapter; conformance hook made required (REASON-09, REASON-08) (wave 4)
+- [x] 67-15-PLAN.md — Enriched `EmptyCompletion` detail on every adapter; conformance hook made required (REASON-09, REASON-08) (wave 4)
 - [ ] 67-16-PLAN.md — Workflow node pricing contract in the docs, MIGRATION and CHANGELOG rows, WINDOWS row 67 closed (MODEL-04, MODEL-05, MODEL-01) (wave 4)
 - [ ] 67-17-PLAN.md — Model-id gate extended to non-test Rust; MODEL-01 end state shown (MODEL-03, MODEL-01) (wave 4)
 

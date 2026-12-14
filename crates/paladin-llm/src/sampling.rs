@@ -415,6 +415,10 @@ pub(crate) struct RequestNotes {
     /// The `max_tokens` actually sent after a `raise`, in decimal
     /// ([`MAX_TOKENS_EFFECTIVE_METADATA_KEY`]).
     pub max_tokens_effective: Option<String>,
+    /// The output cap the request body actually carried (after any `raise`), `None` when it sent
+    /// none. Not response metadata: [`Self::into_metadata`] never reads it. The empty-completion
+    /// guard reads it so a length-truncated empty answer names the cap (REASON-09).
+    pub output_cap: Option<u32>,
 }
 
 impl RequestNotes {

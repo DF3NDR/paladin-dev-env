@@ -769,6 +769,7 @@ impl GeminiAdapter {
             reasoning_effective: resolved.map(|r| r.effective.to_string()),
             max_tokens_requested: budget.requested,
             max_tokens_effective: budget.effective,
+            output_cap: max_tokens,
         };
         Ok((body, notes))
     }
@@ -799,6 +800,7 @@ impl GeminiAdapter {
         &self,
         request_id: Uuid,
         model: &str,
+        notes: &RequestNotes,
         response: GeminiResponse,
     ) -> Result<LlmResponse, LlmError> {
         // G-50-5a: usage is mapped BEFORE the guard (and before the no-candidates check), so a
@@ -826,7 +828,13 @@ impl GeminiAdapter {
             &finish_reason,
             None,
             &self.config.api_key,
-            &CompletionFacts::default(),
+            // REASON-09: effort and cap this request sent, and the thoughts count the vendor
+            // reported (`None` when it reported none, which reads `not reported`, FA-67-11).
+            &CompletionFacts::for_request(notes).with_reasoning_tokens(
+                mapped
+                    .as_ref()
+                    .and_then(|(usage, _)| usage.reasoning_tokens),
+            ),
         )
         .map_err(|err| bill(err, model, billed()))?;
 
@@ -1227,7 +1235,7 @@ impl LlmPort for GeminiAdapter {
                 ))
             })?;
 
-            self.parse_response(request.id, &request.model, gemini_response)
+            self.parse_response(request.id, &request.model, &notes, gemini_response)
         };
 
         let mut response = self
@@ -1288,6 +1296,8 @@ impl LlmPort for GeminiAdapter {
         // terminal (finish-reason) chunk, only that chunk, as the buffered path stamps
         // `LlmResponse.metadata`.
         let (gemini_request, notes) = self.build_request(&request)?;
+        // REASON-09: the request-side facts a length-truncated empty answer reports.
+        let request_facts = CompletionFacts::for_request(&notes);
         let stream_metadata = notes.into_metadata();
         let url = format!(
             "{}/models/{}:streamGenerateContent",
@@ -1363,7 +1373,13 @@ impl LlmPort for GeminiAdapter {
                 let items: Vec<Result<StreamingResponse, LlmError>> = match chunk_result {
                     Ok(lines) => {
                         let mut items = parse_sse_lines(&lines, &mut held_vendor_total);
-                        classify_stream_items(&mut items, &mut completion, &model, &api_key);
+                        classify_stream_items(
+                            &mut items,
+                            &mut completion,
+                            &model,
+                            &api_key,
+                            &request_facts,
+                        );
                         reconcile_terminal_usage(
                             &mut items,
                             &usage_log,
@@ -1839,6 +1855,7 @@ fn classify_stream_items(
     completion: &mut StreamCompletion,
     model: &str,
     api_key: &str,
+    request_facts: &CompletionFacts,
 ) {
     for item in items.iter_mut() {
         let verdict = match item {
@@ -1853,7 +1870,10 @@ fn classify_stream_items(
                             model,
                             finish,
                             api_key,
-                            &CompletionFacts::default(),
+                            // The reasoning count rides on the finish frame's usage.
+                            &request_facts.with_reasoning_tokens(
+                                chunk.usage.as_ref().and_then(|u| u.reasoning_tokens),
+                            ),
                         )
                         .map_err(|err| bill(err, model, chunk.usage.clone())),
                     None => Ok(()),
@@ -2538,7 +2558,12 @@ mod tests {
             usage_metadata: None,
         };
 
-        let result = adapter.parse_response(Uuid::new_v4(), "gemini-2.5-flash", response);
+        let result = adapter.parse_response(
+            Uuid::new_v4(),
+            "gemini-2.5-flash",
+            &RequestNotes::default(),
+            response,
+        );
         assert!(matches!(result, Err(LlmError::EmptyCompletion { .. })));
     }
 
@@ -2559,7 +2584,12 @@ mod tests {
         let response: GeminiResponse = serde_json::from_value(body).unwrap();
 
         let llm_response = adapter
-            .parse_response(Uuid::new_v4(), "gemini-2.5-flash", response)
+            .parse_response(
+                Uuid::new_v4(),
+                "gemini-2.5-flash",
+                &RequestNotes::default(),
+                response,
+            )
             .unwrap();
 
         assert_eq!(llm_response.content, "Hello there");
@@ -2590,7 +2620,12 @@ mod tests {
         let response: GeminiResponse = serde_json::from_value(body).unwrap();
 
         let llm_response = adapter
-            .parse_response(Uuid::new_v4(), "gemini-2.5-flash", response)
+            .parse_response(
+                Uuid::new_v4(),
+                "gemini-2.5-flash",
+                &RequestNotes::default(),
+                response,
+            )
             .unwrap();
 
         assert_eq!(llm_response.usage.prompt_tokens, 310);
@@ -2619,7 +2654,12 @@ mod tests {
         let response: GeminiResponse = serde_json::from_value(body).unwrap();
 
         let llm_response = adapter
-            .parse_response(Uuid::new_v4(), "gemini-2.5-flash", response)
+            .parse_response(
+                Uuid::new_v4(),
+                "gemini-2.5-flash",
+                &RequestNotes::default(),
+                response,
+            )
             .unwrap();
 
         // completion_tokens == candidates alone when thoughts is absent.
@@ -2644,7 +2684,12 @@ mod tests {
         let response: GeminiResponse = serde_json::from_value(body).unwrap();
 
         let llm_response = adapter
-            .parse_response(Uuid::new_v4(), "gemini-2.5-flash", response)
+            .parse_response(
+                Uuid::new_v4(),
+                "gemini-2.5-flash",
+                &RequestNotes::default(),
+                response,
+            )
             .unwrap();
 
         assert_eq!(llm_response.usage, TokenUsage::new(0, 0));
@@ -2793,6 +2838,101 @@ mod tests {
         );
     }
 
+    /// REASON-09: a `MAX_TOKENS` empty answer names the effort in force, the thoughts count the
+    /// vendor reported and the cap the request sent, on the buffered and the streamed path
+    /// alike; a body with no `thoughtsTokenCount` reads `not reported` (FA-67-11).
+    #[tokio::test]
+    async fn gemini_max_tokens_empty_answer_names_effort_reasoning_tokens_and_the_cap() {
+        let detail_of = |err: LlmError| match err {
+            LlmError::EmptyCompletion { detail, .. } => detail,
+            other => panic!("expected EmptyCompletion, got {other:?}"),
+        };
+        let notes = RequestNotes {
+            reasoning_effective: Some("high".to_string()),
+            output_cap: Some(1000),
+            ..RequestNotes::default()
+        };
+        let body = |usage: &str| -> GeminiResponse {
+            serde_json::from_str(&format!(
+                "{{\"candidates\":[{{\"content\":{{\"parts\":[{{\"text\":\"\"}}],\"role\":\"model\"}},\
+                 \"finishReason\":\"MAX_TOKENS\"}}],\"usageMetadata\":{usage}}}"
+            ))
+            .expect("the body must deserialize")
+        };
+        let adapter = test_adapter("https://example.invalid");
+
+        let detail = detail_of(
+            adapter
+                .parse_response(
+                    Uuid::new_v4(),
+                    "gemini-2.5-flash",
+                    &notes,
+                    body(
+                        "{\"promptTokenCount\":9,\"candidatesTokenCount\":0,\
+                         \"thoughtsTokenCount\":1000,\"totalTokenCount\":1009}",
+                    ),
+                )
+                .expect_err("an empty MAX_TOKENS answer is an error"),
+        );
+        assert!(
+            detail.contains("(effort: high; reasoning_tokens: 1000; max_tokens: 1000)"),
+            "{detail}"
+        );
+
+        let detail = detail_of(
+            adapter
+                .parse_response(
+                    Uuid::new_v4(),
+                    "gemini-2.5-flash",
+                    &notes,
+                    body("{\"promptTokenCount\":9,\"totalTokenCount\":9}"),
+                )
+                .expect_err("an empty MAX_TOKENS answer is an error"),
+        );
+        assert!(
+            detail.contains("reasoning_tokens: not reported"),
+            "{detail}"
+        );
+
+        let sse_body = concat!(
+            "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"\"}],\"role\":\"model\"},",
+            "\"finishReason\":\"MAX_TOKENS\"}],\"usageMetadata\":{\"promptTokenCount\":9,",
+            "\"candidatesTokenCount\":0,\"thoughtsTokenCount\":1000,",
+            "\"totalTokenCount\":1009}}\n\n",
+        );
+        let mut server = Server::new_async().await;
+        server
+            .mock("POST", "/models/gemini-2.5-flash:streamGenerateContent")
+            .match_query(Matcher::Any)
+            .with_status(200)
+            .with_header("content-type", "text/event-stream")
+            .with_body(sse_body)
+            .create_async()
+            .await;
+        let streamed = test_adapter(&server.url());
+        let request = build_request(
+            "gemini-2.5-flash",
+            PromptType::User(UserPrompt {
+                query: "Hello".to_string(),
+                context: None,
+            }),
+        );
+        let mut stream = Box::into_pin(streamed.generate_stream(request).await.unwrap());
+        let mut detail = None;
+        while let Some(item) = stream.next().await {
+            if let Err(err) = item {
+                detail = Some(detail_of(err));
+            }
+        }
+        let detail = detail.expect("the terminal item is an EmptyCompletion");
+        assert!(
+            detail.contains(
+                "(effort: not set (vendor default); reasoning_tokens: 1000; max_tokens: 1000)"
+            ),
+            "{detail}"
+        );
+    }
+
     #[tokio::test]
     async fn gemini_stream_terminal_usage_is_folded_and_reconciled() {
         use crate::usage_reconcile::USAGE_UNRECONCILED_METADATA_KEY;
@@ -2873,7 +3013,12 @@ mod tests {
         });
         let response: GeminiResponse = serde_json::from_value(body).unwrap();
 
-        let result = adapter.parse_response(Uuid::new_v4(), "gemini-2.5-flash", response);
+        let result = adapter.parse_response(
+            Uuid::new_v4(),
+            "gemini-2.5-flash",
+            &RequestNotes::default(),
+            response,
+        );
 
         assert!(
             matches!(result, Err(LlmError::EmptyCompletion { .. })),
@@ -2901,7 +3046,12 @@ mod tests {
         });
         let response: GeminiResponse = serde_json::from_value(body).unwrap();
 
-        let result = adapter.parse_response(Uuid::new_v4(), "gemini-2.5-flash", response);
+        let result = adapter.parse_response(
+            Uuid::new_v4(),
+            "gemini-2.5-flash",
+            &RequestNotes::default(),
+            response,
+        );
 
         assert!(
             matches!(result, Err(LlmError::EmptyCompletion { .. })),
@@ -2925,7 +3075,12 @@ mod tests {
         let response: GeminiResponse = serde_json::from_value(body).unwrap();
 
         let llm_response = adapter
-            .parse_response(Uuid::new_v4(), "gemini-2.5-flash", response)
+            .parse_response(
+                Uuid::new_v4(),
+                "gemini-2.5-flash",
+                &RequestNotes::default(),
+                response,
+            )
             .expect("a truncated response with real text must still be Ok");
 
         assert_eq!(llm_response.content, "partial answer");
@@ -2947,7 +3102,12 @@ mod tests {
             });
             let response: GeminiResponse = serde_json::from_value(body).unwrap();
 
-            match adapter.parse_response(Uuid::new_v4(), "gemini-2.5-flash", response) {
+            match adapter.parse_response(
+                Uuid::new_v4(),
+                "gemini-2.5-flash",
+                &RequestNotes::default(),
+                response,
+            ) {
                 Err(LlmError::EmptyCompletion { detail: msg, .. }) => {
                     assert!(msg.contains("finish_reason=stop"), "{msg}");
                     assert!(!msg.contains("max_tokens"), "{msg}");
@@ -2974,7 +3134,12 @@ mod tests {
         });
         let response: GeminiResponse = serde_json::from_value(body).unwrap();
 
-        let result = adapter.parse_response(Uuid::new_v4(), "gemini-2.5-flash", response);
+        let result = adapter.parse_response(
+            Uuid::new_v4(),
+            "gemini-2.5-flash",
+            &RequestNotes::default(),
+            response,
+        );
 
         assert!(
             !matches!(result, Err(LlmError::EmptyCompletion { .. })),
@@ -3003,7 +3168,12 @@ mod tests {
             let response: GeminiResponse = serde_json::from_value(body).unwrap();
 
             let parsed = adapter
-                .parse_response(Uuid::new_v4(), "gemini-2.5-flash", response)
+                .parse_response(
+                    Uuid::new_v4(),
+                    "gemini-2.5-flash",
+                    &RequestNotes::default(),
+                    response,
+                )
                 .unwrap_or_else(|e| panic!("{finish} with no text must stay Ok, got {e:?}"));
             assert!(parsed.content.is_empty(), "{finish}");
             assert!(

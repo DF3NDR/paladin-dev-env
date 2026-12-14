@@ -559,6 +559,118 @@ mod tests {
         )
     }
 
+    /// REASON-09: through the compat engine, a `finish_reason=length` empty answer names the
+    /// effort in force, the reasoning count the vendor reported and the cap the request sent,
+    /// buffered and streamed alike; a usage with no reasoning count reads `not reported`.
+    #[tokio::test]
+    async fn kimi_length_empty_answer_names_effort_reasoning_tokens_and_the_cap() {
+        use futures::StreamExt;
+
+        let detail_of = |err: LlmError| match err {
+            LlmError::EmptyCompletion { detail, .. } => detail,
+            other => panic!("expected EmptyCompletion, got {other:?}"),
+        };
+        let truncated = |usage: serde_json::Value| {
+            json!({
+                "id": "cmpl-kimi-length",
+                "model": "kimi-k2.6",
+                "choices": [{
+                    "index": 0,
+                    "message": {"role": "assistant", "content": ""},
+                    "finish_reason": "length"
+                }],
+                "usage": usage
+            })
+            .to_string()
+        };
+        let mut server = Server::new_async().await;
+        let adapter = KimiAdapter::new(
+            KimiConfig::new("test-key".to_string(), "kimi-k2.6".to_string())
+                .with_base_url(server.url()),
+        )
+        .unwrap();
+
+        server
+            .mock("POST", "/chat/completions")
+            .with_status(200)
+            .with_body(truncated(json!({
+                "prompt_tokens": 9,
+                "completion_tokens": 1000,
+                "total_tokens": 1009,
+                "completion_tokens_details": {"reasoning_tokens": 1000}
+            })))
+            .create_async()
+            .await;
+        let detail = detail_of(
+            adapter
+                .generate(build_request("kimi-k2.6"))
+                .await
+                .expect_err("an empty length answer is an error"),
+        );
+        assert!(
+            detail.contains(
+                "(effort: not set (vendor default); reasoning_tokens: 1000; max_tokens: 1000)"
+            ),
+            "{detail}"
+        );
+        server.reset();
+
+        server
+            .mock("POST", "/chat/completions")
+            .with_status(200)
+            .with_body(truncated(
+                json!({"prompt_tokens": 9, "completion_tokens": 1000, "total_tokens": 1009}),
+            ))
+            .create_async()
+            .await;
+        let detail = detail_of(
+            adapter
+                .generate(build_request("kimi-k2.6"))
+                .await
+                .expect_err("an empty length answer is an error"),
+        );
+        assert!(
+            detail.contains("reasoning_tokens: not reported"),
+            "{detail}"
+        );
+        server.reset();
+
+        let sse = format!(
+            "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
+            json!({"choices": [{"index": 0, "delta": {"content": ""}, "finish_reason": "length"}]}),
+            json!({"choices": [], "usage": {
+                "prompt_tokens": 9,
+                "completion_tokens": 1000,
+                "total_tokens": 1009,
+                "completion_tokens_details": {"reasoning_tokens": 1000}
+            }}),
+        );
+        server
+            .mock("POST", "/chat/completions")
+            .with_status(200)
+            .with_body(sse)
+            .create_async()
+            .await;
+        let stream = adapter
+            .generate_stream(build_request("kimi-k2.6"))
+            .await
+            .expect("the stream opens");
+        let mut stream = Box::into_pin(stream);
+        let mut detail = None;
+        while let Some(item) = stream.next().await {
+            if let Err(err) = item {
+                detail = Some(detail_of(err));
+            }
+        }
+        let detail = detail.expect("the terminal item is an EmptyCompletion");
+        assert!(
+            detail.contains(
+                "(effort: not set (vendor default); reasoning_tokens: 1000; max_tokens: 1000)"
+            ),
+            "{detail}"
+        );
+    }
+
     /// G-50-5a (plan 50-24): the live-measured kimi-k2.6 usage object (`50-USAGE-PROBE.md`,
     /// 2026-10-18: prompt 27, completion 147 of which reasoning 144, total 174) is read with the
     /// engine-default inclusive semantics -- `completion_tokens` copied as is -- and reconciles

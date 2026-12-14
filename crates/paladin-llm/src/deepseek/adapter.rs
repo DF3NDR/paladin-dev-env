@@ -821,6 +821,7 @@ impl DeepSeekAdapter {
             reasoning_effective: resolved.map(|r| r.effective.to_string()),
             max_tokens_requested: budget.requested,
             max_tokens_effective: budget.effective,
+            output_cap: max_tokens,
         };
         Ok((body, notes))
     }
@@ -1162,7 +1163,7 @@ impl LlmPort for DeepSeekAdapter {
                 &finish_reason,
                 None,
                 &self.config.api_key,
-                &CompletionFacts::default(),
+                &CompletionFacts::for_request(&notes).with_reasoning_tokens(usage.reasoning_tokens),
             )
             .map_err(|err| bill(err, billed_model, Some(usage.clone())))?;
 
@@ -1211,6 +1212,8 @@ impl LlmPort for DeepSeekAdapter {
         // unprofiled model `build_request` `warn!`s about are also stamped on the stream's
         // terminal chunk (only that chunk), as the buffered path stamps `LlmResponse.metadata`.
         let (mut api_request, notes) = self.build_request(&request)?;
+        // REASON-09: the request-side facts a length-truncated empty answer reports.
+        let request_facts = CompletionFacts::for_request(&notes);
         let stream_metadata = notes.into_metadata();
         api_request.stream = true;
         api_request.stream_options = Some(DeepSeekStreamOptions {
@@ -1302,12 +1305,15 @@ impl LlmPort for DeepSeekAdapter {
                             if json_str.trim() == "[DONE]" {
                                 let finish_reason =
                                     held_finish_reason.take().unwrap_or(FinishReason::Stop);
+                                let facts = request_facts.with_reasoning_tokens(
+                                    held_usage.as_ref().and_then(|u| u.reasoning_tokens),
+                                );
                                 match completion.finish(
                                     provider,
                                     &model,
                                     &finish_reason,
                                     &api_key,
-                                    &CompletionFacts::default(),
+                                    &facts,
                                 ) {
                                     Ok(()) => {
                                         let mut terminal =
@@ -3685,6 +3691,83 @@ mod tests {
                 err.billed_usage().map(|bill| bill.usage.total_tokens),
                 Some(63_000),
                 "an absent vendor total bills prompt + completion"
+            );
+        }
+
+        /// REASON-09: a length-truncated empty answer names the effort in force, the reasoning
+        /// count the vendor reported and the cap the request sent; a usage with no reasoning
+        /// count reads `not reported`, and the streamed terminal reports alike.
+        #[tokio::test]
+        async fn deepseek_length_empty_completion_names_effort_reasoning_tokens_and_the_cap() {
+            let truncated = |usage: Value| {
+                json!({
+                    "id": "cmpl-1",
+                    "model": "deepseek-chat",
+                    "choices": [{
+                        "index": 0,
+                        "message": {"role": "assistant", "content": ""},
+                        "finish_reason": "length"
+                    }],
+                    "usage": usage
+                })
+                .to_string()
+            };
+            let detail_of = |err: LlmError| match err {
+                LlmError::EmptyCompletion { detail, .. } => detail,
+                other => panic!("expected EmptyCompletion, got {other:?}"),
+            };
+
+            let detail = detail_of(
+                generate_from(truncated(json!({
+                    "prompt_tokens": 9,
+                    "completion_tokens": 900,
+                    "total_tokens": 909,
+                    "completion_tokens_details": {"reasoning_tokens": 900}
+                })))
+                .await
+                .expect_err("an empty length completion is an error"),
+            );
+            assert!(
+                detail.contains(
+                    "(effort: not set (vendor default); reasoning_tokens: 900; max_tokens: 1000)"
+                ),
+                "{detail}"
+            );
+            assert!(detail.contains("larger max_tokens"), "{detail}");
+
+            let detail = detail_of(
+                generate_from(truncated(
+                    json!({"prompt_tokens": 9, "completion_tokens": 900, "total_tokens": 909}),
+                ))
+                .await
+                .expect_err("an empty length completion is an error"),
+            );
+            assert!(
+                detail.contains("reasoning_tokens: not reported"),
+                "{detail}"
+            );
+
+            let sse = format!(
+                "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
+                json!({"choices": [{"index": 0, "delta": {"content": ""}, "finish_reason": "length"}]}),
+                json!({"choices": [], "usage": {
+                    "prompt_tokens": 9,
+                    "completion_tokens": 900,
+                    "total_tokens": 909,
+                    "completion_tokens_details": {"reasoning_tokens": 900}
+                }}),
+            );
+            let items = stream_from(&sse).await;
+            let detail = items
+                .into_iter()
+                .find_map(Result::err)
+                .map(detail_of)
+                .expect("the terminal item is an EmptyCompletion");
+            assert!(
+                detail.contains(
+                    "(effort: not set (vendor default); reasoning_tokens: 900; max_tokens: 1000)"
+                ),
+                "{detail}"
             );
         }
 

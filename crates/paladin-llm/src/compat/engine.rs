@@ -991,6 +991,7 @@ impl CompatEngine {
             reasoning_effective: resolved.map(|r| r.effective.to_string()),
             max_tokens_requested: budget.requested,
             max_tokens_effective: budget.effective,
+            output_cap: max_tokens,
         };
         Ok((body, notes))
     }
@@ -1285,6 +1286,8 @@ impl CompatEngine {
         let (api_request, notes) = self.build_request(&request)?;
         // ADR-0061 visibility rule: whatever the filter omitted or adjusted is stamped on every
         // response this request yields, built once and cloned per retry attempt.
+        // REASON-09: the request-side facts a length-truncated empty answer reports.
+        let request_facts = CompletionFacts::for_request(&notes);
         let metadata = notes.into_metadata();
         let url = format!("{}/chat/completions", self.config.base_url);
 
@@ -1374,7 +1377,11 @@ impl CompatEngine {
                 &finish_reason,
                 choice.message.refusal.as_deref(),
                 &self.config.api_key,
-                &CompletionFacts::default(),
+                &request_facts.with_reasoning_tokens(
+                    mapped
+                        .as_ref()
+                        .and_then(|(usage, _)| usage.reasoning_tokens),
+                ),
             )
             .map_err(|err| {
                 bill(
@@ -1480,6 +1487,8 @@ impl CompatEngine {
         // terminal chunk (and only that chunk), exactly as the buffered path stamps them on
         // `LlmResponse.metadata`.
         let (mut api_request, notes) = self.build_request(&request)?;
+        // REASON-09: the request-side facts a length-truncated empty answer reports.
+        let request_facts = CompletionFacts::for_request(&notes);
         let stream_metadata = notes.into_metadata();
         api_request.stream = true;
         api_request.stream_options = Some(CompatStreamOptions {
@@ -1587,12 +1596,15 @@ impl CompatEngine {
                             if json_str.trim() == "[DONE]" {
                                 let finish_reason =
                                     held_finish_reason.take().unwrap_or(FinishReason::Stop);
+                                let facts = request_facts.with_reasoning_tokens(
+                                    held_usage.as_ref().and_then(|u| u.reasoning_tokens),
+                                );
                                 match completion.finish(
                                     provider,
                                     &model,
                                     &finish_reason,
                                     &api_key,
-                                    &CompletionFacts::default(),
+                                    &facts,
                                 ) {
                                     Ok(()) => {
                                         let mut terminal =

@@ -833,6 +833,7 @@ impl OpenAIAdapter {
             reasoning_effective: resolved.map(|r| r.effective.to_string()),
             max_tokens_requested,
             max_tokens_effective,
+            output_cap: max_tokens,
         };
         Ok((body, notes))
     }
@@ -1334,11 +1335,8 @@ impl LlmPort for OpenAIAdapter {
         // reason -- OpenAI included (PARITY-05, D-09/D-11a). It used to return `Ok("")`.
         // REASON-09: the effort in force, the cap this request sent and the vendor's own
         // reasoning count enrich a length-truncated empty answer.
-        let facts = CompletionFacts::for_request(
-            notes.reasoning_effective.as_deref(),
-            openai_request.max_tokens,
-        )
-        .with_reasoning_tokens(usage.reasoning_tokens);
+        let facts =
+            CompletionFacts::for_request(&notes).with_reasoning_tokens(usage.reasoning_tokens);
         classify_completion(
             self.get_provider_name(),
             &request.model,
@@ -1389,10 +1387,7 @@ impl LlmPort for OpenAIAdapter {
         // unprofiled model `build_request` `warn!`s about are also stamped on the stream's
         // terminal chunk (only that chunk), as the buffered path stamps `LlmResponse.metadata`.
         let (openai_request, notes) = self.build_request(&request, true)?;
-        let facts = CompletionFacts::for_request(
-            notes.reasoning_effective.as_deref(),
-            openai_request.max_tokens,
-        );
+        let facts = CompletionFacts::for_request(&notes);
 
         let stream = self
             .make_streaming_request(&openai_request, notes.into_metadata(), facts)

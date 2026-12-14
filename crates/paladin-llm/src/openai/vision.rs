@@ -476,7 +476,13 @@ impl OpenAIAdapter {
 
         let body = ResponsesVisionRequest::new(model, parts, max_output_tokens);
         let raw = responses::send_buffered(self, model, &body).await?;
-        responses::finish(self, request_id, model, &raw, RequestNotes::default())
+        // The cap this body carried is the caller's own, so a length-truncated empty answer
+        // names it (REASON-09); the vision body sets no reasoning effort.
+        let notes = RequestNotes {
+            output_cap: max_output_tokens,
+            ..RequestNotes::default()
+        };
+        responses::finish(self, request_id, model, &raw, notes)
     }
 
     /// Map an [`LlmError`] from the Responses vision path onto the vision port's own error type.

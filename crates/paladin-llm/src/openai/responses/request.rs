@@ -352,6 +352,7 @@ pub(crate) fn build(
         reasoning_effective: resolved.map(|r| r.effective.to_string()),
         max_tokens_requested,
         max_tokens_effective,
+        output_cap: max_output_tokens,
     };
     Ok((body, notes))
 }

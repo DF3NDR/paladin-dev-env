@@ -90,6 +90,9 @@ struct Machine {
     api_key: String,
     /// The notes of the request, stamped on the `Ok` terminal item only.
     metadata: HashMap<String, String>,
+    /// The request-side facts (effort in force, cap sent) a length-truncated empty answer
+    /// reports (REASON-09); the reasoning count joins them at the terminal event.
+    facts: CompletionFacts,
     /// Whether the call opted into reasoning summaries (D-16): only then do summary fragments
     /// reach `StreamingResponse::reasoning`.
     summaries: bool,
@@ -103,6 +106,7 @@ impl Machine {
         model: String,
         api_key: String,
         metadata: HashMap<String, String>,
+        facts: CompletionFacts,
         summaries: bool,
         max_line_bytes: usize,
     ) -> Self {
@@ -114,6 +118,7 @@ impl Machine {
             model,
             api_key,
             metadata,
+            facts,
             summaries,
             max_line_bytes,
         }
@@ -320,7 +325,9 @@ impl Machine {
                 &self.model,
                 &settled.finish_reason,
                 &self.api_key,
-                &CompletionFacts::default(),
+                &self
+                    .facts
+                    .with_reasoning_tokens(settled.usage.as_ref().and_then(|u| u.reasoning_tokens)),
             )
             .map_err(|err| bill(err, &settled.served_model, settled.usage.clone()))?;
 
@@ -424,11 +431,13 @@ pub(crate) async fn generate_stream(
         .as_ref()
         .and_then(|reasoning| reasoning.summary);
     let (response, in_flight) = super::open(adapter, &request.model, &body, summary).await?;
+    let facts = CompletionFacts::for_request(&notes);
     let machine = Machine::new(
         adapter.usage_log.clone(),
         request.model.clone(),
         adapter.config.api_key.clone(),
         notes.into_metadata(),
+        facts,
         summary.is_some(),
         RESPONSES_MAX_LINE_BYTES,
     );
@@ -939,6 +948,11 @@ mod tests {
             PRO.to_string(),
             "sk-test-key".to_string(),
             HashMap::new(),
+            CompletionFacts {
+                effort: None,
+                output_cap: None,
+                reasoning_tokens: None,
+            },
             false,
             cap,
         )

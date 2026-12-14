@@ -645,6 +645,7 @@ impl AnthropicAdapter {
             reasoning_effective: resolved.map(|r| r.effective.to_string()),
             max_tokens_requested: budget.requested,
             max_tokens_effective: budget.effective,
+            output_cap: Some(max_tokens),
         };
         Ok((body, notes))
     }
@@ -670,6 +671,7 @@ impl AnthropicAdapter {
     fn parse_response(
         &self,
         request_id: Uuid,
+        notes: &RequestNotes,
         response: ClaudeResponse,
     ) -> Result<LlmResponse, LlmError> {
         let content = concat_text_blocks(&response.content);
@@ -691,7 +693,9 @@ impl AnthropicAdapter {
             &finish_reason,
             refusal.as_deref(),
             &self.config.api_key,
-            &CompletionFacts::default(),
+            // REASON-09: effort and cap this request sent, and the thinking count the vendor
+            // reported (`None` when it reported none).
+            &CompletionFacts::for_request(notes).with_reasoning_tokens(usage.reasoning_tokens),
         )
         .map_err(|err| {
             bill(
@@ -911,7 +915,7 @@ impl LlmPort for AnthropicAdapter {
                 ))
             })?;
 
-            self.parse_response(request.id, claude_response)
+            self.parse_response(request.id, &notes, claude_response)
         };
 
         let mut response = self
@@ -954,6 +958,8 @@ impl LlmPort for AnthropicAdapter {
         // terminal chunk (`message_stop`, only that chunk), as the buffered path stamps
         // `LlmResponse.metadata`.
         let (mut claude_request, notes) = self.build_request(&request)?;
+        // REASON-09: the request-side facts a length-truncated empty answer reports.
+        let request_facts = CompletionFacts::for_request(&notes);
         let stream_metadata = notes.into_metadata();
         claude_request.stream = true;
 
@@ -1102,12 +1108,17 @@ impl LlmPort for AnthropicAdapter {
                                     ) {
                                         completion.observe_refusal(&refusal);
                                     }
+                                    let facts = request_facts.with_reasoning_tokens(
+                                        held_usage
+                                            .as_ref()
+                                            .and_then(|u| map_claude_usage(u).reasoning_tokens),
+                                    );
                                     match completion.finish(
                                         ANTHROPIC_PROVIDER,
                                         &model,
                                         &finish,
                                         &api_key,
-                                        &CompletionFacts::default(),
+                                        &facts,
                                     ) {
                                         Ok(()) => {
                                             let mut terminal = StreamingResponse::terminal(finish);
@@ -1999,7 +2010,7 @@ stake, so an attacker donating to himself alone is a strict loss.";
 
         let adapter = test_adapter();
         let llm_response = adapter
-            .parse_response(Uuid::new_v4(), response)
+            .parse_response(Uuid::new_v4(), &RequestNotes::default(), response)
             .expect("thinking+text response must recover its text, not error");
 
         assert_eq!(llm_response.content, EXPECTED_OPUS_5_TEXT);
@@ -2030,7 +2041,7 @@ stake, so an attacker donating to himself alone is a strict loss.";
 
         let adapter = test_adapter();
         let llm_response = adapter
-            .parse_response(Uuid::new_v4(), response)
+            .parse_response(Uuid::new_v4(), &RequestNotes::default(), response)
             .expect("thinking+text response must parse");
 
         assert_eq!(llm_response.usage.completion_tokens, 3000);
@@ -2052,7 +2063,7 @@ stake, so an attacker donating to himself alone is a strict loss.";
 
         let adapter = test_adapter();
         let llm_response = adapter
-            .parse_response(Uuid::new_v4(), response)
+            .parse_response(Uuid::new_v4(), &RequestNotes::default(), response)
             .expect("cached-prompt response must parse");
 
         // input_tokens(85) + cache_read(512) + cache_write(128) == 725.
@@ -2077,7 +2088,7 @@ stake, so an attacker donating to himself alone is a strict loss.";
 
         let adapter = test_adapter();
         let llm_response = adapter
-            .parse_response(Uuid::new_v4(), response)
+            .parse_response(Uuid::new_v4(), &RequestNotes::default(), response)
             .expect("text-only response must succeed exactly as it does today");
 
         assert_eq!(llm_response.content, "OK");
@@ -2090,7 +2101,7 @@ stake, so an attacker donating to himself alone is a strict loss.";
             .expect("captured sonnet-5 thinking-only body must deserialize");
 
         let adapter = test_adapter();
-        let result = adapter.parse_response(Uuid::new_v4(), response);
+        let result = adapter.parse_response(Uuid::new_v4(), &RequestNotes::default(), response);
 
         match result {
             Err(LlmError::EmptyCompletion { detail: msg, .. }) => {
@@ -2105,6 +2116,58 @@ stake, so an attacker donating to himself alone is a strict loss.";
             }
             other => panic!("expected Err(LlmError::EmptyCompletion {{ .. }}), got {other:?}"),
         }
+    }
+
+    /// REASON-09: the thinking-only truncation names the effort the request sent, the thinking
+    /// count the vendor reported (3 in the captured body) and the cap the request carried.
+    #[test]
+    fn a_max_tokens_thinking_only_response_names_effort_reasoning_tokens_and_the_cap() {
+        let response: ClaudeResponse = serde_json::from_str(THINKING_ONLY_SONNET_5_JSON)
+            .expect("captured sonnet-5 thinking-only body must deserialize");
+        let notes = RequestNotes {
+            reasoning_effective: Some("high".to_string()),
+            output_cap: Some(4096),
+            ..RequestNotes::default()
+        };
+
+        let result = test_adapter().parse_response(Uuid::new_v4(), &notes, response);
+
+        let Err(LlmError::EmptyCompletion { detail, .. }) = result else {
+            panic!("expected EmptyCompletion, got {result:?}");
+        };
+        assert!(
+            detail.contains("(effort: high; reasoning_tokens: 3; max_tokens: 4096)"),
+            "{detail}"
+        );
+        assert!(detail.contains("larger max_tokens"), "{detail}");
+    }
+
+    /// A body whose usage carries no thinking count reads `not reported`.
+    #[test]
+    fn a_max_tokens_empty_response_without_a_thinking_count_says_not_reported() {
+        let mut body: serde_json::Value =
+            serde_json::from_str(THINKING_ONLY_SONNET_5_JSON).expect("captured body is JSON");
+        body["usage"]
+            .as_object_mut()
+            .expect("usage is an object")
+            .remove("output_tokens_details");
+        let response: ClaudeResponse = serde_json::from_value(body).expect("body must deserialize");
+
+        let result =
+            test_adapter().parse_response(Uuid::new_v4(), &RequestNotes::default(), response);
+
+        let Err(LlmError::EmptyCompletion { detail, .. }) = result else {
+            panic!("expected EmptyCompletion, got {result:?}");
+        };
+        assert!(
+            detail.contains("reasoning_tokens: not reported"),
+            "{detail}"
+        );
+        assert!(
+            detail.contains("effort: not set (vendor default)"),
+            "{detail}"
+        );
+        assert!(detail.contains("max_tokens: none sent"), "{detail}");
     }
 
     #[test]
@@ -3579,7 +3642,7 @@ stake, so an attacker donating to himself alone is a strict loss.";
         fn parse(body: &str) -> Result<LlmResponse, LlmError> {
             let response: ClaudeResponse =
                 serde_json::from_str(body).expect("test body must deserialize");
-            test_adapter().parse_response(Uuid::new_v4(), response)
+            test_adapter().parse_response(Uuid::new_v4(), &RequestNotes::default(), response)
         }
 
         fn body(content: &str, stop_reason: &str, stop_details: &str) -> String {

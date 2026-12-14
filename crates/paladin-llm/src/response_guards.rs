@@ -42,6 +42,7 @@
 use paladin_ports::output::llm_port::{BilledUsage, FinishReason, LlmError, TokenUsage};
 
 use crate::redaction::diagnostic_excerpt;
+use crate::sampling::RequestNotes;
 
 /// What the adapter knew about the request when it classifies an empty completion (REASON-09).
 ///
@@ -62,12 +63,12 @@ pub(crate) struct CompletionFacts {
 
 impl CompletionFacts {
     /// The request-side facts, known before any response arrives: the effort label in force and
-    /// the cap sent. The vendor's reasoning count joins them later through
-    /// [`Self::with_reasoning_tokens`].
-    pub(crate) fn for_request(effort: Option<&str>, output_cap: Option<u32>) -> Self {
+    /// the cap sent, both recorded on the request's [`RequestNotes`] by its builder. The vendor's
+    /// reasoning count joins them later through [`Self::with_reasoning_tokens`].
+    pub(crate) fn for_request(notes: &RequestNotes) -> Self {
         Self {
-            effort: effort.map(str::to_string),
-            output_cap,
+            effort: notes.reasoning_effective.clone(),
+            output_cap: notes.output_cap,
             reasoning_tokens: None,
         }
     }
@@ -432,6 +433,24 @@ mod tests {
             }
             other => panic!("expected EmptyCompletion, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn facts_for_request_read_the_effort_and_cap_from_the_notes() {
+        let notes = RequestNotes {
+            reasoning_effective: Some("high".into()),
+            output_cap: Some(512),
+            ..RequestNotes::default()
+        };
+        let facts = CompletionFacts::for_request(&notes).with_reasoning_tokens(Some(7));
+        assert_eq!(
+            facts,
+            CompletionFacts {
+                effort: Some("high".into()),
+                output_cap: Some(512),
+                reasoning_tokens: Some(7),
+            }
+        );
     }
 
     #[test]

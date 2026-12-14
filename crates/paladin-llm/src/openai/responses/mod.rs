@@ -378,6 +378,10 @@ pub(crate) fn finish_with_summaries(
         unplaced_cache_write,
     } = parse::outcome_with_summaries(parsed, model, api_key, summaries)?;
 
+    // REASON-09: a length-truncated empty answer names the effort and cap this request sent and
+    // the reasoning count the vendor reported (`None` when it reported none or no usage).
+    let facts = CompletionFacts::for_request(&notes)
+        .with_reasoning_tokens(usage.as_ref().and_then(|u| u.reasoning_tokens));
     classify_completion(
         OPENAI_PROVIDER,
         model,
@@ -385,7 +389,7 @@ pub(crate) fn finish_with_summaries(
         &finish_reason,
         refusal.as_deref(),
         api_key,
-        &CompletionFacts::default(),
+        &facts,
     )
     .map_err(|err| bill(err, &served_model, usage.clone()))?;
 
@@ -1035,6 +1039,52 @@ mod tests {
         assert_eq!(billed.usage.prompt_tokens, 10);
         assert_eq!(billed.usage.completion_tokens, 64);
         assert_eq!(billed.usage.total_tokens, 74);
+    }
+
+    /// REASON-09: an empty answer cut off at the output cap names the effort in force, the
+    /// reasoning count the vendor reported and the cap the request sent (1000, the cap a default
+    /// prompt carries).
+    #[tokio::test]
+    async fn an_incomplete_empty_answer_names_effort_reasoning_tokens_and_the_cap() {
+        let mut body = incomplete_with(
+            Some("max_output_tokens"),
+            vec![json!({"type": "reasoning", "summary": []})],
+        );
+        body["usage"] = json!({
+            "input_tokens": 10,
+            "output_tokens": 64,
+            "total_tokens": 74,
+            "output_tokens_details": {"reasoning_tokens": 64}
+        });
+        let error = call_with(body).await.unwrap_err();
+        let LlmError::EmptyCompletion { detail, .. } = &error else {
+            panic!("expected EmptyCompletion, got {error:?}");
+        };
+        assert!(
+            detail.contains(
+                "(effort: not set (vendor default); reasoning_tokens: 64; max_tokens: 1000)"
+            ),
+            "{detail}"
+        );
+        assert!(detail.contains("larger max_tokens"), "{detail}");
+    }
+
+    /// A body that reports no reasoning count reads `not reported`, never a guessed number.
+    #[tokio::test]
+    async fn an_incomplete_empty_answer_with_no_reasoning_count_says_not_reported() {
+        let error = call_with(incomplete_with(
+            Some("max_output_tokens"),
+            vec![json!({"type": "reasoning", "summary": []})],
+        ))
+        .await
+        .unwrap_err();
+        let LlmError::EmptyCompletion { detail, .. } = &error else {
+            panic!("expected EmptyCompletion, got {error:?}");
+        };
+        assert!(
+            detail.contains("reasoning_tokens: not reported"),
+            "{detail}"
+        );
     }
 
     fn failed_detail_of(error: &LlmError) -> &str {

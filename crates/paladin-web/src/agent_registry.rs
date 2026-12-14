@@ -59,7 +59,7 @@ pub struct AgentSpec {
     pub id: String,
     /// Human-friendly display name.
     pub name: String,
-    /// LLM model identifier (e.g. `"gpt-4"`).
+    /// LLM model identifier (e.g. `"gpt-4o-mini"`).
     pub model: String,
     /// System prompt defining the agent's behavior.
     pub system_prompt: String,
@@ -325,12 +325,12 @@ mod tests {
         let registry = AgentRegistry::from_agents([
             (
                 "researcher".to_string(),
-                test_agent("Researcher", "gpt-4"),
+                test_agent("Researcher", "gpt-4o-mini"),
                 stub_executor(),
             ),
             (
                 "summarizer".to_string(),
-                test_agent("Summarizer", "gpt-4"),
+                test_agent("Summarizer", "gpt-4o-mini"),
                 stub_executor(),
             ),
         ]);
@@ -379,7 +379,7 @@ mod tests {
         let streamer: Arc<dyn StreamingExecutorPort> = Arc::new(StubStreamer);
         assert!(registry.insert_with_streaming(
             "s",
-            test_agent("S", "gpt-4"),
+            test_agent("S", "gpt-4o-mini"),
             stub_executor(),
             Some(streamer),
         ));
@@ -388,7 +388,7 @@ mod tests {
         assert!(entry.streamer.is_some(), "streamer should be attached");
 
         // Buffered-only insert leaves streamer None.
-        registry.insert("b", test_agent("B", "gpt-4"), stub_executor());
+        registry.insert("b", test_agent("B", "gpt-4o-mini"), stub_executor());
         assert!(registry.get("b").expect("present").streamer.is_none());
     }
 
@@ -396,11 +396,11 @@ mod tests {
     fn insert_adds_new_agent_and_refuses_duplicate() {
         let registry = AgentRegistry::new();
 
-        let inserted = registry.insert("a", test_agent("A", "gpt-4"), stub_executor());
+        let inserted = registry.insert("a", test_agent("A", "gpt-4o-mini"), stub_executor());
         assert!(inserted, "first insert should succeed");
         assert!(registry.contains("a"));
 
-        let duplicate = registry.insert("a", test_agent("A2", "gpt-4"), stub_executor());
+        let duplicate = registry.insert("a", test_agent("A2", "gpt-4o-mini"), stub_executor());
         assert!(!duplicate, "duplicate id must be refused");
         // The original entry must be untouched.
         let entry = registry.get("a").expect("agent present");
@@ -411,7 +411,7 @@ mod tests {
     fn remove_reports_presence() {
         let registry = AgentRegistry::from_agents([(
             "a".to_string(),
-            test_agent("A", "gpt-4"),
+            test_agent("A", "gpt-4o-mini"),
             stub_executor(),
         )]);
 
@@ -432,7 +432,7 @@ mod tests {
         let registry = Arc::new(AgentRegistry::from_agents((0..10).map(|i| {
             (
                 format!("seed-{i}"),
-                test_agent(&format!("Seed{i}"), "gpt-4"),
+                test_agent(&format!("Seed{i}"), "gpt-4o-mini"),
                 stub_executor(),
             )
         })));
@@ -458,7 +458,7 @@ mod tests {
             handles.push(tokio::spawn(async move {
                 for i in 0..250 {
                     let id = format!("tmp-{w}-{i}");
-                    registry.insert(&id, test_agent("Tmp", "gpt-4"), stub_executor());
+                    registry.insert(&id, test_agent("Tmp", "gpt-4o-mini"), stub_executor());
                     assert!(registry.remove(&id));
                 }
             }));

@@ -84,6 +84,17 @@
 //! `properties`/`required`, from BOTH documents, so this is a fourth sanctioned, narrowly-scoped,
 //! explicitly-documented exception -- no other response, status, field, schema or path on the
 //! six v0.9 paths is touched, and [`phase_42_exception_is_narrowly_scoped`] fails if it widens.
+//!
+//! ## Phase 67 exception: the `AgentSpec.model` field example (MODEL-01, D-15)
+//!
+//! Phase 67 retires the unseeded `gpt-4` id from every shipped example, including the rustdoc
+//! of `AgentSpec.model` that utoipa publishes as the field's `description`. That text is an
+//! example, not a contract: the field is still a string. The frozen `v0.9.0` baseline carries
+//! the old example by construction. [`strip_known_v0_67_model_example`] removes exactly the
+//! `description` of `components.schemas.AgentSpec.properties.model` from BOTH closures before the
+//! comparison, so this is a fifth sanctioned, narrowly-scoped, explicitly-documented exception;
+//! the field's type and every other property, schema and path are still compared in full, and
+//! [`phase_67_exception_is_narrowly_scoped`] fails if it widens.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -413,6 +424,23 @@ fn strip_known_v0_10_execute_response_divergence(schemas: &mut BTreeMap<String, 
     schemas.remove("CostDto");
 }
 
+/// Remove the ONE sanctioned Phase 67 divergence (see this file's module docs) from a
+/// `components.schemas` closure map in place: the `description` of
+/// `AgentSpec.properties.model`, whose example id changed from a retired id to `gpt-4o-mini`.
+///
+/// Nothing else -- not the field's `type`, not another property, not another schema -- is
+/// touched.
+fn strip_known_v0_67_model_example(schemas: &mut BTreeMap<String, Value>) {
+    if let Some(model) = schemas
+        .get_mut("AgentSpec")
+        .and_then(|spec| spec.get_mut("properties"))
+        .and_then(|properties| properties.get_mut("model"))
+        .and_then(Value::as_object_mut)
+    {
+        model.remove("description");
+    }
+}
+
 /// The restriction itself must never be vacuous: an empty or partial restriction must fail
 /// loudly here rather than let [`openapi_v0_9_paths_match_the_frozen_baseline`] pass on two
 /// empty maps (D-08, threat T-29-02-04).
@@ -472,6 +500,9 @@ fn ref_closure_schemas_match_the_frozen_baseline() {
     // docs and `strip_known_v0_10_execute_response_divergence`'s own docs.
     strip_known_v0_10_execute_response_divergence(&mut generated_closure);
     strip_known_v0_10_execute_response_divergence(&mut baseline_closure);
+    // The ONE sanctioned Phase 67 example-text divergence -- see the module docs.
+    strip_known_v0_67_model_example(&mut generated_closure);
+    strip_known_v0_67_model_example(&mut baseline_closure);
 
     let generated_value = serde_json::to_value(&generated_closure).expect("serialize closure");
     let baseline_value = serde_json::to_value(&baseline_closure).expect("serialize closure");
@@ -811,4 +842,43 @@ fn phase_42_exception_is_narrowly_scoped() {
             "schema `{name}` must not be touched by the Phase 42 exception"
         );
     }
+}
+
+/// The Phase 67 exception strips exactly `AgentSpec.properties.model.description`: proven against
+/// the real generated and baseline closures, so a future edit that widens it (the field's type,
+/// another property, another schema) breaks this test.
+#[test]
+fn phase_67_exception_is_narrowly_scoped() {
+    let generated_doc = generated_spec();
+    let baseline_doc = load_baseline();
+    let generated = ref_closure(&restrict_paths(&generated_doc), schemas_of(&generated_doc));
+    let baseline = ref_closure(&restrict_paths(&baseline_doc), schemas_of(&baseline_doc));
+
+    // Before stripping: only the example text differs, and the frozen baseline keeps the old one.
+    assert_ne!(
+        generated["AgentSpec"]["properties"]["model"]["description"],
+        baseline["AgentSpec"]["properties"]["model"]["description"],
+        "the Phase 67 example text must differ before stripping"
+    );
+    assert_eq!(
+        generated["AgentSpec"]["properties"]["model"]["type"],
+        baseline["AgentSpec"]["properties"]["model"]["type"],
+        "the model field stays the same type"
+    );
+
+    let mut stripped = generated.clone();
+    strip_known_v0_67_model_example(&mut stripped);
+
+    let mut expected = generated.clone();
+    expected
+        .get_mut("AgentSpec")
+        .and_then(|spec| spec.get_mut("properties"))
+        .and_then(|properties| properties.get_mut("model"))
+        .and_then(Value::as_object_mut)
+        .expect("AgentSpec.properties.model object")
+        .remove("description");
+    assert_eq!(
+        stripped, expected,
+        "the exception must remove the model description and nothing else"
+    );
 }

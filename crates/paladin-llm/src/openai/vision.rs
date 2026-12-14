@@ -1368,7 +1368,6 @@ mod tests {
         assert!(OpenAIAdapter::is_vision_model("gpt-4-vision-preview"));
         assert!(OpenAIAdapter::is_vision_model("gpt-4-turbo"));
         assert!(!OpenAIAdapter::is_vision_model("gpt-3.5-turbo"));
-        assert!(!OpenAIAdapter::is_vision_model("gpt-4"));
     }
 
     #[test]

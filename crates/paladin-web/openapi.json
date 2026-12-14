@@ -3067,7 +3067,7 @@
           },
           "model": {
             "type": "string",
-            "description": "LLM model identifier (e.g. `\"gpt-4\"`)."
+            "description": "LLM model identifier (e.g. `\"gpt-4o-mini\"`)."
           },
           "name": {
             "type": "string",

@@ -271,10 +271,10 @@ mod tests {
     #[test]
     fn precedence_config_table_beats_a_present_capability() {
         let mut table = HashMap::new();
-        table.insert("gpt-4".to_string(), 1_234);
+        table.insert("gpt-3.5-turbo".to_string(), 1_234);
 
         let resolved = resolve_context_window(
-            "gpt-4",
+            "gpt-3.5-turbo",
             Some(&table),
             &capabilities(Some(8_765)),
             WindowFallbackPolicy::Strict {
@@ -293,10 +293,10 @@ mod tests {
     #[test]
     fn equal_values_still_report_the_config_table_source() {
         let mut table = HashMap::new();
-        table.insert("gpt-4".to_string(), 8_765);
+        table.insert("gpt-3.5-turbo".to_string(), 8_765);
 
         let resolved = resolve_context_window(
-            "gpt-4",
+            "gpt-3.5-turbo",
             Some(&table),
             &capabilities(Some(8_765)),
             WindowFallbackPolicy::Strict {
@@ -314,7 +314,7 @@ mod tests {
     #[test]
     fn precedence_provider_capability_beats_the_caller_fallback() {
         let resolved = resolve_context_window(
-            "gpt-4",
+            "gpt-3.5-turbo",
             None,
             &capabilities(Some(8_765)),
             WindowFallbackPolicy::Strict {
@@ -332,7 +332,7 @@ mod tests {
     #[test]
     fn precedence_lenient_policy_resolves_to_the_framework_default() {
         let resolved = resolve_context_window(
-            "gpt-4",
+            "gpt-3.5-turbo",
             None,
             &capabilities(None),
             WindowFallbackPolicy::Default(4_321),
@@ -349,7 +349,7 @@ mod tests {
     #[test]
     fn strict_policy_resolves_to_the_callers_fallback_when_present() {
         let resolved = resolve_context_window(
-            "gpt-4",
+            "gpt-3.5-turbo",
             None,
             &capabilities(None),
             WindowFallbackPolicy::Strict {
@@ -368,7 +368,7 @@ mod tests {
     #[test]
     fn precedence_strict_policy_with_no_fallback_returns_the_error() {
         let err = resolve_context_window(
-            "gpt-4",
+            "gpt-3.5-turbo",
             None,
             &capabilities(None),
             WindowFallbackPolicy::Strict {
@@ -377,9 +377,9 @@ mod tests {
         )
         .unwrap_err();
 
-        assert_eq!(err.model, "gpt-4");
+        assert_eq!(err.model, "gpt-3.5-turbo");
         assert!(
-            err.to_string().contains("gpt-4"),
+            err.to_string().contains("gpt-3.5-turbo"),
             "the rendered error message must name the model: {err}"
         );
     }
@@ -391,14 +391,14 @@ mod tests {
         let empty: HashMap<String, u32> = HashMap::new();
 
         let with_none = resolve_context_window(
-            "gpt-4",
+            "gpt-3.5-turbo",
             None,
             &capabilities(Some(8_765)),
             WindowFallbackPolicy::Default(1),
         )
         .unwrap();
         let with_empty = resolve_context_window(
-            "gpt-4",
+            "gpt-3.5-turbo",
             Some(&empty),
             &capabilities(Some(8_765)),
             WindowFallbackPolicy::Default(1),
@@ -415,13 +415,13 @@ mod tests {
     #[test]
     fn resolution_is_pure_across_repeated_and_interleaved_calls() {
         let mut table = HashMap::new();
-        table.insert("gpt-4".to_string(), 1_234);
+        table.insert("gpt-3.5-turbo".to_string(), 1_234);
         let caps = capabilities(Some(8_765));
         let policy = WindowFallbackPolicy::Strict {
             caller_fallback: None,
         };
 
-        let first = resolve_context_window("gpt-4", Some(&table), &caps, policy).unwrap();
+        let first = resolve_context_window("gpt-3.5-turbo", Some(&table), &caps, policy).unwrap();
         // An unrelated call interleaved in between must not perturb the result.
         let _unrelated = resolve_context_window(
             "claude-3",
@@ -430,8 +430,8 @@ mod tests {
             WindowFallbackPolicy::Default(999),
         )
         .unwrap();
-        let second = resolve_context_window("gpt-4", Some(&table), &caps, policy).unwrap();
-        let third = resolve_context_window("gpt-4", Some(&table), &caps, policy).unwrap();
+        let second = resolve_context_window("gpt-3.5-turbo", Some(&table), &caps, policy).unwrap();
+        let third = resolve_context_window("gpt-3.5-turbo", Some(&table), &caps, policy).unwrap();
 
         assert_eq!(first, second);
         assert_eq!(second, third);

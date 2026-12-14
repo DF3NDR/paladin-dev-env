@@ -79,7 +79,7 @@ These land before any of them.
 
 - [x] **MODEL-01**: No deprecated `gpt-4` model id remains as a default or fixture in `crates/*/src`, `src/`, `crates/doc-examples` or `tests/`
 - [ ] **MODEL-02**: The thirteen illustrative `gpt-4` tokens in docs and examples, including the pricing-table key, are replaced or flagged
-- [ ] **MODEL-03**: A registry-membership check covers the remaining OpenAI model ids, so a retired id is caught
+- [x] **MODEL-03**: A registry-membership check covers the remaining OpenAI model ids, so a retired id is caught
 - [x] **MODEL-04**: A graph whose node models lack a price row is reported at graph registration, and the boot warning enumerates workflow assistants' node models
 - [x] **MODEL-05**: The warn-once set is shared between boot and settle time through an additive `pub fn` in `paladin-llm`
 
@@ -116,7 +116,7 @@ These land before any of them.
 
 - [x] **REASON-08**: An operator can set a reasoning-budget policy (`ignore`, `warn`, `refuse`, opt-in `raise`) whose default changes no existing request; an explicit `max_tokens` is never silently raised
 - [x] **REASON-09**: An empty completion caused by reasoning spending the budget reports the effort and `reasoning_tokens` in its error
-- [ ] **REASON-10**: The docs explain the OpenAI compiled 4096 default and how to budget for reasoning models
+- [x] **REASON-10**: The docs explain the OpenAI compiled 4096 default and how to budget for reasoning models
 
 ### Local Embeddings (EMBED)
 
@@ -244,7 +244,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | HYG-09 | Phase 69 | Pending |
 | MODEL-01 | Phase 67 | Complete |
 | MODEL-02 | Phase 67 | Pending |
-| MODEL-03 | Phase 67 | Pending |
+| MODEL-03 | Phase 67 | Complete |
 | MODEL-04 | Phase 67 | Complete |
 | MODEL-05 | Phase 67 | Complete |
 | ENTITY-06 | Phase 62 | Complete |
@@ -269,7 +269,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | RESP-10 | Phase 66 | Gaps Found |
 | REASON-08 | Phase 67 | Complete |
 | REASON-09 | Phase 67 | Complete |
-| REASON-10 | Phase 67 | Pending |
+| REASON-10 | Phase 67 | Complete |
 | EMBED-01 | Phase 68 | Pending |
 | EMBED-02 | Phase 68 | Pending |
 | EMBED-03 | Phase 68 | Pending |

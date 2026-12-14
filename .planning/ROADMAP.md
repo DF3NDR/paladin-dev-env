@@ -755,7 +755,7 @@ Plans:
 
 **Wave 5** *(human checkpoint; blocked on Wave 4)*
 
-- [ ] 67-18-PLAN.md — Budgeting docs and example config, human checkpoint on vendor quotes, reasoning registers, folded todos closed, every phase gate (REASON-10, REASON-08, REASON-09, MODEL-03) (wave 5)
+- [x] 67-18-PLAN.md — Budgeting docs and example config, human checkpoint on vendor quotes, reasoning registers, folded todos closed, every phase gate (REASON-10, REASON-08, REASON-09, MODEL-03) (wave 5)
 
 **Scope notes**:
 

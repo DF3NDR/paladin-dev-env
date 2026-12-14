@@ -12,6 +12,7 @@ use paladin_ports::output::model_profile::ParamSupport;
 use serde::Serialize;
 
 use crate::reasoning;
+use crate::reasoning_budget::{self, BudgetVerdict, ReasoningBudget};
 use crate::registry::{ProfileOrigin, ReasoningSummary};
 use crate::sampling::{self, RequestNotes};
 
@@ -194,9 +195,59 @@ pub(crate) fn build(
 ) -> Result<(ResponsesRequest, RequestNotes), LlmError> {
     let params = &request.prompt.entity.data.parameters;
 
+    let profile = responses_profile(adapter, &request.model);
+
+    // D-20: the request's own cap only. The configured `max_tokens` of 4096 is a chat default, and
+    // a request that set no cap sends none.
+    //
+    // Phase 67 (REASON-08): the operator's reasoning floor is judged on that cap first, exactly as
+    // the chat builder judges it. An absent cap never fires (66 D-20), so a floor can never add a
+    // `max_output_tokens` to a request that sent none, under any policy. The effective cap then
+    // goes through the checks below, so a raised cap is held to the wire minimum and the profile's
+    // maximum like any other.
+    let model_budget = adapter
+        .config
+        .model_overrides
+        .get(&request.model)
+        .map_or_else(ReasoningBudget::default, |over| over.reasoning_budget());
+    let budget = reasoning_budget::resolve(
+        OPENAI_PROVIDER,
+        &request.model,
+        adapter.config.reasoning_budget,
+        model_budget,
+    );
+    let mut max_tokens_requested = None;
+    let mut max_tokens_effective = None;
+    let max_output_tokens = match reasoning_budget::judge(
+        &budget,
+        OPENAI_PROVIDER,
+        &request.model,
+        &profile,
+        params.max_tokens,
+    )? {
+        BudgetVerdict::Pass => params.max_tokens,
+        BudgetVerdict::Warn { cap, floor } => {
+            adapter
+                .budget_log
+                .record_warn(OPENAI_PROVIDER, &request.model, cap, floor);
+            params.max_tokens
+        }
+        BudgetVerdict::Raise {
+            requested,
+            effective,
+        } => {
+            adapter
+                .budget_log
+                .record_raise(OPENAI_PROVIDER, &request.model, requested, effective);
+            max_tokens_requested = Some(requested.to_string());
+            max_tokens_effective = Some(effective.to_string());
+            Some(effective)
+        }
+    };
+
     // D-20: a cap below the wire's minimum is refused before anything is built, so no HTTP call
     // is made for a request the vendor would reject (or, worse, accept and bill for nothing).
-    if let Some(cap) = params.max_tokens
+    if let Some(cap) = max_output_tokens
         && cap < MIN_OUTPUT_TOKENS
     {
         return Err(LlmError::unsupported_parameter(
@@ -223,10 +274,6 @@ pub(crate) fn build(
             request.model, message.role
         )));
     }
-    let profile = responses_profile(adapter, &request.model);
-
-    // D-20: the request's own cap only. The configured `max_tokens` of 4096 is a chat default.
-    let max_output_tokens = params.max_tokens;
     sampling::check_max_tokens(OPENAI_PROVIDER, &request.model, &profile, max_output_tokens)?;
 
     let in_force = reasoning::in_force(
@@ -303,7 +350,8 @@ pub(crate) fn build(
         unprofiled_model,
         reasoning_requested: resolved.map(|r| r.requested.to_string()),
         reasoning_effective: resolved.map(|r| r.effective.to_string()),
-        ..RequestNotes::default()
+        max_tokens_requested,
+        max_tokens_effective,
     };
     Ok((body, notes))
 }
@@ -313,6 +361,7 @@ mod tests {
     use super::super::generate;
     use super::*;
     use crate::openai::adapter::{OPENAI_DEFAULT_MODEL, OpenAIConfig};
+    use crate::reasoning_budget::ReasoningBudgetPolicy;
     use crate::registry::ModelOverride;
     use crate::registry::ReasoningSummary;
     use crate::sampling::RESPONSE_FORMAT_ADJUSTED_METADATA_KEY;
@@ -642,6 +691,118 @@ mod tests {
         let adapter = offline_adapter(BTreeMap::new());
         let (body, _) = built(&adapter, &bare_request(PRO)).unwrap();
         assert!(body.get("max_output_tokens").is_none(), "{body}");
+    }
+
+    // ---- Phase 67 (REASON-08): the operator's reasoning-budget policy ----
+
+    const BUDGET_FLOOR_KEY: &str = "llm.openai.models.gpt-5.5-pro.reasoning_budget_floor";
+
+    fn budgeted_adapter(policy: ReasoningBudgetPolicy, floor: u32) -> OpenAIAdapter {
+        offline_adapter(override_for(
+            PRO,
+            ModelOverride {
+                reasoning: Some(true),
+                reasoning_budget_policy: Some(policy),
+                reasoning_budget_floor: Some(floor),
+                ..ModelOverride::default()
+            },
+        ))
+    }
+
+    #[test]
+    fn an_absent_cap_never_gains_one_under_any_policy() {
+        // 66 D-20 / T-67-26: a request that set no cap sends none, whatever the policy and floor.
+        for policy in [
+            ReasoningBudgetPolicy::Ignore,
+            ReasoningBudgetPolicy::Warn,
+            ReasoningBudgetPolicy::Refuse,
+            ReasoningBudgetPolicy::Raise,
+        ] {
+            let adapter = budgeted_adapter(policy, 256);
+            let (body, notes) = built(&adapter, &bare_request(PRO)).unwrap();
+            assert!(
+                body.get("max_output_tokens").is_none(),
+                "`{policy}` added a cap: {body}"
+            );
+            assert!(notes.max_tokens_requested.is_none() && notes.max_tokens_effective.is_none());
+        }
+    }
+
+    #[test]
+    fn raise_lifts_an_explicit_cap_to_the_floor_and_records_both_values() {
+        let adapter = budgeted_adapter(ReasoningBudgetPolicy::Raise, 256);
+        let (body, notes) = built(&adapter, &with_max_tokens(PRO, 64)).unwrap();
+        assert_eq!(body["max_output_tokens"], 256, "{body}");
+        assert_eq!(notes.max_tokens_requested.as_deref(), Some("64"));
+        assert_eq!(notes.max_tokens_effective.as_deref(), Some("256"));
+    }
+
+    #[test]
+    fn raise_lifts_a_cap_below_the_wire_minimum_instead_of_refusing_it() {
+        // The minimum-16 check runs on the effective cap, so a floor of at least 16 rescues a cap
+        // of 10 that would otherwise be refused.
+        let adapter = budgeted_adapter(ReasoningBudgetPolicy::Raise, 256);
+        let (body, _) = built(&adapter, &with_max_tokens(PRO, 10)).unwrap();
+        assert_eq!(body["max_output_tokens"], 256, "{body}");
+    }
+
+    #[test]
+    fn a_raised_cap_is_still_held_to_the_wire_minimum() {
+        // A floor below 16 can only be met by a cap that already passed 16 when it is raised from
+        // a lower one; here the cap 15 is lifted to floor 20, and floor 5 never fires on 15.
+        let adapter = budgeted_adapter(ReasoningBudgetPolicy::Raise, 20);
+        let (body, _) = built(&adapter, &with_max_tokens(PRO, 15)).unwrap();
+        assert_eq!(body["max_output_tokens"], 20, "{body}");
+        let low = budgeted_adapter(ReasoningBudgetPolicy::Raise, 5);
+        let err = built(&low, &with_max_tokens(PRO, 4)).expect_err("4 raised to 5 is under 16");
+        assert!(
+            matches!(&err, LlmError::UnsupportedParameter { param, .. } if param == "max_output_tokens"),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn refuse_names_the_cap_the_floor_and_the_key_before_any_body_is_built() {
+        let adapter = budgeted_adapter(ReasoningBudgetPolicy::Refuse, 256);
+        let err = built(&adapter, &with_max_tokens(PRO, 64)).expect_err("64 is below 256");
+        let text = err.to_string();
+        for needle in ["max_tokens", PRO, "64", "256", BUDGET_FLOOR_KEY] {
+            assert!(text.contains(needle), "`{needle}` missing from: {text}");
+        }
+        assert!(matches!(
+            err,
+            LlmError::UnsupportedParameter { ref param, .. } if param == "max_tokens"
+        ));
+    }
+
+    #[test]
+    fn warn_and_ignore_send_the_cap_unchanged_and_record_nothing() {
+        for policy in [ReasoningBudgetPolicy::Warn, ReasoningBudgetPolicy::Ignore] {
+            let adapter = budgeted_adapter(policy, 256);
+            let (body, notes) = built(&adapter, &with_max_tokens(PRO, 64)).unwrap();
+            assert_eq!(body["max_output_tokens"], 64, "`{policy}`: {body}");
+            assert!(notes.max_tokens_requested.is_none() && notes.max_tokens_effective.is_none());
+        }
+    }
+
+    #[test]
+    fn the_provider_level_budget_applies_when_the_model_sets_none() {
+        let mut config = OpenAIConfig::new("sk-test-key".to_string(), OPENAI_DEFAULT_MODEL.into())
+            .with_reasoning_budget(ReasoningBudget::new(
+                Some(ReasoningBudgetPolicy::Raise),
+                Some(512),
+            ))
+            .with_model_overrides(override_for(
+                PRO,
+                ModelOverride {
+                    reasoning: Some(true),
+                    ..ModelOverride::default()
+                },
+            ));
+        config.base_url = "http://127.0.0.1:1".to_string();
+        let adapter = OpenAIAdapter::new(config).expect("the test config builds an adapter");
+        let (body, _) = built(&adapter, &with_max_tokens(PRO, 64)).unwrap();
+        assert_eq!(body["max_output_tokens"], 512, "{body}");
     }
 
     #[test]

@@ -4199,6 +4199,54 @@ mod tests {
                 )
             }
 
+            /// The Responses adapter of [`Self::adapter`], with the default model made reasoning
+            /// and carrying the reasoning-budget policy and floor (plan 67-12).
+            fn adapter_with_reasoning_budget(
+                base_url: &str,
+                policy: crate::reasoning_budget::ReasoningBudgetPolicy,
+                floor: u32,
+            ) -> Option<Arc<dyn LlmPort>> {
+                let responses = ModelOverride {
+                    wire: Some(OpenAiWire::Responses),
+                    ..ModelOverride::default()
+                };
+                let mut model_overrides: BTreeMap<String, ModelOverride> = seeded::OPENAI
+                    .iter()
+                    .map(|row| row.model)
+                    .chain([
+                        crate::conformance::REQUEST_MODEL,
+                        crate::conformance::UNPROFILED_MODEL,
+                    ])
+                    .map(|id| (id.to_string(), responses.clone()))
+                    .collect();
+                model_overrides.insert(
+                    Self::default_model().to_string(),
+                    ModelOverride {
+                        reasoning: Some(true),
+                        reasoning_budget_policy: Some(policy),
+                        reasoning_budget_floor: Some(floor),
+                        ..responses
+                    },
+                );
+                Some(Arc::new(
+                    OpenAIAdapter::new(OpenAIConfig {
+                        api_key: "test-key".to_string(),
+                        base_url: base_url.to_string(),
+                        organization: None,
+                        timeout_seconds: 5,
+                        max_retries: 0,
+                        max_tokens: Some(4096),
+                        context_window: None,
+                        model: OPENAI_DEFAULT_MODEL.to_string(),
+                        model_overrides,
+                        reasoning_effort: None,
+                        reasoning_fallback: None,
+                        reasoning_budget: ReasoningBudget::default(),
+                    })
+                    .expect("test config must build a valid adapter"),
+                ))
+            }
+
             fn success_body() -> String {
                 completed_body()
             }

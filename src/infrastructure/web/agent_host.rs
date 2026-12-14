@@ -718,7 +718,7 @@ mod tests {
     fn base(id: &str) -> AgentDefinition {
         AgentDefinition {
             id: id.to_string(),
-            model: "gpt-4".to_string(),
+            model: "gpt-4o-mini".to_string(),
             system_prompt: "You are a test agent.".to_string(),
             provider: None,
             temperature: None,
@@ -748,7 +748,7 @@ mod tests {
     #[tokio::test]
     async fn build_agent_with_llm_applies_definition_fields() {
         let mut def = base("researcher");
-        def.model = "gpt-4o".to_string();
+        def.model = "gpt-5.4-mini".to_string();
         def.temperature = Some(0.5);
         def.max_loops = Some(2);
 
@@ -763,7 +763,7 @@ mod tests {
         .expect("builds");
 
         assert_eq!(paladin.data.name, "researcher");
-        assert_eq!(paladin.data.model, "gpt-4o");
+        assert_eq!(paladin.data.model, "gpt-5.4-mini");
         assert!(streamer.is_some(), "execution service is streaming-capable");
     }
 
@@ -1023,7 +1023,7 @@ mod tests {
     async fn build_agent_registry_rejects_invalid_treasurer_price() {
         let mut settings = Settings::default(); // agents is empty
         settings.treasurer.pricing.insert(
-            "gpt-4".to_string(),
+            "gpt-4o-mini".to_string(),
             crate::config::PriceRowConfig {
                 prompt: "-1".to_string(),
                 completion: "1.00".to_string(),
@@ -1039,7 +1039,8 @@ mod tests {
             .expect("an invalid treasurer price must abort registry build");
         assert!(matches!(err, HostBuildError::Build { .. }), "got {err:?}");
         assert!(
-            err.to_string().contains("treasurer.pricing.gpt-4.prompt"),
+            err.to_string()
+                .contains("treasurer.pricing.gpt-4o-mini.prompt"),
             "error must name the offending config path: {err}"
         );
     }
@@ -1047,7 +1048,7 @@ mod tests {
     #[tokio::test]
     async fn priced_agent_stream_reports_cost() {
         let table = Arc::new(PriceTable::new(CurrencyCode::new("USD").unwrap()).with_row(
-            "gpt-4",
+            "gpt-4o-mini",
             PriceRow::new(2_500_000_000, 10_000_000_000).unwrap(),
         ));
         let mock: Arc<dyn LlmPort> = Arc::new(
@@ -1058,7 +1059,7 @@ mod tests {
         let priced = with_pricing(mock, &table);
 
         let (paladin, _executor, streamer) = build_agent_with_llm(
-            &base("gpt-4"),
+            &base("gpt-4o-mini"),
             priced,
             default_circuit_breaker(),
             None,
@@ -1180,7 +1181,7 @@ mod tests {
     #[tokio::test]
     async fn build_agent_with_llm_settles_priced_calls_when_a_ledger_is_installed() {
         let table = Arc::new(PriceTable::new(CurrencyCode::new("USD").unwrap()).with_row(
-            "gpt-4",
+            "gpt-4o-mini",
             PriceRow::new(2_500_000_000, 10_000_000_000).unwrap(),
         ));
         let mock: Arc<dyn LlmPort> = Arc::new(
@@ -1192,7 +1193,7 @@ mod tests {
         let ledger = Arc::new(InMemoryTreasuryLedger::new());
 
         let (paladin, executor, _streamer) = build_agent_with_llm(
-            &base("gpt-4"),
+            &base("gpt-4o-mini"),
             priced,
             default_circuit_breaker(),
             Some(ledger.clone()),
@@ -1218,7 +1219,7 @@ mod tests {
     #[tokio::test]
     async fn build_agent_with_llm_without_a_ledger_settles_nothing() {
         let table = Arc::new(PriceTable::new(CurrencyCode::new("USD").unwrap()).with_row(
-            "gpt-4",
+            "gpt-4o-mini",
             PriceRow::new(2_500_000_000, 10_000_000_000).unwrap(),
         ));
         let mock: Arc<dyn LlmPort> = Arc::new(
@@ -1229,7 +1230,7 @@ mod tests {
         let priced = with_pricing(mock, &table);
 
         let (paladin, executor, _streamer) = build_agent_with_llm(
-            &base("gpt-4"),
+            &base("gpt-4o-mini"),
             priced,
             default_circuit_breaker(),
             None,
@@ -1379,11 +1380,11 @@ mod tests {
     }
     // -- End to end: the real agent router, the real agent service, a priced Treasurer ---------
 
-    /// The mock-priced table the end-to-end test derives from: `gpt-4` costs 30 USD per 1M
+    /// The mock-priced table the end-to-end test derives from: `gpt-4o-mini` costs 30 USD per 1M
     /// tokens on its dearest (completion) axis; `mystery` has no row.
     fn e2e_prices() -> Arc<PriceTable> {
         Arc::new(PriceTable::new(CurrencyCode::new("USD").unwrap()).with_row(
-            "gpt-4",
+            "gpt-4o-mini",
             PriceRow::new(10_000_000_000, 30_000_000_000).unwrap(),
         ))
     }
@@ -1468,10 +1469,10 @@ mod tests {
 
         let registry = AgentRegistry::new();
         let agents: [(&str, &str, TokenBudgetConfig); 3] = [
-            ("scripted", "gpt-4", TokenBudgetConfig::default()),
+            ("scripted", "gpt-4o-mini", TokenBudgetConfig::default()),
             (
                 "operator-tight",
-                "gpt-4",
+                "gpt-4o-mini",
                 TokenBudgetConfig {
                     enabled: true,
                     max_tokens: 120,

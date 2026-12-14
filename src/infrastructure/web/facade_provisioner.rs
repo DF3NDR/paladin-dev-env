@@ -482,7 +482,7 @@ mod tests {
         AgentSpec {
             id: id.to_string(),
             name: "Researcher".to_string(),
-            model: "gpt-4".to_string(),
+            model: "gpt-4o-mini".to_string(),
             system_prompt: "You research topics.".to_string(),
             temperature: Some(0.5),
             stop_words: vec!["STOP".to_string()],
@@ -614,7 +614,7 @@ mod tests {
     fn spec_maps_onto_definition() {
         let def = spec_to_definition(&sample_spec("researcher"));
         assert_eq!(def.id, "researcher");
-        assert_eq!(def.model, "gpt-4");
+        assert_eq!(def.model, "gpt-4o-mini");
         assert_eq!(def.system_prompt, "You research topics.");
         assert_eq!(def.temperature, Some(0.5));
         assert_eq!(def.stop_words, vec!["STOP".to_string()]);
@@ -648,7 +648,7 @@ mod tests {
     fn invalid_treasurer() -> TreasurerConfig {
         let mut treasurer = TreasurerConfig::default();
         treasurer.pricing.insert(
-            "gpt-4".to_string(),
+            "gpt-4o-mini".to_string(),
             crate::config::PriceRowConfig {
                 prompt: "-1".to_string(),
                 completion: "1.00".to_string(),
@@ -674,7 +674,8 @@ mod tests {
             .expect("invalid treasurer price must error");
         assert!(matches!(err, HostBuildError::Build { .. }), "got {err:?}");
         assert!(
-            err.to_string().contains("treasurer.pricing.gpt-4.prompt"),
+            err.to_string()
+                .contains("treasurer.pricing.gpt-4o-mini.prompt"),
             "error must name the offending config path: {err}"
         );
     }
@@ -884,7 +885,7 @@ mod tests {
 
         let data = PaladinData {
             system_prompt: "system".to_string(),
-            model: "gpt-4".to_string(),
+            model: "gpt-4o-mini".to_string(),
             max_loops: MaxLoops::Fixed(1),
             ..Default::default()
         };
@@ -905,7 +906,7 @@ mod tests {
         use paladin_storage::treasury::in_memory::InMemoryTreasuryLedger;
 
         let table = Arc::new(PriceTable::new(CurrencyCode::new("USD").unwrap()).with_row(
-            "gpt-4",
+            "gpt-4o-mini",
             PriceRow::new(2_500_000_000, 10_000_000_000).unwrap(),
         ));
         let mock: Arc<dyn paladin_ports::output::llm_port::LlmPort> = Arc::new(
@@ -963,7 +964,7 @@ mod tests {
         Entity::new(
             PaladinData {
                 system_prompt: "system".to_string(),
-                model: "gpt-4".to_string(),
+                model: "gpt-4o-mini".to_string(),
                 max_loops: MaxLoops::Fixed(10),
                 ..Default::default()
             },

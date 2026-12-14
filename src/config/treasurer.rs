@@ -809,7 +809,7 @@ pub struct PriceRowConfig {
 /// assert!(config.price_table().unwrap().is_empty());
 ///
 /// config.pricing.insert(
-///     "gpt-4".to_string(),
+///     "gpt-4o-mini".to_string(),
 ///     PriceRowConfig {
 ///         prompt: "2.50".to_string(),
 ///         completion: "10.00".to_string(),
@@ -1237,7 +1237,7 @@ mod tests {
         ] {
             let config = TreasurerConfig {
                 currency: "USD".to_string(),
-                pricing: BTreeMap::from([("gpt-4".to_string(), row(bad, "1.00"))]),
+                pricing: BTreeMap::from([("gpt-4o-mini".to_string(), row(bad, "1.00"))]),
                 allowance: AllowanceConfig::default(),
                 cadence: CadenceConfig::default(),
             };
@@ -1245,7 +1245,7 @@ mod tests {
                 .price_table()
                 .expect_err(&format!("{bad:?} should be rejected"));
             assert!(
-                err.contains("treasurer.pricing.gpt-4.prompt"),
+                err.contains("treasurer.pricing.gpt-4o-mini.prompt"),
                 "error for {bad:?} should name the axis: {err}"
             );
             assert!(
@@ -1259,7 +1259,7 @@ mod tests {
     fn validate_rejects_too_fine_and_overflowing_prices() {
         let too_fine = TreasurerConfig {
             currency: "USD".to_string(),
-            pricing: BTreeMap::from([("gpt-4".to_string(), row("0.0000000001", "1.00"))]),
+            pricing: BTreeMap::from([("gpt-4o-mini".to_string(), row("0.0000000001", "1.00"))]),
             allowance: AllowanceConfig::default(),
             cadence: CadenceConfig::default(),
         };
@@ -1268,7 +1268,10 @@ mod tests {
 
         let overflow = TreasurerConfig {
             currency: "USD".to_string(),
-            pricing: BTreeMap::from([("gpt-4".to_string(), row("9223372036.854775808", "1.00"))]),
+            pricing: BTreeMap::from([(
+                "gpt-4o-mini".to_string(),
+                row("9223372036.854775808", "1.00"),
+            )]),
             allowance: AllowanceConfig::default(),
             cadence: CadenceConfig::default(),
         };
@@ -1318,30 +1321,31 @@ mod tests {
         with_cache.cache_read = Some("0.25".to_string());
         let config = TreasurerConfig {
             currency: "USD".to_string(),
-            pricing: BTreeMap::from([("gpt-4".to_string(), with_cache)]),
+            pricing: BTreeMap::from([("gpt-4o-mini".to_string(), with_cache)]),
             allowance: AllowanceConfig::default(),
             cadence: CadenceConfig::default(),
         };
         let table = config.price_table().expect("should build");
-        let price_row = table.row("gpt-4").expect("row should exist");
+        let price_row = table.row("gpt-4o-mini").expect("row should exist");
         assert_eq!(price_row.cache_read(), Some(250_000_000));
         assert_eq!(price_row.reasoning(), None);
 
         let plain = TreasurerConfig {
             currency: "USD".to_string(),
-            pricing: BTreeMap::from([("gpt-4".to_string(), row("2.00", "5.00"))]),
+            pricing: BTreeMap::from([("gpt-4o-mini".to_string(), row("2.00", "5.00"))]),
             allowance: AllowanceConfig::default(),
             cadence: CadenceConfig::default(),
         };
         let table = plain.price_table().expect("should build");
-        let price_row = table.row("gpt-4").expect("row should exist");
+        let price_row = table.row("gpt-4o-mini").expect("row should exist");
         assert_eq!(price_row.cache_read(), None);
         assert_eq!(price_row.reasoning(), None);
     }
 
     #[test]
     fn missing_required_axis_or_unknown_axis_fails_to_load() {
-        let missing_completion = "treasurer:\n  pricing:\n    gpt-4:\n      prompt: \"1.00\"\n";
+        let missing_completion =
+            "treasurer:\n  pricing:\n    gpt-4o-mini:\n      prompt: \"1.00\"\n";
         let result: Result<Wrapper, _> = Config::builder()
             .add_source(File::from_str(missing_completion, FileFormat::Yaml))
             .build()
@@ -1349,7 +1353,7 @@ mod tests {
             .try_deserialize();
         assert!(result.is_err(), "missing completion should fail to load");
 
-        let unknown_axis = "treasurer:\n  pricing:\n    gpt-4:\n      prompt: \"1.00\"\n      completion: \"2.00\"\n      cache_reads: \"0.10\"\n";
+        let unknown_axis = "treasurer:\n  pricing:\n    gpt-4o-mini:\n      prompt: \"1.00\"\n      completion: \"2.00\"\n      cache_reads: \"0.10\"\n";
         let result: Result<Wrapper, _> = Config::builder()
             .add_source(File::from_str(unknown_axis, FileFormat::Yaml))
             .build()

@@ -141,7 +141,7 @@ impl AuditLogger {
     ///
     /// * `user_id` - User or system identifier
     /// * `provider` - LLM provider name (e.g., "openai", "anthropic")
-    /// * `model` - Model name (e.g., "gpt-4")
+    /// * `model` - Model name (e.g., "gpt-4o-mini")
     /// * `success` - Whether the call was successful
     ///
     /// Note: This does NOT log the prompt or response content
@@ -363,7 +363,7 @@ mod tests {
     #[test]
     fn test_audit_logger_llm_api_call() {
         let logger = AuditLogger::new(true);
-        let result = logger.log_llm_api_call("user123", "openai", "gpt-4", true);
+        let result = logger.log_llm_api_call("user123", "openai", "gpt-4o-mini", true);
         assert!(result.is_ok());
     }
 

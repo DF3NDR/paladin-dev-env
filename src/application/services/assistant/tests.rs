@@ -25,7 +25,7 @@ fn validator() -> AssistantValidator {
 fn valid_agent_body() -> serde_json::Value {
     serde_json::json!({
         "name": "Researcher",
-        "model": "gpt-4",
+        "model": "gpt-4o-mini",
         "system_prompt": "You research topics.",
         "temperature": 0.5,
         "stop_words": ["STOP"],

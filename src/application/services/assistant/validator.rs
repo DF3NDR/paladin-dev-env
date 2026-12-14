@@ -40,7 +40,7 @@ const FORBIDDEN_CREDENTIAL_KEYS: [&str; 4] = ["api_key", "token", "secret", "aut
 pub struct AgentDefinition {
     /// Human-friendly display name.
     pub name: String,
-    /// LLM model identifier (e.g. `"gpt-4"`).
+    /// LLM model identifier (e.g. `"gpt-4o-mini"`).
     pub model: String,
     /// System prompt defining the agent's behavior.
     pub system_prompt: String,

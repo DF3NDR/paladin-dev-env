@@ -3325,13 +3325,13 @@ mod tests {
         single_graph.add_node(
             n1.clone(),
             NodeSpec::paladin(
-                labeled_paladin("n1", "gpt-4"),
+                labeled_paladin("n1", "gpt-4o-mini"),
                 InputMapping::new("go"),
                 field.clone(),
             ),
         );
         single_graph.add_entry(n1);
-        assert_eq!(run_model_label(&single_graph), "gpt-4");
+        assert_eq!(run_model_label(&single_graph), "gpt-4o-mini");
 
         // Two Paladin nodes declaring the SAME model -> that model, not "mixed".
         let mut same_model_graph = WarGraph::new(schema.clone(), EngineLimits::default());
@@ -3340,7 +3340,7 @@ mod tests {
         same_model_graph.add_node(
             a1.clone(),
             NodeSpec::paladin(
-                labeled_paladin("a1", "gpt-4"),
+                labeled_paladin("a1", "gpt-4o-mini"),
                 InputMapping::new("go"),
                 field.clone(),
             ),
@@ -3348,13 +3348,13 @@ mod tests {
         same_model_graph.add_node(
             a2.clone(),
             NodeSpec::paladin(
-                labeled_paladin("a2", "gpt-4"),
+                labeled_paladin("a2", "gpt-4o-mini"),
                 InputMapping::new("go"),
                 field.clone(),
             ),
         );
         same_model_graph.add_entry(a1);
-        assert_eq!(run_model_label(&same_model_graph), "gpt-4");
+        assert_eq!(run_model_label(&same_model_graph), "gpt-4o-mini");
 
         // Two Paladin nodes declaring DIFFERENT models -> "mixed".
         let mut mixed_graph = WarGraph::new(schema, EngineLimits::default());
@@ -3363,7 +3363,7 @@ mod tests {
         mixed_graph.add_node(
             m1.clone(),
             NodeSpec::paladin(
-                labeled_paladin("m1", "gpt-4"),
+                labeled_paladin("m1", "gpt-4o-mini"),
                 InputMapping::new("go"),
                 field.clone(),
             ),
@@ -3385,8 +3385,8 @@ mod tests {
     #[test]
     fn agent_model_label_names_the_model_or_none() {
         assert_eq!(
-            agent_model_label(&labeled_paladin("solo", "gpt-4")),
-            "gpt-4"
+            agent_model_label(&labeled_paladin("solo", "gpt-4o-mini")),
+            "gpt-4o-mini"
         );
         assert_eq!(agent_model_label(&labeled_paladin("blank", "")), "none");
     }
@@ -3490,7 +3490,7 @@ mod tests {
     }
 
     /// A single-node, single-superstep workflow with one Paladin node,
-    /// modeled `"gpt-4"`, priced by [`PricedPaladinPort`].
+    /// modeled `"gpt-4o-mini"`, priced by [`PricedPaladinPort`].
     fn priced_paladin_graph() -> Arc<WarGraph> {
         let field = FieldName::new("summary").unwrap();
         let schema = BattlefieldSchema::new(vec![FieldSpec::new(
@@ -3504,7 +3504,7 @@ mod tests {
         graph.add_node(
             node_id.clone(),
             NodeSpec::paladin(
-                labeled_paladin("summarizer", "gpt-4"),
+                labeled_paladin("summarizer", "gpt-4o-mini"),
                 InputMapping::new("summarize this"),
                 field,
             ),
@@ -3792,7 +3792,7 @@ mod tests {
                     assistant_id: assistant_id.to_string(),
                     version: version.unwrap_or(1),
                 },
-                runnable: Runnable::Agent(Arc::new(labeled_paladin(assistant_id, "gpt-4"))),
+                runnable: Runnable::Agent(Arc::new(labeled_paladin(assistant_id, "gpt-4o-mini"))),
                 allowed_roles: vec![],
                 source: paladin_core::platform::container::assistant::AssistantSource::Code,
             })

@@ -1163,7 +1163,7 @@ impl StateNode for SpendStep {
                     SettlementKey::new(RunId::new_v7(), 0, 0),
                     self.amount_nanos,
                     usd(),
-                    "gpt-4",
+                    "gpt-4o-mini",
                 ))
                 .await
                 .map_err(|e| StateNodeError(format!("test settlement failed: {e}")))?;

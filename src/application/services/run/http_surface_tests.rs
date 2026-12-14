@@ -235,7 +235,7 @@ async fn run_allowance_tracer_once() -> bool {
             SettlementKey::new(RunId::new_v7(), 0, 0),
             2_500_000_000,
             usd(),
-            "gpt-4",
+            "gpt-4o-mini",
         ))
         .await
         .unwrap();
@@ -526,7 +526,7 @@ async fn run_warn_path_tracer_once() -> bool {
             SettlementKey::new(RunId::new_v7(), 0, 0),
             800_000_000,
             usd(),
-            "gpt-4",
+            "gpt-4o-mini",
         ))
         .await
         .unwrap();
@@ -870,7 +870,7 @@ async fn parallel_submissions_by_an_exhausted_key_are_all_refused_and_write_noth
                 SettlementKey::new(RunId::new_v7(), 0, 0),
                 2_500_000_000,
                 usd(),
-                "gpt-4",
+                "gpt-4o-mini",
             ))
             .await
             .unwrap();
@@ -2230,7 +2230,7 @@ impl StateNode for SpendingNode {
                     SettlementKey::new(RunId::new_v7(), 0, 0),
                     self.amount_nanos,
                     usd(),
-                    "gpt-4",
+                    "gpt-4o-mini",
                 ))
                 .await
                 .map_err(|e| StateNodeError(format!("test settlement failed: {e}")))?;
@@ -3095,12 +3095,12 @@ async fn agent_kind_run_halts_on_the_derived_budget() {
             Arc::new(SqliteTreasuryLedger::new(&url).await.unwrap());
         let queue: Arc<dyn RunQueuePort> = Arc::new(InMemoryRunQueue::new());
 
-        // The operator's grammar, deserialized exactly as written: gpt-4 costs 10 USD per 1M
+        // The operator's grammar, deserialized exactly as written: gpt-4o-mini costs 10 USD per 1M
         // tokens on both axes (10_000 nanos per token) and `svc-h` has a lifetime ceiling of
         // 0.0015 USD = 1_500_000 nanos, which derives exactly 150 tokens.
         let config: TreasurerConfig = serde_json::from_value(serde_json::json!({
             "currency": "USD",
-            "pricing": { "gpt-4": { "prompt": "10.00", "completion": "10.00" } },
+            "pricing": { "gpt-4o-mini": { "prompt": "10.00", "completion": "10.00" } },
             "allowance": { "api_keys": { "svc-h": {
                 "period": "1d", "amount": "1000.00", "lifetime": "0.0015"
             } } }
@@ -3116,7 +3116,7 @@ async fn agent_kind_run_halts_on_the_derived_budget() {
 
         // A looping agent on a priced model, and one on a model with no price row.
         let resolver: Arc<dyn AssistantResolver> = Arc::new(LoopingAgentResolver {
-            model: "gpt-4".to_string(),
+            model: "gpt-4o-mini".to_string(),
         });
         let unpriced_resolver: Arc<dyn AssistantResolver> = Arc::new(LoopingAgentResolver {
             model: "mystery-model".to_string(),

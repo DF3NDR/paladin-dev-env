@@ -732,7 +732,7 @@ Plans:
 
 **Wave 2** *(blocked on Wave 1; disjoint files)*
 
-- [ ] 67-03-PLAN.md — Tracer: registry-membership rule in the model-id gate, planted-id fixtures, docs/src swept including the thirteen tokens; whole copyable set passes (MODEL-03, MODEL-02) (wave 2, after 67-19)
+- [x] 67-03-PLAN.md — Tracer: registry-membership rule in the model-id gate, planted-id fixtures, docs/src swept including the thirteen tokens; whole copyable set passes (MODEL-03, MODEL-02) (wave 2, after 67-19)
 - [ ] 67-05-PLAN.md — Provider-level reasoning-budget keys, load-time refusals, the value on all ten adapter configs (REASON-08, MODEL-01) (wave 2)
 - [ ] 67-06-PLAN.md — Shared warn-once `pub fn`, boot lists workflow node models, rewritten boot line, D-10 seam via `AssistantResolver::workflow_node_models` (MODEL-05, MODEL-04, MODEL-01) (wave 2)
 - [ ] 67-07-PLAN.md — Retired-id sweep: CLI source, CLI tests and snapshots (MODEL-01, MODEL-03) (wave 2)

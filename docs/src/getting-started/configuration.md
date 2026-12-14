@@ -129,6 +129,33 @@ llm:
 > **Security:** Never put API keys in `config.yml`. Use environment variables or
 > a secrets manager (AWS Secrets Manager, HashiCorp Vault, Kubernetes Secrets).
 
+### Reasoning budget keys
+
+Two optional keys set a floor for the output cap of a reasoning model and say what happens to a
+request whose cap is below it. They are accepted in every `llm.<provider>` block and under every
+`llm.<provider>.models.<id>` entry; for each key the per-model value wins over the provider-level
+one, which wins over the default. The method, the four policies and the numbers Paladin measured are
+in [Effort, output budget and timeout](../user-guides/reasoning-effort.md#effort-output-budget-and-timeout).
+
+| Key | Values | Unset means | Refused at load when |
+|-----|--------|-------------|----------------------|
+| `reasoning_budget_policy` | `ignore`, `warn`, `refuse`, `raise` | `warn` | any other spelling (the four valid ones are named) |
+| `reasoning_budget_floor` | an integer of at least 1 (output tokens) | no floor: nothing fires under any policy | it is 0, or a per-model floor is above that model's known maximum output |
+
+Paladin ships no floor value and recommends none: a deployment that sets neither key sends exactly
+the requests it sent before. The number below is an example of the syntax, not advice.
+
+```yaml
+llm:
+  openai:
+    reasoning_budget_policy: warn       # provider level, every model of this provider
+    reasoning_budget_floor: 3000        # example only: choose your own number
+    models:
+      gpt-5.4-mini:
+        reasoning_budget_policy: raise  # this model only; wins over the provider level
+        reasoning_budget_floor: 3000    # example only: choose your own number
+```
+
 ### Z.ai
 
 Z.ai (Zhipu AI, GLM models) has provider name `zai` and Cargo feature `llm-zai`. It is configured

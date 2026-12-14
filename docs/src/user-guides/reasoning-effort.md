@@ -597,6 +597,123 @@ whole cap on a hard question. The seeded `kimi-k3` row lists `low`, `high`, `max
 a `reasoning_effort` it does not list (`medium`, say) fails when the agent is built, naming
 `llm.kimi.reasoning_effort`, instead of at the first call.
 
+### What cap a request carries when you set none
+
+Every figure in this subsection is Paladin's own measured or read-from-source fact, not a vendor
+statement. Paladin ships no recommendation for how large a cap a reasoning model needs.
+
+- **A default prompt carries 1000.** Every `PromptItem` constructor builds its parameters from
+  `PromptParameters::default()`, which sets `max_tokens` to **1000**. A request built that way
+  carries a cap of 1000 on every adapter, and that cap wins over an adapter's own configured
+  default. The framework's own small calls carry **500**: the system-prompt generator and the
+  temperature classifier each set `max_tokens` to 500, so the reasoning-budget policy below
+  covers them too.
+- **The OpenAI chat wire has a compiled 4096.** `OpenAIConfig::new` and `from_env` configure a
+  default `max_tokens` of **4096**, and the adapter sends it as `max_completion_tokens` only when
+  the request carries no cap of its own (the request's cap, else the configured default).
+  `llm.openai.max_tokens` replaces the configured default. Because a default prompt carries 1000,
+  the 4096 is reached only by a request that carries no cap at all. It is unchanged by Phase 67.
+- **The Responses wire sends no cap unless the request sets one.** For the pro-tier ids
+  (`gpt-5.5-pro`, `gpt-5.4-pro`, `gpt-5.2-pro`) `max_output_tokens` is sent only when
+  the request sets `max_tokens`, never from the chat default of 4096, and a value under 16 is
+  refused before any request. A request built with defaults still sends 1000.
+- **What the Phase 66 probe saw.** In the 2026-12-10 live probe (`66-SEED-PROBE.md`, run at commit
+  `4b6daf44`), every forced-incomplete call (P-04, cap 16, effort `medium`) spent its whole cap on
+  reasoning: `output=16/16`, `reasoning_share_pct=100`, no visible text (P-18). The answers to its
+  trivial prompts used 23 to 58 output tokens in total. The probe therefore neither confirms nor
+  refutes that a cap of 1000 starves a harder call, and no captured body shows a call starved by
+  it. Phase 67 left the 1000 default and the 4096 default unchanged for that reason and made the
+  operator's floor and policy, below, the protection.
+
+### Budgeting a reasoning model
+
+A reasoning model spends part of its cap thinking before it writes an answer, so a cap that suits
+a chat model can leave it nothing to answer with. Paladin cannot know the right number for your
+questions, so it ships **no floor value**; you state one, and a policy says what happens to a
+request whose cap is below it.
+
+**The two keys.** Both are set at provider level under `llm.<provider>` and per model under
+`llm.<provider>.models.<id>`; for each key the per-model value wins over the provider-level one,
+which wins over the default. Both are accepted under every provider, and they are operator
+configuration only: there is no per-request or per-agent field for them.
+
+| Key | Values | Unset means |
+|-----|--------|-------------|
+| `reasoning_budget_floor` | an integer of at least 1: the smallest output cap you accept for a reasoning model | no floor: **nothing fires under any policy** |
+| `reasoning_budget_policy` | `ignore`, `warn`, `refuse`, `raise` | `warn` |
+
+A zero floor, a misspelt policy, and a per-model floor above that model's known maximum output are
+all refused when the configuration loads, naming the key.
+
+**What each policy does.** A policy acts only when a floor is in force, the model counts as a
+reasoning model, the request carries an effective cap, and that cap is strictly below the floor (a
+cap equal to the floor passes). It acts before any HTTP request:
+
+- `ignore` does nothing.
+- `warn` sends the request unchanged and logs one line (target `paladin::reasoning`). Identical
+  `warn` lines (the same model at the same cap) are logged once per adapter instance, so a hot loop
+  of identical requests warns once.
+- `refuse` fails the call with `LlmError::UnsupportedParameter` (parameter `max_tokens`) naming the
+  model, the effective cap, the floor and the key to change. Nothing is sent.
+- `raise` lifts the cap to the floor, whether you set the cap or a default supplied it. **Every**
+  raised call logs a line (these are never deduplicated, because a raise changes what a call
+  spends) and records two metadata keys on the response, `paladin.max_tokens_requested` (the cap
+  the request carried) and `paladin.max_tokens_effective` (the cap sent). A floor above the
+  model's known maximum output is refused rather than sent.
+
+**Which models count as reasoning.** A model counts when its profile says it reasons, or when its
+reasoning-effort support is `Supported` (a seeded row such as `gpt-5.4-mini` qualifies by its
+effort row). A model nobody measured, such as `gpt-4o-mini`, has neither, so a floor does nothing
+for it until you declare `reasoning: true` for it under `llm.openai.models.gpt-4o-mini`.
+
+**Where it applies and where it does not.** The policy runs at the one place each adapter checks
+the output cap, so it covers every text-generation call on all ten providers, including the
+framework's own calls with small caps. It cannot cover the vision and embedding paths, which have
+no output-cap seam of this kind. On a wire that sends no cap at all (the Responses wire with a
+request that sets none), a policy never adds one.
+
+**Admission does not read the cap.** The Treasurer's per-run admission never reads a call's
+output cap, so `raise` does not change what a run is admitted against. It changes only the size of
+the one response the run budget may overshoot. That is why a raise carries no admission guard.
+
+**A method.** Make a few calls of your own and read the `reasoning_tokens` count and, when a call
+comes back empty, the detail of the `EmptyCompletion` error (below). Pick a floor from what you
+measured, start with `warn` so nothing changes while you watch the log, then move to `refuse` (to
+find the callers that carry a small cap) or `raise` (to have the cap lifted for you, at a cost you
+can see in the two metadata keys). The number in the example is a placeholder, not advice; choose
+your own.
+
+```yaml
+llm:
+  openai:
+    api_key: "${OPENAI_API_KEY}"
+    reasoning_budget_policy: warn      # provider level: applies to every model of this provider
+    reasoning_budget_floor: 3000       # EXAMPLE ONLY: your own measured number, not Paladin's advice
+    models:
+      gpt-5.4-mini:
+        reasoning_budget_policy: raise # per model: wins over the provider level for this model
+        reasoning_budget_floor: 3000   # EXAMPLE ONLY: your own measured number, not Paladin's advice
+```
+
+**What an empty answer now says.** When a call ends `finish_reason=length` with no text, the
+`EmptyCompletion` detail still begins with the same sentence and ends `; retry with a larger
+max_tokens`, and now carries a parenthetical in between with the effort in force, the reasoning
+tokens the vendor reported and the cap that was sent, on every adapter and on buffered and
+streamed calls alike:
+
+| Adapter | Parenthetical (as asserted in a test) |
+|---------|---------------------------------------|
+| OpenAI chat, effort `high` | `(effort: high; reasoning_tokens: 4096; max_tokens: 1000)` |
+| OpenAI Responses | `(effort: not set (vendor default); reasoning_tokens: 64; max_tokens: 1000)` |
+| Anthropic, effort `high` | `(effort: high; reasoning_tokens: 3; max_tokens: 4096)` |
+
+A value the vendor did not send reads `not reported`, and a request that carried no cap reads
+`max_tokens: none sent`. Code that compared the whole detail string must match its prefix instead.
+
+### Vendor guidance
+
+<!-- vendor-quote: awaiting human confirmation (D-08); no figure may be written here by an agent -->
+
 ## Notes and limits
 
 ### A provider-wide default

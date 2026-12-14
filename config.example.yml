@@ -40,6 +40,11 @@ llm:
     default_temperature: 0.7
     timeout_seconds: 300
     max_retries: 3
+    # Optional provider-wide reasoning budget (commented out so this file behaves exactly as its
+    # defaults); the same two keys can be set per model below. Docs: user-guides/reasoning-effort.md.
+    #   reasoning_budget_policy: warn   # `ignore`, `warn` (the default), `refuse` or `raise`
+    #   reasoning_budget_floor: 3000    # your own number, not Paladin's advice: Paladin ships no
+    #                                   # floor, and with none set no policy has any effect
     # Optional per-model keys (commented out so this file behaves exactly as its defaults).
     # `gpt-5.5-pro`, `gpt-5.4-pro`, `gpt-5.2-pro` and `gpt-5-pro` are served over OpenAI's
     # Responses wire by default; a Responses call has its own timeout and is never re-sent once
@@ -51,6 +56,12 @@ llm:
     #       reasoning_summary: auto  # opt in to reasoning summaries: `auto`, `concise` or
     #                                # `detailed` (each answered 200 in the dated 2026-12-10
     #                                # probe); unset sends none
+    #       reasoning_budget_policy: raise  # what to do when a request's output cap is below
+    #                                       # the floor: `ignore`, `warn` (the default), `refuse`
+    #                                       # or `raise`; this per-model value wins over the
+    #                                       # provider-level one
+    #       reasoning_budget_floor: 3000    # your own number, not Paladin's advice: Paladin ships
+    #                                       # no floor, and with none set nothing fires
     #     gpt-5.5-pro-2026-04-23:    # a dated snapshot is not on the built-in list: name it to
     #       wire: responses          # send it to the Responses wire (`chat` forces chat)
 

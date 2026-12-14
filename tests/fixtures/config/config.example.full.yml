@@ -46,10 +46,14 @@ llm:
     default_temperature: 0.7
     timeout_seconds: 300
     max_retries: 3
+    reasoning_budget_policy: warn
+    reasoning_budget_floor: 3000
     models:
       gpt-5.5-pro:
         timeout_seconds: 1800
         reasoning_summary: auto
+        reasoning_budget_policy: raise
+        reasoning_budget_floor: 3000
       gpt-5.5-pro-2026-04-23:
         wire: responses
 

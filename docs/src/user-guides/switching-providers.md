@@ -620,11 +620,14 @@ on that basis, not a measurement; a value the transcript shows names the probe r
   counts reasoning tokens inside it, so a cap that is too small ends the call as `Length` or as
   an empty completion. Note that the framework's own default prompt parameters set `max_tokens` to
   1000, so a request built with defaults sends `max_output_tokens: 1000`; set `max_tokens`
-  explicitly on a reasoning-heavy pro call. Whether that default should change for pro-tier calls
-  is an open question for Phase 67, not a settled one: in the probe every forced-incomplete call spent
-  its whole cap on reasoning (P-04, P-18), and the short answers to its trivial prompts used 23 to 58
-  output tokens, which neither confirms nor refutes that 1000 starves a harder call. Stop sequences are not sent on this wire: they are
-  omitted and recorded in `paladin.params_omitted`.
+  explicitly on a reasoning-heavy pro call. The 1000 default stays (Phase 67): in the probe every
+  forced-incomplete call spent its whole cap on reasoning (P-04, P-18), and the short answers to its
+  trivial prompts used 23 to 58 output tokens, which neither confirms nor refutes that 1000 starves a
+  harder call, and no captured body shows a call starved by it. The protection is the operator's
+  reasoning-budget floor and policy, which lift, refuse or warn about a cap below a floor you
+  choose; see
+  [Effort, output budget and timeout](reasoning-effort.md#effort-output-budget-and-timeout). Stop
+  sequences are not sent on this wire: they are omitted and recorded in `paladin.params_omitted`.
 - **Sampling and effort on a pro id.** `gpt-5.5-pro`, `gpt-5.4-pro` and `gpt-5.2-pro` have a seeded
   profile from the 2026-12-10 probe (the table above, footnote [k]): `temperature` is `only 1.0`
   and `top_p` is `not sent`, because the vendor refused every other `temperature` and `top_p` in

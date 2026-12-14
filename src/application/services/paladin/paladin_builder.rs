@@ -3339,12 +3339,12 @@ mod tests {
             paladin_ports::output::embedding_port::Embedding,
             paladin_ports::output::embedding_port::EmbeddingError,
         > {
-            Ok(paladin_ports::output::embedding_port::Embedding {
-                vector: vec![0.0; 1536],
-                model: "mock-model".to_string(),
-                dimension: 1536,
-                token_count: Some(10),
-            })
+            Ok(paladin_ports::output::embedding_port::Embedding::new(
+                vec![0.0; 1536],
+                "mock-model",
+                1536,
+            )
+            .with_token_count(10))
         }
 
         async fn embed_batch(
@@ -3356,11 +3356,13 @@ mod tests {
         > {
             Ok(texts
                 .iter()
-                .map(|_| paladin_ports::output::embedding_port::Embedding {
-                    vector: vec![0.0; 1536],
-                    model: "mock-model".to_string(),
-                    dimension: 1536,
-                    token_count: Some(10),
+                .map(|_| {
+                    paladin_ports::output::embedding_port::Embedding::new(
+                        vec![0.0; 1536],
+                        "mock-model",
+                        1536,
+                    )
+                    .with_token_count(10)
                 })
                 .collect())
         }

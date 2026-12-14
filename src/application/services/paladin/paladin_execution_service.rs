@@ -10337,12 +10337,7 @@ mod derived_budget_tests {
             } else {
                 vec![1.0, 0.0, 0.0]
             };
-            Ok(Embedding {
-                vector,
-                model: "deterministic-mock".to_string(),
-                dimension: 3,
-                token_count: Some(10),
-            })
+            Ok(Embedding::new(vector, "deterministic-mock", 3).with_token_count(10))
         }
 
         async fn embed_batch(&self, texts: &[&str]) -> Result<Vec<Embedding>, EmbeddingError> {

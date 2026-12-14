@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 68
 current_phase_name: local-embeddings-pr-68
 status: executing
-stopped_at: Completed 68-03-PLAN.md
-last_updated: "2026-12-14T22:09:43.853Z"
+stopped_at: Completed 68-04-PLAN.md
+last_updated: "2026-12-14T22:26:24.016Z"
 last_activity: 2026-12-14
 last_activity_desc: Phase 68 execution started
 progress:
   total_phases: 10
   completed_phases: 9
   total_plans: 109
-  completed_plans: 103
+  completed_plans: 104
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 68 (local-embeddings-pr-68) — EXECUTING
-Plan: 4 of 9
+Plan: 5 of 9
 Status: Ready to execute
 Last activity: 2026-12-14 — Phase 68 execution started
 
-Progress: [████████████████████] 25/25 plans ([█████████░] 94%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([██████████] 95%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -559,6 +559,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 68 P01 | n/a | 3 tasks | 14 files |
 | Phase 68 P02 | n/a | 2 tasks | 4 files |
 | Phase 68 P03 | n/a | 2 tasks | 6 files |
+| Phase 68 P04 | 15min | 2 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -738,6 +739,7 @@ kept here:
 - [Phase ?]: 67-17: the model-id gate lexes non-test Rust (strings and comments only) and cuts test code only at a test-guarded mod; test code is not gated on membership; allowlist matches the raw source line
 - [Phase ?]: 68-01: Embedding::new keeps dimension explicit (never derived from vector.len()); fields unchanged until 68-05 adds truncated and non_exhaustive
 - [Phase ?]: 68-02: fastembed/ort pin comment states the verifiable reasons (ort 2.0 has only release candidates, no stable 2.x line); no-security-patch-commitment claim not asserted (unverifiable)
+- [Phase ?]: 68-04: D-09 enforced by feature-list scope plus lcov tripwire in Coverage summary; no #[coverage(off)] (E0658); 82% floor unchanged
 
 ### Pending Todos
 
@@ -1275,8 +1277,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-14T22:09:43.832Z
-Stopped at: Completed 68-03-PLAN.md
+Last session: 2026-12-14T22:26:23.993Z
+Stopped at: Completed 68-04-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

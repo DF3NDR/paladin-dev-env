@@ -300,6 +300,28 @@ pub(crate) fn judge(
     }
 }
 
+/// The cap a request carries after the reasoning-budget policy ran, and what a raise must record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AppliedCap {
+    /// The effective cap to send; `None` when the request carried none.
+    pub cap: Option<u32>,
+    /// The cap the request carried, set only when the cap was raised.
+    pub requested: Option<String>,
+    /// The cap actually sent, set only when the cap was raised.
+    pub effective: Option<String>,
+}
+
+impl AppliedCap {
+    /// A cap the policy left alone: nothing to record.
+    fn unchanged(cap: Option<u32>) -> Self {
+        Self {
+            cap,
+            requested: None,
+            effective: None,
+        }
+    }
+}
+
 /// The most distinct (model, cap) `warn` verdicts one adapter instance remembers. Past it a new
 /// pair warns every time instead of being remembered: memory stays bounded and the signal is never
 /// lost.
@@ -365,6 +387,49 @@ impl BudgetLog {
              floor"
         );
         true
+    }
+
+    /// Judge `cap` for `model` and act on the verdict: the one seam the direct adapters share.
+    ///
+    /// `provider_level` is the adapter config's statement and `model_level` the per-model
+    /// override's; they are merged per field by [`resolve`]. A `warn` verdict is logged (once per
+    /// (model, cap)); a `raise` verdict is logged on every call and returned as the lifted cap
+    /// together with the two response-metadata values. Judged before
+    /// `sampling::check_max_tokens`, so the effective cap is what that check and the vendor's
+    /// minimum see.
+    ///
+    /// # Errors
+    ///
+    /// [`LlmError::UnsupportedParameter`] under `refuse`, and under `raise` when the floor is above
+    /// the profile's maximum output (see [`judge`]).
+    pub(crate) fn apply(
+        &self,
+        provider: &str,
+        model: &str,
+        provider_level: ReasoningBudget,
+        model_level: ReasoningBudget,
+        profile: &ModelProfile,
+        cap: Option<u32>,
+    ) -> Result<AppliedCap, LlmError> {
+        let resolved = resolve(provider, model, provider_level, model_level);
+        Ok(match judge(&resolved, provider, model, profile, cap)? {
+            BudgetVerdict::Pass => AppliedCap::unchanged(cap),
+            BudgetVerdict::Warn { cap, floor } => {
+                self.record_warn(provider, model, cap, floor);
+                AppliedCap::unchanged(Some(cap))
+            }
+            BudgetVerdict::Raise {
+                requested,
+                effective,
+            } => {
+                self.record_raise(provider, model, requested, effective);
+                AppliedCap {
+                    cap: Some(effective),
+                    requested: Some(requested.to_string()),
+                    effective: Some(effective.to_string()),
+                }
+            }
+        })
     }
 
     /// Record that a `raise` verdict lifted `model`'s cap from `requested` to `effective`.
@@ -647,6 +712,36 @@ mod tests {
         assert!(log.record_warn(PROVIDER, MODEL, 3, 10));
         // Pairs remembered before capacity still deduplicate.
         assert!(!log.record_warn(PROVIDER, MODEL, 1, 10));
+    }
+
+    #[test]
+    fn apply_returns_the_cap_per_policy_and_records_a_raise_only() {
+        use ReasoningBudgetPolicy::{Ignore, Raise, Refuse, Warn};
+        let log = BudgetLog::new();
+        let profile = reasoning_flag();
+        let run = |policy, cap| {
+            log.apply(
+                PROVIDER,
+                MODEL,
+                ReasoningBudget::default(),
+                ReasoningBudget::new(Some(policy), Some(256)),
+                &profile,
+                cap,
+            )
+        };
+        for policy in [Ignore, Warn] {
+            let applied = run(policy, Some(64)).unwrap();
+            assert_eq!(applied, AppliedCap::unchanged(Some(64)), "{policy}");
+        }
+        assert!(run(Refuse, Some(64)).is_err());
+        let raised = run(Raise, Some(64)).unwrap();
+        assert_eq!(raised.cap, Some(256));
+        assert_eq!(raised.requested.as_deref(), Some("64"));
+        assert_eq!(raised.effective.as_deref(), Some("256"));
+        // An absent cap never gains one, under any policy.
+        for policy in [Ignore, Warn, Refuse, Raise] {
+            assert_eq!(run(policy, None).unwrap(), AppliedCap::unchanged(None));
+        }
     }
 
     #[test]

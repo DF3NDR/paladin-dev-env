@@ -90,7 +90,7 @@ use paladin_ports::output::rate_limit_hints::RateLimitHints;
 use crate::http_status::map_http_status_with_hints;
 use crate::rate_limit_headers::{RateLimitHeaderFamily, hints_from_headers};
 use crate::reasoning::{self, SubstitutionLog, WireCaps, mask_effort};
-use crate::reasoning_budget::ReasoningBudget;
+use crate::reasoning_budget::{BudgetLog, ReasoningBudget};
 use crate::redaction::{
     RESPONSE_EXCERPT_CHAR_BUDGET, RedactedKey, bounded_excerpt, diagnostic_excerpt,
     redact_credentials,
@@ -434,6 +434,9 @@ pub struct GeminiAdapter {
     format_log: FormatLog,
     /// Which (model, check) usage findings this instance has already warned about (G-50-5a).
     usage_log: UsageLog,
+    /// Which (model, cap) reasoning-budget `warn` verdicts this instance has already logged
+    /// (Phase 67, REASON-08).
+    budget_log: BudgetLog,
 }
 
 /// What this adapter declares to the port, stated once so the adapter-wide fallback profile and
@@ -546,6 +549,7 @@ impl GeminiAdapter {
             substitutions: SubstitutionLog::new(),
             format_log: FormatLog::new(),
             usage_log: UsageLog::new(),
+            budget_log: BudgetLog::new(),
         })
     }
 
@@ -654,6 +658,23 @@ impl GeminiAdapter {
         // The caller's value, else the configured default; either is held to the model's
         // maximum output before anything is sent.
         let max_tokens = params.max_tokens.or(self.config.max_tokens);
+
+        // Phase 67 (REASON-08): the operator's reasoning floor is judged on that cap before the
+        // profile's maximum is checked, so a `raise` is itself held to that maximum. The
+        // provider-level statement is `GeminiConfig::reasoning_budget`; a per-model value
+        // overrides it field by field. With no floor in force nothing fires.
+        let budget = self.budget_log.apply(
+            GEMINI_PROVIDER,
+            &request.model,
+            self.config.reasoning_budget,
+            self.config
+                .model_overrides
+                .get(&request.model)
+                .map_or_else(ReasoningBudget::default, |over| over.reasoning_budget()),
+            &profile,
+            max_tokens,
+        )?;
+        let max_tokens = budget.cap;
         sampling::check_max_tokens(GEMINI_PROVIDER, &request.model, &profile, max_tokens)?;
 
         // Phase 51 (REASON-02, REASON-06): an explicit effort is sent in the form the model's
@@ -746,7 +767,8 @@ impl GeminiAdapter {
             unprofiled_model,
             reasoning_requested: resolved.map(|r| r.requested.to_string()),
             reasoning_effective: resolved.map(|r| r.effective.to_string()),
-            ..RequestNotes::default()
+            max_tokens_requested: budget.requested,
+            max_tokens_effective: budget.effective,
         };
         Ok((body, notes))
     }
@@ -2029,6 +2051,77 @@ mod tests {
 
     fn build_request(model: &str, prompt_type: PromptType) -> LlmRequest {
         LlmRequest::new(model, PromptItem::new(prompt_type).unwrap())
+    }
+
+    // ── Phase 67 (REASON-08): the operator's reasoning-budget policy ──
+
+    fn budgeted_gemini(
+        policy: crate::reasoning_budget::ReasoningBudgetPolicy,
+        floor: u32,
+    ) -> GeminiAdapter {
+        let over = crate::registry::ModelOverride {
+            reasoning: Some(true),
+            reasoning_budget_policy: Some(policy),
+            reasoning_budget_floor: Some(floor),
+            ..crate::registry::ModelOverride::default()
+        };
+        GeminiAdapter::new(
+            test_config("http://127.0.0.1:1")
+                .with_model_overrides(BTreeMap::from([(GEMINI_DEFAULT_MODEL.to_string(), over)])),
+        )
+        .expect("test config must build a valid adapter")
+    }
+
+    fn capped_user_request(max_tokens: Option<u32>) -> LlmRequest {
+        let mut request = build_request(
+            GEMINI_DEFAULT_MODEL,
+            PromptType::User(UserPrompt {
+                query: "Hello".to_string(),
+                context: None,
+            }),
+        );
+        request.prompt.entity.data.parameters.max_tokens = max_tokens;
+        request
+    }
+
+    #[test]
+    fn refuse_names_the_floor_key_before_any_body_is_built() {
+        let adapter = budgeted_gemini(crate::reasoning_budget::ReasoningBudgetPolicy::Refuse, 256);
+        let error = adapter
+            .build_request(&capped_user_request(Some(64)))
+            .expect_err("64 is below the floor of 256");
+        let text = error.to_string();
+        for needle in [
+            "max_tokens",
+            GEMINI_DEFAULT_MODEL,
+            "64",
+            "256",
+            "llm.gemini.models.gemini-3.5-flash-lite.reasoning_budget_floor",
+        ] {
+            assert!(text.contains(needle), "`{needle}` missing from: {text}");
+        }
+    }
+
+    #[test]
+    fn raise_lifts_an_explicit_cap_and_never_invents_one() {
+        let adapter = budgeted_gemini(crate::reasoning_budget::ReasoningBudgetPolicy::Raise, 256);
+        let (body, notes) = adapter
+            .build_request(&capped_user_request(Some(64)))
+            .unwrap();
+        let sent = body
+            .generation_config
+            .expect("a cap makes a generationConfig");
+        assert_eq!(sent.max_output_tokens, Some(256));
+        assert_eq!(notes.max_tokens_requested.as_deref(), Some("64"));
+        assert_eq!(notes.max_tokens_effective.as_deref(), Some("256"));
+
+        // The adapter has no configured default cap, so a request with none sends none.
+        let (body, notes) = adapter.build_request(&capped_user_request(None)).unwrap();
+        assert!(
+            body.generation_config
+                .is_none_or(|config| config.max_output_tokens.is_none())
+        );
+        assert!(notes.max_tokens_requested.is_none() && notes.max_tokens_effective.is_none());
     }
 
     // ── Dated registry wiring (plan 50-06, D-05/D-08) ──
@@ -5708,6 +5801,27 @@ mod tests {
 
             fn adapter(base_url: &str) -> Arc<dyn LlmPort> {
                 Arc::new(test_adapter(base_url))
+            }
+
+            /// The adapter of [`Self::adapter`], with an override that makes the default model
+            /// reasoning and carries the reasoning-budget policy and floor (plan 67-12).
+            fn adapter_with_reasoning_budget(
+                base_url: &str,
+                policy: crate::reasoning_budget::ReasoningBudgetPolicy,
+                floor: u32,
+            ) -> Option<Arc<dyn LlmPort>> {
+                let budgeted = crate::registry::ModelOverride {
+                    reasoning: Some(true),
+                    reasoning_budget_policy: Some(policy),
+                    reasoning_budget_floor: Some(floor),
+                    ..crate::registry::ModelOverride::default()
+                };
+                Some(Arc::new(
+                    GeminiAdapter::new(test_config(base_url).with_model_overrides(BTreeMap::from(
+                        [(Self::default_model().to_string(), budgeted)],
+                    )))
+                    .expect("test config must build a valid adapter"),
+                ))
             }
 
             fn success_body() -> String {

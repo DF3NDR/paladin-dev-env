@@ -28,7 +28,7 @@ use paladin_ports::output::model_profile::{EffortLevels, EffortSupport, Resolved
 use crate::http_status::map_http_status_with_hints;
 use crate::rate_limit_headers::{RateLimitHeaderFamily, hints_from_headers};
 use crate::reasoning::{self, SubstitutionLog, WireCaps, mask_effort};
-use crate::reasoning_budget::ReasoningBudget;
+use crate::reasoning_budget::{BudgetLog, ReasoningBudget};
 use crate::redaction::RedactedKey;
 use crate::registry::{
     DEFAULT_MAX_RETRIES, ModelOverride, ModelRegistry, config_knob_builders,
@@ -338,6 +338,9 @@ pub struct AnthropicAdapter {
     /// Which (model, requested, effective) reasoning-effort substitutions this instance has
     /// already warned about (Phase 51, D-06).
     substitutions: SubstitutionLog,
+    /// Which (model, cap) reasoning-budget `warn` verdicts this instance has already logged
+    /// (Phase 67, REASON-08).
+    budget_log: BudgetLog,
 }
 
 /// What this adapter declares to the port, stated once so the adapter-wide fallback profile and
@@ -442,6 +445,7 @@ impl AnthropicAdapter {
             format_log: FormatLog::new(),
             usage_log: UsageLog::new(),
             substitutions: SubstitutionLog::new(),
+            budget_log: BudgetLog::new(),
         })
     }
 
@@ -538,6 +542,24 @@ impl AnthropicAdapter {
         let profile = self.wire_profile(&request.model);
 
         let max_tokens = params.max_tokens.unwrap_or(self.config.max_tokens);
+
+        // Phase 67 (REASON-08): the operator's reasoning floor is judged on that cap (always set
+        // on this wire) before the profile's maximum is checked, so a `raise` is itself held to
+        // that maximum, and the budget-versus-cap rule below runs on the effective cap. The
+        // provider-level statement is `AnthropicConfig::reasoning_budget`; a per-model value
+        // overrides it field by field. With no floor in force the cap is never raised.
+        let budget = self.budget_log.apply(
+            ANTHROPIC_PROVIDER,
+            &request.model,
+            self.config.reasoning_budget,
+            self.config
+                .model_overrides
+                .get(&request.model)
+                .map_or_else(ReasoningBudget::default, |over| over.reasoning_budget()),
+            &profile,
+            Some(max_tokens),
+        )?;
+        let max_tokens = budget.cap.unwrap_or(max_tokens);
         sampling::check_max_tokens(
             ANTHROPIC_PROVIDER,
             &request.model,
@@ -621,7 +643,8 @@ impl AnthropicAdapter {
             unprofiled_model,
             reasoning_requested: resolved.map(|r| r.requested.to_string()),
             reasoning_effective: resolved.map(|r| r.effective.to_string()),
-            ..RequestNotes::default()
+            max_tokens_requested: budget.requested,
+            max_tokens_effective: budget.effective,
         };
         Ok((body, notes))
     }
@@ -3447,6 +3470,35 @@ stake, so an attacker donating to himself alone is a strict loss.";
                 Arc::new(AnthropicAdapter::new(config).expect("test config must build"))
             }
 
+            /// The adapter of [`Self::adapter`], with an override that makes the default model
+            /// reasoning and carries the reasoning-budget policy and floor (plan 67-12).
+            fn adapter_with_reasoning_budget(
+                base_url: &str,
+                policy: crate::reasoning_budget::ReasoningBudgetPolicy,
+                floor: u32,
+            ) -> Option<Arc<dyn LlmPort>> {
+                let budgeted = crate::registry::ModelOverride {
+                    reasoning: Some(true),
+                    reasoning_budget_policy: Some(policy),
+                    reasoning_budget_floor: Some(floor),
+                    ..crate::registry::ModelOverride::default()
+                };
+                let mut config = AnthropicConfig::new(
+                    "test-key".to_string(),
+                    ANTHROPIC_DEFAULT_MODEL.to_string(),
+                )
+                .with_base_url(base_url)
+                .with_model_overrides(BTreeMap::from([(
+                    Self::default_model().to_string(),
+                    budgeted,
+                )]));
+                config.max_retries = 0;
+                config.timeout_seconds = 5;
+                Some(Arc::new(
+                    AnthropicAdapter::new(config).expect("test config must build"),
+                ))
+            }
+
             fn success_body() -> String {
                 // The usage object is the full real shape (cache read, cache write and thinking
                 // counts) so the D-19 stream-versus-buffered case compares every sub-count.
@@ -4228,6 +4280,83 @@ stake, so an attacker donating to himself alone is a strict loss.";
             assert_eq!(json_of(body)["output_config"], json!({"effort": "low"}));
             assert_eq!(metadata[REASONING_REQUESTED_METADATA_KEY], "medium");
             assert_eq!(metadata[REASONING_EFFECTIVE_METADATA_KEY], "low");
+        }
+
+        /// Phase 67 (REASON-08): an adapter whose default model carries a reasoning-budget policy
+        /// and floor; the override also makes it a reasoning model.
+        fn budgeted_adapter(
+            policy: crate::reasoning_budget::ReasoningBudgetPolicy,
+            floor: u32,
+        ) -> AnthropicAdapter {
+            let over = crate::registry::ModelOverride {
+                reasoning: Some(true),
+                reasoning_budget_policy: Some(policy),
+                reasoning_budget_floor: Some(floor),
+                ..crate::registry::ModelOverride::default()
+            };
+            AnthropicAdapter::new(
+                AnthropicConfig::new("test-key".to_string(), ANTHROPIC_DEFAULT_MODEL.to_string())
+                    .with_model_overrides(std::collections::BTreeMap::from([(
+                        ANTHROPIC_DEFAULT_MODEL.to_string(),
+                        over,
+                    )])),
+            )
+            .expect("test config must build a valid adapter")
+        }
+
+        #[test]
+        fn refuse_names_the_floor_key_before_any_body_is_built() {
+            let adapter =
+                budgeted_adapter(crate::reasoning_budget::ReasoningBudgetPolicy::Refuse, 256);
+            let error = adapter
+                .build_request(&with_max_tokens(request_for(ANTHROPIC_DEFAULT_MODEL), 64))
+                .expect_err("64 is below the floor of 256");
+            let text = error.to_string();
+            for needle in [
+                "max_tokens",
+                ANTHROPIC_DEFAULT_MODEL,
+                "64",
+                "256",
+                "llm.anthropic.models.claude-haiku-5-5.reasoning_budget_floor",
+            ] {
+                assert!(text.contains(needle), "`{needle}` missing from: {text}");
+            }
+        }
+
+        #[test]
+        fn raise_also_lifts_the_cap_a_default_prompt_carries_and_records_both_values() {
+            let adapter =
+                budgeted_adapter(crate::reasoning_budget::ReasoningBudgetPolicy::Raise, 8192);
+            // A prompt's own default `max_tokens` is the cap judged (this wire always sends one).
+            let request = request_for(ANTHROPIC_DEFAULT_MODEL);
+            let carried = request
+                .prompt
+                .entity
+                .data
+                .parameters
+                .max_tokens
+                .expect("a default prompt carries a cap");
+            let (body, notes) = adapter.build_request(&request).unwrap();
+            assert_eq!(body.max_tokens, 8192);
+            assert_eq!(notes.max_tokens_requested, Some(carried.to_string()));
+            assert_eq!(notes.max_tokens_effective.as_deref(), Some("8192"));
+        }
+
+        #[test]
+        fn without_a_floor_the_cap_is_never_raised_whatever_the_policy() {
+            let adapter = AnthropicAdapter::new(
+                AnthropicConfig::new("test-key".to_string(), ANTHROPIC_DEFAULT_MODEL.to_string())
+                    .with_reasoning_budget(crate::reasoning_budget::ReasoningBudget::new(
+                        Some(crate::reasoning_budget::ReasoningBudgetPolicy::Raise),
+                        None,
+                    )),
+            )
+            .expect("test config must build a valid adapter");
+            let (body, notes) = adapter
+                .build_request(&with_max_tokens(request_for(ANTHROPIC_DEFAULT_MODEL), 64))
+                .unwrap();
+            assert_eq!(body.max_tokens, 64);
+            assert!(notes.max_tokens_requested.is_none() && notes.max_tokens_effective.is_none());
         }
 
         /// Send `request` and assert it was refused as `UnsupportedParameter` with no HTTP hit;

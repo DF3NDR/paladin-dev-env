@@ -27,7 +27,7 @@ use crate::backoff::exponential_backoff;
 use crate::http_status::map_http_status_with_hints;
 use crate::rate_limit_headers::{RateLimitHeaderFamily, hints_from_headers};
 use crate::reasoning::{self, SubstitutionLog, WireCaps, mask_effort};
-use crate::reasoning_budget::ReasoningBudget;
+use crate::reasoning_budget::{BudgetLog, ReasoningBudget};
 use crate::redaction::RedactedKey;
 use crate::registry::{
     DEFAULT_MAX_RETRIES, ModelOverride, ModelRegistry, config_knob_builders,
@@ -579,6 +579,9 @@ pub struct DeepSeekAdapter {
     /// Which (model, requested, effective) effort substitutions this instance has already warned
     /// about (Phase 51, D-06).
     substitutions: SubstitutionLog,
+    /// Which (model, cap) reasoning-budget `warn` verdicts this instance has already logged
+    /// (Phase 67, REASON-08).
+    budget_log: BudgetLog,
 }
 
 /// What this adapter's request builder carries today, stated once so the adapter-wide fallback
@@ -683,6 +686,7 @@ impl DeepSeekAdapter {
             format_log: FormatLog::new(),
             usage_log: UsageLog::new(),
             substitutions: SubstitutionLog::new(),
+            budget_log: BudgetLog::new(),
         })
     }
 
@@ -716,6 +720,23 @@ impl DeepSeekAdapter {
         // The caller's value, else the configured default; either is held to the model's
         // maximum output before anything is sent.
         let max_tokens = params.max_tokens.or(self.config.max_tokens);
+
+        // Phase 67 (REASON-08): the operator's reasoning floor is judged on that cap before the
+        // profile's maximum is checked, so a `raise` is itself held to that maximum. The
+        // provider-level statement is `DeepSeekConfig::reasoning_budget`; a per-model value
+        // overrides it field by field. With no floor in force nothing fires.
+        let budget = self.budget_log.apply(
+            DEEPSEEK_PROVIDER,
+            &request.model,
+            self.config.reasoning_budget,
+            self.config
+                .model_overrides
+                .get(&request.model)
+                .map_or_else(ReasoningBudget::default, |over| over.reasoning_budget()),
+            &profile,
+            max_tokens,
+        )?;
+        let max_tokens = budget.cap;
         sampling::check_max_tokens(DEEPSEEK_PROVIDER, &request.model, &profile, max_tokens)?;
 
         // Phase 51 (D-00f): an explicit effort is sent exactly or refused here, before any HTTP
@@ -798,7 +819,8 @@ impl DeepSeekAdapter {
             unprofiled_model,
             reasoning_requested: resolved.map(|r| r.requested.to_string()),
             reasoning_effective: resolved.map(|r| r.effective.to_string()),
-            ..RequestNotes::default()
+            max_tokens_requested: budget.requested,
+            max_tokens_effective: budget.effective,
         };
         Ok((body, notes))
     }
@@ -2692,6 +2714,67 @@ mod tests {
             assert!(!profile.json_schema);
         }
 
+        /// Phase 67 (REASON-08): a budgeted adapter for `deepseek-chat`, which the override makes a
+        /// reasoning model.
+        fn budgeted_adapter(
+            policy: crate::reasoning_budget::ReasoningBudgetPolicy,
+            floor: u32,
+        ) -> DeepSeekAdapter {
+            use crate::registry::ModelOverride;
+            let over = ModelOverride {
+                reasoning: Some(true),
+                reasoning_budget_policy: Some(policy),
+                reasoning_budget_floor: Some(floor),
+                ..ModelOverride::default()
+            };
+            DeepSeekAdapter::new(
+                DeepSeekConfig::new("test-key".to_string(), "deepseek-chat".to_string())
+                    .with_model_overrides(std::collections::BTreeMap::from([(
+                        "deepseek-chat".to_string(),
+                        over,
+                    )])),
+            )
+            .expect("test config must build a valid adapter")
+        }
+
+        #[test]
+        fn deepseek_refuse_names_the_floor_key_before_any_body_is_built() {
+            let adapter =
+                budgeted_adapter(crate::reasoning_budget::ReasoningBudgetPolicy::Refuse, 256);
+            let mut parameters = unset();
+            parameters.max_tokens = Some(64);
+            let error = adapter
+                .build_request(&request_with(parameters))
+                .expect_err("64 is below the floor of 256");
+            let text = error.to_string();
+            for needle in [
+                "max_tokens",
+                "deepseek-chat",
+                "64",
+                "256",
+                "llm.deepseek.models.deepseek-chat.reasoning_budget_floor",
+            ] {
+                assert!(text.contains(needle), "`{needle}` missing from: {text}");
+            }
+        }
+
+        #[test]
+        fn deepseek_raise_lifts_an_explicit_cap_and_never_invents_one() {
+            let adapter =
+                budgeted_adapter(crate::reasoning_budget::ReasoningBudgetPolicy::Raise, 256);
+            let mut parameters = unset();
+            parameters.max_tokens = Some(64);
+            let (body, notes) = adapter.build_request(&request_with(parameters)).unwrap();
+            assert_eq!(body.max_tokens, Some(256));
+            assert_eq!(notes.max_tokens_requested.as_deref(), Some("64"));
+            assert_eq!(notes.max_tokens_effective.as_deref(), Some("256"));
+
+            // The adapter has no configured default cap, so a request with none sends none.
+            let (body, notes) = adapter.build_request(&request_with(unset())).unwrap();
+            assert_eq!(body.max_tokens, None);
+            assert!(notes.max_tokens_requested.is_none() && notes.max_tokens_effective.is_none());
+        }
+
         #[test]
         fn deepseek_max_tokens_above_a_profiled_maximum_is_refused_by_name() {
             use crate::registry::{ModelOverride, ModelRegistry};
@@ -3857,6 +3940,31 @@ mod tests {
                     DeepSeekConfig::new("test-key".to_string(), "deepseek-chat".to_string())
                         .with_base_url(base_url);
                 Arc::new(DeepSeekAdapter::new(config).expect("test config must build"))
+            }
+
+            /// The adapter of [`Self::adapter`], with an override that makes the default model
+            /// reasoning and carries the reasoning-budget policy and floor (plan 67-12).
+            fn adapter_with_reasoning_budget(
+                base_url: &str,
+                policy: crate::reasoning_budget::ReasoningBudgetPolicy,
+                floor: u32,
+            ) -> Option<Arc<dyn LlmPort>> {
+                let budgeted = crate::registry::ModelOverride {
+                    reasoning: Some(true),
+                    reasoning_budget_policy: Some(policy),
+                    reasoning_budget_floor: Some(floor),
+                    ..crate::registry::ModelOverride::default()
+                };
+                let config =
+                    DeepSeekConfig::new("test-key".to_string(), "deepseek-chat".to_string())
+                        .with_base_url(base_url)
+                        .with_model_overrides(BTreeMap::from([(
+                            Self::default_model().to_string(),
+                            budgeted,
+                        )]));
+                Some(Arc::new(
+                    DeepSeekAdapter::new(config).expect("test config must build"),
+                ))
             }
 
             fn success_body() -> String {

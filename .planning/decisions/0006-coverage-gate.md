@@ -540,6 +540,47 @@ this is the entire reason D-04's two-step (measure, then gate) landing exists.
 
 Do not author a new ADR and do not touch `PROMOTION.md` (D-00l).
 
+## Phase 68 amendment (2026-12-14)
+
+**(Amended by Phase 68, dated 2026-12-14, plan 68-04.)** Phase 68 adds an offline local embedder
+behind the `local-embeddings` feature (`crates/paladin-llm/src/local/`). It needs model weights and
+an ONNX Runtime library that CI does not have, so nothing in the gate can exercise it. This amendment
+records how the gate treats it. Superseded text elsewhere in this document is retained, not deleted.
+
+### One — the decision
+
+**D-09 (owner decision, 2026-12-14):** the real-ONNX path is outside the gated coverage measurement
+by an explicit, documented exclusion, not folded into the number and not hidden. It covers
+`crates/paladin-llm/src/local/**` and the `#[ignore]` tests in
+`crates/paladin-llm/tests/local_embedding_real.rs`.
+
+### Two — the mechanism
+
+The exclusion is the gate's feature list: `integration-tests,llm-all` does not enable
+`local-embeddings`, so the module is neither compiled nor instrumented. It is kept that way by a
+tripwire in `.github/workflows/ci.yml`'s `Coverage summary` step, which fails the job with
+`::error::local-embeddings entered the gated coverage scope` if any `SF:` record in `lcov.info`
+names a path containing `paladin-llm/src/local/`. No attribute and no filename regex is used:
+`#[coverage(off)]` is unstable (`error[E0658]` on stable rustc). `scripts/coverage.sh` carries a
+comment block ("WHY local-embeddings IS NOT IN THE FEATURE LIST") and its feature list is unchanged.
+The hermetic unit tests (fake backend, fixture files) still run in the all-features CI legs but are
+not counted by this gate. The real-weights tests are `#[ignore]`, outside numerator and denominator.
+
+### Three — the baseline and the floor
+
+Before this phase the CI `Coverage` job measured **93.01%** (174,701 of 187,831 lines, main run of
+2026-12-09), and 92.89% at the PR #68 merge, as quoted from `68-RESEARCH.md`. RESEARCH's bound: even
+if every production line of the embedder (about 600) were counted and missed, the figure would be
+about 92.7%. The floor **stays at 82%**: it is not lowered, `COVERAGE_FLOOR`'s default is unchanged,
+and the gated feature list is neither narrowed nor widened. The treatment is stated and tripwired,
+never bought with a different gate.
+
+### Four — where the phase's figure comes from
+
+`cargo-llvm-cov` is not available in the authoring environment and the gate needs Redis and RustFS,
+so the phase's own figure is not assumed. It is read from the phase pull request's `Coverage` job
+(`Lines:`) and recorded in `.planning/phases/68-local-embeddings-pr-68/68-HUMAN-EVIDENCE.md`.
+
 ## Considered Options
 
 - `REQ-test-coverage-target-v1` (80% unit / 70% integration, nine Milestone-1 PRDs) — rejected; the

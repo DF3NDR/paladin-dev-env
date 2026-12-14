@@ -553,6 +553,20 @@ reporting-only exclusion for Codecov, not what the CI gate itself measures).
 does not pass `--include-ignored`, which is `cargo test`'s default behavior, per ADR-0006's Phase
 15 amendment.
 
+The offline local embedder is outside the gated measurement too, by construction and by an explicit
+tripwire (Phase 68, D-09). `local-embeddings` is not in `integration-tests,llm-all`, so
+`crates/paladin-llm/src/local/` is neither compiled nor instrumented by the gate. Its hermetic unit
+tests (a fake backend and fixture files) still run in the all-features CI legs, but they are not
+counted in the gated figure. The three real-weights tests in
+`crates/paladin-llm/tests/local_embedding_real.rs` are `#[ignore]` and need the pinned model weights
+and the pinned ONNX Runtime library, so a person runs them and records the run (EMBED-10); they sit
+outside both numerator and denominator. The exclusion is deliberately not written as
+`#[coverage(off)]`, because that attribute is unstable and fails with `error[E0658]` on stable
+rustc. Instead the exclusion is the feature list plus a tripwire in CI's `Coverage summary` step,
+which fails the job if any `SF:` record in `lcov.info` names `paladin-llm/src/local/`. The 82% floor
+is unchanged, and the figure for the phase is read from its pull request's `Coverage` job (the
+`Lines:` line), not assumed.
+
 ### The threshold policy
 
 **The floor: 82%**, from ADR-0006 (`.planning/decisions/0006-coverage-gate.md`)'s Phase

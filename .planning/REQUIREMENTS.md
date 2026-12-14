@@ -81,7 +81,7 @@ These land before any of them.
 - [ ] **MODEL-02**: The thirteen illustrative `gpt-4` tokens in docs and examples, including the pricing-table key, are replaced or flagged
 - [ ] **MODEL-03**: A registry-membership check covers the remaining OpenAI model ids, so a retired id is caught
 - [x] **MODEL-04**: A graph whose node models lack a price row is reported at graph registration, and the boot warning enumerates workflow assistants' node models
-- [ ] **MODEL-05**: The warn-once set is shared between boot and settle time through an additive `pub fn` in `paladin-llm`
+- [x] **MODEL-05**: The warn-once set is shared between boot and settle time through an additive `pub fn` in `paladin-llm`
 
 ### Base-Layer Retirement (ENTITY)
 
@@ -246,7 +246,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | MODEL-02 | Phase 67 | Pending |
 | MODEL-03 | Phase 67 | Pending |
 | MODEL-04 | Phase 67 | Complete |
-| MODEL-05 | Phase 67 | Pending |
+| MODEL-05 | Phase 67 | Complete |
 | ENTITY-06 | Phase 62 | Complete |
 | ENTITY-07 | Phase 62 | Complete |
 | ENTITY-08 | Phase 62 | Complete |

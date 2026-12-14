@@ -2631,6 +2631,28 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
+*Last updated: 2026-12-14 after **Phase 67: Model Registry, Pricing & Reasoning Budget** completed and
+verified — 19 plans; MODEL-01..MODEL-05 and REASON-08..REASON-10 validated (VERIFICATION 5/5 `passed`,
+8/8 requirement IDs). An unpriced model named by a workflow graph is now refused with 422
+`model_unpriced` at run admission and at assistant create/publish when a Treasurer ceiling is active
+(reported once, never refused, without one); the boot warning enumerates stored workflow assistants'
+node models and the warn-once set is shared between boot and settle time through the additive
+`paladin_llm::pricing::claim_unpriced_model_warning`. An operator reasoning-budget policy
+(`ignore`/`warn`/`refuse`/opt-in `raise`, with a floor, at provider and per-model level) runs on all
+eleven wires and is inert by default; an explicit `max_tokens` is never lowered and never raised unless
+`raise` is set. An empty completion caused by reasoning now names the effort, `reasoning_tokens` and
+the cap. Every default moved from the retired `gpt-4` to the served `gpt-4o-mini`, and the model-id
+gate now enforces registry membership over docs, examples and non-test Rust (807 files). The docs
+explain the OpenAI compiled 4096 default and how to budget a reasoning model; the three vendor quotes
+in them were supplied by the owner at the D-08 checkpoint, not fetched in the build environment. Final
+tree: `make test` 6,044 and a full-workspace `cargo test` 9,796 passed / 0 failed, workspace clippy,
+semver, `make security` and API-surface (4,346 items) green. Not run in the build environment: the 82%
+coverage floor (left to CI's `coverage` job) and `benches/config_benchmarks.rs` (needs the gitignored
+`config.yml`). Code review advisory: 0 critical / 4 warning (WR-01 unbounded `warn` log volume once 256
+distinct (model, cap) pairs are seen, WR-02 admin create/publish traffic can fill the shared warn-once
+set, WR-03 and WR-04 gate scan scope and a fail-open seeded-block parser) / 5 info, none breaking a
+success criterion. Next: Phase 68 Local Embeddings (PR #68).*
+
 *Last updated: 2026-12-12 after **Phase 66: OpenAI Responses Wire** completed and verified — 23 plans
 (16 + 7 gap closure); PROV-05 and RESP-01..RESP-10 validated (re-VERIFICATION 11/11 `passed`, RESP-09
 by recorded owner override D-22 `fail-closed`, 2026-12-12: no pro price rows seeded, pro ids refused

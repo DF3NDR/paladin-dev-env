@@ -46,8 +46,11 @@ and this project follows lockstep workspace versioning.
 - `AllowanceAdmissionPort::admit_for_models(&self, subject, run_id, models: &[&str])`, a provided method whose default delegates to `admit` and derives no budget; the facade `Treasurer` overrides it so a workflow run naming a model with no price row is refused for a principal with a ceiling (MODEL-04). Additive; MIGRATION 12.2.
 - `AssistantAdminError::ModelUnpriced { models: Vec<String> }` (MODEL-04): returned by assistant create and publish for a workflow definition that names models with no `treasurer.pricing` row while an allowance is configured. Declared after `Backend`, so existing discriminants are unchanged; the enum is `#[non_exhaustive]`, so a downstream `match` already has a wildcard arm. MIGRATION 12.2.
 
+- `Embedding::new(vector, model, dimension)`, `Embedding::with_token_count(u32)` and `Embedding::with_truncated(bool)`, and the field `Embedding.truncated: bool` (`#[serde(default)]`, so JSON written before it existed reads `false`), true when the input exceeded the embedder's token window and was cut before embedding (EMBED-05, Phase 68, D-05). `Embedding::new` sets it to `false`, so every other embedder reports `false` unchanged.
+
 ### Changed
 
+- `Embedding` is now `#[non_exhaustive]` (EMBED-05, Phase 68, D-05), so later fields are additive; build values with `Embedding::new` and the `with_*` builders, since a struct literal no longer compiles outside this crate. Breaking; see MIGRATION 12.2 (EMBED-05).
 - Rustdoc examples name `gpt-4o-mini` (and `gpt-5.4-mini` where a doc test needs a second id) instead of the retired `gpt-4` (MODEL-01, MODEL-03).
 
 ### Removed

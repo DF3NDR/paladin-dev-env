@@ -36,7 +36,14 @@ mime_guess = "2"
 # section 12.2 row each, mirrored in `.cargo/semver-checks-allowlist.toml`. `trait_missing` and
 # `trait_method_missing` are the lints cargo-semver-checks 0.50.0 reported against the 0.11.1 baseline
 # (62-SEMVER-MEASUREMENT.md); they are crate-wide for paladin-ports until the same 0.12.0 re-pin.
+#
+# EMBED-05 (Phase 68, D-05): `Embedding` gains `truncated` and is marked `#[non_exhaustive]`, a
+# deliberate break (MIGRATION.md section 12.2, row `paladin-ports | Embedding`, mirrored in
+# `.cargo/semver-checks-allowlist.toml`); `struct_marked_non_exhaustive` is what cargo-semver-checks
+# 0.50.0 reported against the 0.11.1 baseline (the added field alone is not reported, because the
+# struct is non-exhaustive); crate-wide until the 0.12.0 re-pin.
 [package.metadata.cargo-semver-checks.lints]
 trait_method_added = "allow"
 trait_method_missing = "allow"
 trait_missing = "allow"
+struct_marked_non_exhaustive = "allow"

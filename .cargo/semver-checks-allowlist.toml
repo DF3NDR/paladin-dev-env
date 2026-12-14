@@ -27,6 +27,7 @@
 # and, in plan 61-06, FIXES-04.
 # Phase 62 adds entries for ENTITY-07 and ENTITY-08 (the base-layer retirement under Option C, ADR-0067).
 # Phase 65 adds an entry for ZAI-01 (`LlmConfig.zai`).
+# Phase 68 adds an entry for EMBED-05 (`Embedding.truncated` and `#[non_exhaustive]`).
 #
 # Schema per entry:
 #   crate           = "<published crates.io package name>"
@@ -175,3 +176,10 @@ lint = "constructible_struct_adds_field"
 migration_row = "paladin-llm | `LlmConfig`"
 requirement_id = "ZAI-01"
 justification = "LlmConfig.zai is the roadmap's one accepted break for v0.12.0 and LlmConfig stays exhaustive by decision; the allow is crate-wide for paladin-llm until the 0.12.0 baseline re-pin retires it."
+
+[[entry]]
+crate = "paladin-ports"
+lint = "struct_marked_non_exhaustive"
+migration_row = "paladin-ports | `Embedding`"
+requirement_id = "EMBED-05"
+justification = "Embedding gains truncated and is marked #[non_exhaustive] so the next field is not another break (owner decision D-05 of 2026-12-14); the allow is crate-wide for paladin-ports until the 0.12.0 baseline re-pin retires it."

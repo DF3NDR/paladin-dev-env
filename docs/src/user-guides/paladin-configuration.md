@@ -49,7 +49,7 @@ let paladin = PaladinBuilder::new(llm_adapter)
     .name("ResearchAssistant")
     .system_prompt("You are a research assistant specializing in academic papers.")
     .user_name("Researcher")
-    .model("gpt-4-turbo")
+    .model("gpt-5.4-mini")
     .temperature(0.8)
     .max_loops(10)
     .add_stop_word("END").add_stop_word("STOP").add_stop_word("FINAL_ANSWER")
@@ -129,17 +129,16 @@ Choose the right model for your use case:
 ### OpenAI Models
 
 ```rust,ignore
-// GPT-4 Turbo - Best for complex reasoning
-.model("gpt-4-turbo")  // Latest turbo model
-.model("gpt-4o-mini")        // Standard GPT-4
+// A larger model - for complex reasoning
+.model("gpt-5.4-mini")
 
-// GPT-3.5 - Fast and cost-effective
-.model("gpt-3.5-turbo")  // Recommended for most tasks
+// A small model - fast and cost-effective
+.model("gpt-4o-mini")  // Recommended for most tasks
 ```
 
 **When to use:**
-- **GPT-4**: Complex reasoning, code generation, detailed analysis
-- **GPT-3.5**: Simple queries, classification, summarization
+- **Larger models**: Complex reasoning, code generation, detailed analysis
+- **Small models**: Simple queries, classification, summarization
 
 ### DeepSeek Models
 
@@ -382,7 +381,7 @@ agents:
 ### Environment-Based Configuration
 
 ```rust,ignore
-let model = std::env::var("PALADIN_MODEL").unwrap_or("gpt-3.5-turbo".to_string());
+let model = std::env::var("PALADIN_MODEL").unwrap_or("gpt-4o-mini".to_string());
 let temperature = std::env::var("PALADIN_TEMPERATURE")
     .ok()
     .and_then(|s| s.parse::<f32>().ok())
@@ -464,7 +463,7 @@ Before deploying a Paladin, verify:
 ```rust,ignore
 // Fast model, simple prompts
 let paladin = PaladinBuilder::new(llm_adapter)
-    .model("gpt-3.5-turbo")
+    .model("gpt-4o-mini")
     .temperature(0.7)
     .max_loops(1)
     .timeout_seconds(30)

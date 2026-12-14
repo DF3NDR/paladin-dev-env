@@ -98,7 +98,7 @@ kubectl create secret generic paladin-secrets \
 ```rust,ignore
 // Fix: Use valid model name
 let paladin = PaladinBuilder::new(llm_port)
-    .model("gpt-4o-mini")  // Not "gpt-4-invalid"
+    .model("gpt-4o-mini")  // An id the provider serves
     .build()?;
 ```
 
@@ -287,7 +287,7 @@ provider block, matching the Rate Limiting fix above.
 # Fix: Use faster model or increase timeout
 llm:
   openai:
-    default_model: "gpt-3.5-turbo"  # Faster than gpt-4
+    default_model: "gpt-4o-mini"  # Faster than a larger model
     timeout_seconds: 30
 ```
 

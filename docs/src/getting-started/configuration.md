@@ -507,13 +507,14 @@ rounded or clamped. An environment variable that cannot be parsed (for example
 
 `treasurer.pricing` is the price table that turns a call's token usage into a cost. Without a row
 for a model, nothing about that model can be metered, so a model an allowance should bound needs
-one. Prices are copied from the provider's published price sheet.
+one. The prices in the example below are illustrative; take real prices from the provider's own
+pricing page, never from this guide.
 
 ```yaml
 treasurer:
   currency: "USD"
   pricing:
-    gpt-4:
+    gpt-4o-mini:
       prompt: "2.50"
       completion: "10.00"
       cache_read: "0.25"

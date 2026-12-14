@@ -395,7 +395,7 @@ mod tests {
         let snap = snapshot("x", "y");
         let base = PaladinData {
             system_prompt: "be brief".to_string(),
-            model: "gpt-4".to_string(),
+            model: "gpt-4o-mini".to_string(),
             temperature: 0.7,
             max_loops: MaxLoops::Fixed(3),
             stop_words: vec!["STOP".to_string()],
@@ -414,7 +414,7 @@ mod tests {
             (
                 "model",
                 PaladinData {
-                    model: "gpt-4o".to_string(),
+                    model: "gpt-5.4-mini".to_string(),
                     ..base.clone()
                 },
             ),
@@ -556,7 +556,7 @@ mod tests {
     /// model and prompt.
     fn pinned_paladin_data() -> PaladinData {
         PaladinData {
-            model: "gpt-4".to_string(),
+            model: "gpt-4o-mini".to_string(),
             system_prompt: "be brief".to_string(),
             ..Default::default()
         }
@@ -578,12 +578,17 @@ mod tests {
     /// BEFORE the effort input was added and must never move: an unset pair
     /// appends nothing, so no existing cache entry is invalidated and
     /// `NODE_CACHE_KEY_VERSION` stays `k1`.
+    ///
+    /// Phase 67 re-pinned the literal when the fixture model moved from a retired
+    /// id to `gpt-4o-mini`: the model is a hashed input, so the digest moved with
+    /// the fixture, not with the code (the old literal held for the retired id at
+    /// the pre-sweep HEAD).
     #[test]
     fn unset_effort_key_is_the_pinned_literal() {
         assert_eq!(NODE_CACHE_KEY_VERSION, "k1");
         assert_eq!(
             pinned_key(pinned_paladin_data()).as_str(),
-            "k1:v6:1dd224dbea3091bd4619fb7d30eeefdcbbbca61d212248d3e8553464d1ab8e49:6:pinned:7b4e505e588bbc1e39d1fbe266d5d3607f8b886cccd20cac30fd060745c7dc30"
+            "k1:v6:1dd224dbea3091bd4619fb7d30eeefdcbbbca61d212248d3e8553464d1ab8e49:6:pinned:62e68d4dbe8f71d326c565037db0b05dd7cb530dfef6aca686a0d15f6401c62f"
         );
     }
 

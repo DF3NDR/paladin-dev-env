@@ -113,7 +113,7 @@ enum MemoOutcome {
 /// let _evaluator = LlmDecisionEvaluator::new(
 ///     "route_urgency",
 ///     llm,
-///     "gpt-4",
+///     "gpt-4o-mini",
 ///     "Is this urgent? Reply escalate or archive.\n\n{output}",
 ///     vec![
 ///         ("escalate".to_string(), NodeId::new("urgent_handler")),

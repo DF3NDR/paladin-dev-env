@@ -4237,8 +4237,8 @@ mod tests {
 
     /// Builds the shared three-node graph every Task 1 treasury-ledger test
     /// below runs: superstep 1 dispatches two parallel priced `Paladin`
-    /// entries (`first`/gpt-4, `second`/gpt-4o-mini); superstep 2 dispatches
-    /// one more (`third`/gpt-4), reached only via `first`'s own edge, so
+    /// entries (`first`/gpt-4o-mini, `second`/gpt-5.4-mini); superstep 2 dispatches
+    /// one more (`third`/gpt-4o-mini), reached only via `first`'s own edge, so
     /// `second` never gates it. Each writes to its own field so two
     /// concurrent superstep-1 writers never contend over one
     /// `DispatchRule::LastWrite` field.
@@ -4258,7 +4258,7 @@ mod tests {
         graph.add_node(
             n1.clone(),
             NodeSpec::paladin(
-                make_paladin_with_model("first", "gpt-4"),
+                make_paladin_with_model("first", "gpt-4o-mini"),
                 InputMapping::new("go"),
                 out1,
             ),
@@ -4266,7 +4266,7 @@ mod tests {
         graph.add_node(
             n2.clone(),
             NodeSpec::paladin(
-                make_paladin_with_model("second", "gpt-4o-mini"),
+                make_paladin_with_model("second", "gpt-5.4-mini"),
                 InputMapping::new("go"),
                 out2,
             ),
@@ -4274,7 +4274,7 @@ mod tests {
         graph.add_node(
             n3.clone(),
             NodeSpec::paladin(
-                make_paladin_with_model("third", "gpt-4"),
+                make_paladin_with_model("third", "gpt-4o-mini"),
                 InputMapping::new("go"),
                 out3,
             ),
@@ -4359,16 +4359,19 @@ mod tests {
             })
             .await
             .expect("spend by model succeeds");
-        let gpt4 = by_model
-            .iter()
-            .find(|row| row.group == "gpt-4")
-            .expect("a gpt-4 row exists");
-        assert_eq!(gpt4.amount, Cost::new(40_000, usd.clone()));
-        assert_eq!(gpt4.settlements, 2, "gpt-4 appears in both superstep rows");
-        let mini = by_model
+        let primary = by_model
             .iter()
             .find(|row| row.group == "gpt-4o-mini")
             .expect("a gpt-4o-mini row exists");
+        assert_eq!(primary.amount, Cost::new(40_000, usd.clone()));
+        assert_eq!(
+            primary.settlements, 2,
+            "gpt-4o-mini appears in both superstep rows"
+        );
+        let mini = by_model
+            .iter()
+            .find(|row| row.group == "gpt-5.4-mini")
+            .expect("a gpt-5.4-mini row exists");
         assert_eq!(mini.amount, Cost::new(2_500, usd.clone()));
         assert_eq!(mini.settlements, 1);
 
@@ -4461,7 +4464,7 @@ mod tests {
 
     use crate::engine::test_support::{AfterRecording, SpendRecordingPaladinPort};
 
-    /// Runs a single-`Paladin`-node graph (`scout`/gpt-4, writing `out`)
+    /// Runs a single-`Paladin`-node graph (`scout`/gpt-4o-mini, writing `out`)
     /// with `port` under `aegis` against a fresh in-memory ledger and a
     /// recording trace sink. Returns the outcome, the ledger, the run id and
     /// every `NodeFinished` record's `(usage, cost)` pair in emit order.
@@ -4487,7 +4490,7 @@ mod tests {
         graph.add_node(
             node_id.clone(),
             NodeSpec::paladin(
-                make_paladin_with_model("scout", "gpt-4"),
+                make_paladin_with_model("scout", "gpt-4o-mini"),
                 InputMapping::new("go"),
                 out,
             ),
@@ -4599,7 +4602,10 @@ mod tests {
             .await
             .expect("spend by model succeeds");
         assert_eq!(by_model.len(), 1);
-        assert_eq!(by_model[0].group, "gpt-4", "charged under the node's model");
+        assert_eq!(
+            by_model[0].group, "gpt-4o-mini",
+            "charged under the node's model"
+        );
         assert_eq!(by_model[0].amount, cost);
     }
 
@@ -4770,7 +4776,7 @@ mod tests {
 
     use crate::engine::test_support::{SpendRecordingStructuredExecutor, StructuredEnding};
 
-    /// Runs a single structured `Paladin` node (`scout`/gpt-4, an inline
+    /// Runs a single structured `Paladin` node (`scout`/gpt-4o-mini, an inline
     /// `{"type": "object"}` output schema, writing `out`) through `executor`
     /// against a fresh ledger and trace sink. Returns the outcome, the
     /// ledger, the run id and every `NodeFinished` `(usage, cost)` pair.
@@ -4796,7 +4802,7 @@ mod tests {
         graph.add_node(
             node_id.clone(),
             NodeSpec::paladin(
-                make_paladin_with_model("scout", "gpt-4"),
+                make_paladin_with_model("scout", "gpt-4o-mini"),
                 InputMapping::new("go"),
                 out,
             )
@@ -5002,7 +5008,7 @@ mod tests {
         graph.add_node(
             node_id.clone(),
             NodeSpec::paladin(
-                make_paladin_with_model("scout", "gpt-4"),
+                make_paladin_with_model("scout", "gpt-4o-mini"),
                 InputMapping::new("go"),
                 out,
             )
@@ -5196,7 +5202,7 @@ mod tests {
         child_graph.add_node(
             c1.clone(),
             NodeSpec::paladin(
-                make_paladin_with_model("child-first", "gpt-4"),
+                make_paladin_with_model("child-first", "gpt-4o-mini"),
                 InputMapping::new("go"),
                 child_out.clone(),
             ),
@@ -5204,7 +5210,7 @@ mod tests {
         child_graph.add_node(
             c2.clone(),
             NodeSpec::paladin(
-                make_paladin_with_model("child-second", "gpt-4"),
+                make_paladin_with_model("child-second", "gpt-4o-mini"),
                 InputMapping::new("go"),
                 child_out,
             ),
@@ -5233,7 +5239,7 @@ mod tests {
         parent.add_node(
             parent_second.clone(),
             NodeSpec::paladin(
-                make_paladin_with_model("parent-second", "gpt-4"),
+                make_paladin_with_model("parent-second", "gpt-4o-mini"),
                 InputMapping::new("go"),
                 parent_out,
             ),
@@ -5328,7 +5334,7 @@ mod tests {
         graph.add_node(
             n1.clone(),
             NodeSpec::paladin(
-                make_paladin_with_model("one", "gpt-4"),
+                make_paladin_with_model("one", "gpt-4o-mini"),
                 InputMapping::new("go"),
                 out1,
             ),
@@ -5336,7 +5342,7 @@ mod tests {
         graph.add_node(
             n2.clone(),
             NodeSpec::paladin(
-                make_paladin_with_model("two", "gpt-4o-mini"),
+                make_paladin_with_model("two", "gpt-5.4-mini"),
                 InputMapping::new("go"),
                 out2,
             ),
@@ -5344,7 +5350,7 @@ mod tests {
         graph.add_node(
             n3.clone(),
             NodeSpec::paladin(
-                make_paladin_with_model("three", "gpt-4"),
+                make_paladin_with_model("three", "gpt-4o-mini"),
                 InputMapping::new("go"),
                 out3,
             ),
@@ -5352,7 +5358,7 @@ mod tests {
         graph.add_node(
             n4.clone(),
             NodeSpec::paladin(
-                make_paladin_with_model("flaky", "gpt-4"),
+                make_paladin_with_model("flaky", "gpt-4o-mini"),
                 InputMapping::new("go"),
                 out4,
             ),
@@ -5437,7 +5443,7 @@ mod tests {
         graph.add_node(
             n1.clone(),
             NodeSpec::paladin(
-                make_paladin_with_model("priced", "gpt-4"),
+                make_paladin_with_model("priced", "gpt-4o-mini"),
                 InputMapping::new("go"),
                 out,
             ),
@@ -5621,7 +5627,7 @@ mod tests {
         graph.add_node(
             n1.clone(),
             NodeSpec::paladin(
-                make_paladin_with_model("first", "gpt-4"),
+                make_paladin_with_model("first", "gpt-4o-mini"),
                 InputMapping::new("go"),
                 out1,
             ),
@@ -5629,7 +5635,7 @@ mod tests {
         graph.add_node(
             n2.clone(),
             NodeSpec::paladin(
-                make_paladin_with_model("second", "gpt-4"),
+                make_paladin_with_model("second", "gpt-4o-mini"),
                 InputMapping::new("go"),
                 out2,
             ),
@@ -5664,7 +5670,7 @@ mod tests {
                 scope.clone(),
                 pre_settle_key,
                 Cost::new(1, usd.clone()),
-                BTreeMap::from([("gpt-4".to_string(), 1_i64)]),
+                BTreeMap::from([("gpt-4o-mini".to_string(), 1_i64)]),
             ))
             .await
             .expect("pre-settle succeeds");

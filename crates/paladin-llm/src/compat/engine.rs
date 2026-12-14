@@ -20,6 +20,7 @@ use reqwest::{
     Client,
     header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue},
 };
+use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime};
 use tokio::sync::OnceCell;
 
@@ -39,6 +40,7 @@ use crate::backoff::exponential_backoff;
 use crate::http_status::map_http_status_with_hints;
 use crate::rate_limit_headers::{RateLimitHeaderFamily, hints_from_headers};
 use crate::reasoning::{self, ReasoningWire, SubstitutionLog, WireCaps, mask_effort};
+use crate::reasoning_budget::{BudgetLog, ReasoningBudget};
 use crate::redaction::diagnostic_excerpt as redact_and_bound;
 use crate::registry::{ModelRegistry, fallback_from_compat};
 use crate::response_guards::{StreamCompletion, bill, classify_completion};
@@ -483,6 +485,14 @@ pub struct CompatEngine {
     /// ([`CompatEngine::with_default_reasoning`], Phase 51 D-00e). Private and **not** a field of
     /// the public [`CompatEngineConfig`]. `None` sends nothing for a request that sets none.
     default_reasoning: (Option<ReasoningEffort>, Option<ReasoningFallback>),
+    /// The provider-level reasoning-budget statement from the preset's config, and the per-model
+    /// statements read from its `model_overrides` before they moved into the registry, which keeps
+    /// profile fields only ([`CompatEngine::with_reasoning_budget`], Phase 67 REASON-08). Private
+    /// and **not** a field of the public [`CompatEngineConfig`]. Inert by default: no floor, so
+    /// nothing fires.
+    reasoning_budget: (ReasoningBudget, BTreeMap<String, ReasoningBudget>),
+    /// Which (model, cap) reasoning-budget `warn` verdicts this instance has already logged.
+    budget_log: BudgetLog,
     /// Which (model, parameter) omissions this instance has already warned about.
     omissions: OmissionLog,
     /// Which (model, adjustment) `response_format` changes this instance has already warned
@@ -667,6 +677,8 @@ impl CompatEngine {
             model_registry: None,
             default_max_tokens: None,
             default_reasoning: (None, None),
+            reasoning_budget: (ReasoningBudget::default(), BTreeMap::new()),
+            budget_log: BudgetLog::new(),
             omissions: OmissionLog::new(),
             format_log: FormatLog::new(),
             usage_semantics: CompatUsageSemantics::default(),
@@ -721,6 +733,23 @@ impl CompatEngine {
         fallback: Option<ReasoningFallback>,
     ) -> Self {
         self.default_reasoning = (effort, fallback);
+        self
+    }
+
+    /// Set the operator's reasoning-budget statement (Phase 67, REASON-08): `provider_level` is the
+    /// preset config's `reasoning_budget` and `per_model` the per-model values read from its
+    /// `model_overrides` (see [`budgets_by_model`](crate::registry::budgets_by_model)). Per field,
+    /// a per-model value wins over the provider-level one.
+    ///
+    /// Judged per request on the effective output cap, before [`sampling::check_max_tokens`]. With
+    /// no floor in force, or with no effective cap, nothing fires under any policy value.
+    #[must_use]
+    pub(crate) fn with_reasoning_budget(
+        mut self,
+        provider_level: ReasoningBudget,
+        per_model: BTreeMap<String, ReasoningBudget>,
+    ) -> Self {
+        self.reasoning_budget = (provider_level, per_model);
         self
     }
 
@@ -843,6 +872,24 @@ impl CompatEngine {
             .max_tokens
             .or(self.default_max_tokens)
             .filter(|_| self.config.request_parameters.max_tokens);
+
+        // Phase 67 (REASON-08): the operator's reasoning floor is judged on that effective cap
+        // before the profile's maximum is checked, so a `raise` is itself held to that maximum.
+        // A per-model value overrides the provider-level one field by field; an absent cap never
+        // gains one, and with no floor in force nothing fires.
+        let budget = self.budget_log.apply(
+            self.provider_name,
+            &request.model,
+            self.reasoning_budget.0,
+            self.reasoning_budget
+                .1
+                .get(&request.model)
+                .copied()
+                .unwrap_or_default(),
+            &profile,
+            max_tokens,
+        )?;
+        let max_tokens = budget.cap;
         sampling::check_max_tokens(self.provider_name, &request.model, &profile, max_tokens)?;
         if params.max_tokens.is_some() && max_tokens.is_none() {
             log::warn!(
@@ -942,6 +989,8 @@ impl CompatEngine {
             unprofiled_model,
             reasoning_requested: resolved.map(|r| r.requested.to_string()),
             reasoning_effective: resolved.map(|r| r.effective.to_string()),
+            max_tokens_requested: budget.requested,
+            max_tokens_effective: budget.effective,
             ..RequestNotes::default()
         };
         Ok((body, notes))

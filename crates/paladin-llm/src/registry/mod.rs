@@ -795,6 +795,33 @@ pub(crate) fn seeded_window(table: &[SeededProfile], model: &str) -> Option<u32>
         .and_then(|entry| (entry.build)().context_window)
 }
 
+/// Each model's reasoning-budget statement (policy and floor) from an adapter config's
+/// `model_overrides`, keyed by model id, omitting an override that states neither.
+///
+/// A compat preset calls this **before** moving `model_overrides` into
+/// [`ModelRegistry::with_overrides`], which keeps profile fields only and so drops the budget
+/// (Phase 67, T-67-28).
+#[cfg_attr(
+    not(any(
+        feature = "kimi",
+        feature = "qwen",
+        feature = "zai",
+        feature = "grok",
+        feature = "ollama",
+        feature = "openai-compatible"
+    )),
+    allow(dead_code)
+)]
+pub(crate) fn budgets_by_model(
+    overrides: &BTreeMap<String, ModelOverride>,
+) -> BTreeMap<String, ReasoningBudget> {
+    overrides
+        .iter()
+        .map(|(model, over)| (model.clone(), over.reasoning_budget()))
+        .filter(|(_, budget)| *budget != ReasoningBudget::default())
+        .collect()
+}
+
 /// The `max_output_tokens` the seeded table of `provider` states for `model`, or `None` when the
 /// provider has no seeded table in this build, the table does not list the model, or its row
 /// states no maximum.

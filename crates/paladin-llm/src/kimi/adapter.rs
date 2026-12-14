@@ -394,6 +394,10 @@ impl KimiAdapter {
             StopSupport::Supported { max: None },
         );
 
+        // Phase 67 (REASON-08): the registry keeps profile fields only, so each model's
+        // reasoning-budget statement is read here, before `model_overrides` moves into it.
+        let model_budgets = crate::registry::budgets_by_model(&config.model_overrides);
+
         // PARITY-03: the operator's adapter-wide window, then the per-model overrides, are laid
         // over the seeded table; either one failing construction names the provider and model.
         let registry = ModelRegistry::new(KIMI_PROVIDER, seeded::KIMI, fallback)
@@ -410,6 +414,7 @@ impl KimiAdapter {
                 .with_provider_name(KIMI_PROVIDER)
                 .with_default_max_tokens(config.max_tokens)
                 .with_default_reasoning(config.reasoning_effort, config.reasoning_fallback)
+                .with_reasoning_budget(config.reasoning_budget, model_budgets)
                 // G-50-5a (plan 50-24): no `with_usage_semantics` -- Kimi keeps the engine default
                 // `CompatUsageSemantics::ReasoningInsideCompletion`. Live-measured 2026-10-18
                 // (`50-USAGE-PROBE.md`, operator run on the raw Moonshot wire): kimi-k2.6
@@ -1746,6 +1751,31 @@ mod tests {
                 Arc::new(KimiAdapter::new(config).expect("test config must build"))
             }
 
+            /// The adapter of [`Self::adapter`], with an override that makes the default model
+            /// reasoning and carries the reasoning-budget policy and floor (plan 67-13).
+            fn adapter_with_reasoning_budget(
+                base_url: &str,
+                policy: crate::reasoning_budget::ReasoningBudgetPolicy,
+                floor: u32,
+            ) -> Option<Arc<dyn LlmPort>> {
+                let budgeted = ModelOverride {
+                    reasoning: Some(true),
+                    reasoning_budget_policy: Some(policy),
+                    reasoning_budget_floor: Some(floor),
+                    ..ModelOverride::default()
+                };
+                let config =
+                    KimiConfig::new("test-key".to_string(), KIMI_DEFAULT_MODEL.to_string())
+                        .with_base_url(base_url)
+                        .with_model_overrides(BTreeMap::from([(
+                            KIMI_DEFAULT_MODEL.to_string(),
+                            budgeted,
+                        )]));
+                Some(Arc::new(
+                    KimiAdapter::new(config).expect("test config must build"),
+                ))
+            }
+
             fn success_body() -> String {
                 json!({
                     "id": "cmpl-1",
@@ -2003,6 +2033,143 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(body["max_tokens"], 1000, "{body}");
+    }
+
+    /// A `kimi-k3` override stating only a reasoning-budget policy and floor (Phase 67).
+    fn budget_override(
+        policy: crate::reasoning_budget::ReasoningBudgetPolicy,
+        floor: u32,
+    ) -> ModelOverride {
+        ModelOverride {
+            reasoning_budget_policy: Some(policy),
+            reasoning_budget_floor: Some(floor),
+            ..ModelOverride::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn compat_reasoning_budget_refuse_sends_nothing_and_names_the_per_model_key() {
+        use crate::compat::test_support::{mock_completion, send_with_max_tokens, server};
+        use crate::reasoning_budget::ReasoningBudgetPolicy;
+
+        let mut server = server().await;
+        let captured = mock_completion(&mut server).await;
+        let adapter = KimiAdapter::new(kimi_config(&server.url(), "kimi-k3").with_model_overrides(
+            BTreeMap::from([(
+                "kimi-k3".to_string(),
+                budget_override(ReasoningBudgetPolicy::Refuse, 256),
+            )]),
+        ))
+        .unwrap();
+
+        let Err(LlmError::UnsupportedParameter { param, .. }) =
+            send_with_max_tokens(&adapter, &captured, "kimi-k3", Some(64)).await
+        else {
+            panic!("a cap below the per-model floor must be refused");
+        };
+        assert_eq!(param, "max_tokens");
+        assert!(captured.lock().unwrap().is_none(), "nothing was sent");
+
+        let message = send_with_max_tokens(&adapter, &captured, "kimi-k3", Some(64))
+            .await
+            .unwrap_err()
+            .to_string();
+        for needle in [
+            "kimi-k3",
+            "64",
+            "256",
+            "llm.kimi.models.kimi-k3.reasoning_budget_floor",
+        ] {
+            assert!(
+                message.contains(needle),
+                "`{needle}` missing from: {message}"
+            );
+        }
+
+        // A cap at the floor passes.
+        let body = send_with_max_tokens(&adapter, &captured, "kimi-k3", Some(256))
+            .await
+            .unwrap();
+        assert_eq!(body["max_tokens"], 256, "{body}");
+    }
+
+    #[tokio::test]
+    async fn compat_reasoning_budget_raise_lifts_the_cap_and_never_invents_one() {
+        use crate::compat::test_support::{
+            mock_completion, plain_request, send_capturing, send_with_max_tokens, server,
+        };
+        use crate::reasoning_budget::ReasoningBudgetPolicy;
+
+        let mut server = server().await;
+        let captured = mock_completion(&mut server).await;
+        let adapter = KimiAdapter::new(kimi_config(&server.url(), "kimi-k3").with_model_overrides(
+            BTreeMap::from([(
+                "kimi-k3".to_string(),
+                budget_override(ReasoningBudgetPolicy::Raise, 256),
+            )]),
+        ))
+        .unwrap();
+
+        let mut request = plain_request("kimi-k3");
+        request.prompt.entity.data.parameters.max_tokens = Some(64);
+        let (body, response) = send_capturing(&adapter, &captured, request).await.unwrap();
+        assert_eq!(body["max_tokens"], 256, "{body}");
+        assert_eq!(
+            response
+                .metadata
+                .get(crate::sampling::MAX_TOKENS_REQUESTED_METADATA_KEY)
+                .map(String::as_str),
+            Some("64")
+        );
+        assert_eq!(
+            response
+                .metadata
+                .get(crate::sampling::MAX_TOKENS_EFFECTIVE_METADATA_KEY)
+                .map(String::as_str),
+            Some("256")
+        );
+
+        // No configured default cap and no cap on the request: none is added.
+        let body = send_with_max_tokens(&adapter, &captured, "kimi-k3", None)
+            .await
+            .unwrap();
+        assert!(body.get("max_tokens").is_none(), "{body}");
+    }
+
+    #[tokio::test]
+    async fn compat_reasoning_budget_provider_level_applies_and_a_per_model_value_wins() {
+        use crate::compat::test_support::{mock_completion, send_with_max_tokens, server};
+        use crate::reasoning_budget::{ReasoningBudget, ReasoningBudgetPolicy};
+
+        let mut server = server().await;
+        let captured = mock_completion(&mut server).await;
+        let provider_level = ReasoningBudget::new(Some(ReasoningBudgetPolicy::Raise), Some(512));
+        let adapter = KimiAdapter::new(
+            kimi_config(&server.url(), "kimi-k3").with_reasoning_budget(provider_level),
+        )
+        .unwrap();
+        let body = send_with_max_tokens(&adapter, &captured, "kimi-k3", Some(64))
+            .await
+            .unwrap();
+        assert_eq!(body["max_tokens"], 512, "{body}");
+
+        // The per-model floor wins over the provider-level one, field by field.
+        let adapter = KimiAdapter::new(
+            kimi_config(&server.url(), "kimi-k3")
+                .with_reasoning_budget(provider_level)
+                .with_model_overrides(BTreeMap::from([(
+                    "kimi-k3".to_string(),
+                    ModelOverride {
+                        reasoning_budget_floor: Some(128),
+                        ..ModelOverride::default()
+                    },
+                )])),
+        )
+        .unwrap();
+        let body = send_with_max_tokens(&adapter, &captured, "kimi-k3", Some(64))
+            .await
+            .unwrap();
+        assert_eq!(body["max_tokens"], 128, "{body}");
     }
 
     #[test]

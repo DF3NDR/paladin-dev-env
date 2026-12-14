@@ -15,6 +15,18 @@
 # adapter code, and could not have caught a regression in any of them.
 # With llm-all: 85.01% over 54326 lines, all nine adapters counted.
 #
+# WHY local-embeddings IS NOT IN THE FEATURE LIST
+# -----------------------------------------------
+# The offline local embedder (crates/paladin-llm/src/local/) needs model weights
+# and an ONNX Runtime library that CI does not have, so it is never compiled here
+# and contributes no instrumented lines. Its hermetic unit tests run in the
+# all-features CI legs but are not counted by this gate; its real-weights tests
+# (crates/paladin-llm/tests/local_embedding_real.rs) are #[ignore]. The
+# `#[coverage(off)]` attribute is unstable (error[E0658] on stable rustc), so the
+# exclusion is this feature list plus the tripwire in ci.yml's `Coverage summary`
+# step, which fails CI if lcov.info names a path under paladin-llm/src/local/.
+# See the ADR-0006 Phase 68 amendment (D-09).
+#
 # SERVICE ENDPOINTS
 # -----------------
 # Resolution is VALIDATE-THEN-FALL-BACK, not "pre-set always wins". A configured

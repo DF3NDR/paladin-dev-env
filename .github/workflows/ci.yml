@@ -1581,17 +1581,28 @@ jobs:
       # `set -o pipefail` is load-bearing: without it `<cmd> | tee file` exits
       # with tee's status, so a failing command yields an empty file and a GREEN
       # step. That is precisely how the invalid `--workspace` form went unnoticed.
+      #
+      # Tripwire (Phase 68, D-09): the offline local embedder
+      # (`crates/paladin-llm/src/local/`) is outside the gated scope because
+      # `local-embeddings` is not in `integration-tests,llm-all`. The Python below
+      # fails the job if any `SF:` record in `lcov.info` names that path, so the
+      # exclusion cannot silently change. See ADR-0006's Phase 68 amendment.
       - name: Coverage summary
         run: |
           set -euo pipefail
           test -s lcov.info || { echo "::error::lcov.info missing or empty — coverage was not measured"; exit 1; }
           python3 - <<'PY' | tee coverage-summary.txt
           lf = lh = fnf = fnh = 0
+          local_sf = []
           for line in open("lcov.info"):
+              if line.startswith("SF:") and "paladin-llm/src/local/" in line:
+                  local_sf.append(line.strip())
               if   line.startswith("LF:"):  lf  += int(line[3:])
               elif line.startswith("LH:"):  lh  += int(line[3:])
               elif line.startswith("FNF:"): fnf += int(line[4:])
               elif line.startswith("FNH:"): fnh += int(line[4:])
+          if local_sf:
+              raise SystemExit("::error::local-embeddings entered the gated coverage scope (D-09, ADR-0006 Phase 68 amendment): " + local_sf[0])
           if lf == 0:
               raise SystemExit("::error::lcov.info contains no LF: records")
           print("Scope: --workspace --features integration-tests,llm-all (the gated measurement)")

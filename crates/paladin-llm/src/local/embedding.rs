@@ -165,7 +165,11 @@ pub struct LocalEmbeddingConfig {
 
 /// Why the local embedder refused to load or to run.
 ///
-/// The port reports every one of these as [`EmbeddingError::ProviderError`] with this text.
+/// [`LocalEmbeddingAdapter::try_new`] and [`LocalEmbeddingAdapter::try_new_with_env`] return this
+/// type typed (D-01), so a caller can match the variant that names the failing artifact and cause.
+/// The [`EmbeddingPort`] path flattens every variant to [`EmbeddingError::ProviderError`] carrying
+/// this text; no variant is ever mapped to a transient port error. [`is_permanent`](Self::is_permanent)
+/// says whether retrying the same setup can succeed.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum LocalEmbeddingError {
@@ -218,12 +222,51 @@ pub enum LocalEmbeddingError {
         actual: String,
     },
     /// A file could not be read.
+    ///
+    /// Classified permanent per D-02: an operating-system read error that looks transient still
+    /// needs the operator to look at the disk or the permissions before a retry means anything.
     #[error("cannot read local embedder file {path}: {reason}")]
     FileUnreadable {
         /// The file.
         path: String,
         /// The operating-system reason.
         reason: String,
+    },
+    /// The pinned ONNX Runtime library is not on disk.
+    #[error(
+        "ONNX Runtime library {path} is missing; the local embedder supports Linux x86_64 only and \
+         the explicit local-embedder setup step places the library (nothing is downloaded at run \
+         time); refusing to load it"
+    )]
+    RuntimeLibraryMissing {
+        /// The library file that is missing.
+        path: String,
+    },
+    /// The ONNX Runtime library has the wrong size.
+    #[error(
+        "ONNX Runtime library {path} has size {actual} bytes, pinned size {pinned}; the local \
+         embedder supports Linux x86_64 only; refusing to load it"
+    )]
+    RuntimeLibrarySize {
+        /// The refused library.
+        path: String,
+        /// Pinned size.
+        pinned: u64,
+        /// Size found.
+        actual: u64,
+    },
+    /// The ONNX Runtime library has the wrong sha256.
+    #[error(
+        "ONNX Runtime library {path} has sha256 {actual}, pinned sha256 {pinned}; the local \
+         embedder supports Linux x86_64 only; refusing to load it"
+    )]
+    RuntimeLibraryDigest {
+        /// The refused library.
+        path: String,
+        /// Pinned digest.
+        pinned: String,
+        /// Digest found.
+        actual: String,
     },
     /// The runtime library path is not usable.
     #[error("ONNX Runtime library path {path}: {reason}")]
@@ -250,6 +293,37 @@ pub enum LocalEmbeddingError {
     /// The worker thread failed or its lock was poisoned.
     #[error("local embedding worker failed: {0}")]
     Worker(String),
+}
+
+impl LocalEmbeddingError {
+    /// True when retrying with the same files, library and environment cannot succeed: every
+    /// setup refusal, which the operator must fix. False for [`Inference`](Self::Inference) and
+    /// [`Worker`](Self::Worker), which concern one call.
+    ///
+    /// The match is exhaustive with no wildcard arm, so a new variant forces a classification
+    /// decision here (the shape of `LlmError::transience`).
+    #[must_use]
+    pub fn is_permanent(&self) -> bool {
+        match self {
+            // Setup refusals: the operator must change the environment, the files or the library.
+            LocalEmbeddingError::TelemetryNotDisabled { .. } => true,
+            LocalEmbeddingError::FileMissing { .. } => true,
+            LocalEmbeddingError::FileNotRegular { .. } => true,
+            LocalEmbeddingError::FileSize { .. } => true,
+            LocalEmbeddingError::FileDigest { .. } => true,
+            // D-02: classified permanent even though an OS read error can be transient.
+            LocalEmbeddingError::FileUnreadable { .. } => true,
+            LocalEmbeddingError::RuntimeLibraryMissing { .. } => true,
+            LocalEmbeddingError::RuntimeLibrarySize { .. } => true,
+            LocalEmbeddingError::RuntimeLibraryDigest { .. } => true,
+            LocalEmbeddingError::RuntimePath { .. } => true,
+            LocalEmbeddingError::RuntimeLoad { .. } => true,
+            LocalEmbeddingError::ModelLoad(_) => true,
+            // Per-call failures: one embedding call failed, the adapter itself is still set up.
+            LocalEmbeddingError::Inference(_) => false,
+            LocalEmbeddingError::Worker(_) => false,
+        }
+    }
 }
 
 impl From<LocalEmbeddingError> for EmbeddingError {
@@ -350,6 +424,9 @@ fn read_verified(dir: &Path, pin: &ModelFileSpec) -> Result<Vec<u8>, LocalEmbedd
 }
 
 /// Hash the runtime library (streaming) and check size and sha256 against the pin.
+///
+/// Refusals carry the `Runtime*` variants, distinct from the model-file variants, so an operator
+/// can tell the library from a model file by the variant alone.
 fn verify_runtime_library(
     path: &Path,
     pin: &RuntimeLibrarySpec,
@@ -361,9 +438,14 @@ fn verify_runtime_library(
             reason: "must be an absolute path".to_string(),
         });
     }
-    let on_disk = regular_file_size(path, shown)?;
+    let on_disk = regular_file_size(path, shown).map_err(|error| match error {
+        LocalEmbeddingError::FileMissing { path } => {
+            LocalEmbeddingError::RuntimeLibraryMissing { path }
+        }
+        other => other,
+    })?;
     if on_disk != pin.size {
-        return Err(LocalEmbeddingError::FileSize {
+        return Err(LocalEmbeddingError::RuntimeLibrarySize {
             path: shown.to_string(),
             pinned: pin.size,
             actual: on_disk,
@@ -384,7 +466,7 @@ fn verify_runtime_library(
         }
     }
     if total != pin.size {
-        return Err(LocalEmbeddingError::FileSize {
+        return Err(LocalEmbeddingError::RuntimeLibrarySize {
             path: shown.to_string(),
             pinned: pin.size,
             actual: total,
@@ -392,7 +474,7 @@ fn verify_runtime_library(
     }
     let actual = hex(&hasher.finalize());
     if actual != pin.sha256 {
-        return Err(LocalEmbeddingError::FileDigest {
+        return Err(LocalEmbeddingError::RuntimeLibraryDigest {
             path: shown.to_string(),
             pinned: pin.sha256.to_string(),
             actual,
@@ -582,9 +664,28 @@ impl LocalEmbeddingAdapter {
     ///
     /// # Errors
     ///
-    /// [`EmbeddingError::ProviderError`] if telemetry is not disabled, a file is missing, short,
-    /// altered or a symlink, the runtime library cannot be loaded, or the model cannot be built.
-    pub async fn try_new(config: LocalEmbeddingConfig) -> Result<Self, EmbeddingError> {
+    /// A typed [`LocalEmbeddingError`]. Every setup refusal below is permanent
+    /// ([`LocalEmbeddingError::is_permanent`]): retrying without changing the environment, the
+    /// files or the library cannot succeed.
+    ///
+    /// - [`TelemetryNotDisabled`](LocalEmbeddingError::TelemetryNotDisabled): the variable is not
+    ///   exactly `1`.
+    /// - [`FileMissing`](LocalEmbeddingError::FileMissing),
+    ///   [`FileNotRegular`](LocalEmbeddingError::FileNotRegular),
+    ///   [`FileSize`](LocalEmbeddingError::FileSize),
+    ///   [`FileDigest`](LocalEmbeddingError::FileDigest),
+    ///   [`FileUnreadable`](LocalEmbeddingError::FileUnreadable): a model file fails its pin.
+    /// - [`RuntimeLibraryMissing`](LocalEmbeddingError::RuntimeLibraryMissing),
+    ///   [`RuntimeLibrarySize`](LocalEmbeddingError::RuntimeLibrarySize),
+    ///   [`RuntimeLibraryDigest`](LocalEmbeddingError::RuntimeLibraryDigest),
+    ///   [`RuntimePath`](LocalEmbeddingError::RuntimePath),
+    ///   [`RuntimeLoad`](LocalEmbeddingError::RuntimeLoad): the runtime library fails its pin or
+    ///   cannot be loaded.
+    /// - [`ModelLoad`](LocalEmbeddingError::ModelLoad): the model cannot be built from the
+    ///   verified bytes.
+    /// - [`Worker`](LocalEmbeddingError::Worker): the blocking setup task failed to join. This is
+    ///   the one constructor error that is not classified permanent.
+    pub async fn try_new(config: LocalEmbeddingConfig) -> Result<Self, LocalEmbeddingError> {
         Self::try_new_with_env(config, &LOCAL_BGE_SMALL_SPEC, |name| {
             std::env::var(name).ok()
         })
@@ -602,7 +703,7 @@ impl LocalEmbeddingAdapter {
         config: LocalEmbeddingConfig,
         spec: &'static LocalModelSpec,
         lookup: impl Fn(&str) -> Option<String> + Send,
-    ) -> Result<Self, EmbeddingError> {
+    ) -> Result<Self, LocalEmbeddingError> {
         check_telemetry_disabled(&lookup)?;
         let backend = tokio::task::spawn_blocking(move || load_backend(&config, spec))
             .await
@@ -770,12 +871,21 @@ mod tests {
         (name == "ORT_DISABLE_TELEMETRY").then(|| "1".to_string())
     }
 
-    async fn load_err(spec: &'static LocalModelSpec, dir: &Path) -> String {
+    async fn load_err(spec: &'static LocalModelSpec, dir: &Path) -> LocalEmbeddingError {
         match LocalEmbeddingAdapter::try_new_with_env(config_for(dir), spec, telemetry_off).await {
-            Err(EmbeddingError::ProviderError(msg)) => msg,
-            Err(other) => panic!("expected ProviderError, got {other:?}"),
+            Err(error) => error,
             Ok(_) => panic!("loading must have been refused"),
         }
+    }
+
+    /// A spec whose runtime pin is the given file's own size and digest (leaked, like `fixture`).
+    fn runtime_pin_of(bytes: &[u8]) -> &'static RuntimeLibrarySpec {
+        Box::leak(Box::new(RuntimeLibrarySpec {
+            version: "0.0.0",
+            file: "libonnxruntime.so.0.0.0",
+            size: bytes.len() as u64,
+            sha256: Box::leak(sha256_hex(bytes).into_boxed_str()),
+        }))
     }
 
     #[test]
@@ -877,20 +987,27 @@ mod tests {
             (|_: &str| None) as fn(&str) -> Option<String>,
             |name: &str| (name == "ORT_DISABLE_TELEMETRY").then(|| "0".to_string()),
             |name: &str| (name == "ORT_DISABLE_TELEMETRY").then(String::new),
+            |name: &str| (name == "ORT_DISABLE_TELEMETRY").then(|| "true".to_string()),
         ] {
             match LocalEmbeddingAdapter::try_new_with_env(config_for(dir.path()), spec, lookup)
                 .await
             {
-                Err(EmbeddingError::ProviderError(msg)) => {
-                    assert!(msg.contains("ORT_DISABLE_TELEMETRY"), "{msg}")
+                Err(error @ LocalEmbeddingError::TelemetryNotDisabled { .. }) => {
+                    assert!(
+                        error.to_string().contains("ORT_DISABLE_TELEMETRY"),
+                        "{error}"
+                    );
                 }
                 other => panic!("expected a telemetry refusal, got {:?}", other.err()),
             }
         }
         // With the variable at 1 the telemetry check passes: the refusal that follows is about the
         // runtime library (missing), not about telemetry.
-        let msg = load_err(spec, dir.path()).await;
-        assert!(!msg.contains("ORT_DISABLE_TELEMETRY"), "{msg}");
+        let error = load_err(spec, dir.path()).await;
+        assert!(
+            !matches!(error, LocalEmbeddingError::TelemetryNotDisabled { .. }),
+            "{error}"
+        );
     }
 
     #[tokio::test]
@@ -898,10 +1015,30 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let spec = fixture(dir.path());
         std::fs::remove_file(dir.path().join("tokenizer.json")).expect("remove");
-        let msg = load_err(spec, dir.path()).await;
-        assert!(msg.contains("tokenizer.json"), "{msg}");
+        let error = load_err(spec, dir.path()).await;
+        assert!(
+            matches!(&error, LocalEmbeddingError::FileMissing { path } if path == "tokenizer.json"),
+            "{error}"
+        );
+        let msg = error.to_string();
         assert!(msg.contains("setup"), "{msg}");
         assert!(msg.contains("downloaded"), "{msg}");
+    }
+
+    #[tokio::test]
+    async fn an_empty_model_directory_names_the_first_pinned_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let error = LocalEmbeddingAdapter::try_new_with_env(
+            config_for(dir.path()),
+            &LOCAL_BGE_SMALL_SPEC,
+            telemetry_off,
+        )
+        .await
+        .expect_err("an empty directory must be refused");
+        assert!(
+            matches!(&error, LocalEmbeddingError::FileMissing { path } if path == "onnx/model.onnx"),
+            "{error}"
+        );
     }
 
     #[tokio::test]
@@ -912,14 +1049,27 @@ mod tests {
         let mut bytes = std::fs::read(&path).expect("read");
         bytes[3] ^= 0x01;
         std::fs::write(&path, &bytes).expect("write");
-        let msg = load_err(spec, dir.path()).await;
-        assert!(msg.contains("config.json"), "{msg}");
+        let error = load_err(spec, dir.path()).await;
         let pinned = spec
             .files
             .iter()
             .find(|f| f.path == "config.json")
             .expect("pin")
             .sha256;
+        match &error {
+            LocalEmbeddingError::FileDigest {
+                path,
+                pinned: pinned_digest,
+                actual,
+            } => {
+                assert_eq!(path, "config.json");
+                assert_eq!(pinned_digest, pinned);
+                assert_eq!(actual, &sha256_hex(&bytes));
+            }
+            other => panic!("expected FileDigest, got {other:?}"),
+        }
+        let msg = error.to_string();
+        assert!(msg.contains("config.json"), "{msg}");
         assert!(msg.contains(pinned), "pinned digest named: {msg}");
         assert!(
             msg.contains(&sha256_hex(&bytes)),
@@ -935,9 +1085,44 @@ mod tests {
         let mut bytes = std::fs::read(&path).expect("read");
         bytes.pop();
         std::fs::write(&path, &bytes).expect("write");
-        let msg = load_err(spec, dir.path()).await;
-        assert!(msg.contains("special_tokens_map.json"), "{msg}");
-        assert!(msg.contains("size"), "{msg}");
+        let error = load_err(spec, dir.path()).await;
+        assert!(
+            matches!(&error, LocalEmbeddingError::FileSize { path, actual, .. }
+                if path == "special_tokens_map.json" && *actual == bytes.len() as u64),
+            "{error}"
+        );
+        assert!(error.to_string().contains("size"), "{error}");
+    }
+
+    #[test]
+    fn model_file_size_boundaries_name_the_actual_size() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let spec = fixture(dir.path());
+        let pin = spec.files.last().expect("pin");
+        let path = dir.path().join(pin.path);
+        let original = std::fs::read(&path).expect("read");
+
+        // Exactly the pinned size and digest passes.
+        assert!(read_verified(dir.path(), pin).is_ok());
+
+        // One byte long.
+        let mut long = original.clone();
+        long.push(b'x');
+        std::fs::write(&path, &long).expect("write");
+        assert!(matches!(read_verified(dir.path(), pin),
+                Err(LocalEmbeddingError::FileSize { actual, .. }) if actual == pin.size + 1));
+
+        // One byte short.
+        std::fs::write(&path, &original[..original.len() - 1]).expect("write");
+        assert!(matches!(read_verified(dir.path(), pin),
+                Err(LocalEmbeddingError::FileSize { actual, .. }) if actual == pin.size - 1));
+
+        // Zero bytes.
+        std::fs::write(&path, b"").expect("write");
+        assert!(matches!(
+            read_verified(dir.path(), pin),
+            Err(LocalEmbeddingError::FileSize { actual: 0, .. })
+        ));
     }
 
     #[cfg(unix)]
@@ -949,9 +1134,158 @@ mod tests {
         let link = dir.path().join("tokenizer_config.json");
         std::fs::rename(&link, &real).expect("rename");
         std::os::unix::fs::symlink(&real, &link).expect("symlink");
-        let msg = load_err(spec, dir.path()).await;
-        assert!(msg.contains("tokenizer_config.json"), "{msg}");
-        assert!(msg.contains("symlink"), "{msg}");
+        let error = load_err(spec, dir.path()).await;
+        assert!(
+            matches!(&error, LocalEmbeddingError::FileNotRegular { path }
+                if path == "tokenizer_config.json"),
+            "{error}"
+        );
+        assert!(error.to_string().contains("symlink"), "{error}");
+    }
+
+    #[test]
+    fn runtime_library_checks_map_to_their_own_variants() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let bytes = b"pretend shared library bytes".to_vec();
+        let pin = runtime_pin_of(&bytes);
+        let lib = dir.path().join("libonnxruntime.so.0.0.0");
+
+        // Missing (absolute path, no file): the library variant, not FileMissing.
+        assert!(matches!(
+            verify_runtime_library(&lib, pin),
+            Err(LocalEmbeddingError::RuntimeLibraryMissing { .. })
+        ));
+        // Relative path.
+        assert!(matches!(
+            verify_runtime_library(Path::new("libonnxruntime.so.0.0.0"), pin),
+            Err(LocalEmbeddingError::RuntimePath { .. })
+        ));
+        // Exact match.
+        std::fs::write(&lib, &bytes).expect("write");
+        assert!(verify_runtime_library(&lib, pin).is_ok());
+        // One byte short, one byte long.
+        std::fs::write(&lib, &bytes[..bytes.len() - 1]).expect("write");
+        assert!(matches!(
+            verify_runtime_library(&lib, pin),
+            Err(LocalEmbeddingError::RuntimeLibrarySize { actual, .. })
+                if actual == bytes.len() as u64 - 1
+        ));
+        let mut long = bytes.clone();
+        long.push(0);
+        std::fs::write(&lib, &long).expect("write");
+        assert!(matches!(
+            verify_runtime_library(&lib, pin),
+            Err(LocalEmbeddingError::RuntimeLibrarySize { actual, .. })
+                if actual == bytes.len() as u64 + 1
+        ));
+        // Right size, one flipped byte.
+        let mut flipped = bytes.clone();
+        flipped[0] ^= 0x01;
+        std::fs::write(&lib, &flipped).expect("write");
+        match verify_runtime_library(&lib, pin) {
+            Err(LocalEmbeddingError::RuntimeLibraryDigest { pinned, actual, .. }) => {
+                assert_eq!(pinned, sha256_hex(&bytes));
+                assert_eq!(actual, sha256_hex(&flipped));
+            }
+            other => panic!("expected RuntimeLibraryDigest, got {other:?}"),
+        }
+        // A symlinked library is not a regular file.
+        #[cfg(unix)]
+        {
+            let real = dir.path().join("real.so");
+            std::fs::write(&real, &bytes).expect("write");
+            let link = dir.path().join("link.so");
+            std::os::unix::fs::symlink(&real, &link).expect("symlink");
+            assert!(matches!(
+                verify_runtime_library(&link, pin),
+                Err(LocalEmbeddingError::FileNotRegular { .. })
+            ));
+        }
+    }
+
+    /// One value of every variant, in declaration order.
+    fn every_variant() -> Vec<(LocalEmbeddingError, bool)> {
+        let s = |text: &str| text.to_string();
+        vec![
+            (
+                LocalEmbeddingError::TelemetryNotDisabled { found: s("unset") },
+                true,
+            ),
+            (LocalEmbeddingError::FileMissing { path: s("a") }, true),
+            (LocalEmbeddingError::FileNotRegular { path: s("a") }, true),
+            (
+                LocalEmbeddingError::FileSize {
+                    path: s("a"),
+                    pinned: 1,
+                    actual: 2,
+                },
+                true,
+            ),
+            (
+                LocalEmbeddingError::FileDigest {
+                    path: s("a"),
+                    pinned: s("p"),
+                    actual: s("q"),
+                },
+                true,
+            ),
+            (
+                LocalEmbeddingError::FileUnreadable {
+                    path: s("a"),
+                    reason: s("denied"),
+                },
+                true,
+            ),
+            (
+                LocalEmbeddingError::RuntimeLibraryMissing { path: s("l") },
+                true,
+            ),
+            (
+                LocalEmbeddingError::RuntimeLibrarySize {
+                    path: s("l"),
+                    pinned: 1,
+                    actual: 2,
+                },
+                true,
+            ),
+            (
+                LocalEmbeddingError::RuntimeLibraryDigest {
+                    path: s("l"),
+                    pinned: s("p"),
+                    actual: s("q"),
+                },
+                true,
+            ),
+            (
+                LocalEmbeddingError::RuntimePath {
+                    path: s("l"),
+                    reason: s("relative"),
+                },
+                true,
+            ),
+            (
+                LocalEmbeddingError::RuntimeLoad {
+                    path: s("l"),
+                    reason: s("dlopen"),
+                },
+                true,
+            ),
+            (LocalEmbeddingError::ModelLoad(s("bad graph")), true),
+            (LocalEmbeddingError::Inference(s("shape")), false),
+            (LocalEmbeddingError::Worker(s("poisoned")), false),
+        ]
+    }
+
+    #[test]
+    fn every_setup_variant_is_permanent_and_never_transient_on_the_port() {
+        for (error, permanent) in every_variant() {
+            assert_eq!(error.is_permanent(), permanent, "{error:?}");
+            let text = error.to_string();
+            match EmbeddingError::from(error) {
+                EmbeddingError::ProviderError(message) => assert_eq!(message, text),
+                other => panic!("expected ProviderError, got {other:?}"),
+            }
+        }
     }
 
     #[test]

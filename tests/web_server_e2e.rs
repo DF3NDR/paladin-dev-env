@@ -171,7 +171,7 @@ async fn auth_is_enforced() {
         .post(format!("{}/v1/agents", s.base))
         .header("x-api-key", USER_KEY)
         .json(&serde_json::json!({
-            "id": "x", "name": "X", "model": "gpt-4", "system_prompt": "p"
+            "id": "x", "name": "X", "model": "gpt-4o-mini", "system_prompt": "p"
         }))
         .send()
         .await

@@ -132,7 +132,7 @@ fn workflow_body() -> Value {
                 "kind": "paladin",
                 "paladin": {
                     "name": "Writer",
-                    "model": "gpt-4",
+                    "model": "gpt-4o-mini",
                     "system_prompt": "Draft a short reply about {topic}.",
                     "temperature": 0.7,
                     "max_loops": 1,
@@ -158,7 +158,7 @@ fn workflow_body() -> Value {
                 "kind": "paladin",
                 "paladin": {
                     "name": "Actor",
-                    "model": "gpt-4",
+                    "model": "gpt-4o-mini",
                     "system_prompt": "Act on the approved draft.",
                     "temperature": 0.7,
                     "max_loops": 1,
@@ -173,7 +173,7 @@ fn workflow_body() -> Value {
                 "kind": "paladin",
                 "paladin": {
                     "name": "Canceller",
-                    "model": "gpt-4",
+                    "model": "gpt-4o-mini",
                     "system_prompt": "Record the cancellation.",
                     "temperature": 0.7,
                     "max_loops": 1,
@@ -334,7 +334,7 @@ async fn run_lifecycle() {
         .with_body(
             json!({
                 "id": "chatcmpl-e2e-platform-api",
-                "model": "gpt-4",
+                "model": "gpt-4o-mini",
                 "choices": [{
                     "index": 0,
                     "message": { "role": "assistant", "content": "draft text" },

@@ -57,9 +57,14 @@ reqwest = { workspace = true, features = ["json", "stream"], optional = true }
 # Pitfall 8, option a). `rand 0.8` is already a workspace dependency; no new package.
 rand = { workspace = true }
 base64 = { workspace = true, optional = true }
-# `local-embeddings` (D-11, D-31): `fastembed` is pinned `=7.1.0` so the crate builds at Paladin's
-# MSRV 1.88 (7.7.x needs `ort` rc.15, which needs rustc 1.92). Default features off keeps `hf-hub`
-# and every HTTP client out of the tree; only `TextEmbedding::try_new_from_user_defined` is used.
+# `local-embeddings` (D-11, D-31; pin reasons restated in Phase 68, EMBED-08): `fastembed` 7.1.0
+# declares `ort = "=2.0.0-rc.13"` and `ort-sys` declares `links = "onnxruntime"`, so the direct `ort`
+# dependency (needed for `load-dynamic` and `ort::init_from`) must be exactly that version. `ort` 2.0
+# has only release candidates, so there is no stable 2.x line that receives fixes to float on.
+# `fastembed` 7.2 and later need `ort` rc.15: a deliberate later upgrade that would re-pin the runtime
+# pairing. The earlier minimum-Rust-version reason lapsed when the workspace moved to Rust 1.94 in
+# Phase 63 (ADR-0064). Default features off keeps `hf-hub` and every HTTP client out of the tree;
+# only `TextEmbedding::try_new_from_user_defined` is used.
 fastembed = { version = "=7.1.0", optional = true, default-features = false, features = ["ort-load-dynamic"] }
 ort = { version = "=2.0.0-rc.13", optional = true, default-features = false, features = ["load-dynamic"] }
 sha2 = { version = "0.10", optional = true }

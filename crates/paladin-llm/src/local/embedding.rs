@@ -109,6 +109,10 @@ impl LocalModelSpec {
 /// `BAAI/bge-small-en-v1.5` (MIT) pinned to one commit, with ONNX Runtime 1.31.0.
 ///
 /// 384 dimensions, 512-token window, CLS pooling, L2-normalised, no query prefix.
+///
+/// The runtime pin is the `libonnxruntime.so.1.31.0` member of the `onnxruntime-linux-x64-1.31.0.tgz`
+/// GitHub release asset (D-10): 29,345,384 bytes, Linux x86_64 only, needing glibc 2.28 or newer
+/// (measured on the extracted library).
 pub const LOCAL_BGE_SMALL_SPEC: LocalModelSpec = LocalModelSpec {
     model_id: "BAAI/bge-small-en-v1.5",
     revision: "5c38ec7c405ec4b44b94cc5a9bb96e735b38267a",
@@ -147,8 +151,8 @@ pub const LOCAL_BGE_SMALL_SPEC: LocalModelSpec = LocalModelSpec {
     runtime: RuntimeLibrarySpec {
         version: "1.31.0",
         file: "libonnxruntime.so.1.31.0",
-        size: 29_352_200,
-        sha256: "21901b1b02233484b80888c16f4f5473742f796bf5528d5d0c4073dbe9802001",
+        size: 29_345_384,
+        sha256: "469849977cb60744ea160927e1a3a0643fd4c55c0aff743251c6d293402e334e",
     },
 };
 
@@ -244,8 +248,8 @@ pub enum LocalEmbeddingError {
     },
     /// The ONNX Runtime library has the wrong size.
     #[error(
-        "ONNX Runtime library {path} has size {actual} bytes, pinned size {pinned}; the local \
-         embedder supports Linux x86_64 only; refusing to load it"
+        "ONNX Runtime library {path} has size {actual} bytes, pinned size {pinned} (the library \
+         from {artifact}; Linux x86_64 only); refusing to load it"
     )]
     RuntimeLibrarySize {
         /// The refused library.
@@ -254,11 +258,13 @@ pub enum LocalEmbeddingError {
         pinned: u64,
         /// Size found.
         actual: u64,
+        /// The pinned release artifact the library comes from, `onnxruntime-linux-x64-<version>.tgz`.
+        artifact: String,
     },
     /// The ONNX Runtime library has the wrong sha256.
     #[error(
-        "ONNX Runtime library {path} has sha256 {actual}, pinned sha256 {pinned}; the local \
-         embedder supports Linux x86_64 only; refusing to load it"
+        "ONNX Runtime library {path} has sha256 {actual}, pinned sha256 {pinned} (the library \
+         from {artifact}; Linux x86_64 only); refusing to load it"
     )]
     RuntimeLibraryDigest {
         /// The refused library.
@@ -267,6 +273,20 @@ pub enum LocalEmbeddingError {
         pinned: String,
         /// Digest found.
         actual: String,
+        /// The pinned release artifact the library comes from, `onnxruntime-linux-x64-<version>.tgz`.
+        artifact: String,
+    },
+    /// This host is not Linux x86_64, the only platform the pinned runtime library serves.
+    #[error(
+        "the local embedder supports Linux x86_64 only because its pinned ONNX Runtime library is \
+         the linux-x64 build; this host is {os} {arch}; arm64, macOS and Windows need per-platform \
+         pins that do not exist yet; refusing to load"
+    )]
+    PlatformUnsupported {
+        /// The operating system found (`std::env::consts::OS`).
+        os: String,
+        /// The architecture found (`std::env::consts::ARCH`).
+        arch: String,
     },
     /// The runtime library path is not usable.
     #[error("ONNX Runtime library path {path}: {reason}")]
@@ -316,6 +336,7 @@ impl LocalEmbeddingError {
             LocalEmbeddingError::RuntimeLibraryMissing { .. } => true,
             LocalEmbeddingError::RuntimeLibrarySize { .. } => true,
             LocalEmbeddingError::RuntimeLibraryDigest { .. } => true,
+            LocalEmbeddingError::PlatformUnsupported { .. } => true,
             LocalEmbeddingError::RuntimePath { .. } => true,
             LocalEmbeddingError::RuntimeLoad { .. } => true,
             LocalEmbeddingError::ModelLoad(_) => true,
@@ -423,6 +444,26 @@ fn read_verified(dir: &Path, pin: &ModelFileSpec) -> Result<Vec<u8>, LocalEmbedd
     Ok(bytes)
 }
 
+/// The release artifact the pinned library is a member of: `onnxruntime-linux-x64-<version>.tgz`.
+fn runtime_artifact(pin: &RuntimeLibrarySpec) -> String {
+    format!("onnxruntime-linux-x64-{}.tgz", pin.version)
+}
+
+/// Refuse any host other than Linux x86_64, the only build the pinned library serves (D-08).
+///
+/// The host is passed in rather than read here, so the check is testable and the module compiles
+/// on every host; production passes the standard library's compile-time constants.
+fn check_platform(os: &str, arch: &str) -> Result<(), LocalEmbeddingError> {
+    if os == "linux" && arch == "x86_64" {
+        Ok(())
+    } else {
+        Err(LocalEmbeddingError::PlatformUnsupported {
+            os: os.to_string(),
+            arch: arch.to_string(),
+        })
+    }
+}
+
 /// Hash the runtime library (streaming) and check size and sha256 against the pin.
 ///
 /// Refusals carry the `Runtime*` variants, distinct from the model-file variants, so an operator
@@ -449,6 +490,7 @@ fn verify_runtime_library(
             path: shown.to_string(),
             pinned: pin.size,
             actual: on_disk,
+            artifact: runtime_artifact(pin),
         });
     }
     let mut file = std::fs::File::open(path).map_err(|e| unreadable(shown, &e))?;
@@ -470,6 +512,7 @@ fn verify_runtime_library(
             path: shown.to_string(),
             pinned: pin.size,
             actual: total,
+            artifact: runtime_artifact(pin),
         });
     }
     let actual = hex(&hasher.finalize());
@@ -478,6 +521,7 @@ fn verify_runtime_library(
             path: shown.to_string(),
             pinned: pin.sha256.to_string(),
             actual,
+            artifact: runtime_artifact(pin),
         });
     }
     Ok(())
@@ -519,10 +563,22 @@ fn load_backend(
     config: &LocalEmbeddingConfig,
     spec: &'static LocalModelSpec,
 ) -> Result<Box<dyn EmbedBackend + Send>, LocalEmbeddingError> {
+    load_backend_for_host(config, spec, std::env::consts::OS, std::env::consts::ARCH)
+}
+
+/// [`load_backend`] for an explicit host. The platform check runs after the model files and
+/// before the runtime library, so fixture-file tests need no particular host.
+fn load_backend_for_host(
+    config: &LocalEmbeddingConfig,
+    spec: &'static LocalModelSpec,
+    os: &str,
+    arch: &str,
+) -> Result<Box<dyn EmbedBackend + Send>, LocalEmbeddingError> {
     let mut loaded: Vec<(&'static str, Vec<u8>)> = Vec::new();
     for pin in spec.files {
         loaded.push((pin.path, read_verified(&config.model_dir, pin)?));
     }
+    check_platform(os, arch)?;
     verify_runtime_library(&config.runtime_path, &spec.runtime)?;
 
     match LOADED_RUNTIME.get() {
@@ -1245,6 +1301,7 @@ mod tests {
                     path: s("l"),
                     pinned: 1,
                     actual: 2,
+                    artifact: s("onnxruntime-linux-x64-0.0.0.tgz"),
                 },
                 true,
             ),
@@ -1253,6 +1310,14 @@ mod tests {
                     path: s("l"),
                     pinned: s("p"),
                     actual: s("q"),
+                    artifact: s("onnxruntime-linux-x64-0.0.0.tgz"),
+                },
+                true,
+            ),
+            (
+                LocalEmbeddingError::PlatformUnsupported {
+                    os: s("macos"),
+                    arch: s("aarch64"),
                 },
                 true,
             ),
@@ -1286,6 +1351,112 @@ mod tests {
                 other => panic!("expected ProviderError, got {other:?}"),
             }
         }
+    }
+
+    #[test]
+    fn runtime_pin_is_the_github_release_library() {
+        let pin = &LOCAL_BGE_SMALL_SPEC.runtime;
+        assert_eq!(pin.version, "1.31.0");
+        assert_eq!(pin.file, "libonnxruntime.so.1.31.0");
+        assert_eq!(pin.size, 29_345_384);
+        assert_eq!(
+            pin.sha256,
+            "469849977cb60744ea160927e1a3a0643fd4c55c0aff743251c6d293402e334e"
+        );
+        assert_eq!(runtime_artifact(pin), "onnxruntime-linux-x64-1.31.0.tgz");
+    }
+
+    #[test]
+    fn platform_scope_is_linux_x86_64_only() {
+        assert!(check_platform("linux", "x86_64").is_ok());
+        for (os, arch) in [
+            ("linux", "aarch64"),
+            ("macos", "aarch64"),
+            ("macos", "x86_64"),
+            ("windows", "x86_64"),
+        ] {
+            let error = check_platform(os, arch).expect_err("must be refused");
+            assert!(error.is_permanent());
+            match &error {
+                LocalEmbeddingError::PlatformUnsupported {
+                    os: found_os,
+                    arch: found_arch,
+                } => {
+                    assert_eq!((found_os.as_str(), found_arch.as_str()), (os, arch));
+                }
+                other => panic!("expected PlatformUnsupported, got {other:?}"),
+            }
+            let text = error.to_string();
+            assert!(text.contains("Linux x86_64"), "{text}");
+            assert!(text.contains(os) && text.contains(arch), "{text}");
+        }
+    }
+
+    #[test]
+    fn platform_check_sits_after_the_files_and_before_the_library() {
+        // Files come before the platform: a missing file wins on a foreign host.
+        let empty = tempfile::tempdir().expect("tempdir");
+        let spec = fixture(empty.path());
+        std::fs::remove_file(empty.path().join("config.json")).expect("remove");
+        let config = config_for(empty.path());
+        assert!(matches!(
+            load_backend_for_host(&config, spec, "macos", "aarch64").err(),
+            Some(LocalEmbeddingError::FileMissing { .. })
+        ));
+
+        // A complete fixture on a foreign host: the platform wins over the library.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let spec = fixture(dir.path());
+        let config = config_for(dir.path());
+        assert!(matches!(
+            load_backend_for_host(&config, spec, "macos", "aarch64").err(),
+            Some(LocalEmbeddingError::PlatformUnsupported { .. })
+        ));
+
+        // A complete fixture on Linux x86_64 reaches the library check.
+        assert!(matches!(
+            load_backend_for_host(&config, spec, "linux", "x86_64").err(),
+            Some(LocalEmbeddingError::RuntimeLibraryMissing { .. })
+        ));
+    }
+
+    #[test]
+    fn runtime_refusals_name_the_artifact_and_the_scope() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let bytes = b"pretend shared library bytes".to_vec();
+        let pin = runtime_pin_of(&bytes);
+        let lib = dir.path().join("libonnxruntime.so.0.0.0");
+
+        std::fs::write(&lib, &bytes[..bytes.len() - 1]).expect("write");
+        let size = verify_runtime_library(&lib, pin).expect_err("size");
+        let mut flipped = bytes.clone();
+        flipped[0] ^= 0x01;
+        std::fs::write(&lib, &flipped).expect("write");
+        let digest = verify_runtime_library(&lib, pin).expect_err("digest");
+        for error in [size, digest] {
+            let text = error.to_string();
+            assert!(text.contains("onnxruntime-linux-x64-0.0.0.tgz"), "{text}");
+            assert!(text.contains("Linux x86_64"), "{text}");
+        }
+        let missing = verify_runtime_library(&dir.path().join("absent.so"), pin)
+            .expect_err("missing")
+            .to_string();
+        assert!(missing.contains("Linux x86_64"), "{missing}");
+        assert!(
+            missing.contains("nothing is downloaded at run time"),
+            "{missing}"
+        );
+    }
+
+    #[test]
+    fn the_module_has_no_conditional_compilation_on_the_host() {
+        let whole = include_str!("embedding.rs");
+        let production = whole
+            .split("\n#[cfg(test)]\nmod tests")
+            .next()
+            .expect("production text");
+        let needle = concat!("target", "_os");
+        assert!(!production.contains(needle));
     }
 
     #[test]

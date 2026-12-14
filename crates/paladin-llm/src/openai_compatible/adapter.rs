@@ -107,6 +107,7 @@ use paladin_ports::output::model_profile::{ModelProfile, StopSupport};
 use crate::compat::{
     CompatCapabilities, CompatEngine, CompatEngineConfig, CompatRequestParameters, ReasoningWire,
 };
+use crate::reasoning_budget::ReasoningBudget;
 use crate::redaction::RedactedKey;
 use crate::registry::{
     DEFAULT_MAX_RETRIES, ModelOverride, ModelRegistry, config_knob_builders,
@@ -430,6 +431,12 @@ pub struct OpenAiCompatibleConfig {
     /// not one the request's model accepts; a request's own fallback wins. `None` (the default)
     /// means refuse. Set with [`with_reasoning_fallback`](Self::with_reasoning_fallback).
     pub reasoning_fallback: Option<ReasoningFallback>,
+    /// The provider-level reasoning-budget policy and floor (Phase 67, REASON-08, D-02): YAML keys
+    /// `llm.openai-compatible.reasoning_budget_policy` and `llm.openai-compatible.reasoning_budget_floor`. A per-model
+    /// value in [`model_overrides`](Self::model_overrides) wins over it, field by field. Paladin ships
+    /// no floor (D-01), so the default is inert: nothing fires until an operator sets a floor. Set
+    /// with [`with_reasoning_budget`](Self::with_reasoning_budget).
+    pub reasoning_budget: ReasoningBudget,
     /// Where this endpoint parses a reasoning effort in the request body (Phase 51, D-10).
     ///
     /// Declared by the operator, who proves it with `live_vendor_smoke --effort` against the
@@ -458,6 +465,7 @@ impl std::fmt::Debug for OpenAiCompatibleConfig {
             .field("model_overrides", &self.model_overrides)
             .field("reasoning_effort", &self.reasoning_effort)
             .field("reasoning_fallback", &self.reasoning_fallback)
+            .field("reasoning_budget", &self.reasoning_budget)
             .field("reasoning_wire", &self.reasoning_wire)
             .finish()
     }
@@ -529,6 +537,7 @@ impl OpenAiCompatibleConfig {
             model_overrides: BTreeMap::new(),
             reasoning_effort: None,
             reasoning_fallback: None,
+            reasoning_budget: ReasoningBudget::default(),
             reasoning_wire: ReasoningWire::Unsupported,
         };
 
@@ -560,6 +569,7 @@ impl OpenAiCompatibleConfig {
             model_overrides: BTreeMap::new(),
             reasoning_effort: None,
             reasoning_fallback: None,
+            reasoning_budget: ReasoningBudget::default(),
             reasoning_wire: ReasoningWire::Unsupported,
         }
     }

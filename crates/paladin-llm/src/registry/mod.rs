@@ -347,6 +347,23 @@ macro_rules! config_knob_builders {
             self.reasoning_fallback = Some(fallback);
             self
         }
+
+        /// Set the provider-level reasoning-budget policy and floor (Phase 67, REASON-08,
+        /// D-02): what happens to a request whose output cap is below the floor on a model that
+        /// reasons.
+        ///
+        /// The YAML keys are `llm.<provider>.reasoning_budget_policy` and
+        /// `llm.<provider>.reasoning_budget_floor`. A per-model value in
+        /// [`model_overrides`](Self::model_overrides) wins over this one, field by field. Paladin
+        /// ships no floor (D-01): left at the default this does nothing.
+        #[must_use]
+        pub fn with_reasoning_budget(
+            mut self,
+            budget: $crate::reasoning_budget::ReasoningBudget,
+        ) -> Self {
+            self.reasoning_budget = budget;
+            self
+        }
     };
 }
 #[allow(unused_imports)]
@@ -4434,9 +4451,27 @@ mod endpoint_builder_tests {
                     unset.reasoning_fallback,
                     format!("{unset:?}"),
                 );
+                // Phase 67 (plan 67-05): the provider-level reasoning budget is inert by default,
+                // settable through the shared builder, and shown by `Debug`.
+                assert_eq!(
+                    unset.reasoning_budget,
+                    crate::reasoning_budget::ReasoningBudget::default(),
+                    "{}: no compiled-in floor (D-01)",
+                    $name
+                );
                 let set = $make
                     .with_reasoning_effort(ReasoningEffort::Low)
-                    .with_reasoning_fallback(ReasoningFallback::NearestLower);
+                    .with_reasoning_fallback(ReasoningFallback::NearestLower)
+                    .with_reasoning_budget(crate::reasoning_budget::ReasoningBudget::new(
+                        None,
+                        Some(1),
+                    ));
+                assert_eq!(set.reasoning_budget.floor, Some(1), "{}", $name);
+                assert!(
+                    format!("{set:?}").contains("reasoning_budget"),
+                    "{}: Debug names the field",
+                    $name
+                );
                 let set_view = (
                     set.reasoning_effort,
                     set.reasoning_fallback,

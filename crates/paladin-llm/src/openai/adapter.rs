@@ -141,6 +141,18 @@ pub struct OpenAIConfig {
     /// value in [`model_overrides`](Self::model_overrides) wins over it, field by field. Paladin ships
     /// no floor (D-01), so the default is inert: nothing fires until an operator sets a floor. Set
     /// with [`with_reasoning_budget`](Self::with_reasoning_budget).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use paladin_llm::openai::adapter::{OPENAI_DEFAULT_MODEL, OpenAIConfig};
+    /// use paladin_llm::reasoning_budget::{ReasoningBudget, ReasoningBudgetPolicy};
+    ///
+    /// let budget = ReasoningBudget::new(Some(ReasoningBudgetPolicy::Refuse), Some(2048));
+    /// let config = OpenAIConfig::new("sk-example".to_string(), OPENAI_DEFAULT_MODEL.to_string())
+    ///     .with_reasoning_budget(budget);
+    /// assert_eq!(config.reasoning_budget, budget);
+    /// ```
     pub reasoning_budget: ReasoningBudget,
 }
 
@@ -255,31 +267,6 @@ impl OpenAIConfig {
             reasoning_fallback: None,
             reasoning_budget: ReasoningBudget::default(),
         }
-    }
-
-    /// Set the provider-level reasoning-budget policy and floor (Phase 67, REASON-08, D-02):
-    /// what happens to a request whose output cap is below the floor on a model that reasons.
-    ///
-    /// The YAML keys are `llm.openai.reasoning_budget_policy` and
-    /// `llm.openai.reasoning_budget_floor`. A per-model value in
-    /// [`model_overrides`](Self::model_overrides) wins over this one, field by field. Paladin
-    /// ships no floor (D-01): left at the default this does nothing.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use paladin_llm::openai::adapter::{OPENAI_DEFAULT_MODEL, OpenAIConfig};
-    /// use paladin_llm::reasoning_budget::{ReasoningBudget, ReasoningBudgetPolicy};
-    ///
-    /// let budget = ReasoningBudget::new(Some(ReasoningBudgetPolicy::Refuse), Some(2048));
-    /// let config = OpenAIConfig::new("sk-example".to_string(), OPENAI_DEFAULT_MODEL.to_string())
-    ///     .with_reasoning_budget(budget);
-    /// assert_eq!(config.reasoning_budget, budget);
-    /// ```
-    #[must_use]
-    pub fn with_reasoning_budget(mut self, budget: ReasoningBudget) -> Self {
-        self.reasoning_budget = budget;
-        self
     }
 
     /// Validate the configuration fields.

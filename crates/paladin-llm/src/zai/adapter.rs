@@ -154,6 +154,7 @@ use paladin_ports::output::model_profile::{ModelProfile, StopSupport};
 use crate::compat::{
     CompatCapabilities, CompatEngine, CompatEngineConfig, CompatRequestParameters, ReasoningWire,
 };
+use crate::reasoning_budget::ReasoningBudget;
 use crate::redaction::RedactedKey;
 use crate::registry::{
     DEFAULT_MAX_RETRIES, ModelOverride, ModelRegistry, REASONING_DEFAULT_TIMEOUT_SECONDS,
@@ -335,6 +336,12 @@ pub struct ZaiConfig {
     /// request's model accepts; a request's own fallback wins. `None` (the default) means
     /// refuse. Set with [`with_reasoning_fallback`](Self::with_reasoning_fallback).
     pub reasoning_fallback: Option<ReasoningFallback>,
+    /// The provider-level reasoning-budget policy and floor (Phase 67, REASON-08, D-02): YAML keys
+    /// `llm.zai.reasoning_budget_policy` and `llm.zai.reasoning_budget_floor`. A per-model
+    /// value in [`model_overrides`](Self::model_overrides) wins over it, field by field. Paladin ships
+    /// no floor (D-01), so the default is inert: nothing fires until an operator sets a floor. Set
+    /// with [`with_reasoning_budget`](Self::with_reasoning_budget).
+    pub reasoning_budget: ReasoningBudget,
 }
 
 /// Prints every field except the API key, which is shown as `<redacted>`: the key is a public
@@ -353,6 +360,7 @@ impl std::fmt::Debug for ZaiConfig {
             .field("model_overrides", &self.model_overrides)
             .field("reasoning_effort", &self.reasoning_effort)
             .field("reasoning_fallback", &self.reasoning_fallback)
+            .field("reasoning_budget", &self.reasoning_budget)
             .finish()
     }
 }
@@ -410,6 +418,7 @@ impl ZaiConfig {
             model_overrides: BTreeMap::new(),
             reasoning_effort: None,
             reasoning_fallback: None,
+            reasoning_budget: ReasoningBudget::default(),
         };
 
         config.validate()?;
@@ -452,6 +461,7 @@ impl ZaiConfig {
             model_overrides: BTreeMap::new(),
             reasoning_effort: None,
             reasoning_fallback: None,
+            reasoning_budget: ReasoningBudget::default(),
         }
     }
 

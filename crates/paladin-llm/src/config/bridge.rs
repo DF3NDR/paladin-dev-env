@@ -252,6 +252,7 @@ fn anthropic_config(layered: Layered) -> AnthropicConfig {
         model_overrides: layered.model_overrides,
         reasoning_effort: layered.reasoning_effort,
         reasoning_fallback: layered.reasoning_fallback,
+        reasoning_budget: layered.reasoning_budget,
     }
 }
 
@@ -354,6 +355,7 @@ fn deepseek_config(layered: Layered) -> DeepSeekConfig {
         model_overrides: layered.model_overrides,
         reasoning_effort: layered.reasoning_effort,
         reasoning_fallback: layered.reasoning_fallback,
+        reasoning_budget: layered.reasoning_budget,
     }
 }
 
@@ -436,6 +438,7 @@ fn kimi_config(layered: Layered) -> KimiConfig {
         model_overrides: layered.model_overrides,
         reasoning_effort: layered.reasoning_effort,
         reasoning_fallback: layered.reasoning_fallback,
+        reasoning_budget: layered.reasoning_budget,
     }
 }
 
@@ -506,6 +509,7 @@ fn qwen_config(layered: Layered) -> QwenConfig {
         model_overrides: layered.model_overrides,
         reasoning_effort: layered.reasoning_effort,
         reasoning_fallback: layered.reasoning_fallback,
+        reasoning_budget: layered.reasoning_budget,
     }
 }
 
@@ -581,6 +585,7 @@ fn zai_config(layered: Layered) -> ZaiConfig {
         model_overrides: layered.model_overrides,
         reasoning_effort: layered.reasoning_effort,
         reasoning_fallback: layered.reasoning_fallback,
+        reasoning_budget: layered.reasoning_budget,
     }
 }
 
@@ -651,6 +656,7 @@ fn grok_config(layered: Layered) -> GrokConfig {
         model_overrides: layered.model_overrides,
         reasoning_effort: layered.reasoning_effort,
         reasoning_fallback: layered.reasoning_fallback,
+        reasoning_budget: layered.reasoning_budget,
     }
 }
 
@@ -721,6 +727,7 @@ fn gemini_config(layered: Layered) -> GeminiConfig {
         model_overrides: layered.model_overrides,
         reasoning_effort: layered.reasoning_effort,
         reasoning_fallback: layered.reasoning_fallback,
+        reasoning_budget: layered.reasoning_budget,
     }
 }
 
@@ -799,6 +806,7 @@ fn ollama_config(layered: Layered) -> OllamaConfig {
         model_overrides: layered.model_overrides,
         reasoning_effort: layered.reasoning_effort,
         reasoning_fallback: layered.reasoning_fallback,
+        reasoning_budget: layered.reasoning_budget,
         // `llm.ollama.reasoning_wire` (D-10): the operator's declaration, `Unsupported` unless set.
         reasoning_wire: layered
             .reasoning_wire
@@ -921,6 +929,7 @@ pub(crate) fn openai_compatible_from_layers(
         model_overrides: layered.model_overrides,
         reasoning_effort: layered.reasoning_effort,
         reasoning_fallback: layered.reasoning_fallback,
+        reasoning_budget: layered.reasoning_budget,
         // `llm.openai-compatible.reasoning_wire` (D-10): the operator's declaration,
         // `Unsupported` unless set.
         reasoning_wire: layered
@@ -992,6 +1001,59 @@ mod tests {
                 .find(|(k, _)| *k == name)
                 .map(|(_, v)| (*v).to_string())
         }
+    }
+
+    /// Plan 67-05 (D-02, REASON-08): the provider-level `reasoning_budget_policy` and
+    /// `reasoning_budget_floor` reach every one of the ten adapter configs, and a block that sets
+    /// neither leaves each at the inert default (D-01).
+    #[test]
+    fn every_provider_carries_the_reasoning_budget() {
+        use crate::reasoning_budget::{ReasoningBudget, ReasoningBudgetPolicy};
+
+        let expected = ReasoningBudget::new(Some(ReasoningBudgetPolicy::Raise), Some(2048));
+        let set = LlmProviderConfig::new("sk-block")
+            .with_base_url("https://block.example/v1")
+            .with_default_model("some-model")
+            .with_reasoning_budget_policy(ReasoningBudgetPolicy::Raise)
+            .with_reasoning_budget_floor(2048);
+        let unset = LlmProviderConfig::new("sk-block")
+            .with_base_url("https://block.example/v1")
+            .with_default_model("some-model");
+        let env = env_of(&[]);
+
+        macro_rules! carries {
+            ($feature:literal, $name:literal, $from_layers:ident) => {
+                #[cfg(feature = $feature)]
+                {
+                    let config = $from_layers(Some(&set), None, &env)
+                        .unwrap_or_else(|error| panic!("{}: {error}", $name));
+                    assert_eq!(config.reasoning_budget, expected, "{}", $name);
+                    let config = $from_layers(Some(&unset), None, &env)
+                        .unwrap_or_else(|error| panic!("{}: {error}", $name));
+                    assert_eq!(
+                        config.reasoning_budget,
+                        ReasoningBudget::default(),
+                        "{}: unset stays unset",
+                        $name
+                    );
+                }
+            };
+        }
+
+        carries!("openai", "openai", openai_from_layers);
+        carries!("anthropic", "anthropic", anthropic_from_layers);
+        carries!("deepseek", "deepseek", deepseek_from_layers);
+        carries!("gemini", "gemini", gemini_from_layers);
+        carries!("kimi", "kimi", kimi_from_layers);
+        carries!("qwen", "qwen", qwen_from_layers);
+        carries!("zai", "zai", zai_from_layers);
+        carries!("grok", "grok", grok_from_layers);
+        carries!("ollama", "ollama", ollama_from_layers);
+        carries!(
+            "openai-compatible",
+            "openai-compatible",
+            openai_compatible_from_layers
+        );
     }
 
     // ── Anthropic: the provider with every env-backed field except retries ──

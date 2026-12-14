@@ -302,6 +302,20 @@ pub(crate) fn judge(
 
 /// The cap a request carries after the reasoning-budget policy ran, and what a raise must record.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(
+    not(any(
+        feature = "anthropic",
+        feature = "deepseek",
+        feature = "gemini",
+        feature = "kimi",
+        feature = "qwen",
+        feature = "zai",
+        feature = "grok",
+        feature = "ollama",
+        feature = "openai-compatible"
+    )),
+    allow(dead_code)
+)]
 pub(crate) struct AppliedCap {
     /// The effective cap to send; `None` when the request carried none.
     pub cap: Option<u32>,
@@ -313,6 +327,20 @@ pub(crate) struct AppliedCap {
 
 impl AppliedCap {
     /// A cap the policy left alone: nothing to record.
+    #[cfg_attr(
+        not(any(
+            feature = "anthropic",
+            feature = "deepseek",
+            feature = "gemini",
+            feature = "kimi",
+            feature = "qwen",
+            feature = "zai",
+            feature = "grok",
+            feature = "ollama",
+            feature = "openai-compatible"
+        )),
+        allow(dead_code)
+    )]
     fn unchanged(cap: Option<u32>) -> Self {
         Self {
             cap,
@@ -402,6 +430,20 @@ impl BudgetLog {
     ///
     /// [`LlmError::UnsupportedParameter`] under `refuse`, and under `raise` when the floor is above
     /// the profile's maximum output (see [`judge`]).
+    #[cfg_attr(
+        not(any(
+            feature = "anthropic",
+            feature = "deepseek",
+            feature = "gemini",
+            feature = "kimi",
+            feature = "qwen",
+            feature = "zai",
+            feature = "grok",
+            feature = "ollama",
+            feature = "openai-compatible"
+        )),
+        allow(dead_code)
+    )]
     pub(crate) fn apply(
         &self,
         provider: &str,

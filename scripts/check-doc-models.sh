@@ -28,8 +28,27 @@
 # the named failure ZERO_SEEDED, never a silent pass.
 #
 # Scanned set (each file read as UTF-8; a file that is not valid UTF-8 is
-# skipped, never a crash): README.md, every *.md under docs/src, and every file
-# under examples/ with the suffix .rs, .md, .yaml, .yml, .toml, .json, .sh or .py.
+# skipped, never a crash): README.md, every *.md under docs/src, every file
+# under examples/ with the suffix .rs, .md, .yaml, .yml, .toml, .json, .sh or .py,
+# and the non-test Rust of src/, crates/*/src/ and crates/doc-examples/ (Phase 67,
+# D-17). The scope is explicit: the scanner walks these directories itself, so it
+# does not depend on the ignore rules of rg or git.
+#
+# Non-test Rust (D-17): only the text of string literals (delimiters included) and
+# of `//`, `///`, `//!` and `/* */` comments is read, so an identifier such as `o1`
+# or `gpt_4` is not a model id. Both rules and the allowlist apply as for docs; the
+# allowlist substring is matched against the whole source line. Test code is not
+# gated, so a negative test may name a bad id on purpose. Skipped as test code:
+#   - files named tests.rs, *_tests.rs or *_test.rs, and files under a `tests/`
+#     directory;
+#   - a file declared by `#[cfg(<predicate naming test>)] mod <name>;` in its parent
+#     (resolved to <name>.rs or <name>/mod.rs beside the parent, honouring
+#     `#[path = "..."]`), and a file whose first inner attribute is `#![cfg(test)]`;
+#   - the braces of `#[cfg(<predicate naming test>)] mod <name> { ... }`, found by
+#     matching braces on code with strings and comments blanked. The cut is made
+#     only at a test-guarded `mod`, never at the first `#[cfg(test)]`: a
+#     `#[cfg(test)]` on a function or `use` leaves the real code after it scanned
+#     (Pitfall 9), and `#[cfg(not(test))]` is not a test predicate.
 #
 # A deprecated id is reported only in a copyable form:
 #   - the exact id between matching " ... ", ' ... ' or ` ... ` delimiters;
@@ -128,6 +147,37 @@ TOKEN_TAIL = r"(?![A-Za-z0-9._-])"
 
 def rel(path):
     return os.path.relpath(path, root).replace(os.sep, "/")
+
+
+def rust_candidates():
+    """Every .rs file of the Rust scan scope, in a stable order (no test-code skips yet)."""
+    bases = [os.path.join(root, "src")]
+    crates = os.path.join(root, "crates")
+    if os.path.isdir(crates):
+        for name in sorted(os.listdir(crates)):
+            if name == "doc-examples":
+                bases.append(os.path.join(crates, name))
+            else:
+                bases.append(os.path.join(crates, name, "src"))
+    found = []
+    for base in bases:
+        for dirpath, dirnames, filenames in os.walk(base):
+            dirnames.sort()
+            for name in sorted(filenames):
+                if name.endswith(".rs"):
+                    found.append(os.path.join(dirpath, name))
+    return found
+
+
+def is_test_named(path):
+    """tests.rs, *_tests.rs, *_test.rs, or any file under a `tests/` directory."""
+    parts = rel(path).split("/")
+    name = parts[-1]
+    return (
+        "tests" in parts[:-1]
+        or name == "tests.rs"
+        or name.endswith(("_tests.rs", "_test.rs"))
+    )
 
 
 def discover():
@@ -247,6 +297,213 @@ def unseeded_tokens(text, seeded):
     return found
 
 
+# --- Non-test Rust (D-17) ----------------------------------------------------
+
+BLANK_NON_NEWLINE = re.compile(r"[^\n]")
+RUST_START = re.compile(r"//|/\*|(?<![A-Za-z0-9_])b?r#*\"|(?<![A-Za-z0-9_])b?\"|(?<![A-Za-z0-9_])b?'")
+RUST_STRING = re.compile(r'b?"(?:[^"\\]|\\.)*"', re.DOTALL)
+RUST_RAW_HEAD = re.compile(r'b?r(#*)"')
+RUST_CHAR = re.compile(r"b?'(?:\\.[^'\n]*|[^\\'\n])'")
+RUST_BLOCK_EDGE = re.compile(r"/\*|\*/")
+CFG_OUTER = re.compile(r"#\s*\[\s*cfg\s*\(")
+CFG_INNER = re.compile(r"#\s*!\s*\[\s*cfg\s*\(")
+PATH_ATTR = re.compile(r'#\s*\[\s*path\s*=\s*"([^"]*)"\s*\]')
+MOD_ITEM = re.compile(
+    r"(?:pub(?:\s*\([^)]*\))?\s+)?(?:unsafe\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*([{;])"
+)
+TEST_WORD = re.compile(r"(?<![A-Za-z0-9_])test(?![A-Za-z0-9_])")
+NOT_GROUP = re.compile(r"(?<![A-Za-z0-9_])not\s*\(")
+
+
+def blank(text):
+    """`text` with every character but a newline replaced by a space."""
+    return BLANK_NON_NEWLINE.sub(" ", text)
+
+
+def rust_spans(src):
+    """(start, end) of every string literal, char literal and comment in `src`."""
+    spans = []
+    pos = 0
+    while True:
+        match = RUST_START.search(src, pos)
+        if match is None:
+            return spans
+        start = match.start()
+        token = match.group(0)
+        if token == "//":
+            end = src.find("\n", start)
+            end = len(src) if end < 0 else end
+        elif token == "/*":
+            depth = 1
+            end = match.end()
+            while depth:
+                edge = RUST_BLOCK_EDGE.search(src, end)
+                if edge is None:
+                    end = len(src)
+                    break
+                depth += 1 if edge.group(0) == "/*" else -1
+                end = edge.end()
+        elif token.endswith("'"):
+            literal = RUST_CHAR.match(src, start)
+            if literal is None:  # a lifetime such as 'a, not a literal
+                pos = match.end()
+                continue
+            end = literal.end()
+        elif "r" in token:
+            head = RUST_RAW_HEAD.match(src, start)
+            close = src.find('"' + head.group(1), head.end())
+            end = len(src) if close < 0 else close + 1 + len(head.group(1))
+        else:
+            literal = RUST_STRING.match(src, start)
+            end = len(src) if literal is None else literal.end()
+        spans.append((start, end))
+        pos = end
+
+
+def split_rust(src):
+    """(code, text): `src` with strings and comments blanked, and with code blanked."""
+    code_parts = []
+    text_parts = []
+    pos = 0
+    for start, end in rust_spans(src):
+        gap = src[pos:start]
+        code_parts.append(gap)
+        text_parts.append(blank(gap))
+        code_parts.append(blank(src[start:end]))
+        text_parts.append(src[start:end])
+        pos = end
+    gap = src[pos:]
+    code_parts.append(gap)
+    text_parts.append(blank(gap))
+    return "".join(code_parts), "".join(text_parts)
+
+
+def balanced_end(code, open_at, opener, closer):
+    """Index just past the `closer` matching the `opener` at `open_at`, or -1."""
+    depth = 0
+    for index in range(open_at, len(code)):
+        char = code[index]
+        if char == opener:
+            depth += 1
+        elif char == closer:
+            depth -= 1
+            if depth == 0:
+                return index + 1
+    return -1
+
+
+def names_test(predicate):
+    """True when a cfg predicate names `test` outside a `not(...)` group."""
+    while True:
+        match = NOT_GROUP.search(predicate)
+        if match is None:
+            break
+        end = balanced_end(predicate, match.end() - 1, "(", ")")
+        predicate = predicate[: match.start()] + " " + (predicate[end:] if end > 0 else "")
+    return bool(TEST_WORD.search(predicate))
+
+
+def analyse_rust(src):
+    """Return (code, text, regions, declared, whole_file_test) for one Rust file.
+
+    regions: (start, end) offsets of every `#[cfg(..test..)] mod name { .. }`.
+    declared: (name, path attribute or None) of every top-level
+    `#[cfg(..test..)] mod name;`.
+    """
+    code, text = split_rust(src)
+    regions = []
+    declared = []
+    inner = CFG_INNER.search(code)
+    whole_file_test = False
+    if inner is not None:
+        open_at = inner.end() - 1
+        end = balanced_end(code, open_at, "(", ")")
+        whole_file_test = end > 0 and names_test(code[open_at + 1 : end - 1])
+    pos = 0
+    while True:
+        attr = CFG_OUTER.search(code, pos)
+        if attr is None:
+            break
+        open_at = attr.end() - 1
+        close = balanced_end(code, open_at, "(", ")")
+        if close < 0:
+            break
+        pos = close
+        if not names_test(code[open_at + 1 : close - 1]):
+            continue
+        cursor = close
+        bracket = re.compile(r"\s*\]\s*").match(code, cursor)
+        if bracket is None:
+            continue
+        cursor = bracket.end()
+        path_value = None
+        while code.startswith("#", cursor):  # further outer attributes
+            path = PATH_ATTR.match(src, cursor)
+            if path is not None:
+                path_value = path.group(1)
+            bracket_at = code.find("[", cursor)
+            end = balanced_end(code, bracket_at, "[", "]") if bracket_at >= 0 else -1
+            if end < 0:
+                break
+            cursor = end
+            cursor = re.compile(r"\s*").match(code, cursor).end()
+        item = MOD_ITEM.match(code, cursor)
+        if item is None:
+            continue  # a cfg(test) fn, use or impl: not a cut point
+        if item.group(2) == "{":
+            end = balanced_end(code, item.end() - 1, "{", "}")
+            regions.append((attr.start(), len(code) if end < 0 else end))
+            pos = max(pos, regions[-1][1])
+        elif code.count("{", 0, attr.start()) == code.count("}", 0, attr.start()):
+            declared.append((item.group(1), path_value))
+    return code, text, regions, declared, whole_file_test
+
+
+def declared_files(path, declared):
+    """Files that `#[cfg(test)] mod name;` lines in `path` point at."""
+    directory = os.path.dirname(path)
+    stem = os.path.splitext(os.path.basename(path))[0]
+    base = directory if stem in ("lib", "main", "mod") else os.path.join(directory, stem)
+    found = []
+    for name, path_value in declared:
+        if path_value is not None:
+            found.append(os.path.normpath(os.path.join(directory, path_value)))
+        else:
+            found.append(os.path.normpath(os.path.join(base, name + ".rs")))
+            found.append(os.path.normpath(os.path.join(base, name, "mod.rs")))
+    return found
+
+
+def read_text(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return fh.read()
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def non_test_rust():
+    """{path: [(line number, scanned text, raw line)]} for every non-test Rust file."""
+    analysed = {}
+    skipped = set()
+    for path in rust_candidates():
+        src = read_text(path)
+        if src is None:
+            continue
+        analysed[path] = (src, *analyse_rust(src))
+        skipped.update(declared_files(path, analysed[path][4]))
+    result = {}
+    for path, (src, _code, text, regions, _declared, whole_file_test) in analysed.items():
+        if whole_file_test or is_test_named(path) or os.path.normpath(path) in skipped:
+            continue
+        for start, end in regions:
+            text = text[:start] + blank(text[start:end]) + text[end:]
+        result[path] = list(
+            zip(range(1, len(src) + 2), text.split("\n"), src.split("\n"))
+        )
+    return result
+
+
 seeded_ids = load_seeded()
 if not seeded_ids:
     print(f"ZERO_SEEDED: no OpenAI model id parsed from {seeded_path}")
@@ -257,24 +514,31 @@ if not seeded_ids:
     sys.exit(2)
 seeded = set(seeded_ids)
 
-files = discover()
+doc_files = discover()
+rust_files = non_test_rust()
+files = doc_files + list(rust_files)
 entries, problems = load_allowlist()
 
 if not files:
-    print(f"ZERO_FILES: no file to scan under {root} (README.md, docs/src, examples)")
+    print(
+        f"ZERO_FILES: no file to scan under {root} "
+        "(README.md, docs/src, examples, non-test Rust in src and crates)"
+    )
     print("FAIL: 0 file(s) scanned (ZERO_FILES); a gate that reads nothing proves nothing")
     sys.exit(2)
 
 hits = []
 allowlisted = 0
 for path in files:
-    try:
-        with open(path, encoding="utf-8") as fh:
-            lines = fh.read().splitlines()
-    except (OSError, UnicodeDecodeError):
-        continue
+    if path in rust_files:
+        numbered = rust_files[path]
+    else:
+        source = read_text(path)
+        if source is None:
+            continue
+        numbered = [(n, t, t) for n, t in enumerate(source.splitlines(), start=1)]
     name = rel(path)
-    for number, text in enumerate(lines, start=1):
+    for number, text, raw in numbered:
         found = []
         deprecated_here = set()
         for model_id in deprecated_ids:
@@ -287,7 +551,7 @@ for path in files:
                 found.append(("unseeded", token, ""))
         if not found:
             continue
-        exempt = [e for e in entries if e["path"] == name and e["needle"] in text]
+        exempt = [e for e in entries if e["path"] == name and e["needle"] in raw]
         if exempt:
             for entry in exempt:
                 entry["used"] += 1

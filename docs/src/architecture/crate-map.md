@@ -167,7 +167,7 @@ src/
 | `zai` | no | `ZaiAdapter` |
 | `mock` | yes | `MockLlmAdapter`, `MultiStepMockLlmPort` |
 | `openai-embeddings` | no | Embedding API |
-| `local-embeddings` | no | `LocalEmbeddingAdapter`: offline `EmbeddingPort` over sha256-verified local model files and ONNX Runtime (no download, needs `ORT_DISABLE_TELEMETRY=1`) |
+| `local-embeddings` | no | `LocalEmbeddingAdapter`: offline `EmbeddingPort` over sha256-verified local model files and ONNX Runtime (no download, needs `ORT_DISABLE_TELEMETRY=1`; Linux x86_64 only) |
 | `vision` | no | Vision / multimodal extensions |
 
 **Key modules:** `src/openai/`, `src/anthropic/`, `src/deepseek/`, `src/kimi/`, `src/qwen/`,
@@ -259,6 +259,7 @@ User management REST API, RBAC middleware, content delivery endpoints.
 | `redis-queue` | no | Redis task queue |
 | `s3-storage` | no | MinIO / S3 storage |
 | `openai-embeddings` | no | Embedding API |
+| `local-embeddings` | no | Offline local embedder (Linux x86_64 only) |
 | `qdrant` | no | Qdrant vector DB |
 
 ## Adding a New Crate

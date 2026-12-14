@@ -121,6 +121,7 @@ let _factory = LlmProviderFactory::new();
 - `mock`: Enable mock provider for tests.
 - `vision`: Enable multimodal support on compatible providers.
 - `openai-embeddings`: Enable OpenAI embedding utilities.
+- `local-embeddings`: offline `EmbeddingPort` over pinned local model files and ONNX Runtime (Linux x86_64 only; needs `ORT_DISABLE_TELEMETRY=1`; off by default and not in the facade's `full`).
 
 At the workspace level, the `paladin-ai` facade crate exposes one `llm-<provider>` flag per
 provider above (e.g. `llm-openai-compatible`), each forwarding into the matching

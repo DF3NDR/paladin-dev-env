@@ -92,6 +92,7 @@ the adapters most guides exercise:
 | `redis-queue` | no | Redis async task queue |
 | `s3-storage` | no | MinIO / AWS S3 file storage |
 | `openai-embeddings` | no | OpenAI embedding API |
+| `local-embeddings` | no | Offline local embeddings (Linux x86_64 only) |
 | `qdrant` | no | Qdrant vector database for Sanctum |
 
 #### Full feature inventory
@@ -123,13 +124,14 @@ forwards into, and what it gates. `default = ["llm-openai", "llm-anthropic", "ll
 | `redis-cache` | paladin-storage | Redis-backed `NodeCachePort` adapter |
 | `s3-storage` | paladin-storage | MinIO / AWS S3 file storage |
 | `openai-embeddings` | paladin-llm | OpenAI embedding API |
+| `local-embeddings` | paladin-llm | Offline embedder, Linux x86_64 only, needs `ORT_DISABLE_TELEMETRY=1`, off by default and not in `full`; see the [setup recipe](../user-guides/memory-management.md#local-embedder-offline) |
 | `qdrant` | paladin-memory | Qdrant vector database for Sanctum |
 | `otel` | facade (`paladin-ai`) | OTLP trace export |
 | `dev-ui` | paladin-web | Admin-only `dev-ui` run inspector page |
 | `cli` | facade, binary only | Builds the `paladin-cli` binary and its dependencies (clap, dialoguer, indicatif, ...) |
 | `integration-tests` | facade | Gate for integration test suites that require backing services |
 | `live-api-tests` | facade | Gate for tests that require real provider API keys |
-| `full` | facade | Aggregate: `llm-all` + `content-processing` + `web-server` + `notifications` + `storage` + `vision` + `redis-queue` + `s3-storage` + `openai-embeddings` + `qdrant` + `cli` -- deliberately excludes `otel`, `dev-ui`, and `redis-cache` |
+| `full` | facade | Aggregate: `llm-all` + `content-processing` + `web-server` + `notifications` + `storage` + `vision` + `redis-queue` + `s3-storage` + `openai-embeddings` + `qdrant` + `cli` -- deliberately excludes `otel`, `dev-ui`, `redis-cache`, and `local-embeddings` |
 
 The `paladin-cli` binary carries `required-features = ["cli"]` in `Cargo.toml`, so it is **not**
 built by a default `cargo build` -- pass `--features cli` (or `--bin paladin-cli --features cli`)

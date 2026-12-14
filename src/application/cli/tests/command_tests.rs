@@ -45,7 +45,7 @@ mod tests {
             let sample_content = r#"
 paladin:
   name: "example-paladin"
-  model: "gpt-4"
+  model: "gpt-4o-mini"
   temperature: 0.7
 "#;
 

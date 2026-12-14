@@ -348,13 +348,13 @@ mod tests {
     fn get_returns_agent_with_expected_metadata() {
         let registry = AgentRegistry::from_agents([(
             "r".to_string(),
-            test_agent("Researcher", "gpt-4o"),
+            test_agent("Researcher", "gpt-4o-mini"),
             stub_executor(),
         )]);
 
         let entry = registry.get("r").expect("agent should be present");
         assert_eq!(entry.paladin.data.name, "Researcher");
-        assert_eq!(entry.paladin.data.model, "gpt-4o");
+        assert_eq!(entry.paladin.data.model, "gpt-4o-mini");
         assert!(entry.streamer.is_none(), "from_agents leaves streamer None");
         assert!(registry.get("nope").is_none());
     }

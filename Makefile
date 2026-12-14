@@ -226,7 +226,7 @@ check-version-strings: ## Verify every copyable version string (README, docs/src
 	@./scripts/check-version-strings.sh
 
 .PHONY: check-doc-models
-check-doc-models: ## Verify docs/src, examples/ and README.md carry no deprecated model id in a copyable form (DF-18)
+check-doc-models: ## Verify docs/src, examples/, README.md and non-test Rust (src/, crates/*/src, crates/doc-examples) carry no deprecated or unregistered OpenAI model id (DF-18, D-17)
 	@./scripts/check-doc-models.sh
 
 .PHONY: check-key-shapes

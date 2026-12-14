@@ -380,7 +380,7 @@ mod tests {
         let yaml = r#"
 name: test-paladin
 system_prompt: "You are a helpful assistant"
-model: gpt-4
+model: gpt-4o-mini
 temperature: 0.7
 max_loops: 3
 timeout_seconds: 300
@@ -395,7 +395,7 @@ provider:
 
         let config = load_paladin_config(file.path()).unwrap();
         assert_eq!(config.name, "test-paladin");
-        assert_eq!(config.model, "gpt-4");
+        assert_eq!(config.model, "gpt-4o-mini");
         assert_eq!(config.provider.provider_type, "openai");
     }
 
@@ -425,7 +425,7 @@ invalid yaml syntax: [unclosed
         let yaml = r#"
 name: test
 # Missing system_prompt
-model: gpt-4
+model: gpt-4o-mini
 provider:
   type: openai
 "#;
@@ -445,7 +445,7 @@ provider:
         let yaml = r#"
 name: ""
 system_prompt: "test"
-model: gpt-4
+model: gpt-4o-mini
 provider:
   type: openai
 "#;
@@ -498,7 +498,7 @@ paladins:
             r#"
 name: vision-paladin
 system_prompt: "You are a vision-capable assistant"
-model: gpt-4
+model: gpt-4o-mini
 temperature: 0.7
 max_loops: 3
 timeout_seconds: 300
@@ -533,7 +533,7 @@ provider:
         let yaml = r#"
 name: test-paladin
 system_prompt: "You are a helpful assistant"
-model: gpt-4
+model: gpt-4o-mini
 temperature: 0.7
 max_loops: 3
 timeout_seconds: 300

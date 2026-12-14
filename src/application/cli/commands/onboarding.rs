@@ -129,10 +129,10 @@ garrison:
 #         - mcp-web-search
 "#,
         model = match provider {
-            "openai" => "gpt-4",
+            "openai" => "gpt-4o-mini",
             "deepseek" => "deepseek-chat",
             "anthropic" => "claude-3-5-sonnet-20241022",
-            _ => "gpt-4",
+            _ => "gpt-4o-mini",
         },
         provider = provider
     );

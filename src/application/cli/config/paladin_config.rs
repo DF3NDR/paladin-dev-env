@@ -8,7 +8,7 @@
 //! ```yaml
 //! name: "my-assistant"
 //! system_prompt: "You are a helpful assistant"
-//! model: "gpt-4"
+//! model: "gpt-4o-mini"
 //! temperature: 0.7
 //! max_loops: 3
 //! timeout_seconds: 300
@@ -68,7 +68,7 @@ pub struct PaladinYamlConfig {
     /// System prompt defining Paladin behavior
     pub system_prompt: String,
 
-    /// Model to use (e.g., "gpt-4", "deepseek-chat")
+    /// Model to use (e.g., "gpt-4o-mini", "deepseek-chat")
     pub model: String,
 
     /// Temperature for response generation (0.0-2.0)
@@ -407,7 +407,7 @@ mod tests {
         let config = PaladinYamlConfig {
             name: "test".to_string(),
             system_prompt: "You are a helpful assistant".to_string(),
-            model: "gpt-4".to_string(),
+            model: "gpt-4o-mini".to_string(),
             temperature: 0.7,
             max_loops: MaxLoops::Fixed(3),
             timeout_seconds: 300,
@@ -431,7 +431,7 @@ mod tests {
         let config = PaladinYamlConfig {
             name: "".to_string(),
             system_prompt: "You are a helpful assistant".to_string(),
-            model: "gpt-4".to_string(),
+            model: "gpt-4o-mini".to_string(),
             temperature: 0.7,
             max_loops: MaxLoops::Fixed(3),
             timeout_seconds: 300,
@@ -458,7 +458,7 @@ mod tests {
         let config = PaladinYamlConfig {
             name: "test".to_string(),
             system_prompt: "You are a helpful assistant".to_string(),
-            model: "gpt-4".to_string(),
+            model: "gpt-4o-mini".to_string(),
             temperature: 3.0, // Invalid: > 2.0
             max_loops: MaxLoops::Fixed(3),
             timeout_seconds: 300,
@@ -485,7 +485,7 @@ mod tests {
         let config = PaladinYamlConfig {
             name: "test".to_string(),
             system_prompt: "You are a helpful assistant".to_string(),
-            model: "gpt-4".to_string(),
+            model: "gpt-4o-mini".to_string(),
             temperature: 0.7,
             max_loops: MaxLoops::Fixed(3),
             timeout_seconds: 300,
@@ -512,7 +512,7 @@ mod tests {
         let config = PaladinYamlConfig {
             name: "test".to_string(),
             system_prompt: "You are a helpful assistant".to_string(),
-            model: "gpt-4".to_string(),
+            model: "gpt-4o-mini".to_string(),
             temperature: 0.7,
             max_loops: MaxLoops::Fixed(3),
             timeout_seconds: 300,
@@ -552,7 +552,7 @@ mod tests {
         let config = PaladinYamlConfig {
             name: "test".to_string(),
             system_prompt: "You are a helpful assistant".to_string(),
-            model: "gpt-4".to_string(),
+            model: "gpt-4o-mini".to_string(),
             temperature: 0.7,
             max_loops: MaxLoops::Fixed(3),
             timeout_seconds: 300,
@@ -591,7 +591,7 @@ mod tests {
         let config = PaladinYamlConfig {
             name: "test".to_string(),
             system_prompt: "You are a helpful assistant".to_string(),
-            model: "gpt-4".to_string(),
+            model: "gpt-4o-mini".to_string(),
             temperature: 0.7,
             max_loops: MaxLoops::Fixed(3),
             timeout_seconds: 300,
@@ -618,7 +618,7 @@ mod tests {
         let config = PaladinYamlConfig {
             name: "test".to_string(),
             system_prompt: "You are a helpful assistant".to_string(),
-            model: "gpt-4".to_string(),
+            model: "gpt-4o-mini".to_string(),
             temperature: 0.7,
             max_loops: MaxLoops::Fixed(3),
             timeout_seconds: 300,
@@ -657,7 +657,7 @@ mod tests {
         let config = PaladinYamlConfig {
             name: "test".to_string(),
             system_prompt: "You are a helpful assistant".to_string(),
-            model: "gpt-4".to_string(),
+            model: "gpt-4o-mini".to_string(),
             temperature: 0.7,
             max_loops: MaxLoops::Fixed(3),
             timeout_seconds: 300,
@@ -706,7 +706,7 @@ mod tests {
         let config = PaladinYamlConfig {
             name: "test".to_string(),
             system_prompt: "You are a helpful assistant".to_string(),
-            model: "gpt-4".to_string(),
+            model: "gpt-4o-mini".to_string(),
             temperature: 0.7,
             max_loops: MaxLoops::Fixed(3),
             timeout_seconds: 300,
@@ -734,7 +734,7 @@ mod tests {
         PaladinYamlConfig {
             name: "test-paladin".to_string(),
             system_prompt: "You are a helpful assistant".to_string(),
-            model: "gpt-4".to_string(),
+            model: "gpt-4o-mini".to_string(),
             temperature: 0.7,
             max_loops: MaxLoops::Fixed(3),
             timeout_seconds: 300,
@@ -852,7 +852,7 @@ mod tests {
         let yaml = r#"
 name: "test-paladin"
 system_prompt: "You are a helpful assistant"
-model: "gpt-4"
+model: "gpt-4o-mini"
 provider:
   type: "openai"
 autonomous:
@@ -893,7 +893,7 @@ autonomous:
         let yaml = r#"
 name: "test-paladin"
 system_prompt: "You are a helpful assistant"
-model: "gpt-4"
+model: "gpt-4o-mini"
 provider:
   type: "openai"
 "#;

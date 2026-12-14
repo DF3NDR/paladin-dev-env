@@ -83,7 +83,7 @@ impl CliError {
                      name: my_agent\n\
                      provider:\n\
                        type: openai\n\
-                       model: gpt-4\n",
+                       model: gpt-4o-mini\n",
                     path.display(),
                     source
                 )
@@ -162,7 +162,7 @@ impl CliError {
                      \x1b[36mExample:\x1b[0m Valid providers:\n\
                      provider:\n\
                        type: openai    # or: deepseek, anthropic\n\
-                       model: gpt-4    # or appropriate model for provider\n",
+                       model: gpt-4o-mini    # or appropriate model for provider\n",
                     message
                 )
             }

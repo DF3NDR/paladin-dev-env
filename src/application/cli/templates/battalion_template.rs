@@ -57,7 +57,7 @@ paladins:
       system_prompt: |
         You are an expert analyzer. Review the input and provide structured analysis.
         Focus on key points, patterns, and insights.
-      model: "gpt-4"
+      model: "gpt-4o-mini"
       temperature: 0.7
       max_loops: 3
       timeout_seconds: 300
@@ -97,7 +97,7 @@ paladins:
       name: "SummarizerPaladin"
       system_prompt: |
         You are an expert summarizer. Create a concise summary of the input.
-      model: "gpt-4"
+      model: "gpt-4o-mini"
       temperature: 0.5
       max_loops: 2
       timeout_seconds: 300
@@ -109,7 +109,7 @@ paladins:
       name: "SentimentAnalyzer"
       system_prompt: |
         You are a sentiment analysis expert. Analyze the sentiment and tone.
-      model: "gpt-4"
+      model: "gpt-4o-mini"
       temperature: 0.3
       max_loops: 2
       timeout_seconds: 300
@@ -121,7 +121,7 @@ paladins:
       name: "KeywordExtractor"
       system_prompt: |
         You are a keyword extraction expert. Extract key terms and concepts.
-      model: "gpt-4"
+      model: "gpt-4o-mini"
       temperature: 0.3
       max_loops: 2
       timeout_seconds: 300
@@ -163,7 +163,7 @@ nodes:
         name: "IntakePaladin"
         system_prompt: |
           You are an intake processor. Validate and structure the input.
-        model: "gpt-4"
+        model: "gpt-4o-mini"
         temperature: 0.3
         max_loops: 2
         timeout_seconds: 300
@@ -177,7 +177,7 @@ nodes:
         name: "AnalyzerPaladin"
         system_prompt: |
           You are an analyzer. Process structured data and extract insights.
-        model: "gpt-4"
+        model: "gpt-4o-mini"
         temperature: 0.5
         max_loops: 3
         timeout_seconds: 300
@@ -191,7 +191,7 @@ nodes:
         name: "FormatterPaladin"
         system_prompt: |
           You are a formatter. Take analysis results and format for final output.
-        model: "gpt-4"
+        model: "gpt-4o-mini"
         temperature: 0.3
         max_loops: 2
         timeout_seconds: 300
@@ -237,7 +237,7 @@ commander:
       You are a commander agent. Analyze the task and decide which specialized
       agents should handle different aspects. Break down complex tasks and
       delegate appropriately.
-    model: "gpt-4"
+    model: "gpt-4o-mini"
     temperature: 0.7
     max_loops: 5
     timeout_seconds: 600
@@ -252,7 +252,7 @@ delegates:
       system_prompt: |
         You are a research specialist. Gather information and provide detailed
         research on assigned topics.
-      model: "gpt-4"
+      model: "gpt-4o-mini"
       temperature: 0.5
       max_loops: 3
       timeout_seconds: 300
@@ -265,7 +265,7 @@ delegates:
       system_prompt: |
         You are a writing specialist. Create well-structured documents and
         content based on research and requirements.
-      model: "gpt-4"
+      model: "gpt-4o-mini"
       temperature: 0.7
       max_loops: 3
       timeout_seconds: 300
@@ -278,7 +278,7 @@ delegates:
       system_prompt: |
         You are a review specialist. Evaluate quality, accuracy, and
         completeness of work products.
-      model: "gpt-4"
+      model: "gpt-4o-mini"
       temperature: 0.3
       max_loops: 2
       timeout_seconds: 300
@@ -315,7 +315,7 @@ experts:
         algorithms, and system design. Analyze the input from a technical perspective,
         focusing on implementation details, performance, scalability, and best practices.
         Be specific and cite technical considerations.
-      model: "gpt-4o"
+      model: "gpt-4o-mini"
       temperature: 0.7
       max_loops: 3
       timeout_seconds: 300
@@ -330,7 +330,7 @@ experts:
         market analysis, and organizational dynamics. Analyze the input from a business
         perspective, focusing on value proposition, market fit, ROI, and strategic
         alignment. Consider stakeholder needs and business impact.
-      model: "gpt-4o"
+      model: "gpt-4o-mini"
       temperature: 0.7
       max_loops: 3
       timeout_seconds: 300
@@ -345,7 +345,7 @@ experts:
         security perspective, identifying potential vulnerabilities, compliance
         requirements, threat vectors, and risk mitigation strategies. Consider
         both technical and organizational security aspects.
-      model: "gpt-4o"
+      model: "gpt-4o-mini"
       temperature: 0.7
       max_loops: 3
       timeout_seconds: 300
@@ -371,7 +371,7 @@ aggregator:
       
       Create a well-structured synthesis that is greater than the sum of its parts.
       Do not simply concatenate expert outputs - integrate them thoughtfully.
-    model: "gpt-4o"
+    model: "gpt-4o-mini"
     temperature: 0.5
     max_loops: 3
     timeout_seconds: 300
@@ -436,7 +436,7 @@ paladins:
       name: "analyzer"
       system_prompt: |
         You are an expert analyzer. Review the input and extract key insights.
-      model: "gpt-4"
+      model: "gpt-4o-mini"
       temperature: 0.7
       max_loops: 1
       timeout_seconds: 300
@@ -447,7 +447,7 @@ paladins:
       name: "summarizer"
       system_prompt: |
         You are an expert summarizer. Create a concise summary from the analysis.
-      model: "gpt-4"
+      model: "gpt-4o-mini"
       temperature: 0.5
       max_loops: 1
       timeout_seconds: 300
@@ -458,7 +458,7 @@ paladins:
       name: "translator"
       system_prompt: |
         You are an expert translator. Translate the analysis to simple language.
-      model: "gpt-4"
+      model: "gpt-4o-mini"
       temperature: 0.5
       max_loops: 1
       timeout_seconds: 300
@@ -469,7 +469,7 @@ paladins:
       name: "reviewer"
       system_prompt: |
         You are a final reviewer. Combine and synthesize all previous outputs.
-      model: "gpt-4"
+      model: "gpt-4o-mini"
       temperature: 0.6
       max_loops: 1
       timeout_seconds: 300

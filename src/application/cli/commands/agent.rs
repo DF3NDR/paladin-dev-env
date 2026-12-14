@@ -665,7 +665,7 @@ mod tests {
         PaladinYamlConfig {
             name: "test-paladin".to_string(),
             system_prompt: "You are a helpful assistant".to_string(),
-            model: "gpt-4".to_string(),
+            model: "gpt-4o-mini".to_string(),
             temperature: 0.7,
             max_loops: MaxLoops::Fixed(3),
             timeout_seconds: 300,

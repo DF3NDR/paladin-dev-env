@@ -334,7 +334,7 @@ fn generate_battalion_yaml(analysis: &TaskAnalysis) -> Result<String, CliError> 
         for line in agent.system_prompt.lines() {
             yaml.push_str(&format!("        {}\n", line));
         }
-        yaml.push_str("      model: \"gpt-4\"\n");
+        yaml.push_str("      model: \"gpt-4o-mini\"\n");
         yaml.push_str("      temperature: 0.7\n");
         yaml.push_str("      max_loops: 3\n");
         yaml.push_str("      timeout_seconds: 300\n");

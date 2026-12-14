@@ -14,12 +14,12 @@
 //! agents:
 //!   - name: "analyzer"
 //!     system_prompt: "Analyze the input"
-//!     model: "gpt-4"
+//!     model: "gpt-4o-mini"
 //!     provider:
 //!       type: "openai"
 //!   - name: "summarizer"
 //!     system_prompt: "Summarize the analysis"
-//!     model: "gpt-4"
+//!     model: "gpt-4o-mini"
 //!     provider:
 //!       type: "openai"
 //! pass_output_to_next: true

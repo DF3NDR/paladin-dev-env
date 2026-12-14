@@ -417,7 +417,7 @@ mod tests {
                 LedgerScope::unattributed(),
                 SettlementKey::new(run_id.clone(), 1, 1),
                 Cost::new(45_000_000, usd()),
-                BTreeMap::from([("gpt-4".to_string(), 45_000_000_i64)]),
+                BTreeMap::from([("gpt-4o-mini".to_string(), 45_000_000_i64)]),
             ))
             .await
             .unwrap();
@@ -432,7 +432,7 @@ mod tests {
                 LedgerScope::unattributed(),
                 SettlementKey::new(run_id, 2, 1),
                 Cost::new(10_000_000, eur),
-                BTreeMap::from([("gpt-4".to_string(), 10_000_000_i64)]),
+                BTreeMap::from([("gpt-4o-mini".to_string(), 10_000_000_i64)]),
             ))
             .await
             .unwrap();
@@ -471,14 +471,14 @@ mod tests {
                 LedgerScope::unattributed(),
                 SettlementKey::new(run_id.clone(), 1, 1),
                 Cost::new(45_000_000, usd()),
-                BTreeMap::from([("gpt-4".to_string(), 45_000_000_i64)]),
+                BTreeMap::from([("gpt-5.4-mini".to_string(), 45_000_000_i64)]),
             ))
             .await
             .unwrap();
         assert_eq!(
             first,
             SettleOutcome::Settled,
-            "the gpt-4 settlement must land"
+            "the gpt-5.4-mini settlement must land"
         );
         let second = ledger
             .store
@@ -506,8 +506,8 @@ mod tests {
             .await
             .unwrap();
         assert!(
-            rendered.contains("gpt-4"),
-            "gpt-4 missing from the rendered table: {rendered}"
+            rendered.contains("gpt-5.4-mini"),
+            "gpt-5.4-mini missing from the rendered table: {rendered}"
         );
         assert!(
             rendered.contains("0.0450 USD"),
@@ -616,7 +616,7 @@ mod tests {
                 LedgerScope::unattributed(),
                 SettlementKey::new(run_id.clone(), 1, 1),
                 Cost::new(45_000_000, usd()),
-                BTreeMap::from([("gpt-4".to_string(), 45_000_000_i64)]),
+                BTreeMap::from([("gpt-4o-mini".to_string(), 45_000_000_i64)]),
             ))
             .await
             .unwrap();
@@ -631,7 +631,7 @@ mod tests {
                 LedgerScope::unattributed(),
                 SettlementKey::new(run_id, 2, 1),
                 Cost::new(10_000_000, eur),
-                BTreeMap::from([("gpt-4".to_string(), 10_000_000_i64)]),
+                BTreeMap::from([("gpt-4o-mini".to_string(), 10_000_000_i64)]),
             ))
             .await
             .unwrap();

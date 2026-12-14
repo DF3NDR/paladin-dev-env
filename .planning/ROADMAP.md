@@ -738,7 +738,7 @@ Plans:
 - [x] 67-07-PLAN.md — Retired-id sweep: CLI source, CLI tests and snapshots (MODEL-01, MODEL-03) (wave 2)
 - [x] 67-08-PLAN.md — Retired-id sweep: paladin-core, paladin-ports, paladin-herald, paladin-eval (MODEL-01, MODEL-03) (wave 2)
 - [x] 67-09-PLAN.md — Retired-id sweep: battalion, storage, memory, web (OpenAPI regen), the D-22 llm tests (MODEL-01, MODEL-03) (wave 2)
-- [ ] 67-10-PLAN.md — Retired-id sweep: facade services, run engine, config, infrastructure (MODEL-01, MODEL-03) (wave 2)
+- [x] 67-10-PLAN.md — Retired-id sweep: facade services, run engine, config, infrastructure (MODEL-01, MODEL-03) (wave 2)
 - [ ] 67-11-PLAN.md — Retired-id sweep: facade unit and integration test trees (MODEL-01) (wave 2)
 
 **Wave 3** *(blocked on Wave 2; disjoint files)*

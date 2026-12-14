@@ -1,4 +1,5 @@
 ---
+completed: 2026-12-14
 created: 2026-11-04T00:00:00Z
 title: Budget-aware default or reasoning-share hint for reasoning models that spend max_tokens thinking
 area: llm-providers
@@ -46,3 +47,7 @@ may do to an explicit `max_tokens`.
 ## Update 2026-11-05 (Phase 58 pre-tag audit, R-65)
 
 Acknowledged and kept open by the Phase 58 pre-tag audit (`58-AUDIT-DISPOSITIONS.md` R-65). Owner: repo maintainer. Re-check by 2026-11-09, the maintainer's `DATE` recorded in `58-CI-EVIDENCE.md` `## Maintainer decisions (58-05)`.
+
+## Resolution
+
+Resolved by Phase 67. The decision this todo asked for (warn, refuse or raise) is the operator's reasoning-budget policy and floor (plans 67-01, 67-05, 67-12, 67-13; REASON-08), the empty-completion error now names the effort, the reasoning tokens and the cap (plan 67-15; REASON-09) and the budgeting guidance is in `docs/src/user-guides/reasoning-effort.md` (plan 67-18; REASON-10). Paladin ships no numeric default floor. MIGRATION 12.1 M-B-84 and M-B-85. Closed by Phase 67 plan 67-18 on 2026-12-14.

@@ -1,4 +1,5 @@
 ---
+completed: 2026-12-14
 created: 2026-11-05T00:00:00Z
 title: "Thirteen unflagged illustrative gpt-4 tokens remain in docs and examples, including the pricing-table key at docs/src..."
 area: docs-models
@@ -32,3 +33,7 @@ Re-check by 2026-11-09 (the maintainer's `DATE`, plan 58-05, `58-CI-EVIDENCE.md`
 
 - Finding: 58-03 hand-off (13 exact tokens, deliberately not flagged)
 - Register row: R-81 in `.planning/phases/58-crate-release/58-AUDIT-DISPOSITIONS.md`
+
+## Resolution
+
+Resolved by Phase 67 plan 67-03 (docs sweep and the membership gate; the configuration guide's pricing key now names a seeded id) and plan 67-19 (the `examples/` programs and YAML files). `make check-doc-models` passes with every copyable OpenAI-shaped id seeded or allowlisted with a reason. MODEL-02; MIGRATION 12.1 M-B-83. Closed by Phase 67 plan 67-18 on 2026-12-14.

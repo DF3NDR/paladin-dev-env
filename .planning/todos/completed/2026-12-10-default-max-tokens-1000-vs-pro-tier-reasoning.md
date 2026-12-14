@@ -1,4 +1,5 @@
 ---
+completed: 2026-12-14
 created: 2026-12-10T23:10:00Z
 title: Decide whether the default max_tokens 1000 starves reasoning calls on the OpenAI pro tier
 area: llm-adapters
@@ -35,3 +36,7 @@ is never silently raised.
 
 - `.planning/phases/66-openai-responses-wire/66-SEED-PROBE.md` `## Intake notes` (P-18) and `## Owner rulings` (item 16)
 - Related: `2026-11-04-reasoning-budget-hint-for-deepseek-empty-completion.md`
+
+## Resolution
+
+No code change; documented; the operator floor and policy are the protection (Phase 67 D-06, D-07; plan 67-18). `PromptParameters::default()` keeps `max_tokens` 1000 and the OpenAI chat wire keeps its compiled 4096. No captured body shows a call starved by 1000 (66-SEED-PROBE P-18); the budgeting section of `docs/src/user-guides/reasoning-effort.md` states the facts. Closed by Phase 67 plan 67-18 on 2026-12-14.

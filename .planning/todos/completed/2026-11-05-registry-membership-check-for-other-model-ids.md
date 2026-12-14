@@ -1,4 +1,5 @@
 ---
+completed: 2026-12-14
 created: 2026-11-05T00:00:00Z
 title: "A registry-membership model check for the other ids (gpt-4o, gpt-3.5-turbo, gpt-4-turbo and the rest): serving status..."
 area: docs-models
@@ -31,3 +32,7 @@ Re-check by 2026-11-09 (the maintainer's `DATE`, plan 58-05, `58-CI-EVIDENCE.md`
 
 - Finding: 58-03 hand-off; plan 58-05 sweep
 - Register row: R-80 in `.planning/phases/58-crate-release/58-AUDIT-DISPOSITIONS.md`
+
+## Resolution
+
+Resolved by Phase 67 plan 67-03 (`scripts/check-doc-models.sh` checks every OpenAI-shaped id in copyable material against the seeded registry) and plan 67-17 (the same rules over non-test Rust). MODEL-03; MIGRATION 12.1 M-B-86. Closed by Phase 67 plan 67-18 on 2026-12-14.

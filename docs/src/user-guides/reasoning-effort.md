@@ -712,7 +712,30 @@ A value the vendor did not send reads `not reported`, and a request that carried
 
 ### Vendor guidance
 
-<!-- vendor-quote: awaiting human confirmation (D-08); no figure may be written here by an agent -->
+This subsection is vendor guidance, not measured by Paladin. Everything above this heading is
+Paladin's own measured behaviour with its dates; the three quotes below are each vendor's own words,
+confirmed by a human before they were added, and Paladin has not tested any of them. None of them is
+a Paladin default, a Paladin recommendation or a value to copy into `reasoning_budget_floor`; you
+choose your own floor from your own calls.
+
+> "OpenAI recommends reserving at least 25,000 tokens for reasoning and outputs"
+
+OpenAI, "Allocating space for reasoning", <https://developers.openai.com/api/docs/guides/reasoning>,
+read 2026-12-14 (the date read refers to a stored copy of the page retrieved 2026-12-13 23:47 UTC).
+This is the vendor's advice, not a Paladin measurement.
+
+> "Thinking tokens count toward the `max_tokens` limit for the turn"
+
+Anthropic, "Budget rules and tuning",
+<https://platform.claude.com/docs/en/build-with-claude/extended-thinking#budget-rules-and-tuning>,
+read 2026-12-14. This is the vendor's advice, not a Paladin measurement.
+
+> "sets the maximum number of tokens a response can generate, including thought tokens"
+
+Google, "Token limits and `max_output_tokens`", <https://ai.google.dev/gemini-api/docs/thinking#token-limits>,
+read 2026-12-14 (the date read refers to a stored copy of the page retrieved 2026-11-02 16:53 UTC).
+The quote is a fragment: it begins part-way through the vendor's sentence. This is the vendor's
+advice, not a Paladin measurement.
 
 ## Notes and limits
 

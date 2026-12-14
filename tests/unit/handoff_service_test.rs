@@ -520,7 +520,7 @@ fn create_test_paladin(name: &str) -> Paladin {
         PaladinData {
             system_prompt: format!("You are {name}"),
             name: name.to_string(),
-            model: "gpt-4".to_string(),
+            model: "gpt-4o-mini".to_string(),
             status: PaladinStatus::Idle,
             max_loops: MaxLoops::Fixed(1),
             ..PaladinData::default()

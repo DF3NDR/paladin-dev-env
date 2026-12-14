@@ -129,7 +129,7 @@ async fn test_mock_llm_adapter_validates_model() {
 #[tokio::test]
 async fn test_mock_llm_adapter_get_available_models() {
     // Test getting available models
-    let models = vec!["gpt-4".to_string(), "gpt-3.5-turbo".to_string()];
+    let models = vec!["gpt-4o-mini".to_string(), "gpt-3.5-turbo".to_string()];
 
     let adapter = MockLlmAdapter::new().with_available_models(models.clone());
 

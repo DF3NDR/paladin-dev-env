@@ -136,7 +136,7 @@ async fn test_builder_full_arsenal_configuration() {
     let builder = PaladinBuilder::new(llm_port)
         .system_prompt("You are a powerful assistant with many tools")
         .name("ToolMaster")
-        .model("gpt-4")
+        .model("gpt-4o-mini")
         .temperature(0.7)
         .max_loops(10)
         .with_arsenal_registry(registry)

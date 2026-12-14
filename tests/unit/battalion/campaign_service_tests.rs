@@ -119,7 +119,7 @@ fn create_test_paladin(name: &str) -> Paladin {
         system_prompt: format!("System prompt for {}", name),
         name: name.to_string(),
         user_name: "test_user".to_string(),
-        model: "gpt-4".to_string(),
+        model: "gpt-4o-mini".to_string(),
         temperature: 0.7,
         max_loops: MaxLoops::Fixed(5),
         stop_words: vec![],

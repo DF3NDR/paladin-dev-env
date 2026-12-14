@@ -167,7 +167,7 @@ mod tests {
         let paladin = PaladinBuilder::new(llm_port.clone())
             .system_prompt("You are a content analyst")
             .name("Analyst")
-            .model("gpt-4")
+            .model("gpt-4o-mini")
             .build()
             .await
             .expect("failed to build paladin");

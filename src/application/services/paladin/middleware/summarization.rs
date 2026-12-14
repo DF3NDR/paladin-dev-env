@@ -438,7 +438,7 @@ mod tests {
             garrison.clone(),
         );
 
-        let paladin = make_paladin("gpt-4");
+        let paladin = make_paladin("gpt-4o-mini");
         let mut cx = make_cx(&paladin, raw.clone());
         middleware.before_model(&mut cx).await.unwrap();
 
@@ -496,7 +496,7 @@ mod tests {
             garrison.clone(),
         );
 
-        let paladin = make_paladin("gpt-4");
+        let paladin = make_paladin("gpt-4o-mini");
 
         // Round 1.
         let mut cx1 = make_cx(&paladin, raw.clone());
@@ -556,10 +556,10 @@ mod tests {
         // Some(4096)`, which would otherwise win D-14's step 2 over this
         // test's tiny `default_context_tokens` (step 3) -- force step 1
         // (the config table) so the embedded trimmer's budget is genuinely
-        // tiny for "gpt-4".
+        // tiny for "gpt-4o-mini".
         tight_trimmer_config
             .model_context_limits
-            .insert("gpt-4".to_string(), 3);
+            .insert("gpt-4o-mini".to_string(), 3);
 
         let mut config = base_summarization_config();
         config.threshold_messages = 3;
@@ -573,7 +573,7 @@ mod tests {
             garrison,
         );
 
-        let paladin = make_paladin("gpt-4");
+        let paladin = make_paladin("gpt-4o-mini");
         let history: Vec<GarrisonEntry> = (0..5).map(entry).collect();
         let mut cx = make_cx(&paladin, history);
 
@@ -614,7 +614,7 @@ mod tests {
             // provider-capabilities step 2.
             tight_trimmer_config
                 .model_context_limits
-                .insert("gpt-4".to_string(), 3);
+                .insert("gpt-4o-mini".to_string(), 3);
             let mut config = base_summarization_config();
             config.threshold_messages = 3;
             config.keep_recent = 1;
@@ -635,7 +635,7 @@ mod tests {
                 .collect()
         }
 
-        let paladin = make_paladin("gpt-4");
+        let paladin = make_paladin("gpt-4o-mini");
         let history: Vec<GarrisonEntry> = (0..5).map(entry).collect();
 
         // (a) No separate trimmer installed at all.
@@ -755,7 +755,7 @@ mod tests {
         .with_middleware(summarization)
         .with_middleware(recorder.clone() as Arc<dyn ExecutionMiddleware>);
 
-        let paladin = make_paladin("gpt-4");
+        let paladin = make_paladin("gpt-4o-mini");
         let result = service.execute(&paladin, "one more turn").await.unwrap();
 
         assert_eq!(main_llm.call_count(), 1, "exactly one MAIN model call");
@@ -791,7 +791,7 @@ mod tests {
             garrison,
         );
 
-        let paladin = make_paladin("gpt-4");
+        let paladin = make_paladin("gpt-4o-mini");
         let history: Vec<GarrisonEntry> = (0..5).map(entry).collect();
         let mut cx = make_cx(&paladin, history.clone());
         let before_render = cx.assembly.render();
@@ -817,7 +817,7 @@ mod tests {
             garrison,
         );
 
-        let paladin = make_paladin("gpt-4");
+        let paladin = make_paladin("gpt-4o-mini");
         let mut cx = make_cx(&paladin, Vec::new());
 
         let outcome = middleware.before_model(&mut cx).await;
@@ -843,7 +843,7 @@ mod tests {
             garrison,
         );
 
-        let paladin = make_paladin("gpt-4");
+        let paladin = make_paladin("gpt-4o-mini");
         let history: Vec<GarrisonEntry> = (0..40).map(entry).collect();
         let mut cx = make_cx(&paladin, history.clone());
 
@@ -870,7 +870,7 @@ mod tests {
             garrison,
         );
 
-        let paladin = make_paladin("gpt-4");
+        let paladin = make_paladin("gpt-4o-mini");
         let history: Vec<GarrisonEntry> = (0..30).map(entry).collect();
         let mut cx = make_cx(&paladin, history);
 

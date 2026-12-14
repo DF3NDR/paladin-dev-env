@@ -23,10 +23,10 @@
 //! let plan = planning_service.create_plan(
 //!     "Analyze the security vulnerabilities in this codebase",
 //!     10, // max_subtasks
-//!     "gpt-4o", // model
+//!     "gpt-4o-mini", // model
 //! ).await?;
 //!
-//! let result = planning_service.execute_subtasks(&plan, "/* code here */", "gpt-4o").await?;
+//! let result = planning_service.execute_subtasks(&plan, "/* code here */", "gpt-4o-mini").await?;
 //! # Ok(())
 //! # }
 //! ```
@@ -93,7 +93,7 @@ impl PlanningService {
     ///
     /// * `task_description` - Description of the task to decompose
     /// * `max_subtasks` - Maximum number of subtasks allowed
-    /// * `model` - LLM model to use for planning (e.g., "gpt-4", "claude-3")
+    /// * `model` - LLM model to use for planning (e.g., "gpt-4o-mini", "claude-3")
     ///
     /// # Returns
     ///
@@ -149,7 +149,7 @@ impl PlanningService {
     ///
     /// * `plan` - The task plan with subtasks to execute
     /// * `original_input` - The original task input/context
-    /// * `model` - LLM model to use for executing subtasks (e.g., "gpt-4", "claude-3")
+    /// * `model` - LLM model to use for executing subtasks (e.g., "gpt-4o-mini", "claude-3")
     ///
     /// # Returns
     ///
@@ -251,7 +251,7 @@ impl PlanningService {
     ///
     /// * `plan` - The completed task plan with subtask results
     /// * `original_task` - The original task description
-    /// * `model` - LLM model to use for synthesis (e.g., "gpt-4", "claude-3")
+    /// * `model` - LLM model to use for synthesis (e.g., "gpt-4o-mini", "claude-3")
     ///
     /// # Returns
     ///
@@ -496,7 +496,7 @@ Return ONLY the JSON, no additional text."#,
     ///
     /// * `subtask` - The subtask to execute
     /// * `context` - Contextual information including dependencies
-    /// * `model` - LLM model to use (e.g., "gpt-4", "claude-3")
+    /// * `model` - LLM model to use (e.g., "gpt-4o-mini", "claude-3")
     async fn execute_subtask(
         &self,
         subtask: &Subtask,
@@ -730,7 +730,7 @@ mod tests {
         let service = PlanningService::new(Arc::new(MockLlmPort::new(TWO_SUBTASK_PLAN)));
 
         let plan = service
-            .create_plan("Review the module", 10, "gpt-4")
+            .create_plan("Review the module", 10, "gpt-4o-mini")
             .await
             .expect("plan should parse");
 
@@ -750,11 +750,11 @@ mod tests {
         let service = PlanningService::new(llm_port.clone());
 
         let plan = service
-            .create_plan("Review the module", 10, "gpt-4")
+            .create_plan("Review the module", 10, "gpt-4o-mini")
             .await
             .expect("plan should parse");
         service
-            .execute_subtasks(&plan, "Review the module", "gpt-4")
+            .execute_subtasks(&plan, "Review the module", "gpt-4o-mini")
             .await
             .expect("subtasks should execute");
 
@@ -788,7 +788,7 @@ mod tests {
         .expect("subtask should be added");
 
         service
-            .execute_subtasks(&plan, "Market work", "gpt-4")
+            .execute_subtasks(&plan, "Market work", "gpt-4o-mini")
             .await
             .expect("subtasks should execute");
 
@@ -844,7 +844,7 @@ mod tests {
 
         // When: Creating a plan
         let result = service
-            .create_plan("Analyze security vulnerabilities", 10, "gpt-4")
+            .create_plan("Analyze security vulnerabilities", 10, "gpt-4o-mini")
             .await;
 
         // Then: The plan should be created successfully
@@ -872,7 +872,7 @@ mod tests {
         let service = PlanningService::new(llm_port);
 
         // When: Creating a plan with max_subtasks=3
-        let result = service.create_plan("Complex task", 3, "gpt-4").await;
+        let result = service.create_plan("Complex task", 3, "gpt-4o-mini").await;
 
         // Then: Should return error for exceeding limit
         assert!(result.is_err());
@@ -917,12 +917,12 @@ mod tests {
 
         // When: Creating and executing the plan
         let plan = service
-            .create_plan("Build and test application", 10, "gpt-4")
+            .create_plan("Build and test application", 10, "gpt-4o-mini")
             .await
             .expect("Failed to create plan");
 
         let result = service
-            .execute_subtasks(&plan, "Build and test application", "gpt-4")
+            .execute_subtasks(&plan, "Build and test application", "gpt-4o-mini")
             .await;
 
         // Then: Subtasks should execute in dependency order
@@ -993,7 +993,7 @@ The application is ready for deployment."#;
 
         // When: Synthesizing results
         let result = service
-            .synthesize_results(&plan, "Build and deploy application", "gpt-4")
+            .synthesize_results(&plan, "Build and deploy application", "gpt-4o-mini")
             .await;
 
         // Then: Should return a cohesive synthesized response
@@ -1015,7 +1015,7 @@ The application is ready for deployment."#;
         let service = PlanningService::new(llm_port);
 
         // When: Creating a plan
-        let result = service.create_plan("Some task", 10, "gpt-4").await;
+        let result = service.create_plan("Some task", 10, "gpt-4o-mini").await;
 
         // Then: Should return generation failed error
         assert!(result.is_err());
@@ -1046,7 +1046,7 @@ The application is ready for deployment."#;
 
         // When: Trying to synthesize results
         let result = service
-            .synthesize_results(&plan, "Test task", "gpt-4")
+            .synthesize_results(&plan, "Test task", "gpt-4o-mini")
             .await;
 
         // Then: Should return error about incomplete subtasks
@@ -1076,12 +1076,12 @@ The application is ready for deployment."#;
 
         // When: Creating and executing a plan
         // (This test verifies logging is present - actual log output would be visible with RUST_LOG=info)
-        let plan = service.create_plan("Simple task", 10, "gpt-4").await;
+        let plan = service.create_plan("Simple task", 10, "gpt-4o-mini").await;
         assert!(plan.is_ok());
 
         let plan = plan.unwrap();
         let result = service
-            .execute_subtasks(&plan, "Simple task", "gpt-4")
+            .execute_subtasks(&plan, "Simple task", "gpt-4o-mini")
             .await;
         assert!(result.is_ok());
 
@@ -1127,7 +1127,7 @@ The application is ready for deployment."#;
         let service = PlanningService::new(llm_port);
 
         // When: Using different model identifiers
-        let gpt4_result = service.create_plan("Task 1", 5, "gpt-4").await;
+        let gpt4_result = service.create_plan("Task 1", 5, "gpt-4o-mini").await;
         let claude_result = service.create_plan("Task 2", 5, "claude-3").await;
         let custom_result = service.create_plan("Task 3", 5, "custom-model").await;
 

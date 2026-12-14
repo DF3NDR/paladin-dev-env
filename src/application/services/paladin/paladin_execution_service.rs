@@ -1607,7 +1607,7 @@ impl PaladinExecutionService {
         let capabilities = self.llm_port.get_capabilities();
         if !capabilities.supports_vision {
             return Err(PaladinError::ConfigurationError(format!(
-                "LLM provider '{}' does not support vision capabilities. Use a vision-capable model like gpt-4o or claude-3-opus",
+                "LLM provider '{}' does not support vision capabilities. Use a vision-capable model like gpt-4o-mini or claude-3-opus",
                 self.llm_port.get_provider_name()
             )));
         }
@@ -1739,7 +1739,7 @@ impl PaladinExecutionService {
     /// Extract provider name from model string
     ///
     /// Examples:
-    /// - "gpt-4o" → "openai"
+    /// - "gpt-4o-mini" → "openai"
     /// - "claude-3-opus" → "anthropic"
     #[cfg(feature = "vision")]
     fn extract_provider_from_model(&self, model: &str) -> Result<String, PaladinError> {
@@ -6301,7 +6301,7 @@ mod tests {
 
         // Test OpenAI models
         assert_eq!(
-            service.extract_provider_from_model("gpt-4o").unwrap(),
+            service.extract_provider_from_model("gpt-4o-mini").unwrap(),
             "openai"
         );
         assert_eq!(
@@ -6444,7 +6444,7 @@ mod tests {
         // Create paladin with vision enabled and stop word
         let data = PaladinData {
             vision_enabled: true,
-            model: "gpt-4o".to_string(),
+            model: "gpt-4o-mini".to_string(),
             stop_words: vec!["STOP".to_string()],
             ..Default::default()
         };
@@ -6530,7 +6530,7 @@ mod tests {
         // Create paladin with OpenAI model (requires openai adapter)
         let data = PaladinData {
             vision_enabled: true,
-            model: "gpt-4o".to_string(),
+            model: "gpt-4o-mini".to_string(),
             ..Default::default()
         };
         let paladin = Entity::new(data, Some("VisionPaladin".to_string()));
@@ -6617,7 +6617,7 @@ mod tests {
         // Create paladin with vision enabled
         let data = PaladinData {
             vision_enabled: true,
-            model: "gpt-4o".to_string(),
+            model: "gpt-4o-mini".to_string(),
             ..Default::default()
         };
         let paladin = Entity::new(data, Some("VisionPaladin".to_string()));
@@ -8171,7 +8171,7 @@ mod streamed_cost_tests {
     }
 
     /// A streamed agent call through `PaladinExecutionService::execute_stream`, whose
-    /// `LlmPort` is wrapped by `PricingLlmAdapter` over a USD table pricing `gpt-4` at
+    /// `LlmPort` is wrapped by `PricingLlmAdapter` over a USD table pricing `gpt-4o-mini` at
     /// prompt 2.50 / completion 10.00 per 1M tokens, ends with a final chunk whose
     /// `ChunkMetadata` carries `Cost` 22_500_000 nanos USD for 1_000 prompt / 2_000
     /// completion tokens and an `ExecutionMetadata` whose `cost_estimate` is
@@ -8180,7 +8180,7 @@ mod streamed_cost_tests {
     #[tokio::test]
     async fn streamed_priced_call_produces_execution_metadata_cost() {
         let table = Arc::new(PriceTable::new(CurrencyCode::new("USD").unwrap()).with_row(
-            "gpt-4",
+            "gpt-4o-mini",
             PriceRow::new(2_500_000_000, 10_000_000_000).unwrap(),
         ));
         let mock = Arc::new(
@@ -8190,7 +8190,7 @@ mod streamed_cost_tests {
         );
         let llm: Arc<dyn LlmPort> = Arc::new(PricingLlmAdapter::new(mock, table));
         let service = make_service(llm);
-        let paladin = make_paladin("gpt-4");
+        let paladin = make_paladin("gpt-4o-mini");
 
         let metadata = drain_final_chunk(&service, &paladin).await;
 
@@ -8224,7 +8224,7 @@ mod streamed_cost_tests {
     #[tokio::test]
     async fn streamed_unpriced_call_reports_no_cost() {
         let table = Arc::new(PriceTable::new(CurrencyCode::new("USD").unwrap()).with_row(
-            "gpt-4",
+            "gpt-4o-mini",
             PriceRow::new(2_500_000_000, 10_000_000_000).unwrap(),
         ));
         let mock = Arc::new(
@@ -8260,12 +8260,12 @@ mod streamed_cost_tests {
     }
 
     /// Plan 39-05: a streamed priced call settles exactly once, under
-    /// `(execution_id, 1, 1)`, naming the request's model (`gpt-4`, the
+    /// `(execution_id, 1, 1)`, naming the request's model (`gpt-4o-mini`, the
     /// only model identity a stream carries).
     #[tokio::test]
     async fn streamed_priced_call_settles_once() {
         let table = Arc::new(PriceTable::new(CurrencyCode::new("USD").unwrap()).with_row(
-            "gpt-4",
+            "gpt-4o-mini",
             PriceRow::new(2_500_000_000, 10_000_000_000).unwrap(),
         ));
         let mock = Arc::new(
@@ -8277,7 +8277,7 @@ mod streamed_cost_tests {
         let ledger = Arc::new(InMemoryTreasuryLedger::new());
         let service =
             make_service(llm).with_treasury_ledger(ledger.clone(), AgentLoopSettlement::EveryCall);
-        let paladin = make_paladin("gpt-4");
+        let paladin = make_paladin("gpt-4o-mini");
 
         let _ = drain_final_chunk(&service, &paladin).await;
 
@@ -8289,7 +8289,7 @@ mod streamed_cost_tests {
             .await
             .expect("spend query succeeds");
         assert_eq!(rows.len(), 1, "exactly one (model, currency) row");
-        assert_eq!(rows[0].group, "gpt-4");
+        assert_eq!(rows[0].group, "gpt-4o-mini");
         assert_eq!(rows[0].amount.nanos(), 22_500_000);
         assert_eq!(rows[0].settlements, 1);
     }
@@ -8329,7 +8329,7 @@ mod streamed_cost_tests {
         let ledger = Arc::new(InMemoryTreasuryLedger::new());
         let service =
             make_service(mock).with_treasury_ledger(ledger.clone(), AgentLoopSettlement::EveryCall);
-        let paladin = make_paladin("gpt-4");
+        let paladin = make_paladin("gpt-4o-mini");
 
         let items = drain_all(&service, &paladin).await;
         assert_eq!(items.len(), 2, "the delta, then the error: {items:?}");
@@ -8392,7 +8392,7 @@ mod streamed_cost_tests {
 
         let usd = CurrencyCode::new("USD").unwrap();
         let table = Arc::new(PriceTable::new(usd.clone()).with_row(
-            "gpt-4",
+            "gpt-4o-mini",
             PriceRow::new(2_500_000_000, 10_000_000_000).unwrap(),
         ));
         let mock = Arc::new(
@@ -8402,7 +8402,7 @@ mod streamed_cost_tests {
         );
         let llm: Arc<dyn LlmPort> = Arc::new(PricingLlmAdapter::new(mock, table));
         let service = make_service(llm);
-        let paladin = make_paladin("gpt-4");
+        let paladin = make_paladin("gpt-4o-mini");
 
         let scope = SpendScope::new();
         let items = ATTEMPT_SPEND
@@ -8607,7 +8607,7 @@ mod streamed_cost_tests {
     #[tokio::test]
     async fn stream_scoped_settles_under_the_scope_ledger_scope() {
         let table = Arc::new(PriceTable::new(CurrencyCode::new("USD").unwrap()).with_row(
-            "gpt-4",
+            "gpt-4o-mini",
             PriceRow::new(2_500_000_000, 10_000_000_000).unwrap(),
         ));
         let mock = Arc::new(
@@ -8619,7 +8619,7 @@ mod streamed_cost_tests {
         let ledger = Arc::new(InMemoryTreasuryLedger::new());
         let service =
             make_service(llm).with_treasury_ledger(ledger.clone(), AgentLoopSettlement::EveryCall);
-        let paladin = make_paladin("gpt-4");
+        let paladin = make_paladin("gpt-4o-mini");
         let streamer: Arc<dyn StreamingExecutorPort> = Arc::new(service);
         let scope = RunScope::default().with_ledger_scope(LedgerScope::new("acme", "svc-a"));
 
@@ -9220,7 +9220,7 @@ mod agent_loop_cost_tests {
                 Some(Cost::new(22_500_000, usd.clone())),
             )),
             Err(billed_empty_completion(
-                "gpt-4",
+                "gpt-4o-mini",
                 TokenUsage::new(200, 50),
                 Some(Cost::new(1_000_000, usd.clone())),
             )),
@@ -10597,7 +10597,7 @@ mod allowance_warning_tests {
     fn paladin() -> Paladin {
         let data = PaladinData {
             system_prompt: "system".to_string(),
-            model: "gpt-4".to_string(),
+            model: "gpt-4o-mini".to_string(),
             max_loops: MaxLoops::Fixed(1),
             ..Default::default()
         };
@@ -11260,7 +11260,7 @@ mod no_resend_tests {
                 .with_vision_adapter("openai".to_string(), Arc::new(HangingVisionPort { marks }));
             let data = PaladinData {
                 vision_enabled: true,
-                model: "gpt-4o".to_string(),
+                model: "gpt-4o-mini".to_string(),
                 max_loops: MaxLoops::Fixed(1),
                 ..Default::default()
             };
@@ -11285,7 +11285,7 @@ mod no_resend_tests {
                 .with_vision_adapter("openai".to_string(), Arc::new(PostSendFailingVisionPort));
             let data = PaladinData {
                 vision_enabled: true,
-                model: "gpt-4o".to_string(),
+                model: "gpt-4o-mini".to_string(),
                 max_loops: MaxLoops::Fixed(1),
                 ..Default::default()
             };

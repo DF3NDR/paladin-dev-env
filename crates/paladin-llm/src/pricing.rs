@@ -129,6 +129,38 @@ impl UnpricedModelWarnings {
 static UNPRICED_MODEL_WARNINGS: LazyLock<UnpricedModelWarnings> =
     LazyLock::new(|| UnpricedModelWarnings::new(UNPRICED_MODEL_WARNING_CAPACITY));
 
+/// Claim the right to report `model` as unpriced, through the same process-wide warn-once set
+/// the settle-time warning uses (MODEL-05, D-08).
+///
+/// Returns `true` exactly once per distinct model name per process, then `false` forever after.
+/// The boot pricing report calls this before logging each model's line, and the settle-time
+/// warning draws from the same set, so one unpriced model produces one line across boot and
+/// settle: a model reported at boot is not warned about again at settle time, and the reverse.
+///
+/// Names are compared exactly and case-sensitively, with no normalisation: a dated snapshot id
+/// (`gpt-5.5-pro-2026-04-23`) and its undated id (`gpt-5.5-pro`) are two distinct names, each
+/// claimed once. An empty name is claimed like any other name.
+///
+/// The set is bounded at 256 distinct names (T-38-07): once it is full, a further new name
+/// returns `false` and one "capacity reached" line is logged, so a boot report that names many
+/// distinct models can suppress later settle-time warnings for new ones.
+///
+/// # Examples
+///
+/// ```
+/// use paladin_llm::pricing::claim_unpriced_model_warning;
+///
+/// assert!(claim_unpriced_model_warning("doc-example-unpriced-model"));
+/// // The same name is never claimed twice, whoever asks.
+/// assert!(!claim_unpriced_model_warning("doc-example-unpriced-model"));
+/// // Names are exact: a different case is a different name.
+/// assert!(claim_unpriced_model_warning("Doc-Example-Unpriced-Model"));
+/// ```
+#[must_use]
+pub fn claim_unpriced_model_warning(model: &str) -> bool {
+    UNPRICED_MODEL_WARNINGS.should_warn(model)
+}
+
 /// Decorates an `Arc<dyn LlmPort>` with per-call cost pricing (D-09).
 ///
 /// Construct through [`PricingLlmAdapter::new`] or, preferably,
@@ -453,7 +485,7 @@ mod tests {
 
     fn usd_table() -> Arc<PriceTable> {
         Arc::new(PriceTable::new(CurrencyCode::new("USD").unwrap()).with_row(
-            "gpt-4",
+            "gpt-4o-mini",
             PriceRow::new(2_500_000_000, 10_000_000_000).unwrap(),
         ))
     }
@@ -475,7 +507,7 @@ mod tests {
         );
         let adapter = PricingLlmAdapter::new(mock, usd_table());
 
-        let chunks = collect_stream(&adapter, "gpt-4").await;
+        let chunks = collect_stream(&adapter, "gpt-4o-mini").await;
         let terminal = chunks
             .iter()
             .find(|c| c.finish_reason.is_some())
@@ -497,7 +529,7 @@ mod tests {
         );
         let adapter = PricingLlmAdapter::new(mock, usd_table());
 
-        let chunks = collect_stream(&adapter, "gpt-4").await;
+        let chunks = collect_stream(&adapter, "gpt-4o-mini").await;
         for chunk in chunks.iter().filter(|c| c.finish_reason.is_none()) {
             assert!(
                 chunk.cost.is_none(),
@@ -535,7 +567,7 @@ mod tests {
         );
         let adapter = PricingLlmAdapter::new(mock, usd_table());
 
-        let chunks = collect_stream(&adapter, "gpt-4").await;
+        let chunks = collect_stream(&adapter, "gpt-4o-mini").await;
         let terminal = chunks
             .iter()
             .find(|c| c.finish_reason.is_some())
@@ -571,6 +603,66 @@ mod tests {
             !Arc::ptr_eq(&mock, &wrapped),
             "a non-empty table must install the decorator"
         );
+    }
+
+    /// MODEL-05: a model claimed at boot is not warned again at settle time. Uses `gpt-3.5-turbo`
+    /// through the process-wide static; no other test in this binary claims it (D-22).
+    #[tokio::test]
+    async fn a_model_claimed_at_boot_is_not_warned_again_at_settle() {
+        assert!(claim_unpriced_model_warning("gpt-3.5-turbo"));
+        let mock = Arc::new(
+            MockLlmAdapter::new()
+                .with_response("hi")
+                .with_token_usage_struct(TokenUsage::new(1_000, 2_000)),
+        );
+        let adapter = PricingLlmAdapter::new(mock, usd_table());
+        let response = adapter.generate(request("gpt-3.5-turbo")).await.unwrap();
+        assert!(
+            response.cost.is_none(),
+            "unpriced stays unknown, never zero"
+        );
+        assert!(
+            !claim_unpriced_model_warning("gpt-3.5-turbo"),
+            "settle time and boot share one set; the name is already held"
+        );
+    }
+
+    /// MODEL-05 precision edge: exact, case-sensitive, no snapshot normalisation.
+    #[test]
+    fn claim_is_exact_and_case_sensitive() {
+        assert!(claim_unpriced_model_warning("gpt-4-32k"));
+        assert!(!claim_unpriced_model_warning("gpt-4-32k"));
+        assert!(claim_unpriced_model_warning("GPT-4-32K"));
+        assert!(claim_unpriced_model_warning("gpt-4-32k "));
+        // A dated snapshot and its undated id are distinct keys (RESEARCH Pitfall 6).
+        assert!(claim_unpriced_model_warning("gpt-4-turbo-2024-04-09"));
+        assert!(claim_unpriced_model_warning("gpt-4-turbo"));
+        assert!(!claim_unpriced_model_warning("gpt-4-turbo"));
+    }
+
+    /// MODEL-05 empty edge: an empty name is claimed like any other.
+    #[test]
+    fn an_empty_name_is_claimed_once() {
+        assert!(claim_unpriced_model_warning(""));
+        assert!(!claim_unpriced_model_warning(""));
+    }
+
+    /// MODEL-05 boundary edge, on a small-capacity instance of the same type: the Nth new name
+    /// is claimed, the N+1th is not, and the capacity line is announced once.
+    #[test]
+    fn the_last_slot_is_claimed_and_the_next_name_is_not() {
+        let warnings = UnpricedModelWarnings::new(2);
+        assert!(warnings.should_warn("one"));
+        assert!(
+            warnings.should_warn("two"),
+            "the capacity-th name is claimed"
+        );
+        assert!(!warnings.should_warn("three"), "the capacity+1th is not");
+        assert!(warnings.cap_announced.load(Ordering::SeqCst));
+        assert!(!warnings.should_warn("four"));
+        assert!(!warnings.should_warn("one"), "an held name stays false");
+        // The real set uses the documented capacity.
+        assert_eq!(UNPRICED_MODEL_WARNING_CAPACITY, 256);
     }
 
     #[test]
@@ -656,7 +748,7 @@ mod tests {
         );
         let adapter = PricingLlmAdapter::new(mock, usd_table());
 
-        let response = adapter.generate(request("gpt-4")).await.unwrap();
+        let response = adapter.generate(request("gpt-4o-mini")).await.unwrap();
         let cost = response.cost.expect("priced model must carry a cost");
         assert_eq!(cost.nanos(), 22_500_000);
         assert_eq!(cost.currency().as_str(), "USD");
@@ -880,7 +972,7 @@ mod tests {
     async fn unbilled_and_unpriced_errors_pass_through_generate() {
         let mock = Arc::new(MockLlmAdapter::new().with_error(LlmError::empty_completion("x")));
         let adapter = PricingLlmAdapter::new(mock, billed_table());
-        let err = adapter.generate(request("gpt-4")).await.unwrap_err();
+        let err = adapter.generate(request("gpt-4o-mini")).await.unwrap_err();
         assert!(
             matches!(&err, LlmError::EmptyCompletion { detail, .. } if detail == "x"),
             "got {err:?}"
@@ -889,7 +981,7 @@ mod tests {
 
         let mock = Arc::new(MockLlmAdapter::new().with_error(LlmError::rate_limited(None)));
         let adapter = PricingLlmAdapter::new(mock, billed_table());
-        let err = adapter.generate(request("gpt-4")).await.unwrap_err();
+        let err = adapter.generate(request("gpt-4o-mini")).await.unwrap_err();
         assert!(
             matches!(err, LlmError::RateLimitExceeded { .. }),
             "got {err:?}"
@@ -902,7 +994,7 @@ mod tests {
         let billed = LlmError::empty_completion("x").with_billed_usage(bill.clone());
         let mock = Arc::new(MockLlmAdapter::new().with_error(billed));
         let adapter = PricingLlmAdapter::new(mock, billed_table());
-        let err = adapter.generate(request("gpt-4")).await.unwrap_err();
+        let err = adapter.generate(request("gpt-4o-mini")).await.unwrap_err();
         assert_eq!(
             err.billed_usage(),
             Some(&bill),
@@ -928,11 +1020,11 @@ mod tests {
             Box::into_pin(stream).collect::<Vec<_>>().await
         };
 
-        // The bill names `gpt-4`; the request names a model with no row. The bill's own model
+        // The bill names `gpt-4o-mini`; the request names a model with no row. The bill's own model
         // is what is priced.
         let mock = Arc::new(
             MockLlmAdapter::new()
-                .with_stream_items(vec![Ok("partial".to_string()), Err(billed("gpt-4"))]),
+                .with_stream_items(vec![Ok("partial".to_string()), Err(billed("gpt-4o-mini"))]),
         );
         let got = items(
             PricingLlmAdapter::new(mock, usd_table()),
@@ -957,7 +1049,7 @@ mod tests {
         // rather than being charged at the request model's rate (WR-01).
         let mock =
             Arc::new(MockLlmAdapter::new().with_stream_items(vec![Err(billed("bill-model-x"))]));
-        let got = items(PricingLlmAdapter::new(mock, usd_table()), "gpt-4").await;
+        let got = items(PricingLlmAdapter::new(mock, usd_table()), "gpt-4o-mini").await;
         let err = got[0].as_ref().expect_err("the item is the error");
         assert_eq!(
             err.billed_usage().map(|bill| bill.cost.clone()),
@@ -967,7 +1059,7 @@ mod tests {
 
         // A bill that names no model is priced at the request's model.
         let mock = Arc::new(MockLlmAdapter::new().with_stream_items(vec![Err(billed(""))]));
-        let got = items(PricingLlmAdapter::new(mock, usd_table()), "gpt-4").await;
+        let got = items(PricingLlmAdapter::new(mock, usd_table()), "gpt-4o-mini").await;
         let err = got[0].as_ref().expect_err("the item is the error");
         assert_eq!(
             err.billed_usage()
@@ -981,7 +1073,7 @@ mod tests {
             MockLlmAdapter::new()
                 .with_stream_items(vec![Err(LlmError::NetworkError("reset".to_string()))]),
         );
-        let got = items(PricingLlmAdapter::new(mock, usd_table()), "gpt-4").await;
+        let got = items(PricingLlmAdapter::new(mock, usd_table()), "gpt-4o-mini").await;
         assert!(
             matches!(&got[0], Err(LlmError::NetworkError(msg)) if msg == "reset"),
             "an unbilled error passes through unchanged, got {:?}",
@@ -1001,8 +1093,8 @@ mod tests {
             mock.get_capabilities().supports_streaming
         );
         assert_eq!(
-            adapter.validate_model("gpt-4").await.unwrap(),
-            mock.validate_model("gpt-4").await.unwrap()
+            adapter.validate_model("gpt-4o-mini").await.unwrap(),
+            mock.validate_model("gpt-4o-mini").await.unwrap()
         );
         assert_eq!(
             adapter.get_available_models().await.unwrap(),
@@ -1309,7 +1401,7 @@ mod tests {
     /// Synthetic test rate, nano-currency per million completion tokens.
     const PRO_COMPLETION_RATE: i64 = 30_000_000_000;
 
-    /// A table that prices `gpt-4` only, so the pro id has no row.
+    /// A table that prices `gpt-4o-mini` only, so the pro id has no row.
     fn table_without_the_pro_row() -> Arc<PriceTable> {
         usd_table()
     }

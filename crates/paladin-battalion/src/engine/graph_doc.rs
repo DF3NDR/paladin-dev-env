@@ -76,7 +76,7 @@
 //! let _ = doc.compile(&EngineRegistries::new());
 //! ```
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -143,6 +143,59 @@ pub struct WarGraphDoc {
 }
 
 impl WarGraphDoc {
+    /// Every model id a `paladin` node of this document names, recursing into `workflow`
+    /// nodes' nested documents, sorted and de-duplicated (MODEL-04, D-12).
+    ///
+    /// This reads the *document* form, so it works on a stored workflow body that has never
+    /// been compiled (the boot pricing report parses stored versions as `WarGraphDoc` and does
+    /// not need the engine registries). `gate` nodes name no model and are skipped; a node
+    /// whose `paladin` payload is absent contributes nothing. Ids are returned exactly as
+    /// written: no trimming, no case folding, no snapshot normalisation.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use paladin_battalion::engine::graph_doc::WarGraphDoc;
+    ///
+    /// let doc: WarGraphDoc = serde_json::from_value(serde_json::json!({
+    ///     "schema_version": "1",
+    ///     "entry": ["a"],
+    ///     "nodes": [{
+    ///         "id": "a",
+    ///         "kind": "paladin",
+    ///         "paladin": {
+    ///             "name": "Writer",
+    ///             "model": "gpt-4o-mini",
+    ///             "system_prompt": "Write",
+    ///             "input_template": "hi",
+    ///             "output_field": "out"
+    ///         }
+    ///     }],
+    ///     "edges": [],
+    ///     "schema": { "fields": [] }
+    /// }))?;
+    /// assert_eq!(doc.node_models().into_iter().collect::<Vec<_>>(), ["gpt-4o-mini"]);
+    /// # Ok::<(), serde_json::Error>(())
+    /// ```
+    #[must_use]
+    pub fn node_models(&self) -> BTreeSet<&str> {
+        let mut models = BTreeSet::new();
+        self.collect_node_models(&mut models);
+        models
+    }
+
+    /// Recursive worker behind [`WarGraphDoc::node_models`].
+    fn collect_node_models<'a>(&'a self, into: &mut BTreeSet<&'a str>) {
+        for node in &self.nodes {
+            if let Some(paladin) = &node.paladin {
+                into.insert(paladin.model.as_str());
+            }
+            if let Some(workflow) = &node.workflow {
+                workflow.graph.collect_node_models(into);
+            }
+        }
+    }
+
     /// Resolve every named reference this document makes through
     /// `registries`, build the corresponding [`WarGraph`], and `validate`
     /// it before returning -- compile IS validation (D-31): a
@@ -1191,7 +1244,7 @@ mod tests {
             kind: "paladin".to_string(),
             paladin: Some(PaladinNodeDoc {
                 name: "Writer".to_string(),
-                model: "gpt-4".to_string(),
+                model: "gpt-4o-mini".to_string(),
                 system_prompt: "Write".to_string(),
                 temperature: None,
                 max_loops: None,
@@ -1507,7 +1560,7 @@ mod tests {
             kind: "paladin".to_string(),
             paladin: Some(PaladinNodeDoc {
                 name: "Answerer".to_string(),
-                model: "gpt-4".to_string(),
+                model: "gpt-4o-mini".to_string(),
                 system_prompt: "Answer".to_string(),
                 temperature: None,
                 max_loops: None,
@@ -1541,6 +1594,46 @@ mod tests {
             CompileError::UnregisteredOutputSchema { node, name }
                 if node == "answer" && name == "answer_schema"
         ));
+    }
+
+    #[test]
+    fn doc_node_models_recurse_into_workflow_nodes() {
+        let mut inner = minimal_doc();
+        let mut deep = paladin_node("deep", "out");
+        deep.paladin.as_mut().unwrap().model = "claude-sonnet".to_string();
+        inner.nodes.push(deep);
+        let mut outer_paladin = paladin_node("top", "out");
+        outer_paladin.paladin.as_mut().unwrap().model = "gpt-4o-mini".to_string();
+        let mut dup = paladin_node("dup", "out");
+        dup.paladin.as_mut().unwrap().model = "gpt-4o-mini".to_string();
+        let child = NodeDoc {
+            id: "child".to_string(),
+            kind: "workflow".to_string(),
+            paladin: None,
+            gate: None,
+            workflow: Some(WorkflowNodeDoc {
+                graph: Box::new(inner),
+                state_map: StateMapDoc::default(),
+                restart_on_resume: false,
+            }),
+            aegis: None,
+            defer: false,
+        };
+        let doc = WarGraphDoc {
+            schema_version: WARGRAPH_DOC_SCHEMA_VERSION.to_string(),
+            entry: vec!["top".to_string()],
+            nodes: vec![outer_paladin, child, dup, gate_node("g", None)],
+            edges: vec![],
+            schema: SchemaDoc { fields: vec![] },
+            limits: LimitsDoc::default(),
+            default_aegis: None,
+        };
+        let models: Vec<&str> = doc.node_models().into_iter().collect();
+        assert_eq!(models, vec!["claude-sonnet", "gpt-4o-mini"]);
+        assert!(
+            minimal_doc().node_models().is_empty(),
+            "a gate-only graph names no model"
+        );
     }
 
     #[test]

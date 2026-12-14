@@ -541,7 +541,7 @@ fn create_test_paladin_config(temp_dir: &TempDir, name: &str, provider: &str) ->
         r#"
 name: "{}"
 system_prompt: "You are a helpful assistant for testing."
-model: "gpt-4"
+model: "gpt-4o-mini"
 temperature: 0.7
 max_loops: 1
 timeout_seconds: 30
@@ -574,7 +574,7 @@ paladins:
   - inline:
       name: "Step1"
       system_prompt: "Process step 1"
-      model: "gpt-4"
+      model: "gpt-4o-mini"
       temperature: 0.7
       max_loops: 1
       provider:
@@ -584,7 +584,7 @@ paladins:
   - inline:
       name: "Step2"
       system_prompt: "Process step 2"
-      model: "gpt-4"
+      model: "gpt-4o-mini"
       temperature: 0.7
       max_loops: 1
       provider:

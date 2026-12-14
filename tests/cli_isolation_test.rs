@@ -37,7 +37,7 @@ fn test_paladin_data_constructs_without_cli() {
         name: "TestPaladin".to_string(),
         user_name: "test_user".to_string(),
         system_prompt: "You are a test assistant.".to_string(),
-        model: "gpt-4".to_string(),
+        model: "gpt-4o-mini".to_string(),
         temperature: 0.7,
         max_loops: MaxLoops::Fixed(3),
         stop_words: vec!["DONE".to_string()],

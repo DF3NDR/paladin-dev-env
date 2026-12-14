@@ -11,7 +11,7 @@ USAGE:
     paladin execute [OPTIONS] <PROMPT>
 
 OPTIONS:
-    -m, --model <MODEL>      LLM model to use [default: gpt-4]
+    -m, --model <MODEL>      LLM model to use [default: gpt-4o-mini]
     -t, --temperature <T>    Temperature (0.0-2.0) [default: 0.7]
     -v, --verbose            Enable verbose output
 
@@ -20,7 +20,7 @@ EXAMPLES:
     paladin execute "Analyze this data"
 
     # Use specific model and temperature
-    paladin execute -m gpt-3.5-turbo -t 0.3 "Write a poem"
+    paladin execute -m gpt-5.4-mini -t 0.3 "Write a poem"
 
     # Verbose mode for debugging
     paladin execute -v "Complex task"

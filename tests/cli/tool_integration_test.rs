@@ -29,7 +29,7 @@ fn create_test_paladin(max_loops: MaxLoops) -> Entity<PaladinData> {
         system_prompt: "You are a helpful AI assistant with access to tools.".to_string(),
         name: "ToolTestPaladin".to_string(),
         user_name: "TestUser".to_string(),
-        model: "gpt-4".to_string(),
+        model: "gpt-4o-mini".to_string(),
         temperature: 0.7,
         max_loops,
         stop_words: vec![],

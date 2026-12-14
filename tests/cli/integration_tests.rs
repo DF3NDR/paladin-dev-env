@@ -82,7 +82,7 @@ fn test_config_yaml_parsing() {
     let config_content = r#"
 paladin:
   name: "test-paladin"
-  model: "gpt-4"
+  model: "gpt-4o-mini"
   temperature: 0.7
 "#;
 

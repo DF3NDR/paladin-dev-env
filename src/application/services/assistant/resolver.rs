@@ -13,7 +13,7 @@
 //! collide (`AssistantService::create` never checks the code registry itself; that 409 is
 //! enforced one layer up, at the HTTP surface, `crates/paladin-web/src/assistant_controller.rs`).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, RwLock};
 
 use async_trait::async_trait;
@@ -154,6 +154,16 @@ impl ChainedResolver {
 
 #[async_trait]
 impl AssistantResolver for ChainedResolver {
+    /// The union of both resolvers' listings (D-20). Ids are disjoint by construction, but if
+    /// both name one id the two model sets merge rather than one silently winning.
+    fn workflow_node_models(&self) -> BTreeMap<String, BTreeSet<String>> {
+        let mut merged = self.stored.workflow_node_models();
+        for (id, models) in self.code.workflow_node_models() {
+            merged.entry(id).or_default().extend(models);
+        }
+        merged
+    }
+
     async fn resolve(
         &self,
         assistant_id: &str,
@@ -329,5 +339,62 @@ mod tests {
 
         let resolved = chained.resolve("wf1", None).await.unwrap();
         assert_eq!(resolved.source, AssistantSource::Code);
+    }
+
+    /// D-20: the chain lists the union of both resolvers' code-graph models.
+    #[test]
+    fn chained_resolver_merges_both_listings() {
+        struct Listing(BTreeMap<String, BTreeSet<String>>);
+        #[async_trait]
+        impl AssistantResolver for Listing {
+            async fn resolve(
+                &self,
+                assistant_id: &str,
+                _version: Option<u32>,
+            ) -> Result<ResolvedAssistant, ResolveError> {
+                Err(ResolveError::UnknownAssistant {
+                    assistant_id: assistant_id.to_string(),
+                })
+            }
+            fn workflow_node_models(&self) -> BTreeMap<String, BTreeSet<String>> {
+                self.0.clone()
+            }
+        }
+        fn listing(entries: &[(&str, &[&str])]) -> Arc<dyn AssistantResolver> {
+            Arc::new(Listing(
+                entries
+                    .iter()
+                    .map(|(id, models)| {
+                        (
+                            (*id).to_string(),
+                            models.iter().map(|m| (*m).to_string()).collect(),
+                        )
+                    })
+                    .collect(),
+            ))
+        }
+
+        let chained = ChainedResolver::new(
+            listing(&[("a", &["m1"]), ("shared", &["m2"])]),
+            listing(&[("b", &["m3"]), ("shared", &["m4"])]),
+        );
+        let merged = chained.workflow_node_models();
+        assert_eq!(merged.len(), 3);
+        assert_eq!(merged["a"].len(), 1);
+        assert_eq!(merged["b"].len(), 1);
+        assert_eq!(
+            merged["shared"]
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            ["m2", "m4"],
+            "a repeated id merges its sets"
+        );
+        // A resolver that does not override the method lists nothing.
+        let empty = ChainedResolver::new(
+            Arc::new(CodeWorkflowResolver::new()),
+            Arc::new(CodeWorkflowResolver::new()),
+        );
+        assert!(empty.workflow_node_models().is_empty());
     }
 }

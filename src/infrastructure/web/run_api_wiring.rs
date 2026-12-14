@@ -25,7 +25,7 @@
 //! `WarEngine`/`RunWorkerPool`'s generic bound without this module (or its caller) ever
 //! needing to know or care whether the underlying backend is SQLite or Postgres.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -34,9 +34,9 @@ use chrono::{DateTime, Utc};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use paladin_battalion::engine::WarEngine;
 use paladin_battalion::engine::registries::EngineRegistries;
 use paladin_battalion::engine::shutdown::ShutdownCoordinator;
+use paladin_battalion::engine::{WarEngine, WarGraphDoc};
 use paladin_core::platform::container::assistant::{AssistantId, AssistantKind, AssistantSource};
 use paladin_core::platform::container::cost::PriceTable;
 use paladin_core::platform::container::principal::TenantId;
@@ -44,7 +44,7 @@ use paladin_core::platform::container::run::AssistantRef;
 use paladin_core::platform::container::run_schedule::RunScheduleId;
 use paladin_core::platform::container::waypoint::{ThreadId, Waypoint, WaypointId};
 use paladin_llm::cadence::CadenceWiring;
-use paladin_llm::pricing::PRICING_LOG_TARGET;
+use paladin_llm::pricing::{PRICING_LOG_TARGET, claim_unpriced_model_warning};
 use paladin_ports::input::allowance_admission_port::AllowanceAdmissionPort;
 use paladin_ports::input::assistant_admin_port::AssistantAdminPort;
 use paladin_ports::input::run_event_stream_port::RunEventStreamPort;
@@ -78,6 +78,7 @@ use crate::application::services::run::webhook::{
 };
 use crate::application::services::run::worker::{RunWorkerOptions, RunWorkerPool};
 use crate::application::services::run::{RunEventBus, RunEventStreamService};
+use crate::application::services::treasurer::coverage::{CoverageVerdict, PricingCoverage};
 use crate::application::services::treasurer::{OperatorNoticeTarget, Treasurer};
 use crate::config::assistants::AssistantsConfig;
 use crate::config::engine::EngineConfig;
@@ -801,17 +802,20 @@ fn unpriced_reachable_models<'a>(
 /// Built from the model name alone -- never a tenant, an API key name or a key value -- and the
 /// model is escaped with [`str::escape_debug`], because a stored assistant's model is
 /// caller-supplied text and a newline in it must not forge a second log line (T-55-21,
-/// T-55-24). The sentence also names what the boot check cannot see, so an operator does not
-/// read silence as full coverage. Pure, so the content is tested without a process-wide logger.
+/// T-55-24, T-67-16). The sentence says what an unpriced model costs a metered principal (D-09:
+/// agent-kind calls and workflow runs are both refused) and names what boot cannot see, so an
+/// operator does not read silence as full coverage (D-14). Pure, so the content is tested
+/// without a process-wide logger.
 fn unpriced_model_warning_line(model: &str) -> String {
     format!(
         "model `{}` is reachable by a metered principal but has no treasurer.pricing row: \
          agent-kind calls on it are refused at admission (422 model_unpriced) or halted at \
-         dispatch (model_unpriced); workflow assistants are not refused; every stored version \
-         (including pinned older ones) of the agent-kind assistants stored at boot is checked, \
-         but workflow graph-node models, runtime-provisioned agents and agent-kind assistants \
-         or versions created after boot are not checked here -- add a treasurer.pricing row \
-         for it",
+         dispatch (model_unpriced); workflow runs whose graph names it are refused at admission \
+         (422 model_unpriced) for a principal with a ceiling; every stored version (including \
+         pinned older ones) of the agent-kind and workflow-kind assistants stored at boot is \
+         checked, and assistants or versions created after boot are checked when created and \
+         when run, but runtime-provisioned agents are not checked here -- add a \
+         treasurer.pricing row for it",
         model.escape_debug()
     )
 }
@@ -849,13 +853,20 @@ fn operator_webhook_secret_warning_line(
 /// How many assistants each page of the boot-time stored-model scan asks for (D-07).
 const ASSISTANT_SCAN_PAGE: u32 = 100;
 
-/// What the boot-time stored-model scan found: the model of every agent-kind version of every
-/// stored, non-deleted assistant, and where the walk stopped if something could not be read.
+/// What the boot-time stored-model scan found: the models every version of every stored,
+/// non-deleted assistant can send a metered run to (an agent-kind version's `model`, a
+/// workflow-kind version's node models), and where the walk stopped if something could not be
+/// read.
 #[derive(Debug, Default)]
-struct StoredAgentModelScan {
-    /// One entry per agent-kind version read, in assistant page order and then ascending version
-    /// order (not de-duplicated: [`unpriced_reachable_models`] de-duplicates).
+struct StoredModelScan {
+    /// One entry per agent-kind version read and one per node model of each workflow-kind
+    /// version read, in assistant page order and then ascending version order (not
+    /// de-duplicated: [`unpriced_reachable_models`] de-duplicates).
     models: Vec<String>,
+    /// The node models of each stored workflow-kind assistant, across every one of its
+    /// versions, in assistant page order. Only assistants with at least one node model appear.
+    /// The boot report with no Treasurer reads this (D-13); agent-kind models are not here.
+    workflow_models: Vec<(AssistantId, BTreeSet<String>)>,
     /// `Some` when the walk stopped early: a page or a version page could not be read, or the
     /// store handed back a cursor that does not advance (a repeated assistant cursor, a `Some`
     /// cursor on an empty page, or a version cursor not greater than the previous one). Holds the
@@ -864,9 +875,11 @@ struct StoredAgentModelScan {
     stopped_after: Option<Option<AssistantId>>,
 }
 
-/// FIXES-06, D-07, WR-01: walk every stored, non-deleted assistant once, read-only, and collect
-/// the `model` of every agent-kind version in its history -- the models a stored assistant can
-/// send a metered run to, since a run or schedule may pin any version, not only the latest.
+/// FIXES-06, D-07, WR-01, D-12: walk every stored, non-deleted assistant once, read-only, and
+/// collect the models of every version in its history -- an agent-kind version's `model` and a
+/// workflow-kind version's node models (`WarGraphDoc::node_models`) -- the models a stored
+/// assistant can send a metered run to, since a run or schedule may pin any version, not only
+/// the latest.
 ///
 /// Pages with `list(ASSISTANT_SCAN_PAGE, cursor, false)` to exhaustion and walks each item's
 /// history with `list_versions(id, ASSISTANT_SCAN_PAGE, cursor)`; only those two read methods are
@@ -874,17 +887,17 @@ struct StoredAgentModelScan {
 /// assistant cursor that repeats one already followed (or arrives on an empty page) ends the walk
 /// and is recorded without its error text; the function never returns an error, so the boot that
 /// called it is never blocked and never loops.
-async fn scan_stored_agent_models(repo: &dyn AssistantRepositoryPort) -> StoredAgentModelScan {
-    scan_stored_agent_models_paged(repo, ASSISTANT_SCAN_PAGE).await
+async fn scan_stored_models(repo: &dyn AssistantRepositoryPort) -> StoredModelScan {
+    scan_stored_models_paged(repo, ASSISTANT_SCAN_PAGE).await
 }
 
-/// [`scan_stored_agent_models`] with the page size supplied, so a test can force several pages
+/// [`scan_stored_models`] with the page size supplied, so a test can force several pages
 /// over a handful of rows.
-async fn scan_stored_agent_models_paged(
+async fn scan_stored_models_paged(
     repo: &dyn AssistantRepositoryPort,
     page_size: u32,
-) -> StoredAgentModelScan {
-    let mut scan = StoredAgentModelScan::default();
+) -> StoredModelScan {
+    let mut scan = StoredModelScan::default();
     let mut cursor: Option<AssistantId> = None;
     // The last assistant fully read: the position reported if the next read fails.
     let mut last_read: Option<AssistantId> = None;
@@ -903,9 +916,20 @@ async fn scan_stored_agent_models_paged(
             }
         };
         for item in &page.items {
-            if !collect_agent_version_models(repo, &item.assistant_id, page_size, &mut scan.models)
-                .await
-            {
+            let mut workflow = BTreeSet::new();
+            let read_to_end = collect_version_models(
+                repo,
+                &item.assistant_id,
+                page_size,
+                &mut scan.models,
+                &mut workflow,
+            )
+            .await;
+            if !workflow.is_empty() {
+                scan.workflow_models
+                    .push((item.assistant_id.clone(), workflow));
+            }
+            if !read_to_end {
                 scan.stopped_after = Some(last_read);
                 return scan;
             }
@@ -923,39 +947,50 @@ async fn scan_stored_agent_models_paged(
 }
 
 /// Walk one stored assistant's whole version history with `list_versions(id, page_size, cursor)`
-/// (ascending by version, `next_cursor` followed until `None`) and push the `model` of every
-/// agent-kind version onto `models` (WR-01): a run or schedule can pin any version from 1 to
-/// `latest`, so an older version's model is as reachable as the latest one's. A non-agent version,
-/// or one whose body has no string `model`, is skipped.
+/// (ascending by version, `next_cursor` followed until `None`) and push the models of every
+/// version onto `models` (WR-01): the `model` of an agent-kind version, and the node models of a
+/// workflow-kind version whose body parses as a `WarGraphDoc` (D-12; also added to `workflow`).
+/// A run or schedule can pin any version from 1 to `latest`, so an older version's model is as
+/// reachable as the latest one's. A version whose body has no string `model`, or whose workflow
+/// body does not parse, is skipped, and an empty model string is skipped (it names no model).
 ///
 /// Returns `false` when the history could not be read to its end: a version page failed, or the
 /// store handed back a cursor that does not advance (not greater than the previous one, or a
 /// non-empty cursor on an empty page), which would otherwise loop boot forever. The error text is
 /// dropped here; the caller records only the position (P2 of D-14).
-async fn collect_agent_version_models(
+async fn collect_version_models(
     repo: &dyn AssistantRepositoryPort,
     assistant_id: &AssistantId,
     page_size: u32,
     models: &mut Vec<String>,
+    workflow: &mut BTreeSet<String>,
 ) -> bool {
     let mut cursor: Option<u32> = None;
     loop {
         let Ok(page) = repo.list_versions(assistant_id, page_size, cursor).await else {
             return false;
         };
-        models.extend(
-            page.items
-                .iter()
-                .filter(|version| version.definition.kind == AssistantKind::Agent)
-                .filter_map(|version| {
-                    version
-                        .definition
-                        .body
-                        .get("model")
+        for version in &page.items {
+            let body = &version.definition.body;
+            match version.definition.kind {
+                AssistantKind::Agent => models.extend(
+                    body.get("model")
                         .and_then(serde_json::Value::as_str)
-                })
-                .map(str::to_owned),
-        );
+                        .filter(|model| !model.is_empty())
+                        .map(str::to_owned),
+                ),
+                AssistantKind::Workflow => {
+                    // A stored workflow body is a `WarGraphDoc` (the validator parses it as
+                    // one); a body that does not parse names no model boot can read.
+                    if let Ok(doc) = serde_json::from_value::<WarGraphDoc>(body.clone()) {
+                        for model in doc.node_models().into_iter().filter(|m| !m.is_empty()) {
+                            models.push(model.to_owned());
+                            workflow.insert(model.to_owned());
+                        }
+                    }
+                }
+            }
+        }
         match page.next_cursor {
             None => return true,
             Some(next) if page.items.is_empty() || cursor.is_some_and(|prev| next <= prev) => {
@@ -969,14 +1004,14 @@ async fn collect_agent_version_models(
 /// The position-only sentence for a scan that stopped early, or `None` when the walk completed.
 /// It names both causes, an unreadable or a non-advancing page or version, because the scan does
 /// not record which one stopped it. Never carries an error text or row content (P2 of D-14).
-fn stored_scan_stop_line(scan: &StoredAgentModelScan) -> Option<String> {
+fn stored_scan_stop_line(scan: &StoredModelScan) -> Option<String> {
     let stopped_after = scan.stopped_after.as_ref()?;
     let position = match stopped_after {
         Some(id) => format!("after assistant id {id}"),
         None => "at start".to_string(),
     };
     Some(format!(
-        "stored agent-kind assistant scan for unpriced models stopped at an unreadable or \
+        "stored assistant scan for unpriced models stopped at an unreadable or \
          non-advancing page or version ({position}); assistants from there on were not checked \
          -- inspect the assistants store directly"
     ))
@@ -984,14 +1019,116 @@ fn stored_scan_stop_line(scan: &StoredAgentModelScan) -> Option<String> {
 
 /// Log one warning per unpriced reachable model, and the scan's stop line if any, under
 /// [`PRICING_LOG_TARGET`] (`paladin::pricing`). Infallible and advisory: boot continues whatever
-/// was logged (B4). The settle-time warn-once set in `paladin-llm` is separate and untouched.
+/// was logged (B4). Each model is claimed through the settle-time warn-once set
+/// ([`claim_unpriced_model_warning`], MODEL-05) before its line is logged, so a model already
+/// reported -- by an earlier call, or at settle time -- is not reported again, and settle time
+/// stays quiet for one reported here.
 fn report_unpriced_reachable_models(models: &[String], scan_stop: Option<String>) {
     for model in models {
+        if !claim_unpriced_model_warning(model) {
+            continue;
+        }
         log::warn!(target: PRICING_LOG_TARGET, "{}", unpriced_model_warning_line(model));
     }
     if let Some(line) = scan_stop {
         log::warn!(target: PRICING_LOG_TARGET, "{line}");
     }
+}
+
+/// D-10, D-20: the boot error for code-registered workflow graphs whose node models have no
+/// `treasurer.pricing` row, or `None` when every graph is fully priced.
+///
+/// A code-registered graph ships with the deployment, so an unpriced model in one is a
+/// configuration mistake the operator can fix before serving a request -- unlike a stored
+/// version, which only warns (D-12). Names every graph id and its unpriced models in ONE message
+/// so the operator fixes them all in one pass; graphs and models are sorted (`BTreeMap` /
+/// `BTreeSet`) and both are escaped with `escape_debug` (T-67-16). The message tells the operator
+/// to add the rows and that a principal with no ceiling is not affected at run time. Pure, so it
+/// is table-tested without building a server.
+fn unpriced_code_graph_refusal(
+    prices: &PriceTable,
+    graphs: &BTreeMap<String, BTreeSet<String>>,
+) -> Option<String> {
+    let coverage = PricingCoverage::new(Arc::new(prices.clone()), true);
+    let per_graph: Vec<String> = graphs
+        .iter()
+        .filter_map(|(graph_id, models)| {
+            let CoverageVerdict::Refuse(unpriced) =
+                coverage.verdict(models.iter().map(String::as_str))
+            else {
+                return None;
+            };
+            let listed = unpriced
+                .iter()
+                .map(|model| format!("`{}`", model.escape_debug()))
+                .collect::<Vec<_>>()
+                .join(", ");
+            Some(format!("graph `{}`: {listed}", graph_id.escape_debug()))
+        })
+        .collect();
+    if per_graph.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "treasurer.allowance is configured but code-registered workflow graphs name models with \
+         no treasurer.pricing row ({}): add a treasurer.pricing row for each, or remove the \
+         graph or its allowance; principals with no ceiling are not affected at run time",
+        per_graph.join("; ")
+    ))
+}
+
+/// FIXES-06, D-07, D-10, D-12, D-13, D-20: the boot pricing check, run once whenever a run store
+/// is configured.
+///
+/// - **`treasurer_active`** (an allowance exists): a code-registered graph with an unpriced node
+///   model (`resolver.workflow_node_models()`) is an `Err` listing every one (D-10); otherwise
+///   every reachable unpriced model -- code agents, every stored agent-kind version and every
+///   stored workflow-kind version's node models -- is listed through the shared warn-once set
+///   and boot continues (D-12).
+/// - **No Treasurer** (D-13): nothing is refused and boot continues, but every unpriced
+///   workflow node model, stored or code-registered, is reported once per process through the
+///   same set, whether or not the price table has rows. Agent-kind stored versions keep their
+///   existing behaviour (listed only under a Treasurer).
+async fn check_boot_pricing(
+    prices: &Arc<PriceTable>,
+    treasurer_active: bool,
+    resolver: &dyn AssistantResolver,
+    code_agent_models: &[String],
+    assistants: &dyn AssistantRepositoryPort,
+) -> Result<(), String> {
+    let graphs = resolver.workflow_node_models();
+    let stored = scan_stored_models(assistants).await;
+    let scan_stop = stored_scan_stop_line(&stored);
+    if treasurer_active {
+        if let Some(refusal) = unpriced_code_graph_refusal(prices, &graphs) {
+            return Err(refusal);
+        }
+        let mut reachable: Vec<String> = code_agent_models.to_vec();
+        reachable.extend(graphs.values().flatten().cloned());
+        reachable.extend(stored.models);
+        report_unpriced_reachable_models(
+            &unpriced_reachable_models(true, true, prices, reachable.iter().map(String::as_str)),
+            scan_stop,
+        );
+        return Ok(());
+    }
+    let coverage = PricingCoverage::new(Arc::clone(prices), false);
+    for (assistant_id, models) in &stored.workflow_models {
+        coverage.report(
+            &format!("stored workflow assistant {assistant_id}"),
+            models.iter().map(String::as_str),
+        );
+    }
+    for (graph_id, models) in &graphs {
+        coverage.report(
+            &format!("code-registered workflow graph {graph_id}"),
+            models.iter().map(String::as_str),
+        );
+    }
+    if let Some(line) = scan_stop {
+        log::warn!(target: PRICING_LOG_TARGET, "{line}");
+    }
+    Ok(())
 }
 
 /// [`build_run_api`] with the run engine's `PaladinPort` paced through the supplied `cadence`
@@ -1230,7 +1367,33 @@ pub(crate) async fn build_run_api_with_engine_port(
     // entry exists (no entries => admission is a no-op and nothing is built). Phase 42 G3: it
     // is built BEFORE the worker pool so the pool and the submission service share the one
     // instance (the pool attaches its per-run spend guard, the service admits through it).
+    //
+    // D-09 (Phase 42): the price table the agent routes' admission derives a per-run token
+    // budget from. A malformed `treasurer.pricing` row fails boot exactly like the allowance
+    // errors below (it already does through the agent registry); an empty table is fine (every
+    // ceilinged model is then refused as unpriced at admission, D-10). It is built outside the
+    // Treasurer branch so the no-Treasurer boot report reads the same table (D-13).
+    let price_table = Arc::new(
+        treasurer_config
+            .price_table()
+            .map_err(|e| format!("invalid treasurer configuration: {e}"))?,
+    );
+    let code_agent_models: Vec<String> = code_registry
+        .list()
+        .into_iter()
+        .map(|(_, paladin)| paladin.data.model.clone())
+        .collect();
     let treasurer: Option<Arc<Treasurer>> = if treasurer_config.allowance.is_empty() {
+        // D-13: with no allowance nothing is refused, but every unpriced workflow node model
+        // (stored or code-registered) is still reported once per process.
+        check_boot_pricing(
+            &price_table,
+            false,
+            resolver.as_ref(),
+            &code_agent_models,
+            assistant_repository.as_ref(),
+        )
+        .await?;
         None
     } else {
         let policy = treasurer_config
@@ -1246,35 +1409,21 @@ pub(crate) async fn build_run_api_with_engine_port(
         let notices = treasury_notices.as_ref().ok_or(
             "treasurer.allowance has entries but no treasury notice store was built from run_store.backend",
         )?;
-        // D-09 (Phase 42): the price table the agent routes' admission derives a per-run token
-        // budget from. A malformed `treasurer.pricing` row fails boot exactly like the
-        // allowance errors above; an empty table is fine (every ceilinged model is then
-        // refused as unpriced at admission, D-10).
-        let price_table = treasurer_config
-            .price_table()
-            .map_err(|e| format!("invalid treasurer configuration: {e}"))?;
-        // FIXES-06, D-07, B4: warn once per model a metered principal can reach that has no price
-        // row. Advisory, never refuses boot; paladin-llm's settle-time warn-once set is separate.
-        let mut reachable: Vec<String> = code_registry
-            .list()
-            .into_iter()
-            .map(|(_, paladin)| paladin.data.model.clone())
-            .collect();
-        let stored = scan_stored_agent_models(assistant_repository.as_ref()).await;
-        let scan_stop = stored_scan_stop_line(&stored);
-        reachable.extend(stored.models);
-        report_unpriced_reachable_models(
-            &unpriced_reachable_models(
-                true,
-                true,
-                &price_table,
-                reachable.iter().map(String::as_str),
-            ),
-            scan_stop,
-        );
+        // FIXES-06, D-07, D-10, D-12, B4: the boot pricing check over the price table built
+        // above. A code-registered graph naming an unpriced model refuses boot (D-10); stored
+        // versions and code agents are only listed, once per model per process, through the
+        // warn-once set shared with settle time.
+        check_boot_pricing(
+            &price_table,
+            true,
+            resolver.as_ref(),
+            &code_agent_models,
+            assistant_repository.as_ref(),
+        )
+        .await?;
         let mut treasurer = Treasurer::new(policy, Arc::clone(ledger))
             .with_notices(Arc::clone(notices))
-            .with_pricing(Arc::new(price_table));
+            .with_pricing(Arc::clone(&price_table));
         // ALLOW-04, D-17: the operator webhook rides the SAME durable delivery queue the run
         // webhooks use (never a second HTTP client). The URL was SSRF-checked above; the
         // signing secret is attached to the delivery service below, never to this target.
@@ -2002,12 +2151,21 @@ mod tests {
 
     // ---- Phase 55 (55-09, FIXES-06, D-07): boot warning for unpriced reachable models ----
 
-    /// A price table that prices `gpt-4` and nothing else.
+    /// A price table that prices `gpt-4o-mini` and nothing else.
     fn gpt4_only_prices() -> PriceTable {
         use paladin_core::platform::container::cost::{CurrencyCode, PriceRow};
         PriceTable::new(CurrencyCode::new("USD").expect("usd")).with_row(
-            "gpt-4",
+            "gpt-4o-mini",
             PriceRow::new(10_000_000_000, 10_000_000_000).expect("a non-negative row"),
+        )
+    }
+
+    /// A price table that prices exactly the given models (at a trivial rate).
+    fn prices_for(models: &[&str]) -> PriceTable {
+        use paladin_core::platform::container::cost::{CurrencyCode, PriceRow};
+        models.iter().fold(
+            PriceTable::new(CurrencyCode::new("USD").expect("usd")),
+            |table, model| table.with_row(*model, PriceRow::new(1, 1).expect("a row")),
         )
     }
 
@@ -2023,20 +2181,25 @@ mod tests {
             (true, false, vec!["x"], vec![]),
             (false, false, vec!["x"], vec![]),
             // Every model priced.
-            (true, true, vec!["gpt-4"], vec![]),
+            (true, true, vec!["gpt-4o-mini"], vec![]),
             // One unpriced.
-            (true, true, vec!["gpt-4", "claude-x"], vec!["claude-x"]),
+            (
+                true,
+                true,
+                vec!["gpt-4o-mini", "claude-x"],
+                vec!["claude-x"],
+            ),
             // Duplicates collapse.
             (true, true, vec!["zeta", "zeta"], vec!["zeta"]),
             // Unsorted input comes back sorted.
             (
                 true,
                 true,
-                vec!["zeta", "gpt-4", "alpha", "zeta"],
+                vec!["zeta", "gpt-4o-mini", "alpha", "zeta"],
                 vec!["alpha", "zeta"],
             ),
             // The lookup is exact and case-sensitive, like dispatch's.
-            (true, true, vec!["GPT-4"], vec!["GPT-4"]),
+            (true, true, vec!["GPT-4O-MINI"], vec!["GPT-4O-MINI"]),
             // An empty reachable set.
             (true, true, vec![], vec![]),
         ];
@@ -2065,13 +2228,25 @@ mod tests {
             "treasurer.pricing",
             "422 model_unpriced",
             "model_unpriced",
-            "workflow assistants are not refused",
-            "graph-node",
+            "agent-kind calls on it are refused at admission",
+            "workflow runs whose graph names it are refused at admission",
+            "for a principal with a ceiling",
             "runtime-provisioned",
             "every stored version (including pinned older ones)",
-            "agent-kind assistants or versions created after boot",
+            "agent-kind and workflow-kind assistants",
+            "created after boot are checked when created and when run",
         ] {
             assert!(line.contains(needle), "missing {needle:?} in {line}");
+        }
+        // D-09, D-14: the exemption the old text carried is gone.
+        for gone in [
+            concat!("workflow assistants ", "are not refused"),
+            "graph-node",
+        ] {
+            assert!(
+                !line.contains(gone),
+                "the old clause {gone:?} remains: {line}"
+            );
         }
         for forbidden in ["tenant", "api_key", "sk-"] {
             assert!(
@@ -2114,9 +2289,9 @@ mod tests {
         }
     }
 
-    /// FIXES-06, D-07, WR-01: the stored scan reads agent-kind assistants only, at EVERY stored
-    /// version (a pinned older version still runs), skips workflow and soft-deleted ones, pages
-    /// to exhaustion, and reports no stop.
+    /// FIXES-06, D-07, WR-01: the stored scan reads every stored version of an agent-kind
+    /// assistant (a pinned older version still runs), skips a workflow body that is not a graph
+    /// document and soft-deleted assistants, pages to exhaustion, and reports no stop.
     #[tokio::test]
     async fn stored_agent_model_scan_reads_agent_kind_models_only() {
         use paladin_storage::assistant::in_memory::InMemoryAssistantRepository;
@@ -2155,16 +2330,18 @@ mod tests {
             .await
             .expect("soft delete");
 
-        let scan = scan_stored_agent_models_paged(&repo, 1).await;
+        let scan = scan_stored_models_paged(&repo, 1).await;
         assert_eq!(
             scan.models,
             vec!["stored-old".to_string(), "stored-a".to_string()]
         );
+        // The unparseable workflow body above names no model boot can read.
+        assert!(scan.workflow_models.is_empty());
         assert!(scan.stopped_after.is_none(), "{:?}", scan.stopped_after);
         assert!(stored_scan_stop_line(&scan).is_none());
 
         // The default page size reads the same set.
-        let default_scan = scan_stored_agent_models(&repo).await;
+        let default_scan = scan_stored_models(&repo).await;
         assert_eq!(default_scan.models, scan.models);
     }
 
@@ -2192,7 +2369,7 @@ mod tests {
         .await;
 
         // Two versions per page: `hist` takes three version pages.
-        let scan = scan_stored_agent_models_paged(&repo, 2).await;
+        let scan = scan_stored_models_paged(&repo, 2).await;
         assert_eq!(
             scan.models,
             ["hist-1", "hist-3", "hist-5", "later-1"]
@@ -2200,6 +2377,332 @@ mod tests {
                 .to_vec()
         );
         assert!(scan.stopped_after.is_none(), "{:?}", scan.stopped_after);
+    }
+
+    // ---- Phase 67 (67-06, MODEL-04, MODEL-05, D-10, D-12, D-13, D-20) ----
+
+    /// A workflow body (a `WarGraphDoc` document) with one paladin node per model in `models`.
+    fn workflow_body_naming(models: &[&str]) -> serde_json::Value {
+        let nodes: Vec<serde_json::Value> = models
+            .iter()
+            .enumerate()
+            .map(|(i, model)| {
+                serde_json::json!({
+                    "id": format!("n{i}"),
+                    "kind": "paladin",
+                    "paladin": {
+                        "name": "Writer",
+                        "model": model,
+                        "system_prompt": "Write",
+                        "input_template": "hi",
+                        "output_field": "out"
+                    }
+                })
+            })
+            .collect();
+        serde_json::json!({
+            "schema_version": "1",
+            "entry": ["n0"],
+            "nodes": nodes,
+            "edges": [],
+            "schema": { "fields": [] }
+        })
+    }
+
+    /// A code-registered `WarGraph` with one paladin node per model in `models`.
+    fn code_graph_naming(models: &[&str]) -> Arc<paladin_battalion::engine::WarGraph> {
+        use paladin_battalion::engine::{EngineLimits, InputMapping, NodeSpec, WarGraph};
+        use paladin_core::platform::container::battlefield::{
+            BattlefieldSchema, DispatchRule, FieldName, FieldSpec,
+        };
+        use paladin_core::platform::container::paladin::PaladinData;
+        use paladin_core::platform::container::waypoint::NodeId;
+        let schema = BattlefieldSchema::new(vec![FieldSpec::new(
+            FieldName::new("result").expect("field"),
+            DispatchRule::LastWrite,
+            None,
+            false,
+        )]);
+        let mut graph = WarGraph::new(schema, EngineLimits::default());
+        for (i, model) in models.iter().enumerate() {
+            let data = PaladinData {
+                model: (*model).to_string(),
+                ..Default::default()
+            };
+            graph.add_node(
+                NodeId::new(format!("n{i}")),
+                NodeSpec::paladin(
+                    paladin_core::base::entity::Entity::new(data, None),
+                    InputMapping::new("hi"),
+                    FieldName::new("result").expect("field"),
+                ),
+            );
+        }
+        Arc::new(graph)
+    }
+
+    /// D-12: the stored scan reads the node models of EVERY version of a workflow-kind
+    /// assistant (nested graphs included), de-duplicated per assistant, and skips empty names.
+    #[tokio::test]
+    async fn stored_scan_collects_workflow_node_models_of_every_version() {
+        use paladin_storage::assistant::in_memory::InMemoryAssistantRepository;
+        let repo = InMemoryAssistantRepository::new();
+        seed_assistant_version(
+            &repo,
+            "flow",
+            AssistantKind::Workflow,
+            workflow_body_naming(&["flow-old-model", "shared-model"]),
+        )
+        .await;
+        seed_assistant_version(
+            &repo,
+            "flow",
+            AssistantKind::Workflow,
+            workflow_body_naming(&["shared-model", ""]),
+        )
+        .await;
+        seed_assistant_version(
+            &repo,
+            "agent",
+            AssistantKind::Agent,
+            serde_json::json!({"model": "", "system_prompt": "p"}),
+        )
+        .await;
+
+        let scan = scan_stored_models_paged(&repo, 1).await;
+        assert!(scan.stopped_after.is_none());
+        assert_eq!(
+            scan.workflow_models.len(),
+            1,
+            "agent-kind models are not listed here"
+        );
+        let (id, models) = &scan.workflow_models[0];
+        assert_eq!(id.as_str(), "flow");
+        assert_eq!(
+            models.iter().map(String::as_str).collect::<Vec<_>>(),
+            ["flow-old-model", "shared-model"]
+        );
+        assert!(
+            scan.models.iter().all(|model| !model.is_empty()),
+            "an empty model is skipped: {:?}",
+            scan.models
+        );
+        assert!(scan.models.contains(&"flow-old-model".to_string()));
+    }
+
+    /// D-10, T-67-16: two graphs, three unpriced models in total, one message holding all three
+    /// under their graph ids, sorted; a priced model and a fully priced graph are absent; a
+    /// newline in a model or graph id is escaped.
+    #[test]
+    fn unpriced_code_graph_refusal_lists_every_model_of_every_graph() {
+        let prices = prices_for(&["boot-priced-model"]);
+        let graphs = BTreeMap::from([
+            (
+                "wf-b".to_string(),
+                BTreeSet::from(["zeta-model".to_string(), "boot-priced-model".to_string()]),
+            ),
+            (
+                "wf-a".to_string(),
+                BTreeSet::from(["omega-model".to_string(), "alpha-model".to_string()]),
+            ),
+            (
+                "wf-ok".to_string(),
+                BTreeSet::from(["boot-priced-model".to_string()]),
+            ),
+        ]);
+        let message = unpriced_code_graph_refusal(&prices, &graphs).expect("three unpriced");
+        for needle in [
+            "graph `wf-a`: `alpha-model`, `omega-model`",
+            "graph `wf-b`: `zeta-model`",
+            "treasurer.pricing",
+            "principals with no ceiling are not affected at run time",
+        ] {
+            assert!(message.contains(needle), "missing {needle:?} in {message}");
+        }
+        assert!(
+            message.find("wf-a").expect("a") < message.find("wf-b").expect("b"),
+            "graphs are listed in sorted order: {message}"
+        );
+        assert!(!message.contains("wf-ok"), "{message}");
+        assert!(
+            !message.contains("`boot-priced-model`"),
+            "a priced model is not listed: {message}"
+        );
+
+        // Everything priced, or no graphs at all: nothing to refuse.
+        let priced = BTreeMap::from([(
+            "wf".to_string(),
+            BTreeSet::from(["boot-priced-model".to_string()]),
+        )]);
+        assert!(unpriced_code_graph_refusal(&prices, &priced).is_none());
+        assert!(unpriced_code_graph_refusal(&prices, &BTreeMap::new()).is_none());
+
+        // A newline cannot forge a second log line.
+        let evil = BTreeMap::from([(
+            "g\nERROR fake".to_string(),
+            BTreeSet::from(["m\nERROR forged".to_string()]),
+        )]);
+        let message = unpriced_code_graph_refusal(&prices, &evil).expect("unpriced");
+        assert!(!message.contains('\n'), "{message:?}");
+        assert!(message.contains("m\\nERROR forged"), "{message}");
+    }
+
+    /// D-10: with an allowance (Treasurer active), a code-registered graph naming an unpriced
+    /// model fails boot with one message; a fully priced one boots.
+    #[tokio::test]
+    async fn boot_check_refuses_an_unpriced_code_graph_under_an_allowance() {
+        use crate::application::services::run::resolver::CodeWorkflowResolver;
+        use paladin_storage::assistant::in_memory::InMemoryAssistantRepository;
+        let repo = InMemoryAssistantRepository::new();
+        let prices = Arc::new(prices_for(&["boot-priced-model"]));
+
+        let unpriced = CodeWorkflowResolver::new()
+            .register(
+                "wf-one",
+                code_graph_naming(&["boot-refuse-a", "boot-priced-model"]),
+            )
+            .register(
+                "wf-two",
+                code_graph_naming(&["boot-refuse-b", "boot-refuse-c"]),
+            );
+        let err = check_boot_pricing(&prices, true, &unpriced, &[], &repo)
+            .await
+            .expect_err("an unpriced code graph under an allowance refuses boot");
+        for needle in [
+            "wf-one",
+            "wf-two",
+            "boot-refuse-a",
+            "boot-refuse-b",
+            "boot-refuse-c",
+        ] {
+            assert!(err.contains(needle), "missing {needle:?} in {err}");
+        }
+
+        let priced =
+            CodeWorkflowResolver::new().register("wf", code_graph_naming(&["boot-priced-model"]));
+        check_boot_pricing(&prices, true, &priced, &[], &repo)
+            .await
+            .expect("a priced graph boots");
+    }
+
+    /// D-13: with no Treasurer nothing is refused, and every unpriced code-graph node model is
+    /// still reported once per process through the shared set -- with an empty price table and
+    /// with a populated one alike.
+    #[tokio::test]
+    async fn boot_check_without_a_treasurer_reports_code_graph_models_and_continues() {
+        use crate::application::services::run::resolver::CodeWorkflowResolver;
+        use paladin_core::platform::container::cost::CurrencyCode;
+        use paladin_llm::pricing::claim_unpriced_model_warning;
+        use paladin_storage::assistant::in_memory::InMemoryAssistantRepository;
+        let repo = InMemoryAssistantRepository::new();
+        let resolver = CodeWorkflowResolver::new().register(
+            "wf",
+            code_graph_naming(&["boot-empty-table-model", "boot-rows-model"]),
+        );
+
+        // An empty table: every node model is unpriced and reported.
+        let empty = Arc::new(PriceTable::new(CurrencyCode::new("USD").expect("usd")));
+        check_boot_pricing(&empty, false, &resolver, &[], &repo)
+            .await
+            .expect("no Treasurer never refuses");
+        assert!(!claim_unpriced_model_warning("boot-empty-table-model"));
+        assert!(!claim_unpriced_model_warning("boot-rows-model"));
+
+        // A populated table: the unpriced model of a second graph is reported the same way.
+        let resolver = CodeWorkflowResolver::new().register(
+            "wf2",
+            code_graph_naming(&["boot-populated-table-model", "boot-priced-model"]),
+        );
+        check_boot_pricing(
+            &Arc::new(prices_for(&["boot-priced-model"])),
+            false,
+            &resolver,
+            &[],
+            &repo,
+        )
+        .await
+        .expect("no Treasurer never refuses");
+        assert!(!claim_unpriced_model_warning("boot-populated-table-model"));
+        assert!(
+            claim_unpriced_model_warning("boot-priced-model"),
+            "a priced model is never claimed at boot"
+        );
+    }
+
+    /// D-13, D-12: with no Treasurer, the node models of a stored workflow-kind version are
+    /// reported at boot once through the shared set; boot returns `Ok`.
+    #[tokio::test]
+    async fn without_a_treasurer_stored_workflow_node_models_are_reported_at_boot() {
+        use crate::application::services::run::resolver::CodeWorkflowResolver;
+        use paladin_llm::pricing::claim_unpriced_model_warning;
+        use paladin_storage::assistant::in_memory::InMemoryAssistantRepository;
+        let repo = InMemoryAssistantRepository::new();
+        seed_assistant_version(
+            &repo,
+            "stored-flow-v1",
+            AssistantKind::Workflow,
+            workflow_body_naming(&["stored-wf-old-model"]),
+        )
+        .await;
+        seed_assistant_version(
+            &repo,
+            "stored-flow-v1",
+            AssistantKind::Workflow,
+            workflow_body_naming(&["stored-wf-new-model", "boot-priced-stored-model"]),
+        )
+        .await;
+        // An agent-kind version keeps its existing boot behaviour: not reported with no Treasurer.
+        seed_assistant_version(
+            &repo,
+            "stored-agent",
+            AssistantKind::Agent,
+            serde_json::json!({"model": "stored-agent-model-quiet", "system_prompt": "p"}),
+        )
+        .await;
+
+        check_boot_pricing(
+            &Arc::new(prices_for(&["boot-priced-stored-model"])),
+            false,
+            &CodeWorkflowResolver::new(),
+            &[],
+            &repo,
+        )
+        .await
+        .expect("boot continues");
+
+        // Every version's unpriced node model was claimed; the priced one and the agent-kind
+        // model were not.
+        assert!(!claim_unpriced_model_warning("stored-wf-old-model"));
+        assert!(!claim_unpriced_model_warning("stored-wf-new-model"));
+        assert!(claim_unpriced_model_warning("boot-priced-stored-model"));
+        assert!(claim_unpriced_model_warning("stored-agent-model-quiet"));
+    }
+
+    /// D-12: with a Treasurer, a stored workflow version with an unpriced node model is listed
+    /// through the shared set and boot is NOT stopped.
+    #[tokio::test]
+    async fn a_stored_workflow_with_an_unpriced_model_does_not_stop_boot_under_a_treasurer() {
+        use crate::application::services::run::resolver::CodeWorkflowResolver;
+        use paladin_llm::pricing::claim_unpriced_model_warning;
+        use paladin_storage::assistant::in_memory::InMemoryAssistantRepository;
+        let repo = InMemoryAssistantRepository::new();
+        seed_assistant_version(
+            &repo,
+            "stored-flow-treasurer",
+            AssistantKind::Workflow,
+            workflow_body_naming(&["stored-wf-treasurer-model"]),
+        )
+        .await;
+        check_boot_pricing(
+            &Arc::new(prices_for(&["boot-priced-model"])),
+            true,
+            &CodeWorkflowResolver::new(),
+            &[],
+            &repo,
+        )
+        .await
+        .expect("a stored version only warns (D-12)");
+        assert!(!claim_unpriced_model_warning("stored-wf-treasurer-model"));
     }
 
     /// An `AssistantRepositoryPort` that delegates to an in-memory store, except that it can fail
@@ -2365,7 +2868,7 @@ mod tests {
             .await;
         }
 
-        let scan = scan_stored_agent_models_paged(&repo, 1).await;
+        let scan = scan_stored_models_paged(&repo, 1).await;
         assert_eq!(scan.models, vec!["model-1".to_string()]);
         assert_eq!(
             scan.stopped_after,
@@ -2381,9 +2884,9 @@ mod tests {
         );
 
         // A failure on the very first page names the start of the walk.
-        let first_page_stop = StoredAgentModelScan {
-            models: Vec::new(),
+        let first_page_stop = StoredModelScan {
             stopped_after: Some(None),
+            ..StoredModelScan::default()
         };
         let line = stored_scan_stop_line(&first_page_stop).expect("a stop renders one line");
         assert!(line.contains("start"), "{line}");
@@ -2423,7 +2926,7 @@ mod tests {
         )
         .await;
 
-        let scan = scan_stored_agent_models_paged(&repo, 1).await;
+        let scan = scan_stored_models_paged(&repo, 1).await;
         assert!(
             !scan
                 .models
@@ -2462,7 +2965,7 @@ mod tests {
 
         let scan = tokio::time::timeout(
             std::time::Duration::from_secs(10),
-            scan_stored_agent_models_paged(&repo, 1),
+            scan_stored_models_paged(&repo, 1),
         )
         .await
         .expect("the scan terminates");
@@ -2494,7 +2997,7 @@ mod tests {
         // Page size 1: page 1 (no cursor) is a-1, page 2 (cursor a-1) is a-2 and names a-1 again.
         let scan = tokio::time::timeout(
             std::time::Duration::from_secs(10),
-            scan_stored_agent_models_paged(&repo, 1),
+            scan_stored_models_paged(&repo, 1),
         )
         .await
         .expect("the scan terminates");
@@ -2532,7 +3035,7 @@ mod tests {
 
         let scan = tokio::time::timeout(
             std::time::Duration::from_secs(10),
-            scan_stored_agent_models_paged(&repo, 1),
+            scan_stored_models_paged(&repo, 1),
         )
         .await
         .expect("the scan terminates");
@@ -3185,7 +3688,7 @@ mod tests {
         let (wp_path, wp_url) = temp_sqlite_url("prices_treasurer_wp");
         let mut settings = allowance_settings(&[("svc-a", "1d", "2.50")], &[]);
         settings.treasurer.pricing.insert(
-            "gpt-4".to_string(),
+            "gpt-4o-mini".to_string(),
             crate::config::PriceRowConfig {
                 prompt: "10.00".to_string(),
                 completion: "30.00".to_string(),
@@ -3209,7 +3712,7 @@ mod tests {
         let subject = RunAttribution::new(TenantId::new("acme").expect("tenant"), "svc-a");
 
         let admission = treasurer
-            .admit_for_model(&subject, None, "gpt-4")
+            .admit_for_model(&subject, None, "gpt-4o-mini")
             .await
             .expect("a priced model under a fresh allowance is admitted");
         let derived = admission
@@ -3251,7 +3754,7 @@ mod tests {
         let (wp_path, wp_url) = temp_sqlite_url("bad_price_wp");
         let mut settings = allowance_settings(&[("svc-a", "1d", "2.50")], &[]);
         settings.treasurer.pricing.insert(
-            "gpt-4".to_string(),
+            "gpt-4o-mini".to_string(),
             crate::config::PriceRowConfig {
                 prompt: "-1".to_string(),
                 completion: "30.00".to_string(),
@@ -3277,7 +3780,10 @@ mod tests {
             std::env::remove_var("OPENAI_API_KEY");
         }
         cleanup(&wp_path);
-        assert!(err.contains("treasurer.pricing.gpt-4.prompt"), "{err}");
+        assert!(
+            err.contains("treasurer.pricing.gpt-4o-mini.prompt"),
+            "{err}"
+        );
         cleanup(&run_path);
     }
 
@@ -3380,7 +3886,10 @@ mod tests {
                     LedgerScope::new("acme", "svc-a"),
                     SettlementKey::new(RunId::new_v7(), 0, 0),
                     Cost::new(2_500_000_000, usd),
-                    std::collections::BTreeMap::from([("gpt-4".to_string(), 2_500_000_000_i64)]),
+                    std::collections::BTreeMap::from([(
+                        "gpt-4o-mini".to_string(),
+                        2_500_000_000_i64,
+                    )]),
                 ))
                 .await
                 .expect("seed the key at its ceiling");
@@ -3500,7 +4009,10 @@ mod tests {
                     SettlementKey::new(RunId::new_v7(), 0, 0),
                     // 2.00 of a 2.50 window: exactly the default 80% warn threshold.
                     Cost::new(2_000_000_000, usd),
-                    std::collections::BTreeMap::from([("gpt-4".to_string(), 2_000_000_000_i64)]),
+                    std::collections::BTreeMap::from([(
+                        "gpt-4o-mini".to_string(),
+                        2_000_000_000_i64,
+                    )]),
                 ))
                 .await
                 .expect("seed the key at its warn threshold");
@@ -3824,7 +4336,10 @@ mod tests {
                     SettlementKey::new(RunId::new_v7(), 0, 0),
                     // 0.80 of a 1.00 window: exactly the default 80% warn threshold.
                     Cost::new(800_000_000, usd),
-                    std::collections::BTreeMap::from([("gpt-4".to_string(), 800_000_000_i64)]),
+                    std::collections::BTreeMap::from([(
+                        "gpt-4o-mini".to_string(),
+                        800_000_000_i64,
+                    )]),
                 ))
                 .await
                 .expect("seed the key at its warn threshold");
@@ -4183,7 +4698,7 @@ mod tests {
             paladin_core::platform::container::cost::CurrencyCode::new("USD").unwrap(),
         );
         let mut breakdown = std::collections::BTreeMap::new();
-        breakdown.insert("gpt-4".to_string(), 45_000_000i64);
+        breakdown.insert("gpt-4o-mini".to_string(), 45_000_000i64);
         let scope = paladin_core::platform::container::treasury_ledger::LedgerScope::unattributed();
         let outcome = ledger
             .settle(

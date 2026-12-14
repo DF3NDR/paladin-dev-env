@@ -1,4 +1,4 @@
-# Public API Surface - Generated 2026-12-13 21:09:37 UTC
+# Public API Surface - Generated 2026-12-14 01:22:47 UTC
 # This file tracks all publicly exported items from the paladin crate
 # Generated using cargo-public-api v0.52.0
 
@@ -215,6 +215,7 @@ impl paladin::application::services::assistant::resolver::ChainedResolver
 pub fn paladin::application::services::assistant::resolver::ChainedResolver::new(alloc::sync::Arc<dyn paladin::application::services::run::resolver::AssistantResolver>, alloc::sync::Arc<dyn paladin::application::services::run::resolver::AssistantResolver>) -> Self
 impl paladin::application::services::run::resolver::AssistantResolver for paladin::application::services::assistant::resolver::ChainedResolver
 pub fn paladin::application::services::assistant::resolver::ChainedResolver::resolve<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 str, core::option::Option<u32>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<paladin::application::services::run::resolver::ResolvedAssistant, paladin::application::services::run::resolver::ResolveError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn paladin::application::services::assistant::resolver::ChainedResolver::workflow_node_models(&self) -> alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::collections::btree::set::BTreeSet<alloc::string::String>>
 impl core::marker::Freeze for paladin::application::services::assistant::resolver::ChainedResolver
 impl core::marker::Send for paladin::application::services::assistant::resolver::ChainedResolver
 impl core::marker::Sync for paladin::application::services::assistant::resolver::ChainedResolver
@@ -227,6 +228,7 @@ impl paladin::application::services::assistant::resolver::StoredAssistantResolve
 pub fn paladin::application::services::assistant::resolver::StoredAssistantResolver::new(alloc::sync::Arc<dyn paladin_ports::output::assistant_repository_port::AssistantRepositoryPort>, alloc::sync::Arc<paladin::application::services::assistant::validator::AssistantValidator>) -> Self
 impl paladin::application::services::run::resolver::AssistantResolver for paladin::application::services::assistant::resolver::StoredAssistantResolver
 pub fn paladin::application::services::assistant::resolver::StoredAssistantResolver::resolve<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 str, core::option::Option<u32>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<paladin::application::services::run::resolver::ResolvedAssistant, paladin::application::services::run::resolver::ResolveError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn paladin::application::services::assistant::resolver::StoredAssistantResolver::workflow_node_models(&self) -> alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::collections::btree::set::BTreeSet<alloc::string::String>>
 impl !core::marker::Freeze for paladin::application::services::assistant::resolver::StoredAssistantResolver
 impl core::marker::Send for paladin::application::services::assistant::resolver::StoredAssistantResolver
 impl core::marker::Sync for paladin::application::services::assistant::resolver::StoredAssistantResolver
@@ -373,6 +375,7 @@ impl paladin::application::services::assistant::resolver::ChainedResolver
 pub fn paladin::application::services::assistant::resolver::ChainedResolver::new(alloc::sync::Arc<dyn paladin::application::services::run::resolver::AssistantResolver>, alloc::sync::Arc<dyn paladin::application::services::run::resolver::AssistantResolver>) -> Self
 impl paladin::application::services::run::resolver::AssistantResolver for paladin::application::services::assistant::resolver::ChainedResolver
 pub fn paladin::application::services::assistant::resolver::ChainedResolver::resolve<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 str, core::option::Option<u32>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<paladin::application::services::run::resolver::ResolvedAssistant, paladin::application::services::run::resolver::ResolveError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn paladin::application::services::assistant::resolver::ChainedResolver::workflow_node_models(&self) -> alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::collections::btree::set::BTreeSet<alloc::string::String>>
 impl core::marker::Freeze for paladin::application::services::assistant::resolver::ChainedResolver
 impl core::marker::Send for paladin::application::services::assistant::resolver::ChainedResolver
 impl core::marker::Sync for paladin::application::services::assistant::resolver::ChainedResolver
@@ -397,6 +400,7 @@ impl paladin::application::services::assistant::resolver::StoredAssistantResolve
 pub fn paladin::application::services::assistant::resolver::StoredAssistantResolver::new(alloc::sync::Arc<dyn paladin_ports::output::assistant_repository_port::AssistantRepositoryPort>, alloc::sync::Arc<paladin::application::services::assistant::validator::AssistantValidator>) -> Self
 impl paladin::application::services::run::resolver::AssistantResolver for paladin::application::services::assistant::resolver::StoredAssistantResolver
 pub fn paladin::application::services::assistant::resolver::StoredAssistantResolver::resolve<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 str, core::option::Option<u32>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<paladin::application::services::run::resolver::ResolvedAssistant, paladin::application::services::run::resolver::ResolveError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn paladin::application::services::assistant::resolver::StoredAssistantResolver::workflow_node_models(&self) -> alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::collections::btree::set::BTreeSet<alloc::string::String>>
 impl !core::marker::Freeze for paladin::application::services::assistant::resolver::StoredAssistantResolver
 impl core::marker::Send for paladin::application::services::assistant::resolver::StoredAssistantResolver
 impl core::marker::Sync for paladin::application::services::assistant::resolver::StoredAssistantResolver
@@ -3205,6 +3209,7 @@ impl core::default::Default for paladin::application::services::run::resolver::C
 pub fn paladin::application::services::run::resolver::CodeWorkflowResolver::default() -> paladin::application::services::run::resolver::CodeWorkflowResolver
 impl paladin::application::services::run::resolver::AssistantResolver for paladin::application::services::run::resolver::CodeWorkflowResolver
 pub fn paladin::application::services::run::resolver::CodeWorkflowResolver::resolve<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 str, core::option::Option<u32>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<paladin::application::services::run::resolver::ResolvedAssistant, paladin::application::services::run::resolver::ResolveError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn paladin::application::services::run::resolver::CodeWorkflowResolver::workflow_node_models(&self) -> alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::collections::btree::set::BTreeSet<alloc::string::String>>
 impl core::marker::Freeze for paladin::application::services::run::resolver::CodeWorkflowResolver
 impl core::marker::Send for paladin::application::services::run::resolver::CodeWorkflowResolver
 impl core::marker::Sync for paladin::application::services::run::resolver::CodeWorkflowResolver
@@ -3230,12 +3235,16 @@ impl !core::panic::unwind_safe::RefUnwindSafe for paladin::application::services
 impl !core::panic::unwind_safe::UnwindSafe for paladin::application::services::run::resolver::ResolvedAssistant
 pub trait paladin::application::services::run::resolver::AssistantResolver: core::marker::Send + core::marker::Sync
 pub fn paladin::application::services::run::resolver::AssistantResolver::resolve<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 str, core::option::Option<u32>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<paladin::application::services::run::resolver::ResolvedAssistant, paladin::application::services::run::resolver::ResolveError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn paladin::application::services::run::resolver::AssistantResolver::workflow_node_models(&self) -> alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::collections::btree::set::BTreeSet<alloc::string::String>>
 impl paladin::application::services::run::resolver::AssistantResolver for paladin::application::services::assistant::resolver::ChainedResolver
 pub fn paladin::application::services::assistant::resolver::ChainedResolver::resolve<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 str, core::option::Option<u32>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<paladin::application::services::run::resolver::ResolvedAssistant, paladin::application::services::run::resolver::ResolveError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn paladin::application::services::assistant::resolver::ChainedResolver::workflow_node_models(&self) -> alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::collections::btree::set::BTreeSet<alloc::string::String>>
 impl paladin::application::services::run::resolver::AssistantResolver for paladin::application::services::assistant::resolver::StoredAssistantResolver
 pub fn paladin::application::services::assistant::resolver::StoredAssistantResolver::resolve<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 str, core::option::Option<u32>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<paladin::application::services::run::resolver::ResolvedAssistant, paladin::application::services::run::resolver::ResolveError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn paladin::application::services::assistant::resolver::StoredAssistantResolver::workflow_node_models(&self) -> alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::collections::btree::set::BTreeSet<alloc::string::String>>
 impl paladin::application::services::run::resolver::AssistantResolver for paladin::application::services::run::resolver::CodeWorkflowResolver
 pub fn paladin::application::services::run::resolver::CodeWorkflowResolver::resolve<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 str, core::option::Option<u32>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<paladin::application::services::run::resolver::ResolvedAssistant, paladin::application::services::run::resolver::ResolveError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn paladin::application::services::run::resolver::CodeWorkflowResolver::workflow_node_models(&self) -> alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::collections::btree::set::BTreeSet<alloc::string::String>>
 pub mod paladin::application::services::run::schedule
 pub mod paladin::application::services::run::schedule::admin
 pub mod paladin::application::services::run::schedule::service
@@ -3865,6 +3874,7 @@ impl core::default::Default for paladin::application::services::run::resolver::C
 pub fn paladin::application::services::run::resolver::CodeWorkflowResolver::default() -> paladin::application::services::run::resolver::CodeWorkflowResolver
 impl paladin::application::services::run::resolver::AssistantResolver for paladin::application::services::run::resolver::CodeWorkflowResolver
 pub fn paladin::application::services::run::resolver::CodeWorkflowResolver::resolve<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 str, core::option::Option<u32>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<paladin::application::services::run::resolver::ResolvedAssistant, paladin::application::services::run::resolver::ResolveError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn paladin::application::services::run::resolver::CodeWorkflowResolver::workflow_node_models(&self) -> alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::collections::btree::set::BTreeSet<alloc::string::String>>
 impl core::marker::Freeze for paladin::application::services::run::resolver::CodeWorkflowResolver
 impl core::marker::Send for paladin::application::services::run::resolver::CodeWorkflowResolver
 impl core::marker::Sync for paladin::application::services::run::resolver::CodeWorkflowResolver
@@ -4061,12 +4071,16 @@ impl<W> !core::panic::unwind_safe::RefUnwindSafe for paladin::application::servi
 impl<W> !core::panic::unwind_safe::UnwindSafe for paladin::application::services::run::worker::RunWorkerPool<W>
 pub trait paladin::application::services::run::AssistantResolver: core::marker::Send + core::marker::Sync
 pub fn paladin::application::services::run::AssistantResolver::resolve<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 str, core::option::Option<u32>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<paladin::application::services::run::resolver::ResolvedAssistant, paladin::application::services::run::resolver::ResolveError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn paladin::application::services::run::AssistantResolver::workflow_node_models(&self) -> alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::collections::btree::set::BTreeSet<alloc::string::String>>
 impl paladin::application::services::run::resolver::AssistantResolver for paladin::application::services::assistant::resolver::ChainedResolver
 pub fn paladin::application::services::assistant::resolver::ChainedResolver::resolve<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 str, core::option::Option<u32>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<paladin::application::services::run::resolver::ResolvedAssistant, paladin::application::services::run::resolver::ResolveError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn paladin::application::services::assistant::resolver::ChainedResolver::workflow_node_models(&self) -> alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::collections::btree::set::BTreeSet<alloc::string::String>>
 impl paladin::application::services::run::resolver::AssistantResolver for paladin::application::services::assistant::resolver::StoredAssistantResolver
 pub fn paladin::application::services::assistant::resolver::StoredAssistantResolver::resolve<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 str, core::option::Option<u32>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<paladin::application::services::run::resolver::ResolvedAssistant, paladin::application::services::run::resolver::ResolveError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn paladin::application::services::assistant::resolver::StoredAssistantResolver::workflow_node_models(&self) -> alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::collections::btree::set::BTreeSet<alloc::string::String>>
 impl paladin::application::services::run::resolver::AssistantResolver for paladin::application::services::run::resolver::CodeWorkflowResolver
 pub fn paladin::application::services::run::resolver::CodeWorkflowResolver::resolve<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 str, core::option::Option<u32>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<paladin::application::services::run::resolver::ResolvedAssistant, paladin::application::services::run::resolver::ResolveError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn paladin::application::services::run::resolver::CodeWorkflowResolver::workflow_node_models(&self) -> alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::collections::btree::set::BTreeSet<alloc::string::String>>
 pub fn paladin::application::services::run::map_trace_event(paladin_core::platform::container::trace::TraceRecord) -> core::option::Option<(paladin_core::platform::container::waypoint::ThreadId, paladin_core::platform::container::run::RunStreamEventKind, serde_json::value::Value)>
 pub mod paladin::application::services::sanctum
 pub use paladin::application::services::sanctum::ExtractedMemory
@@ -8644,4 +8658,4 @@ pub fn T::execute_structured<'life0, 'life1, 'life2, 'async_trait, D>(&'life0 se
 pub fn T::execute_structured_with_options<'life0, 'life1, 'life2, 'life3, 'async_trait, D>(&'life0 self, &'life1 paladin_core::platform::container::paladin::Paladin, &'life2 str, &'life3 paladin_core::platform::container::structured::StructuredOptions) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<paladin_core::platform::container::structured::Structured<D>, paladin_core::platform::container::paladin_error::PaladinError>> + core::marker::Send + 'async_trait)>> where D: serde_core::de::DeserializeOwned + schemars::JsonSchema + core::marker::Send + 'async_trait, Self: core::marker::Sync + 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait, 'life2: 'async_trait, 'life3: 'async_trait
 
 ## Summary
-Total public items: 4332
+Total public items: 4346

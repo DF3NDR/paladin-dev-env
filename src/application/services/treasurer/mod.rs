@@ -55,6 +55,7 @@
 //! This module imports `paladin_core` and `paladin_ports` only, never a storage adapter
 //! (hexagonal, D-06).
 
+pub(crate) mod coverage;
 mod derive;
 mod evaluate;
 mod guard;

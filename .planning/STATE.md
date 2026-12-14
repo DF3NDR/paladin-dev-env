@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 67
 current_phase_name: model-registry-pricing-reasoning-budget
 status: executing
-stopped_at: Completed 67-16-PLAN.md
-last_updated: "2026-12-14T14:03:38.937Z"
+stopped_at: Completed 67-17-PLAN.md
+last_updated: "2026-12-14T14:19:31.977Z"
 last_activity: 2026-12-13
 last_activity_desc: Phase 67 execution started
 progress:
   total_phases: 9
   completed_phases: 8
   total_plans: 100
-  completed_plans: 98
+  completed_plans: 99
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 67 (model-registry-pricing-reasoning-budget) — EXECUTING
-Plan: 18 of 19
+Plan: 19 of 19
 Status: Ready to execute
 Last activity: 2026-12-13 — Phase 67 execution started
 
-Progress: [████████████████████] 25/25 plans ([██████████] 98%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([██████████] 99%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -553,6 +553,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 67 P14 | 40min | 2 tasks | 8 files |
 | Phase 67 P15 | 70min | 2 tasks | 13 files |
 | Phase 67 P16 | 40min | 2 tasks | 13 files |
+| Phase 67 P17 | 45min | 2 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -729,6 +730,7 @@ kept here:
 - [Phase ?]: 67-15: effort and output cap travel on RequestNotes (new crate-private output_cap); CompletionFacts reports absent values by value ('not set (vendor default)', 'not reported', 'none sent')
 - [Phase ?]: 67-16: run admission 422 carries details.model only; details.models exists only on assistant create/publish
 - [Phase ?]: 67-16: reasoning-budget MIGRATION/CHANGELOG rows were written in 67-16 per orchestrator brief; 67-18 extends them, no duplicates
+- [Phase ?]: 67-17: the model-id gate lexes non-test Rust (strings and comments only) and cuts test code only at a test-guarded mod; test code is not gated on membership; allowlist matches the raw source line
 
 ### Pending Todos
 
@@ -1266,8 +1268,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-14T14:03:38.903Z
-Stopped at: Completed 67-16-PLAN.md
+Last session: 2026-12-14T14:19:31.927Z
+Stopped at: Completed 67-17-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

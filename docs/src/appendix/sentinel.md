@@ -79,7 +79,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // 1. Create vision-capable LLM adapter
     // `OpenAIConfig` is `#[non_exhaustive]`: start from `new(api_key, model)`, then set knobs
     // with the `with_*` builders
-    let config = OpenAIConfig::new(std::env::var("OPENAI_API_KEY")?, "gpt-4o".to_string())
+    let config = OpenAIConfig::new(std::env::var("OPENAI_API_KEY")?, "gpt-4o-mini".to_string())
         .with_max_retries(3)
         .with_timeout_seconds(300);
     let llm = Arc::new(OpenAIAdapter::new(config)?);
@@ -89,7 +89,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .name("ImageAnalyzer")
         .system_prompt("You are an expert image analyst. Describe images in detail.")
         .enable_vision(true)
-        .model("gpt-4o")
+        .model("gpt-4o-mini")
         .build()?;
 
     // 3. Analyze an image
@@ -181,14 +181,14 @@ pub enum ImageDetail {
 
 ### OpenAI Vision
 
-**Models**: `gpt-4o`, `gpt-4o-mini`, `gpt-4-vision-preview`
+**Models**: `gpt-4o-mini`
 
 ```rust,ignore
 use paladin_llm::openai::{OpenAIAdapter, OpenAIConfig};
 
-// `new(api_key, model)` names the adapter's default model ("gpt-4o"); the model the
+// `new(api_key, model)` names the adapter's default model ("gpt-4o-mini"); the model the
 // PaladinBuilder sets decides each request -- see the Quick Example above.
-let config = OpenAIConfig::new(env::var("OPENAI_API_KEY")?, "gpt-4o".to_string())
+let config = OpenAIConfig::new(env::var("OPENAI_API_KEY")?, "gpt-4o-mini".to_string())
     .with_max_retries(3)
     .with_timeout_seconds(300);
 
@@ -257,7 +257,7 @@ let paladin = PaladinBuilder::new(llm_port)
     .name("VisionPaladin")
     .system_prompt("You are a visual analysis expert")
     .enable_vision(true)          // Enable vision capabilities
-    .model("gpt-4o")               // Use vision-capable model
+    .model("gpt-4o-mini")           // Use vision-capable model
     .temperature(0.7)
     .max_loops(3)
     .build()?;
@@ -476,7 +476,7 @@ paladin agent run vision_agent --config vision_config.yaml
 # vision_config.yaml
 name: "ImageAnalyzer"
 system_prompt: "You are an expert at analyzing images"
-model: "gpt-4o"
+model: "gpt-4o-mini"
 temperature: 0.7
 max_loops: 1
 vision_enabled: true
@@ -496,7 +496,7 @@ name: "AdvancedVisionPaladin"
 system_prompt: |
   You are an advanced image analysis system.
   Provide detailed technical descriptions.
-model: "gpt-4o"
+model: "gpt-4o-mini"
 temperature: 0.3
 max_loops: 3
 timeout_seconds: 600
@@ -538,12 +538,12 @@ battalion:
 paladins:
   - name: "Detector"
     system_prompt: "Detect objects in images"
-    model: "gpt-4o"
+    model: "gpt-4o-mini"
     vision_enabled: true
 
   - name: "Classifier"
     system_prompt: "Classify detected objects"
-    model: "gpt-4o"
+    model: "gpt-4o-mini"
     vision_enabled: true
 
   - name: "Reporter"
@@ -656,7 +656,7 @@ let audit = AuditLogger::new(true);
 audit.log_file_access("user123", "photo.jpg", "read", true, None);
 
 // Log LLM API call (no prompts/responses)
-audit.log_llm_api_call("user123", "openai", "gpt-4o", true, None);
+audit.log_llm_api_call("user123", "openai", "gpt-4o-mini", true, None);
 
 // Log vision processing (no image data)
 audit.log_vision_processing("user123", 3, "analysis_complete", true, None);
@@ -873,7 +873,7 @@ for image in images {
 **Solutions**:
 1. Verify vision-capable model:
    ```rust
-   .model("gpt-4o")  // ✅ Supports vision
+   .model("gpt-4o-mini")  // ✅ Supports vision
    // Not .model("gpt-4")  // ❌ No vision
    ```
 

@@ -99,7 +99,7 @@ Secure API key collection with masking:
 
 ✓ Validating API key...
 ✓ Connection successful!
-  Available models: gpt-4, gpt-3.5-turbo
+  Available models: gpt-4o-mini, gpt-5.4-mini
 ```
 
 **Security Features:**
@@ -115,7 +115,7 @@ Real-time validation ensures your keys work:
 ```
 Validating OpenAI API key...
   ✓ Authentication successful
-  ✓ Models accessible: gpt-4, gpt-3.5-turbo
+  ✓ Models accessible: gpt-4o-mini, gpt-5.4-mini
   ✓ Response time: 342ms
 
 Configuration Status:

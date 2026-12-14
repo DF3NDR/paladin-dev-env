@@ -231,7 +231,7 @@ Environment:
   ⚠ OPENAI_API_KEY: Configured but not validated
 
 Providers:
-  ✓ OpenAI: Connected (gpt-4, gpt-3.5-turbo) [342ms]
+  ✓ OpenAI: Connected (gpt-4o-mini, gpt-5.4-mini) [342ms]
   ✗ Anthropic: API key not configured
   ⚠ DeepSeek: Connection timeout
 
@@ -1034,7 +1034,7 @@ export ANTHROPIC_API_KEY="sk-..."
 ### Performance Tips
 
 1. **Model Selection:**
-   - Use `gpt-3.5-turbo` for simple tasks (faster, cheaper)
+   - Use `gpt-4o-mini` for simple tasks (faster, cheaper)
    - Use `gpt-5.4` for complex reasoning
    - Use `deepseek-chat` for cost-effective alternative
 

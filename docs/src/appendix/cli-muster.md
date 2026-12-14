@@ -413,7 +413,7 @@ Specify computational constraints in the task description:
 paladin muster --task "
 Fast processing workflow:
 - Each step should complete in under 5 seconds
-- Use lighter models (gpt-3.5-turbo)
+- Use lighter models (gpt-4o-mini)
 - Minimize agent loops
 "
 ```

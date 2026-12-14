@@ -103,7 +103,7 @@ Tests connectivity to configured LLM providers:
 ```
 Providers:
   ✓ OpenAI: Connected [342ms]
-    Models: gpt-4, gpt-3.5-turbo, gpt-4-32k
+    Models: gpt-4o-mini, gpt-5.4-mini, gpt-5.4-nano
   ✗ Anthropic: Authentication failed
     Error: Invalid API key format
   - DeepSeek: Not configured (skipped)
@@ -278,9 +278,9 @@ Providers:
     Status: Connected
     Response Time: 342ms
     Models: 8 available
-      - gpt-4 (context: 8192)
-      - gpt-3.5-turbo (context: 4096)
-      - gpt-4-32k (context: 32768)
+      - gpt-4o-mini
+      - gpt-5.4-mini
+      - gpt-5.4-nano
     Organization: org-...
 
 [... continues ...]

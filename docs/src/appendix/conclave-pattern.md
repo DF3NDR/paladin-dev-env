@@ -418,7 +418,7 @@ experts:
       name: "TechnicalExpert"
       system_prompt: |
         You are a technical architect...
-      model: "gpt-4o"
+      model: "gpt-4o-mini"
       temperature: 0.7
       max_loops: 3
       timeout_seconds: 300
@@ -430,7 +430,7 @@ experts:
       name: "BusinessExpert"
       system_prompt: |
         You are a business strategist...
-      model: "gpt-4o"
+      model: "gpt-4o-mini"
       temperature: 0.7
       max_loops: 3
       timeout_seconds: 300
@@ -443,7 +443,7 @@ aggregator:
     name: "Aggregator"
     system_prompt: |
       Synthesize expert analyses...
-    model: "gpt-4o"
+    model: "gpt-4o-mini"
     temperature: 0.5
     max_loops: 2
     timeout_seconds: 300
@@ -967,7 +967,7 @@ let expert = PaladinBuilder::new(llm)
 
 // Aggregator: Use more capable model for synthesis
 let aggregator = PaladinBuilder::new(llm)
-    .model("gpt-4o")  // Better model for complex synthesis
+    .model("gpt-5.4-mini")  // Better model for complex synthesis
     .temperature(0.5)
     .build()?;
 ```
@@ -1057,7 +1057,7 @@ let config = ConclaveConfig::new("limited", battalion_config)
 
 // 3. Use more capable aggregator model
 let aggregator = PaladinBuilder::new(llm)
-    .model("gpt-4o")  // Upgrade from mini
+    .model("gpt-5.4-mini")  // Upgrade from mini
     .build()?;
 ```
 

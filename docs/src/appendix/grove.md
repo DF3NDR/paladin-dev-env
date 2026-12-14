@@ -941,7 +941,7 @@ This provides graceful degradation for edge cases.
 - Consider local embedding models
 
 **LlmRouting**:
-- Use faster models for routing (gpt-4o-mini vs gpt-4)
+- Use faster models for routing (gpt-4o-mini vs gpt-5.4)
 - Reduce max_tokens (200-300 sufficient)
 - Cache routing decisions for identical tasks
 - Consider dedicated routing model

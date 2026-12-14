@@ -177,12 +177,10 @@ impl EmbeddingPort for OpenAIEmbeddingAdapter {
         let embedding_data = &response.data[0];
         let dimension = embedding_data.embedding.len();
 
-        Ok(Embedding {
-            vector: embedding_data.embedding.clone(),
-            model: response.model,
-            dimension,
-            token_count: Some(response.usage.prompt_tokens),
-        })
+        Ok(
+            Embedding::new(embedding_data.embedding.clone(), response.model, dimension)
+                .with_token_count(response.usage.prompt_tokens),
+        )
     }
 
     async fn embed_batch(&self, texts: &[&str]) -> Result<Vec<Embedding>, EmbeddingError> {
@@ -224,12 +222,8 @@ impl EmbeddingPort for OpenAIEmbeddingAdapter {
             .into_iter()
             .map(|data| {
                 let dimension = data.embedding.len();
-                Embedding {
-                    vector: data.embedding,
-                    model: response.model.clone(),
-                    dimension,
-                    token_count: Some(response.usage.prompt_tokens / texts.len() as u32),
-                }
+                Embedding::new(data.embedding, response.model.clone(), dimension)
+                    .with_token_count(response.usage.prompt_tokens / texts.len() as u32)
             })
             .collect();
 

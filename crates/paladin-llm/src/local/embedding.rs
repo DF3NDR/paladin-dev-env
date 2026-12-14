@@ -631,11 +631,9 @@ impl LocalEmbeddingAdapter {
             .map_err(|error| LocalEmbeddingError::Worker(error.to_string()))??;
         Ok(vectors
             .into_iter()
-            .map(|vector| Embedding {
-                dimension: vector.len(),
-                vector,
-                model: self.identity.clone(),
-                token_count: None,
+            .map(|vector| {
+                let dimension = vector.len();
+                Embedding::new(vector, self.identity.clone(), dimension)
             })
             .collect())
     }

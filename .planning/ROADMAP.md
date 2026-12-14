@@ -745,7 +745,7 @@ Plans:
 
 - [x] 67-12-PLAN.md — Reasoning-budget policy on the Responses, DeepSeek, Anthropic and Gemini wires (REASON-08) (wave 3)
 - [x] 67-13-PLAN.md — Reasoning-budget policy in the compat engine for all six presets (REASON-08) (wave 3)
-- [ ] 67-14-PLAN.md — Create/publish of an unpriced workflow assistant refused 422 under the Treasurer; OpenAPI (MODEL-04, MODEL-01) (wave 3)
+- [x] 67-14-PLAN.md — Create/publish of an unpriced workflow assistant refused 422 under the Treasurer; OpenAPI (MODEL-04, MODEL-01) (wave 3)
 
 **Wave 4** *(blocked on Wave 3; disjoint files)*
 

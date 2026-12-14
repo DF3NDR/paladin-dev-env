@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 67
 current_phase_name: model-registry-pricing-reasoning-budget
 status: executing
-stopped_at: Completed 67-13-PLAN.md
-last_updated: "2026-12-14T02:55:05.225Z"
+stopped_at: Completed 67-14-PLAN.md
+last_updated: "2026-12-14T03:07:12.395Z"
 last_activity: 2026-12-13
 last_activity_desc: Phase 67 execution started
 progress:
   total_phases: 9
   completed_phases: 8
   total_plans: 100
-  completed_plans: 95
+  completed_plans: 96
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 67 (model-registry-pricing-reasoning-budget) — EXECUTING
-Plan: 15 of 19
+Plan: 16 of 19
 Status: Ready to execute
 Last activity: 2026-12-13 — Phase 67 execution started
 
-Progress: [████████████████████] 25/25 plans ([██████████] 95%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([██████████] 96%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -550,6 +550,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 67 P11 | short | 3 tasks | 26 files |
 | Phase 67 P12 | 50min | 2 tasks | 11 files |
 | Phase 67 P13 | 45min | 2 tasks | 14 files |
+| Phase 67 P14 | 40min | 2 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -722,6 +723,7 @@ kept here:
 - [Phase ?]: 67-09: second distinct ledger/engine test id is gpt-5.4-mini; cache_key pinned literal re-pinned for gpt-4o-mini; v0.9 OpenAPI golden gets narrow Phase 67 exception for AgentSpec.model example text
 - [Phase ?]: 67-12: Responses-wire minimum-16 check runs on the effective cap after the reasoning-budget judge; BudgetLog::apply is the shared seam for DeepSeek, Anthropic and Gemini
 - [Phase ?]: 67-13: compat engine judges the effective cap with BudgetLog::apply; per-model budgets read via registry::budgets_by_model before overrides move into the registry
+- [Phase ?]: 67-14: AssistantAdminError::ModelUnpriced is declared after Backend so Backend's discriminant is unchanged (semver gate); coverage enforcing iff Treasurer built
 
 ### Pending Todos
 
@@ -1259,8 +1261,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-14T02:55:05.198Z
-Stopped at: Completed 67-13-PLAN.md
+Last session: 2026-12-14T03:07:12.365Z
+Stopped at: Completed 67-14-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

@@ -778,6 +778,43 @@ pub(crate) fn seeded_window(table: &[SeededProfile], model: &str) -> Option<u32>
         .and_then(|entry| (entry.build)().context_window)
 }
 
+/// The `max_output_tokens` the seeded table of `provider` states for `model`, or `None` when the
+/// provider has no seeded table in this build, the table does not list the model, or its row
+/// states no maximum.
+///
+/// The config loader reads this to refuse a per-model reasoning-budget floor that no request on
+/// that model could ever satisfy (Phase 67, T-67-14). Exact match on the model id, like every
+/// registry lookup; an operator's own `max_output_tokens` override is the caller's to apply on
+/// top.
+#[allow(clippy::match_single_binding)]
+pub(crate) fn seeded_max_output_tokens(provider: &str, model: &str) -> Option<u32> {
+    let table: &'static [SeededProfile] = match provider {
+        #[cfg(feature = "openai")]
+        "openai" => seeded::OPENAI,
+        #[cfg(feature = "anthropic")]
+        "anthropic" => seeded::ANTHROPIC,
+        #[cfg(feature = "deepseek")]
+        "deepseek" => seeded::DEEPSEEK,
+        #[cfg(feature = "gemini")]
+        "gemini" => seeded::GEMINI,
+        #[cfg(feature = "kimi")]
+        "kimi" => seeded::KIMI,
+        #[cfg(feature = "qwen")]
+        "qwen" => seeded::QWEN,
+        #[cfg(feature = "zai")]
+        "zai" => seeded::ZAI,
+        #[cfg(feature = "grok")]
+        "grok" => seeded::GROK,
+        #[cfg(feature = "ollama")]
+        "ollama" => seeded::OLLAMA,
+        _ => &[],
+    };
+    table
+        .iter()
+        .find(|entry| entry.model == model)
+        .and_then(|entry| (entry.build)().max_output_tokens)
+}
+
 /// Where a resolved profile came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ProfileOrigin {
@@ -1263,6 +1300,24 @@ mod tests {
 
     /// Phase 67 (REASON-08, D-02): the policy and floor keys round trip through serde and the
     /// `config` loader, and the typed accessor carries both.
+    /// The seeded maximum output the config loader checks a per-model reasoning floor against
+    /// (plan 67-05, T-67-14): the row's value, `None` for an unlisted model, an unknown provider
+    /// or a provider whose table is empty.
+    #[cfg(feature = "openai")]
+    #[test]
+    fn seeded_max_output_tokens_reads_the_row_and_is_none_when_unknown() {
+        assert_eq!(
+            seeded_max_output_tokens("openai", "gpt-4o-mini"),
+            Some(16_384)
+        );
+        assert_eq!(
+            seeded_max_output_tokens("openai", "not-a-seeded-model"),
+            None
+        );
+        assert_eq!(seeded_max_output_tokens("acme", "gpt-4o-mini"), None);
+        assert_eq!(seeded_max_output_tokens("", ""), None);
+    }
+
     #[test]
     fn the_reasoning_budget_keys_round_trip_through_serde() {
         let parsed = parse("reasoning_budget_policy: raise\nreasoning_budget_floor: 2048")

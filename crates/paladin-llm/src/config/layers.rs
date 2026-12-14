@@ -60,6 +60,7 @@ use crate::reasoning::{ReasoningWire, SELF_HOSTED_PROVIDERS};
 use crate::reasoning_budget::ReasoningBudget;
 use crate::registry::{
     ModelOverride, OPENAI_PROBED_SUMMARY_LEVELS, REASONING_DEFAULT_TIMEOUT_SECONDS,
+    seeded_max_output_tokens,
 };
 
 /// The one provider that reads the per-model `wire`, `reasoning_summary` and `timeout_seconds`
@@ -510,6 +511,42 @@ fn resolve(
             "{subject_text}: `llm.{provider}.reasoning_wire` is only accepted for `ollama` and \
              `openai-compatible`; named vendors change their wire only through a Paladin release"
         ));
+    }
+
+    // Reasoning budget (Phase 67, REASON-08, D-02): the policy spelling is checked when the block
+    // is deserialised (the four valid values are named there); a floor of zero or a per-model
+    // floor no request on that model could meet is refused here, naming the full key path, so a
+    // key that loads is a key that can be applied (T-67-14). Read by every provider, unlike
+    // `wire`, so the per-model check sits outside the `openai`-only branch below.
+    if block.is_some_and(|b| b.reasoning_budget_floor == Some(0)) {
+        problems.push(format!(
+            "{subject_text}: `llm.{provider}.reasoning_budget_floor` must be at least 1"
+        ));
+    }
+    if let Some(block) = block {
+        for (model_id, over) in &block.models {
+            let Some(floor) = over.reasoning_budget_floor else {
+                continue;
+            };
+            let key = format!("llm.{provider}.models.{model_id}.reasoning_budget_floor");
+            let subject_text = subject(provider, Some(model_id));
+            if floor == 0 {
+                problems.push(format!("{subject_text}: `{key}` must be at least 1"));
+                continue;
+            }
+            let known_max = over
+                .max_output_tokens
+                .or_else(|| seeded_max_output_tokens(provider, model_id));
+            if let Some(max) = known_max
+                && floor > max
+            {
+                problems.push(format!(
+                    "{subject_text}: `{key}` is {floor}, above this model's maximum output of \
+                     {max} tokens, so no request could meet it; lower the floor or state a \
+                     larger `max_output_tokens` for this model"
+                ));
+            }
+        }
     }
 
     // Responses wire keys (Phase 66, D-01, D-09, D-13, D-14): only the `openai` provider reads a
@@ -1504,5 +1541,117 @@ mod tests {
             .with_models(BTreeMap::from([("m".to_string(), over.clone())]));
         let layered = resolve_with(Some(&block), None, &env_of(&[])).unwrap();
         assert_eq!(layered.model_overrides.get("m"), Some(&over));
+    }
+
+    // ── Phase 67 (REASON-08, D-02): the reasoning-budget keys, both levels ──────
+
+    /// A `ModelOverride` carrying only a reasoning-budget floor.
+    fn floor_override(floor: u32) -> ModelOverride {
+        ModelOverride {
+            reasoning_budget_floor: Some(floor),
+            ..ModelOverride::default()
+        }
+    }
+
+    /// A zero floor is refused at either level, naming the full key path; one is accepted.
+    #[test]
+    fn a_zero_reasoning_budget_floor_is_refused_at_load() {
+        let provider_level = LlmProviderConfig::new("").with_reasoning_budget_floor(0);
+        let error = resolve_for("openai", &provider_level).expect_err("a zero floor is refused");
+        assert!(
+            error.contains("`llm.openai.reasoning_budget_floor` must be at least 1"),
+            "{error}"
+        );
+
+        let model_level = block_with("gpt-4o-mini", floor_override(0));
+        let error = resolve_for("openai", &model_level).expect_err("a zero floor is refused");
+        assert!(
+            error.contains("`llm.openai.models.gpt-4o-mini.reasoning_budget_floor`"),
+            "{error}"
+        );
+        // Not only `openai`: every provider reads the keys.
+        let error = resolve_for("kimi", &block_with("kimi-k2", floor_override(0)))
+            .expect_err("a zero floor is refused under kimi too");
+        assert!(
+            error.contains("`llm.kimi.models.kimi-k2.reasoning_budget_floor`"),
+            "{error}"
+        );
+
+        let one = LlmProviderConfig::new("").with_reasoning_budget_floor(1);
+        resolve_for("openai", &one).expect("a floor of 1 loads");
+    }
+
+    /// A policy outside the four spellings fails when the block is deserialised, naming all four.
+    #[test]
+    fn a_misspelt_reasoning_budget_policy_is_refused_at_load() {
+        let yaml = "llm:\n  openai:\n    api_key: ''\n    reasoning_budget_policy: rise\n";
+        let error = config::Config::builder()
+            .add_source(config::File::from_str(yaml, config::FileFormat::Yaml))
+            .build()
+            .expect("the YAML parses")
+            .get::<crate::config::llm::LlmConfig>("llm")
+            .expect_err("`rise` is not a policy");
+        let text = error.to_string();
+        for valid in ["ignore", "warn", "refuse", "raise"] {
+            assert!(text.contains(valid), "`{valid}` missing from: {text}");
+        }
+        assert!(text.contains("rise"), "{text}");
+    }
+
+    /// A per-model floor above the model's known maximum output (the seeded row, or the
+    /// override's own `max_output_tokens`) names both numbers and the key; a larger maximum in
+    /// the same override makes it load.
+    #[cfg(feature = "openai")]
+    #[test]
+    fn a_model_floor_above_its_max_output_is_refused_at_load() {
+        // `gpt-4o-mini` is seeded with a maximum output of 16384.
+        let key = "llm.openai.models.gpt-4o-mini.reasoning_budget_floor";
+        let error = resolve_for("openai", &block_with("gpt-4o-mini", floor_override(20_000)))
+            .expect_err("20000 exceeds the seeded maximum of 16384");
+        for needle in ["20000", "16384", key] {
+            assert!(error.contains(needle), "`{needle}` missing from: {error}");
+        }
+
+        // The override's own maximum is the one that counts.
+        let widened = ModelOverride {
+            reasoning_budget_floor: Some(20_000),
+            max_output_tokens: Some(32_768),
+            ..ModelOverride::default()
+        };
+        resolve_for("openai", &block_with("gpt-4o-mini", widened))
+            .expect("a maximum of 32768 makes a floor of 20000 satisfiable");
+
+        // A floor at the maximum is satisfiable; an unseeded model has no known maximum.
+        resolve_for("openai", &block_with("gpt-4o-mini", floor_override(16_384)))
+            .expect("a floor equal to the maximum loads");
+        resolve_for(
+            "openai",
+            &block_with("acme-unseeded", floor_override(1_000_000)),
+        )
+        .expect("no known maximum, no load-time refusal");
+        // A provider-level floor is not checked against individual models at load.
+        let provider_level = LlmProviderConfig::new("").with_reasoning_budget_floor(1_000_000);
+        resolve_for("openai", &provider_level).expect("the request-time refusal covers this");
+    }
+
+    /// Unlike `wire`, the budget keys are read under every provider: none refuses them.
+    #[test]
+    fn reasoning_budget_keys_load_under_every_provider() {
+        use crate::reasoning_budget::{ReasoningBudget, ReasoningBudgetPolicy};
+
+        let expected = ReasoningBudget::new(Some(ReasoningBudgetPolicy::Raise), Some(2048));
+        for provider in ["anthropic", "kimi", "ollama", "openai", "acme"] {
+            let over = ModelOverride {
+                reasoning_budget_policy: Some(ReasoningBudgetPolicy::Refuse),
+                reasoning_budget_floor: Some(512),
+                ..ModelOverride::default()
+            };
+            let block = block_with("some-model", over)
+                .with_reasoning_budget_policy(ReasoningBudgetPolicy::Raise)
+                .with_reasoning_budget_floor(2048);
+            let layered = resolve_for(provider, &block)
+                .unwrap_or_else(|error| panic!("{provider} refused the keys: {error}"));
+            assert_eq!(layered.reasoning_budget, expected, "{provider}");
+        }
     }
 }

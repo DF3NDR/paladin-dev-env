@@ -13,17 +13,28 @@
 //!   the file and (for an altered one) the pinned and the actual digest. The runtime library is
 //!   hashed the same way (streaming) and loaded with `ort::init_from(<verified path>)`; the
 //!   loader-path environment variable of the `ort` crate is never consulted.
-//! - **Refuses to run with telemetry on.** The official ONNX Runtime build carries a telemetry
-//!   uploader that is on by default; only the `ORT_DISABLE_TELEMETRY=1` environment variable,
-//!   set before the library is initialised, stops it (the API switch alone does not). This crate
-//!   forbids `unsafe`, and setting an environment variable is `unsafe`, so the adapter cannot set
-//!   it: it refuses to construct unless the host already did.
-//! - **Names its model with the revision.** [`LocalModelSpec::model_name`] is
-//!   `local:<model id>@<40-hex revision>`, so a snapshot built by one embedder is never reused by
-//!   another, and a pin change is a new identity.
+//! - **Refuses to run with telemetry on, on every platform.** Since ONNX Runtime 1.29 the
+//!   official builds, Linux included, ship the 1DS telemetry uploader on by default
+//!   (`docs/Privacy.md` and `onnxruntime/core/platform/telemetry_environment.h` at
+//!   `microsoft/onnxruntime` tag `v1.31.0`). `ORT_DISABLE_TELEMETRY` set before the runtime
+//!   initialises is the only complete opt-out; the API switch (`with_telemetry(false)`, which this
+//!   adapter also calls) reaches `DisableTelemetryEvents` and is partial, because a minimal
+//!   initialization event may already have been sent. The adapter accepts exactly `1`, although
+//!   ONNX Runtime itself also accepts `true`, `yes`, `on` and `y`. ONNX Runtime also latches
+//!   telemetry off when CI variables are set, so a quiet CI run is not evidence that the guard
+//!   works. This crate forbids `unsafe`, and setting an environment variable is `unsafe`, so the
+//!   adapter cannot set the variable: it refuses to construct unless the host already did.
+//! - **Names its model with the revision, and nothing enforces it.**
+//!   [`LocalModelSpec::model_name`] is `local:<model id>@<40-hex revision>`, so the identity string
+//!   differs per model and per pinned revision. Nothing in Sanctum or Garrison stores or compares
+//!   that string (only the vector dimension is checked), so mixing embedders in one collection is
+//!   unsafe: similarities between vectors of different models or revisions are meaningless. Rebuild
+//!   a collection after any embedder or pin change.
 //!
 //! The library is loaded once per process: the first verified path wins, and a later adapter that
-//! names a different path is refused rather than silently served by the first library.
+//! names a different path is refused rather than silently served by the first library. The check
+//! of the recorded path, the load, and the recording of the path happen atomically under one
+//! process-wide lock, so two constructions racing with different paths cannot both load a library.
 //!
 //! Inference runs on `spawn_blocking` behind a `Mutex`; no guard is held across an `.await`.
 
@@ -32,7 +43,7 @@ use paladin_ports::output::embedding_port::{Embedding, EmbeddingError, Embedding
 use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 /// Name of the environment variable that must be `1` before the adapter will load the library.
 const TELEMETRY_VARIABLE: &str = "ORT_DISABLE_TELEMETRY";
@@ -40,8 +51,9 @@ const TELEMETRY_VARIABLE: &str = "ORT_DISABLE_TELEMETRY";
 /// Texts per inference call (the length-sorted sub-batch size).
 const SUB_BATCH: usize = 8;
 
-/// The one runtime library path this process has loaded (first verified path wins).
-static LOADED_RUNTIME: OnceLock<PathBuf> = OnceLock::new();
+/// The one runtime library path this process has loaded (first verified path wins). Held by
+/// [`claim_runtime`] across the check, the load and the record, so they are one atomic step.
+static RUNTIME_CLAIM: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 /// One pinned model file: its path under the model directory, exact size and sha256 (lowercase hex).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -180,7 +192,10 @@ pub enum LocalEmbeddingError {
     /// `ORT_DISABLE_TELEMETRY` is not `1` in the environment.
     #[error(
         "{TELEMETRY_VARIABLE} must be 1 before the local embedder loads ONNX Runtime (found {found}); \
-         the official runtime reports to its vendor unless this variable is set before it starts"
+         the official runtime reports to its vendor unless this variable is set before it starts \
+         (docs/Privacy.md and onnxruntime/core/platform/telemetry_environment.h at \
+         microsoft/onnxruntime tag v1.31.0); the API switch with_telemetry(false) is partial and \
+         is not a substitute"
     )]
     TelemetryNotDisabled {
         /// What the lookup returned, or `unset`.
@@ -363,6 +378,12 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 /// Refuse unless the host already set `ORT_DISABLE_TELEMETRY=1`.
+///
+/// Unconditional on every platform, never optional. Source: `docs/Privacy.md` and
+/// `onnxruntime/core/platform/telemetry_environment.h` at `microsoft/onnxruntime` tag `v1.31.0`
+/// (official builds ship the uploader on by default; the environment variable is the only
+/// complete opt-out and the API switch `with_telemetry(false)` is partial). ONNX Runtime accepts
+/// `1`, `true`, `yes`, `on` and `y`; this guard asks for exactly `1`.
 fn check_telemetry_disabled(
     lookup: &dyn Fn(&str) -> Option<String>,
 ) -> Result<(), LocalEmbeddingError> {
@@ -558,6 +579,38 @@ fn take_file(
     }
 }
 
+/// Claim the process-wide runtime library slot for `path` and run `load` while holding it.
+///
+/// A recorded path different from `path` is refused with [`LocalEmbeddingError::RuntimePath`]
+/// without calling `load`. Otherwise `load` runs under the lock and `path` is recorded only when it
+/// returns `Ok`, so a failed load claims nothing and the check, the load and the record cannot
+/// interleave with another construction. A poisoned lock is [`LocalEmbeddingError::Worker`].
+fn claim_runtime(
+    slot: &Mutex<Option<PathBuf>>,
+    path: &Path,
+    load: impl FnOnce() -> Result<(), LocalEmbeddingError>,
+) -> Result<(), LocalEmbeddingError> {
+    let mut recorded = slot
+        .lock()
+        .map_err(|error| LocalEmbeddingError::Worker(error.to_string()))?;
+    if let Some(already) = recorded.as_deref()
+        && already != path
+    {
+        return Err(LocalEmbeddingError::RuntimePath {
+            path: path.display().to_string(),
+            reason: format!(
+                "ONNX Runtime was already loaded from {} in this process",
+                already.display()
+            ),
+        });
+    }
+    load()?;
+    if recorded.is_none() {
+        *recorded = Some(path.to_path_buf());
+    }
+    Ok(())
+}
+
 /// Verify every file, load the runtime, and build the model. Runs on a blocking thread.
 fn load_backend(
     config: &LocalEmbeddingConfig,
@@ -581,26 +634,21 @@ fn load_backend_for_host(
     check_platform(os, arch)?;
     verify_runtime_library(&config.runtime_path, &spec.runtime)?;
 
-    match LOADED_RUNTIME.get() {
-        Some(already) if already != &config.runtime_path => {
-            return Err(LocalEmbeddingError::RuntimePath {
+    claim_runtime(&RUNTIME_CLAIM, &config.runtime_path, || {
+        let builder = ort::init_from(&config.runtime_path).map_err(|error| {
+            LocalEmbeddingError::RuntimeLoad {
                 path: config.runtime_path.display().to_string(),
-                reason: format!(
-                    "ONNX Runtime was already loaded from {} in this process",
-                    already.display()
-                ),
-            });
-        }
-        _ => {}
-    }
-    let builder =
-        ort::init_from(&config.runtime_path).map_err(|error| LocalEmbeddingError::RuntimeLoad {
-            path: config.runtime_path.display().to_string(),
-            reason: error.to_string(),
+                reason: error.to_string(),
+            }
         })?;
-    // The first committed environment is the process-wide one; a repeat commit is a no-op.
-    let _first_commit = builder.with_telemetry(false).commit();
-    let _ = LOADED_RUNTIME.set(config.runtime_path.clone());
+        // Second, partial switch: `with_telemetry(false)` reaches `DisableTelemetryEvents`, but a
+        // minimal initialization event may already have been sent, so it never replaces the
+        // `ORT_DISABLE_TELEMETRY=1` guard (docs/Privacy.md and
+        // onnxruntime/core/platform/telemetry_environment.h, microsoft/onnxruntime tag v1.31.0).
+        // The first committed environment is the process-wide one; a repeat commit is a no-op.
+        let _first_commit = builder.with_telemetry(false).commit();
+        Ok(())
+    })?;
 
     let files = fastembed::TokenizerFiles {
         tokenizer_file: take_file(&mut loaded, "tokenizer.json")?,
@@ -750,7 +798,14 @@ impl LocalEmbeddingAdapter {
 
     /// Like [`try_new`](Self::try_new) with an explicit spec and environment lookup.
     ///
-    /// The telemetry variable is checked first, then every model file, then the runtime library.
+    /// With several faults present, the first in this order is reported:
+    ///
+    /// 1. the telemetry guard ([`LocalEmbeddingError::TelemetryNotDisabled`]);
+    /// 2. the five model files, in spec order (presence, then regular file, then size, then
+    ///    sha256, for each file in turn);
+    /// 3. the platform ([`LocalEmbeddingError::PlatformUnsupported`]);
+    /// 4. the runtime library: absolute path, presence, size, then sha256;
+    /// 5. the process-wide runtime claim, `ort::init_from` and the model build.
     ///
     /// # Errors
     ///
@@ -1457,6 +1512,199 @@ mod tests {
             .expect("production text");
         let needle = concat!("target", "_os");
         assert!(!production.contains(needle));
+    }
+
+    fn production_text() -> &'static str {
+        include_str!("embedding.rs")
+            .split("\n#[cfg(test)]\nmod tests")
+            .next()
+            .expect("production text")
+    }
+
+    #[test]
+    fn telemetry_guard_is_cited_and_unconditional() {
+        let text = LocalEmbeddingError::TelemetryNotDisabled {
+            found: "unset".to_string(),
+        }
+        .to_string();
+        for needle in ["Privacy.md", "telemetry_environment.h", "v1.31.0"] {
+            assert!(text.contains(needle), "{needle} in {text}");
+        }
+        let lookup = |value: &'static str| {
+            move |name: &str| (name == "ORT_DISABLE_TELEMETRY").then(|| value.to_string())
+        };
+        assert!(check_telemetry_disabled(&lookup("1")).is_ok());
+        for refused in [" 1", "yes", "true", "0", ""] {
+            assert!(
+                matches!(
+                    check_telemetry_disabled(&lookup(refused)),
+                    Err(LocalEmbeddingError::TelemetryNotDisabled { .. })
+                ),
+                "{refused:?}"
+            );
+        }
+        // The guard function holds no host lookup and no conditional compilation, and the API
+        // switch is still called as the second, partial switch.
+        let production = production_text();
+        let start = production
+            .find(concat!("fn check_telemetry", "_disabled("))
+            .expect("guard");
+        let guard = &production[start..];
+        let end = guard.find("\n}\n").expect("guard end");
+        let guard = &guard[..end];
+        for needle in [
+            concat!("cf", "g!"),
+            concat!("cf", "g("),
+            concat!("consts", "::OS"),
+            concat!("target", "_os"),
+            concat!("env", "::consts"),
+        ] {
+            assert!(!guard.contains(needle), "{needle}");
+        }
+        assert!(production.contains("with_telemetry(false)"));
+        assert!(production.contains("Privacy.md"));
+    }
+
+    #[tokio::test]
+    async fn setup_faults_report_in_documented_order() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let spec = fixture(dir.path());
+        std::fs::remove_file(dir.path().join("tokenizer.json")).expect("remove");
+        let config_path = dir.path().join("config.json");
+        let mut bytes = std::fs::read(&config_path).expect("read");
+        bytes[0] ^= 0x01;
+        std::fs::write(&config_path, &bytes).expect("write");
+
+        // Telemetry first, ahead of the missing and altered files.
+        let none = |_: &str| None;
+        assert!(matches!(
+            LocalEmbeddingAdapter::try_new_with_env(config_for(dir.path()), spec, none)
+                .await
+                .err(),
+            Some(LocalEmbeddingError::TelemetryNotDisabled { .. })
+        ));
+        // Then the model files in spec order: tokenizer.json precedes the altered config.json.
+        assert!(matches!(
+            load_err(spec, dir.path()).await,
+            LocalEmbeddingError::FileMissing { path } if path == "tokenizer.json"
+        ));
+        // Restore the files; with two faults left (foreign host, missing library) the platform wins.
+        let clean = tempfile::tempdir().expect("tempdir");
+        let clean_spec = fixture(clean.path());
+        let config = config_for(clean.path());
+        assert!(matches!(
+            load_backend_for_host(&config, clean_spec, "windows", "x86_64").err(),
+            Some(LocalEmbeddingError::PlatformUnsupported { .. })
+        ));
+        // Library order: relative path, then size, then digest.
+        let bytes = b"pretend shared library bytes".to_vec();
+        let pin = runtime_pin_of(&bytes);
+        let lib = clean.path().join("libonnxruntime.so.0.0.0");
+        let mut wrong = bytes.clone();
+        wrong[0] ^= 0x01;
+        wrong.push(0);
+        std::fs::write(&lib, &wrong).expect("write");
+        assert!(matches!(
+            verify_runtime_library(&lib, pin),
+            Err(LocalEmbeddingError::RuntimeLibrarySize { .. })
+        ));
+        assert!(matches!(
+            verify_runtime_library(Path::new("relative.so"), pin),
+            Err(LocalEmbeddingError::RuntimePath { .. })
+        ));
+    }
+
+    #[test]
+    fn runtime_claim_first_path_wins() {
+        let slot = Mutex::new(None);
+        let a = Path::new("/opt/a/libonnxruntime.so");
+        let b = Path::new("/opt/b/libonnxruntime.so");
+        assert!(claim_runtime(&slot, a, || Ok(())).is_ok());
+        assert_eq!(slot.lock().expect("lock").as_deref(), Some(a));
+
+        let mut called = false;
+        let refused = claim_runtime(&slot, b, || {
+            called = true;
+            Ok(())
+        });
+        assert!(matches!(
+            refused,
+            Err(LocalEmbeddingError::RuntimePath { ref path, .. }) if path == "/opt/b/libonnxruntime.so"
+        ));
+        assert!(!called, "the loader must not run for the losing path");
+        assert_eq!(slot.lock().expect("lock").as_deref(), Some(a));
+        // The same path claims again without conflict.
+        assert!(claim_runtime(&slot, a, || Ok(())).is_ok());
+    }
+
+    #[test]
+    fn runtime_claim_failed_load_claims_nothing() {
+        let slot = Mutex::new(None);
+        let a = Path::new("/opt/a/libonnxruntime.so");
+        let b = Path::new("/opt/b/libonnxruntime.so");
+        let failed = claim_runtime(&slot, a, || {
+            Err(LocalEmbeddingError::RuntimeLoad {
+                path: "/opt/a/libonnxruntime.so".to_string(),
+                reason: "dlopen failed".to_string(),
+            })
+        });
+        assert!(matches!(
+            failed,
+            Err(LocalEmbeddingError::RuntimeLoad { .. })
+        ));
+        assert!(slot.lock().expect("lock").is_none());
+        assert!(claim_runtime(&slot, b, || Ok(())).is_ok());
+        assert_eq!(slot.lock().expect("lock").as_deref(), Some(b));
+    }
+
+    #[test]
+    fn runtime_claim_holds_under_a_race() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let slot = Arc::new(Mutex::new(None));
+        let loads = Arc::new(AtomicUsize::new(0));
+        let paths = [
+            PathBuf::from("/opt/a/libonnxruntime.so"),
+            PathBuf::from("/opt/b/libonnxruntime.so"),
+        ];
+        let barrier = Arc::new(std::sync::Barrier::new(8));
+        let handles: Vec<_> = (0..8)
+            .map(|index| {
+                let slot = Arc::clone(&slot);
+                let loads = Arc::clone(&loads);
+                let barrier = Arc::clone(&barrier);
+                let path = paths[index % 2].clone();
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    let result = claim_runtime(&slot, &path, || {
+                        loads.fetch_add(1, Ordering::SeqCst);
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                        Ok(())
+                    });
+                    (path, result)
+                })
+            })
+            .collect();
+        let outcomes: Vec<_> = handles
+            .into_iter()
+            .map(|handle| handle.join().expect("thread"))
+            .collect();
+        let winner = slot
+            .lock()
+            .expect("lock")
+            .clone()
+            .expect("exactly one path recorded");
+        for (path, result) in &outcomes {
+            if *path == winner {
+                assert!(result.is_ok(), "{path:?}: {result:?}");
+            } else {
+                assert!(
+                    matches!(result, Err(LocalEmbeddingError::RuntimePath { .. })),
+                    "{path:?}: {result:?}"
+                );
+            }
+        }
+        // Only the winning path ever reached the loader (four racers named it).
+        assert_eq!(loads.load(Ordering::SeqCst), 4);
     }
 
     #[test]

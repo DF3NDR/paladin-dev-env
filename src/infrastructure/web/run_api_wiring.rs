@@ -1547,10 +1547,17 @@ pub(crate) async fn build_run_api_with_engine_port(
     );
     tasks.push(Arc::new(webhook_service).spawn(&coordinator));
 
-    let assistant_service: Arc<dyn AssistantAdminPort> = Arc::new(AssistantService::new(
-        Arc::clone(&assistant_repository),
-        Arc::clone(&validator),
-    ));
+    // MODEL-04, D-11, D-13: the same coverage rule the boot check applies, installed on the
+    // service the HTTP layer creates and publishes assistants through. With the Treasurer built
+    // a workflow naming an unpriced model is refused (422 `model_unpriced`) before it is stored;
+    // without one the model is reported once per process and the workflow is stored.
+    let assistant_service: Arc<dyn AssistantAdminPort> = Arc::new(
+        AssistantService::new(Arc::clone(&assistant_repository), Arc::clone(&validator))
+            .with_pricing_coverage(PricingCoverage::new(
+                Arc::clone(&price_table),
+                treasurer.is_some(),
+            )),
+    );
 
     let run_events: Arc<dyn RunEventStreamPort> = Arc::new(RunEventStreamService::new(
         Arc::clone(&event_bus),
@@ -3738,6 +3745,122 @@ mod tests {
         }
         cleanup(&run_path);
         cleanup(&wp_path);
+    }
+
+    /// MODEL-04, D-11, D-13: the assistant admin routes of the wired server apply the pricing
+    /// coverage rule. With an allowance a workflow naming an unpriced model is refused `422
+    /// model_unpriced` (`details.models` lists it) and nothing is stored; without one the same
+    /// definition is created. The unpriced id is claimed by no other test in this binary (D-22).
+    #[tokio::test(flavor = "multi_thread")]
+    #[serial_test::serial(paladin_run_api_wiring_openai_api_key)]
+    async fn wired_assistant_service_refuses_an_unpriced_workflow_only_under_an_allowance() {
+        use paladin_core::platform::container::user::UserRole;
+
+        unsafe {
+            std::env::set_var("OPENAI_API_KEY", "sk-test-run-api-wiring-hermetic");
+        }
+        let admin_auth = || AgentAuthConfig {
+            enabled: true,
+            api_keys: std::collections::HashMap::from([(
+                "admin-key".to_string(),
+                paladin_web::Principal::new(
+                    "admin",
+                    UserRole::Admin,
+                    TenantId::new("acme").expect("tenant id"),
+                ),
+            )]),
+            token_verifier: None,
+            bearer_tenant: None,
+        };
+        let node = |id: &str, model: &str| {
+            serde_json::json!({
+                "id": id,
+                "kind": "paladin",
+                "paladin": {
+                    "name": id,
+                    "model": model,
+                    "system_prompt": "Work",
+                    "input_template": "hi",
+                    "output_field": format!("out_{id}")
+                }
+            })
+        };
+        let definition = serde_json::json!({
+            "schema_version": "1",
+            "entry": ["a"],
+            "nodes": [node("a", "gpt-4o-mini"), node("b", "wiring-unpriced-wf-model")],
+            "edges": [{ "from": "a", "to": "b" }],
+            "schema": { "fields": [
+                { "name": "out_a", "kind": "string", "reducer": "last_write", "default": "", "required": false },
+                { "name": "out_b", "kind": "string", "reducer": "last_write", "default": "", "required": false }
+            ] }
+        });
+
+        for (label, allowance, expected) in [
+            ("with_allowance", true, StatusCode::UNPROCESSABLE_ENTITY),
+            ("no_allowance", false, StatusCode::CREATED),
+        ] {
+            let (run_path, run_url) = temp_sqlite_url(&format!("wf_cover_{label}"));
+            let (wp_path, wp_url) = temp_sqlite_url(&format!("wf_cover_{label}_wp"));
+            let settings = if allowance {
+                allowance_settings(&[("admin", "1d", "2.50")], &[])
+            } else {
+                allowance_settings(&[], &[])
+            };
+            let coordinator = ShutdownCoordinator::new();
+            let handles = build_run_api(
+                sqlite_configs(&run_url),
+                &settings,
+                coordinator.clone(),
+                Some(sqlite_waypoints(&wp_url).await),
+                admin_auth(),
+                Arc::new(AgentRegistry::new()),
+            )
+            .await
+            .expect("sqlite run store wires");
+            assert_eq!(handles.treasurer.is_some(), allowance, "{label}");
+            let app = paladin_web::run_router(handles.run_state);
+            let response = app
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/v1/assistants")
+                        .header("content-type", "application/json")
+                        .header("x-api-key", "admin-key")
+                        .body(Body::from(
+                            serde_json::json!({
+                                "assistant_id": "wf-cover",
+                                "definition": { "kind": "workflow", "body": definition }
+                            })
+                            .to_string(),
+                        ))
+                        .expect("request builds"),
+                )
+                .await
+                .expect("router responds");
+            assert_eq!(response.status(), expected, "{label}");
+            if allowance {
+                let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+                    .await
+                    .expect("body");
+                let body: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
+                assert_eq!(body["error"]["code"], "model_unpriced");
+                assert_eq!(
+                    body["error"]["details"]["model"],
+                    "wiring-unpriced-wf-model"
+                );
+                assert_eq!(
+                    body["error"]["details"]["models"],
+                    serde_json::json!(["wiring-unpriced-wf-model"])
+                );
+            }
+            coordinator.cancel_and_wait(Duration::from_secs(1)).await;
+            cleanup(&run_path);
+            cleanup(&wp_path);
+        }
+        unsafe {
+            std::env::remove_var("OPENAI_API_KEY");
+        }
     }
 
     /// D-09: an invalid `treasurer.pricing` row aborts `build_run_api`, naming the offending

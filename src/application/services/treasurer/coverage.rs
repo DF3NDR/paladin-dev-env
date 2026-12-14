@@ -1,7 +1,7 @@
 //! One pricing-coverage rule for every place that checks a set of model ids against the price
 //! table (MODEL-04, MODEL-05, D-10, D-13).
 //!
-//! The server's boot check and, in a later plan, the assistant create/update check ask the same
+//! The server's boot check and the assistant create/publish check ask the same
 //! question of a list of models: which have no `treasurer.pricing` row, and what follows from
 //! that? [`PricingCoverage`] answers both in one place so the two callers cannot drift apart.
 //!
@@ -13,10 +13,6 @@
 //!   reported once per process, the rule the settle-time warning follows).
 //! - [`PricingCoverage::report`] logs a report through `paladin-llm`'s process-wide warn-once
 //!   set, so a model is reported once per process across boot, create/update and settle time.
-
-// Its callers (the boot check in `run_api_wiring`, behind `web-server`, and the create/update
-// check) are not all compiled in every feature set.
-#![cfg_attr(not(feature = "web-server"), allow(dead_code))]
 
 use std::sync::Arc;
 
@@ -46,6 +42,9 @@ pub(crate) struct PricingCoverage {
 impl PricingCoverage {
     /// A coverage rule over `prices`; `enforce` is `true` when a Treasurer with an allowance is
     /// configured (unpriced models are then refused rather than reported).
+    // Built only by the server wiring (`run_api_wiring`, behind `web-server`) and tests; every
+    // other method here is also reached from the assistant service in every feature set.
+    #[cfg_attr(not(feature = "web-server"), allow(dead_code))]
     pub(crate) fn new(prices: Arc<PriceTable>, enforce: bool) -> Self {
         Self { prices, enforce }
     }

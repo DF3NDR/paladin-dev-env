@@ -856,6 +856,16 @@
               }
             }
           },
+          "422": {
+            "description": "Unpriced workflow model under an allowance (code model_unpriced): the Treasurer is active and a workflow node names a model with no `treasurer.pricing` row, so its spend cannot be metered; `details.model` names the first such model and `details.models` lists every one, sorted; nothing is stored; no Retry-After",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
           "501": {
             "description": "No assistant admin backend configured",
             "content": {
@@ -1222,6 +1232,16 @@
           },
           "409": {
             "description": "code_registered_immutable, or version_conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unpriced workflow model under an allowance (code model_unpriced): the Treasurer is active and a workflow node names a model with no `treasurer.pricing` row, so its spend cannot be metered; `details.model` names the first such model and `details.models` lists every one, sorted; nothing is stored; no Retry-After",
             "content": {
               "application/json": {
                 "schema": {

@@ -122,7 +122,7 @@ These land before any of them.
 
 - [ ] **EMBED-01**: `LocalEmbeddingAdapter` from PR #68 is on `main`, rebased with the lockfile regenerated (not hand-merged) and path-dependency versions corrected
 - [ ] **EMBED-02**: A developer can embed text offline behind the off-by-default `local-embeddings` feature, which is not part of `full`
-- [ ] **EMBED-03**: Each setup failure (missing runtime library, missing model file, size or sha256 mismatch, telemetry guard) returns a distinct typed error that reads as permanent, not transient
+- [x] **EMBED-03**: Each setup failure (missing runtime library, missing model file, size or sha256 mismatch, telemetry guard) returns a distinct typed error that reads as permanent, not transient
 - [ ] **EMBED-04**: An operator can place the model files and ONNX Runtime library by following a documented setup recipe, and the Linux-only platform scope is stated
 - [ ] **EMBED-05**: The embedder reports `token_count` and signals when an input was truncated at 512 tokens
 - [ ] **EMBED-06**: The telemetry guard is kept with a cited source or relaxed where ONNX Runtime has no telemetry
@@ -272,7 +272,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | REASON-10 | Phase 67 | Complete |
 | EMBED-01 | Phase 68 | Pending |
 | EMBED-02 | Phase 68 | Pending |
-| EMBED-03 | Phase 68 | Pending |
+| EMBED-03 | Phase 68 | Complete |
 | EMBED-04 | Phase 68 | Pending |
 | EMBED-05 | Phase 68 | Pending |
 | EMBED-06 | Phase 68 | Pending |

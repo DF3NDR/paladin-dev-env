@@ -140,7 +140,7 @@ impl InMemoryCadence {
     /// # #[tokio::main(flavor = "current_thread")]
     /// # async fn main() -> Result<(), Box<dyn std::error::Error>> {
     /// let cadence = InMemoryCadence::new(CadencePolicy::default()).with_multiplier(2.0);
-    /// let key = CadenceKey::new("openai", "gpt-4o");
+    /// let key = CadenceKey::new("openai", "gpt-4o-mini");
     /// let reading = cadence
     ///     .record_rate_limited(&key, Some(Duration::from_secs(3)))
     ///     .await?;

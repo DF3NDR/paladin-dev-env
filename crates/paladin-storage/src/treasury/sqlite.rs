@@ -865,7 +865,7 @@ mod tests {
                 LedgerScope::unattributed(),
                 SettlementKey::new(run_id.clone(), 1, 1),
                 Cost::new(45_000_000, usd()),
-                BTreeMap::from([("gpt-4".to_string(), 45_000_000_i64)]),
+                BTreeMap::from([("gpt-4o-mini".to_string(), 45_000_000_i64)]),
             ))
             .await
             .unwrap();
@@ -874,7 +874,7 @@ mod tests {
                 LedgerScope::unattributed(),
                 SettlementKey::new(run_id.clone(), 2, 1),
                 Cost::new(1_500_000, usd()),
-                BTreeMap::from([("gpt-4o-mini".to_string(), 1_500_000_i64)]),
+                BTreeMap::from([("gpt-5.4-mini".to_string(), 1_500_000_i64)]),
             ))
             .await
             .unwrap();
@@ -889,12 +889,15 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(by_model.len(), 2);
-        let gpt4 = by_model.iter().find(|row| row.group == "gpt-4").unwrap();
-        assert_eq!(gpt4.amount.nanos(), 45_000_000);
-        assert_eq!(gpt4.settlements, 1);
-        let mini = by_model
+        let primary = by_model
             .iter()
             .find(|row| row.group == "gpt-4o-mini")
+            .unwrap();
+        assert_eq!(primary.amount.nanos(), 45_000_000);
+        assert_eq!(primary.settlements, 1);
+        let mini = by_model
+            .iter()
+            .find(|row| row.group == "gpt-5.4-mini")
             .unwrap();
         assert_eq!(mini.amount.nanos(), 1_500_000);
         assert_eq!(mini.settlements, 1);
@@ -919,7 +922,7 @@ mod tests {
             LedgerScope::unattributed(),
             SettlementKey::new(RunId::new_v7(), 1, 1),
             Cost::new(45_000_000, usd()),
-            BTreeMap::from([("gpt-4".to_string(), 45_000_000_i64)]),
+            BTreeMap::from([("gpt-4o-mini".to_string(), 45_000_000_i64)]),
         );
 
         let first = store.settle(request.clone()).await.unwrap();

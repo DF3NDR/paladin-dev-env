@@ -546,24 +546,24 @@ pub async fn streak_saturates_without_overflow(port: &dyn CadencePort, policy: C
 }
 
 /// Edge (empty / identity): keys are compared by exact, case-sensitive bytes.
-/// `gpt-4` and `GPT-4` are independent, an empty model string is a valid and
+/// `gpt-4o-mini` and `GPT-4O-MINI` are independent, an empty model string is a valid and
 /// distinct key, and neither the provider/model boundary nor a Unicode
 /// normalization form is folded.
 pub async fn keys_are_exact_byte_equal(port: &dyn CadencePort, _policy: CadencePolicy) {
-    let opened = CadenceKey::new("contract-keys", "gpt-4");
+    let opened = CadenceKey::new("contract-keys", "gpt-4o-mini");
     port.record_rate_limited(&opened, None)
         .await
         .expect("record");
     assert!(!port.gate(&opened).await.expect("gate").is_clear());
 
     let others = [
-        CadenceKey::new("contract-keys", "GPT-4"),
-        CadenceKey::new("Contract-Keys", "gpt-4"),
-        CadenceKey::new("contract-keys", "gpt-4 "),
+        CadenceKey::new("contract-keys", "GPT-4O-MINI"),
+        CadenceKey::new("Contract-Keys", "gpt-4o-mini"),
+        CadenceKey::new("contract-keys", "gpt-4o-mini "),
         CadenceKey::new("contract-keys", ""),
         CadenceKey::new("contract-keys", "gpt-"),
-        CadenceKey::new("contract-keys:gpt", "-4"),
-        CadenceKey::new("contract", "keys:gpt-4"),
+        CadenceKey::new("contract-keys:gpt-4o", "-mini"),
+        CadenceKey::new("contract", "keys:gpt-4o-mini"),
     ];
     for other in &others {
         let reading = port.gate(other).await.expect("gate");

@@ -33,7 +33,7 @@ use crate::registry::{
     DEFAULT_MAX_RETRIES, ModelOverride, ModelRegistry, config_knob_builders,
     default_timeout_seconds, is_http_url, seeded, seeded_window,
 };
-use crate::response_guards::{StreamCompletion, bill, classify_completion};
+use crate::response_guards::{CompletionFacts, StreamCompletion, bill, classify_completion};
 use crate::sampling::{self, FormatLog, OmissionLog, RequestNotes};
 use crate::sse::SseLines;
 use crate::usage_reconcile::{USAGE_UNRECONCILED_METADATA_KEY, UsageLog};
@@ -1162,6 +1162,7 @@ impl LlmPort for DeepSeekAdapter {
                 &finish_reason,
                 None,
                 &self.config.api_key,
+                &CompletionFacts::default(),
             )
             .map_err(|err| bill(err, billed_model, Some(usage.clone())))?;
 
@@ -1301,8 +1302,13 @@ impl LlmPort for DeepSeekAdapter {
                             if json_str.trim() == "[DONE]" {
                                 let finish_reason =
                                     held_finish_reason.take().unwrap_or(FinishReason::Stop);
-                                match completion.finish(provider, &model, &finish_reason, &api_key)
-                                {
+                                match completion.finish(
+                                    provider,
+                                    &model,
+                                    &finish_reason,
+                                    &api_key,
+                                    &CompletionFacts::default(),
+                                ) {
                                     Ok(()) => {
                                         let mut terminal =
                                             StreamingResponse::terminal(finish_reason);
@@ -1604,6 +1610,11 @@ mod tests {
             finish,
             None,
             "k",
+            &CompletionFacts {
+                effort: None,
+                output_cap: None,
+                reasoning_tokens: None,
+            },
         )
     }
 

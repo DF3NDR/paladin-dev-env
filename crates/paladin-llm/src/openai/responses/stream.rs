@@ -34,7 +34,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::redaction::diagnostic_excerpt;
-use crate::response_guards::{StreamCompletion, bill};
+use crate::response_guards::{CompletionFacts, StreamCompletion, bill};
 use crate::sse::SseLines;
 use crate::usage_reconcile::{USAGE_UNRECONCILED_METADATA_KEY, UsageLog};
 
@@ -320,6 +320,7 @@ impl Machine {
                 &self.model,
                 &settled.finish_reason,
                 &self.api_key,
+                &CompletionFacts::default(),
             )
             .map_err(|err| bill(err, &settled.served_model, settled.usage.clone()))?;
 

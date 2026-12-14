@@ -43,7 +43,7 @@ use crate::reasoning::{self, ReasoningWire, SubstitutionLog, WireCaps, mask_effo
 use crate::reasoning_budget::{BudgetLog, ReasoningBudget};
 use crate::redaction::diagnostic_excerpt as redact_and_bound;
 use crate::registry::{ModelRegistry, fallback_from_compat};
-use crate::response_guards::{StreamCompletion, bill, classify_completion};
+use crate::response_guards::{CompletionFacts, StreamCompletion, bill, classify_completion};
 use crate::sampling::{self, FormatLog, OmissionLog, RequestNotes};
 use crate::sse::SseLines;
 use crate::usage_reconcile::{USAGE_UNRECONCILED_METADATA_KEY, UsageLog};
@@ -1374,6 +1374,7 @@ impl CompatEngine {
                 &finish_reason,
                 choice.message.refusal.as_deref(),
                 &self.config.api_key,
+                &CompletionFacts::default(),
             )
             .map_err(|err| {
                 bill(
@@ -1586,8 +1587,13 @@ impl CompatEngine {
                             if json_str.trim() == "[DONE]" {
                                 let finish_reason =
                                     held_finish_reason.take().unwrap_or(FinishReason::Stop);
-                                match completion.finish(provider, &model, &finish_reason, &api_key)
-                                {
+                                match completion.finish(
+                                    provider,
+                                    &model,
+                                    &finish_reason,
+                                    &api_key,
+                                    &CompletionFacts::default(),
+                                ) {
                                     Ok(()) => {
                                         let mut terminal =
                                             StreamingResponse::terminal(finish_reason);

@@ -32,7 +32,7 @@ use uuid::Uuid;
 
 use crate::redaction::diagnostic_excerpt;
 use crate::registry::ReasoningSummary;
-use crate::response_guards::{bill, classify_completion};
+use crate::response_guards::{CompletionFacts, bill, classify_completion};
 use crate::sampling::RequestNotes;
 use crate::usage_reconcile::USAGE_UNRECONCILED_METADATA_KEY;
 
@@ -385,6 +385,7 @@ pub(crate) fn finish_with_summaries(
         &finish_reason,
         refusal.as_deref(),
         api_key,
+        &CompletionFacts::default(),
     )
     .map_err(|err| bill(err, &served_model, usage.clone()))?;
 

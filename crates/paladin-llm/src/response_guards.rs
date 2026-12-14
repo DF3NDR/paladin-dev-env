@@ -43,11 +43,69 @@ use paladin_ports::output::llm_port::{BilledUsage, FinishReason, LlmError, Token
 
 use crate::redaction::diagnostic_excerpt;
 
+/// What the adapter knew about the request when it classifies an empty completion (REASON-09).
+///
+/// Only the `finish_reason=length` empty-completion detail reads these, so an operator who sees
+/// an empty answer learns that reasoning spent the budget and which setting to change. The
+/// fields hold an effort label and integers, never response text or a credential (T-67-32).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct CompletionFacts {
+    /// The reasoning effort in force for the request, in its `Display` spelling; `None` when no
+    /// effort was set, so the vendor's own default applied.
+    pub effort: Option<String>,
+    /// The output cap the request actually sent (after any `raise`); `None` when none was sent.
+    pub output_cap: Option<u32>,
+    /// The reasoning-token count the vendor reported; `None` when the vendor reported none. Never
+    /// estimated or defaulted (T-67-33).
+    pub reasoning_tokens: Option<u32>,
+}
+
+impl CompletionFacts {
+    /// The request-side facts, known before any response arrives: the effort label in force and
+    /// the cap sent. The vendor's reasoning count joins them later through
+    /// [`Self::with_reasoning_tokens`].
+    pub(crate) fn for_request(effort: Option<&str>, output_cap: Option<u32>) -> Self {
+        Self {
+            effort: effort.map(str::to_string),
+            output_cap,
+            reasoning_tokens: None,
+        }
+    }
+
+    /// These facts with the vendor-reported reasoning count (`None` when it reported none).
+    pub(crate) fn with_reasoning_tokens(&self, reasoning_tokens: Option<u32>) -> Self {
+        Self {
+            reasoning_tokens,
+            ..self.clone()
+        }
+    }
+
+    /// The parenthetical appended to the length-truncation detail.
+    ///
+    /// Each absent fact has its own wording, keyed on the value being absent and never on the
+    /// provider name: a vendor that reports reasoning on one path and not another is described
+    /// by what it reported this time.
+    fn describe(&self) -> String {
+        let effort = self
+            .effort
+            .as_deref()
+            .map_or_else(|| "not set (vendor default)".to_string(), str::to_string);
+        let reasoning = self
+            .reasoning_tokens
+            .map_or_else(|| "not reported".to_string(), |n| n.to_string());
+        let cap = self
+            .output_cap
+            .map_or_else(|| "none sent".to_string(), |n| n.to_string());
+        format!("(effort: {effort}; reasoning_tokens: {reasoning}; max_tokens: {cap})")
+    }
+}
+
 /// Decide what a completed (or fully accumulated streamed) response means.
 ///
 /// `refusal` is the vendor's dedicated refusal text, if the response carried one; blank text
 /// counts as absent. `api_key` is the adapter's configured key, redacted out of any refusal text
-/// before it is bounded. See the module documentation for the precedence and the reasons.
+/// before it is bounded. `facts` enrich only the length-truncation detail. See the module
+/// documentation for the precedence and the reasons.
 ///
 /// # Errors
 ///
@@ -61,6 +119,7 @@ pub(crate) fn classify_completion(
     finish: &FinishReason,
     refusal: Option<&str>,
     api_key: &str,
+    facts: &CompletionFacts,
 ) -> Result<(), LlmError> {
     if let Some(text) = refusal.filter(|text| !text.trim().is_empty()) {
         return Err(LlmError::refusal(
@@ -81,6 +140,7 @@ pub(crate) fn classify_completion(
         return Err(LlmError::empty_completion(empty_payload(
             content.len(),
             finish,
+            facts,
         )));
     }
 
@@ -101,11 +161,14 @@ pub(crate) fn bill(err: LlmError, model: &str, usage: Option<TokenUsage>) -> Llm
 }
 
 /// The `EmptyCompletion` payload: the finish reason, and the advice that fits it.
-fn empty_payload(raw_len: usize, finish: &FinishReason) -> String {
+///
+/// Only the `length` arm reads `facts`; every other arm is the text it always was.
+fn empty_payload(raw_len: usize, finish: &FinishReason, facts: &CompletionFacts) -> String {
     match finish {
         FinishReason::Length => format!(
             "finish_reason=length with empty content ({raw_len} raw chars) — reasoning likely \
-             consumed the entire max_tokens budget; retry with a larger max_tokens"
+             consumed the entire max_tokens budget {}; retry with a larger max_tokens",
+            facts.describe()
         ),
         other => format!(
             "finish_reason={} with empty content ({raw_len} raw chars) — the model returned no \
@@ -167,6 +230,7 @@ impl StreamCompletion {
         model: &str,
         finish: &FinishReason,
         api_key: &str,
+        facts: &CompletionFacts,
     ) -> Result<(), LlmError> {
         classify_completion(
             provider,
@@ -175,6 +239,7 @@ impl StreamCompletion {
             finish,
             Some(self.refusal.as_str()),
             api_key,
+            facts,
         )
     }
 }
@@ -189,7 +254,15 @@ mod tests {
         finish: &FinishReason,
         refusal: Option<&str>,
     ) -> Result<(), LlmError> {
-        classify_completion("acme", "acme-1", content, finish, refusal, "")
+        classify_completion(
+            "acme",
+            "acme-1",
+            content,
+            finish,
+            refusal,
+            "",
+            &CompletionFacts::default(),
+        )
     }
 
     #[test]
@@ -261,6 +334,106 @@ mod tests {
         }
     }
 
+    fn length_detail(facts: &CompletionFacts) -> String {
+        match classify_completion("acme", "acme-1", "", &FinishReason::Length, None, "", facts) {
+            Err(LlmError::EmptyCompletion { detail, .. }) => detail,
+            other => panic!("expected EmptyCompletion, got {other:?}"),
+        }
+    }
+
+    /// REASON-09: the length detail names the effort in force, the reasoning tokens and the cap,
+    /// and keeps its existing sentence (which still contains `max_tokens`).
+    #[test]
+    fn length_detail_names_effort_reasoning_tokens_and_cap() {
+        let detail = length_detail(&CompletionFacts {
+            effort: Some("high".into()),
+            output_cap: Some(4096),
+            reasoning_tokens: Some(4096),
+        });
+        assert!(
+            detail.contains("(effort: high; reasoning_tokens: 4096; max_tokens: 4096)"),
+            "{detail}"
+        );
+        assert!(
+            detail.ends_with("; retry with a larger max_tokens"),
+            "{detail}"
+        );
+        assert!(
+            detail.contains("reasoning likely consumed the entire max_tokens budget"),
+            "{detail}"
+        );
+    }
+
+    /// A reasoning count the vendor did not report reads `not reported`; it is never a guess.
+    #[test]
+    fn length_detail_says_not_reported_for_an_absent_reasoning_count() {
+        let detail = length_detail(&CompletionFacts {
+            effort: Some("low".into()),
+            output_cap: Some(256),
+            reasoning_tokens: None,
+        });
+        assert!(
+            detail.contains("reasoning_tokens: not reported"),
+            "{detail}"
+        );
+        assert!(!detail.contains("reasoning_tokens: 0"), "{detail}");
+    }
+
+    /// No effort means the vendor default applied; no cap means none was sent.
+    #[test]
+    fn length_detail_words_an_absent_effort_and_an_absent_cap() {
+        let detail = length_detail(&CompletionFacts {
+            effort: None,
+            output_cap: None,
+            reasoning_tokens: Some(12),
+        });
+        assert!(
+            detail.contains("effort: not set (vendor default)"),
+            "{detail}"
+        );
+        assert!(detail.contains("max_tokens: none sent"), "{detail}");
+        assert!(detail.contains("reasoning_tokens: 12"), "{detail}");
+    }
+
+    /// The streamed terminal chunk reports the same facts as the buffered path.
+    #[test]
+    fn stream_completion_length_detail_carries_the_facts() {
+        let stream = StreamCompletion::default();
+        let facts = CompletionFacts {
+            effort: Some("medium".into()),
+            output_cap: Some(1000),
+            reasoning_tokens: Some(1000),
+        };
+        match stream.finish("acme", "m", &FinishReason::Length, "", &facts) {
+            Err(LlmError::EmptyCompletion { detail, .. }) => assert!(
+                detail.contains("(effort: medium; reasoning_tokens: 1000; max_tokens: 1000)"),
+                "{detail}"
+            ),
+            other => panic!("expected EmptyCompletion, got {other:?}"),
+        }
+    }
+
+    /// RESEARCH Pitfall 11: the non-length detail is unchanged and never mentions `max_tokens`,
+    /// whatever facts the adapter holds.
+    #[test]
+    fn non_length_detail_ignores_the_facts() {
+        let facts = CompletionFacts {
+            effort: Some("high".into()),
+            output_cap: Some(4096),
+            reasoning_tokens: Some(4096),
+        };
+        match classify_completion("acme", "m", "", &FinishReason::Stop, None, "", &facts) {
+            Err(LlmError::EmptyCompletion { detail, .. }) => {
+                assert_eq!(
+                    detail,
+                    "finish_reason=stop with empty content (0 raw chars) — the model returned no \
+                     text"
+                );
+            }
+            other => panic!("expected EmptyCompletion, got {other:?}"),
+        }
+    }
+
     #[test]
     fn refusal_names_provider_and_model() {
         match classify("", &FinishReason::Stop, Some("no")) {
@@ -286,6 +459,7 @@ mod tests {
             &FinishReason::Stop,
             Some(refusal),
             api_key,
+            &CompletionFacts::default(),
         ) {
             Err(LlmError::Refusal { detail, .. }) => detail,
             other => panic!("expected Refusal, got {other:?}"),
@@ -344,12 +518,28 @@ mod tests {
         stream.observe_content("  ");
         stream.observe_content("\n");
         assert!(matches!(
-            stream.finish("acme", "m", &FinishReason::Stop, ""),
+            stream.finish(
+                "acme",
+                "m",
+                &FinishReason::Stop,
+                "",
+                &CompletionFacts::default()
+            ),
             Err(LlmError::EmptyCompletion { .. })
         ));
 
         stream.observe_content("hi");
-        assert!(stream.finish("acme", "m", &FinishReason::Stop, "").is_ok());
+        assert!(
+            stream
+                .finish(
+                    "acme",
+                    "m",
+                    &FinishReason::Stop,
+                    "",
+                    &CompletionFacts::default()
+                )
+                .is_ok()
+        );
         // Once text has been seen nothing more is kept.
         stream.observe_content(&"x".repeat(10_000));
         assert!(stream.content.len() < 100);
@@ -361,7 +551,13 @@ mod tests {
         stream.observe_content("partial");
         stream.observe_refusal("I can't ");
         stream.observe_refusal("help.");
-        match stream.finish("acme", "m", &FinishReason::Stop, "") {
+        match stream.finish(
+            "acme",
+            "m",
+            &FinishReason::Stop,
+            "",
+            &CompletionFacts::default(),
+        ) {
             Err(LlmError::Refusal { detail, .. }) => assert_eq!(detail, "I can't help."),
             other => panic!("expected Refusal, got {other:?}"),
         }
@@ -404,12 +600,24 @@ mod tests {
         let stream = StreamCompletion::default();
         assert!(
             stream
-                .finish("acme", "m", &FinishReason::ContentFilter, "")
+                .finish(
+                    "acme",
+                    "m",
+                    &FinishReason::ContentFilter,
+                    "",
+                    &CompletionFacts::default(),
+                )
                 .is_ok()
         );
         assert!(
             stream
-                .finish("acme", "m", &FinishReason::FunctionCall, "")
+                .finish(
+                    "acme",
+                    "m",
+                    &FinishReason::FunctionCall,
+                    "",
+                    &CompletionFacts::default(),
+                )
                 .is_ok()
         );
     }

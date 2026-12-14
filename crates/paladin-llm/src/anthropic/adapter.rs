@@ -34,7 +34,7 @@ use crate::registry::{
     DEFAULT_MAX_RETRIES, ModelOverride, ModelRegistry, config_knob_builders,
     default_timeout_seconds, is_http_url, seeded, seeded_window,
 };
-use crate::response_guards::{StreamCompletion, bill, classify_completion};
+use crate::response_guards::{CompletionFacts, StreamCompletion, bill, classify_completion};
 use crate::sampling::{self, FormatLog, OmissionLog, RequestNotes};
 use crate::sse::SseLines;
 use crate::usage_reconcile::{USAGE_UNRECONCILED_METADATA_KEY, UsageLog};
@@ -691,6 +691,7 @@ impl AnthropicAdapter {
             &finish_reason,
             refusal.as_deref(),
             &self.config.api_key,
+            &CompletionFacts::default(),
         )
         .map_err(|err| {
             bill(
@@ -1106,6 +1107,7 @@ impl LlmPort for AnthropicAdapter {
                                         &model,
                                         &finish,
                                         &api_key,
+                                        &CompletionFacts::default(),
                                     ) {
                                         Ok(()) => {
                                             let mut terminal = StreamingResponse::terminal(finish);

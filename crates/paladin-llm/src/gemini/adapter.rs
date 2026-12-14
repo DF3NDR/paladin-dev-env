@@ -99,7 +99,7 @@ use crate::registry::{
     DEFAULT_MAX_RETRIES, ModelOverride, ModelRegistry, config_knob_builders,
     default_timeout_seconds, is_http_url, seeded, seeded_window,
 };
-use crate::response_guards::{StreamCompletion, bill, classify_completion};
+use crate::response_guards::{CompletionFacts, StreamCompletion, bill, classify_completion};
 use crate::sampling::{self, FormatLog, OmissionLog, RequestNotes};
 use crate::sse::SseLines;
 use crate::usage_reconcile::{USAGE_UNRECONCILED_METADATA_KEY, UsageLog};
@@ -826,6 +826,7 @@ impl GeminiAdapter {
             &finish_reason,
             None,
             &self.config.api_key,
+            &CompletionFacts::default(),
         )
         .map_err(|err| bill(err, model, billed()))?;
 
@@ -1847,7 +1848,13 @@ fn classify_stream_items(
                     // G-50-5a: a rejected terminal carries the finish frame's usage as its
                     // bill on the request model, `None` when that frame reported none.
                     Some(finish) => completion
-                        .finish(GEMINI_PROVIDER, model, finish, api_key)
+                        .finish(
+                            GEMINI_PROVIDER,
+                            model,
+                            finish,
+                            api_key,
+                            &CompletionFacts::default(),
+                        )
                         .map_err(|err| bill(err, model, chunk.usage.clone())),
                     None => Ok(()),
                 }

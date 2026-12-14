@@ -25,7 +25,7 @@ use crate::redaction::RedactedKey;
 use crate::registry::{
     DEFAULT_MAX_RETRIES, ModelOverride, ModelRegistry, config_knob_builders, is_http_url, seeded,
 };
-use crate::response_guards::{StreamCompletion, bill, classify_completion};
+use crate::response_guards::{CompletionFacts, StreamCompletion, bill, classify_completion};
 use crate::sampling::{self, FormatLog, OmissionLog, RequestNotes};
 use crate::sse::SseLines;
 use crate::usage_reconcile::{USAGE_UNRECONCILED_METADATA_KEY, UsageLog};
@@ -1123,6 +1123,7 @@ impl OpenAIAdapter {
         &self,
         request: &OpenAIRequest,
         stream_metadata: HashMap<String, String>,
+        request_facts: CompletionFacts,
     ) -> Result<Pin<Box<dyn Stream<Item = Result<StreamingResponse, LlmError>> + Send>>, LlmError>
     {
         let url = format!("{}/chat/completions", self.config.base_url);
@@ -1203,8 +1204,18 @@ impl OpenAIAdapter {
                             if data.trim() == "[DONE]" {
                                 let finish_reason =
                                     held_finish_reason.take().unwrap_or(FinishReason::Stop);
-                                match completion.finish(provider, &model, &finish_reason, &api_key)
-                                {
+                                // REASON-09: the same facts the buffered path reports, with
+                                // the reasoning count from the held usage frame.
+                                let facts = request_facts.with_reasoning_tokens(
+                                    held_usage.as_ref().and_then(|u| u.reasoning_tokens),
+                                );
+                                match completion.finish(
+                                    provider,
+                                    &model,
+                                    &finish_reason,
+                                    &api_key,
+                                    &facts,
+                                ) {
                                     Ok(()) => {
                                         let mut terminal =
                                             StreamingResponse::terminal(finish_reason);
@@ -1321,6 +1332,13 @@ impl LlmPort for OpenAIAdapter {
 
         // One rule for refusal, content filter, function call and empty text on any finish
         // reason -- OpenAI included (PARITY-05, D-09/D-11a). It used to return `Ok("")`.
+        // REASON-09: the effort in force, the cap this request sent and the vendor's own
+        // reasoning count enrich a length-truncated empty answer.
+        let facts = CompletionFacts::for_request(
+            notes.reasoning_effective.as_deref(),
+            openai_request.max_tokens,
+        )
+        .with_reasoning_tokens(usage.reasoning_tokens);
         classify_completion(
             self.get_provider_name(),
             &request.model,
@@ -1328,6 +1346,7 @@ impl LlmPort for OpenAIAdapter {
             &finish_reason,
             choice.message.refusal.as_deref(),
             &self.config.api_key,
+            &facts,
         )
         .map_err(|err| bill(err, billed_model, Some(usage.clone())))?;
         // G-50-5a: OpenAI's own total is the check on the mapping -- a disagreement is warned
@@ -1370,9 +1389,13 @@ impl LlmPort for OpenAIAdapter {
         // unprofiled model `build_request` `warn!`s about are also stamped on the stream's
         // terminal chunk (only that chunk), as the buffered path stamps `LlmResponse.metadata`.
         let (openai_request, notes) = self.build_request(&request, true)?;
+        let facts = CompletionFacts::for_request(
+            notes.reasoning_effective.as_deref(),
+            openai_request.max_tokens,
+        );
 
         let stream = self
-            .make_streaming_request(&openai_request, notes.into_metadata())
+            .make_streaming_request(&openai_request, notes.into_metadata(), facts)
             .await?;
         Ok(Box::new(stream))
     }
@@ -3179,6 +3202,124 @@ mod tests {
                     .with_base_url(base_url)
                     .with_model_overrides(BTreeMap::from([(ASTRA.to_string(), over)]));
             OpenAIAdapter::new(config).expect("a valid override builds")
+        }
+
+        // The cap in the three tests below is 1000: the `max_tokens` a default prompt carries,
+        // which wins over the adapter's configured 4096.
+        fn length_body(usage: serde_json::Value) -> Vec<u8> {
+            json!({
+                "id": "cmpl-1",
+                "model": ASTRA,
+                "choices": [{
+                    "index": 0,
+                    "message": {"role": "assistant", "content": ""},
+                    "finish_reason": "length"
+                }],
+                "usage": usage
+            })
+            .to_string()
+            .into_bytes()
+        }
+
+        /// REASON-09: a `finish_reason=length` empty answer names the effort in force, the
+        /// vendor's reasoning count and the cap this request sent.
+        #[tokio::test]
+        async fn a_length_truncated_empty_answer_names_effort_reasoning_tokens_and_the_cap() {
+            let mut server = Server::new_async().await;
+            server
+                .mock("POST", "/chat/completions")
+                .with_status(200)
+                .with_body(length_body(json!({
+                    "prompt_tokens": 9,
+                    "completion_tokens": 4096,
+                    "total_tokens": 4105,
+                    "completion_tokens_details": {"reasoning_tokens": 4096}
+                })))
+                .create_async()
+                .await;
+
+            let err = adapter_over(&server.url(), astra(false))
+                .generate(request_for(ASTRA).with_reasoning(High))
+                .await
+                .expect_err("an empty length-truncated answer is an error");
+            let LlmError::EmptyCompletion { detail, .. } = err else {
+                panic!("expected EmptyCompletion, got {err:?}");
+            };
+            assert!(
+                detail.contains("(effort: high; reasoning_tokens: 4096; max_tokens: 1000)"),
+                "{detail}"
+            );
+            assert!(detail.contains("larger max_tokens"), "{detail}");
+        }
+
+        /// A vendor that sent no reasoning count is reported as `not reported`, and a request
+        /// with no effort says the vendor default applied.
+        #[tokio::test]
+        async fn a_length_truncated_empty_answer_without_a_reasoning_count_says_not_reported() {
+            let mut server = Server::new_async().await;
+            server
+                .mock("POST", "/chat/completions")
+                .with_status(200)
+                .with_body(length_body(
+                    json!({"prompt_tokens": 9, "completion_tokens": 4096, "total_tokens": 4105}),
+                ))
+                .create_async()
+                .await;
+
+            let err = adapter_over(&server.url(), astra(false))
+                .generate(request_for(ASTRA))
+                .await
+                .expect_err("an empty length-truncated answer is an error");
+            let LlmError::EmptyCompletion { detail, .. } = err else {
+                panic!("expected EmptyCompletion, got {err:?}");
+            };
+            assert!(
+                detail.contains(
+                    "(effort: not set (vendor default); reasoning_tokens: not reported; \
+                     max_tokens: 1000)"
+                ),
+                "{detail}"
+            );
+        }
+
+        /// The streamed terminal reports the same facts, with the count from the usage frame.
+        #[tokio::test]
+        async fn a_streamed_length_truncated_empty_answer_reports_the_same_facts() {
+            use futures::StreamExt;
+            let mut server = Server::new_async().await;
+            let sse = format!(
+                "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
+                json!({"choices": [{"index": 0, "delta": {"content": ""}, "finish_reason": "length"}]}),
+                json!({"choices": [], "usage": {
+                    "prompt_tokens": 9,
+                    "completion_tokens": 4096,
+                    "total_tokens": 4105,
+                    "completion_tokens_details": {"reasoning_tokens": 4096}
+                }}),
+            );
+            server
+                .mock("POST", "/chat/completions")
+                .with_status(200)
+                .with_body(sse)
+                .create_async()
+                .await;
+
+            let stream = adapter_over(&server.url(), astra(false))
+                .generate_stream(request_for(ASTRA).with_reasoning(High))
+                .await
+                .expect("the stream opens");
+            let mut stream = Box::into_pin(stream);
+            let mut detail = None;
+            while let Some(item) = stream.next().await {
+                if let Err(LlmError::EmptyCompletion { detail: d, .. }) = item {
+                    detail = Some(d);
+                }
+            }
+            let detail = detail.expect("the terminal item is an EmptyCompletion");
+            assert!(
+                detail.contains("(effort: high; reasoning_tokens: 4096; max_tokens: 1000)"),
+                "{detail}"
+            );
         }
 
         /// D-09: `check_reasoning` answers with this adapter's own `llm.openai.reasoning_*`

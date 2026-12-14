@@ -334,7 +334,7 @@ mod tests {
             system_prompt: "You are a helpful assistant".to_string(),
             name: "TestPaladin".to_string(),
             user_name: "TestUser".to_string(),
-            model: "gpt-4".to_string(),
+            model: "gpt-4o-mini".to_string(),
             temperature: 0.7,
             max_loops: MaxLoops::Fixed(3),
             stop_words: vec!["STOP".to_string()],

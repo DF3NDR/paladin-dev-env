@@ -554,22 +554,35 @@ no price is ever invented. What that means depends on the path:
 - A principal with an allowance ceiling calling an agent whose model has no row is refused
   `422 model_unpriced` at admission, naming the model and carrying no `Retry-After`, because spend
   that cannot be metered cannot be bounded. A principal with no ceiling is unaffected.
-- A call made by a WarGraph node on an unpriced model settles nothing, so an allowance cannot
-  bound it: the spend is not metered and does not reach the ledger. This is a known, open gap
-  (`.planning/WINDOWS.md` row 67), not a guarantee; give every model a graph can reach a row.
+- With an allowance configured, a workflow run whose graph names a model with no row (a Paladin
+  node, including those in nested Battalion subgraphs) is refused `422 model_unpriced` at
+  admission for a principal with a ceiling, on submit, on a schedule-fired run and on fork, before
+  anything is persisted; `details.model` names the first such model in sorted order. Creating a
+  workflow assistant, or publishing a new version of one, that names such a model is refused
+  `422 model_unpriced` too, with `details.model` (the first, sorted) and `details.models` (all,
+  sorted) and no `Retry-After`; nothing is stored. A principal with no ceiling is unaffected. A
+  graph node call on an unpriced model that does reach a run still settles nothing, so price every
+  model a graph can reach.
 - At boot, when an allowance is configured, the server logs one warning under `paladin::pricing`
-  for every code-registered agent model and every stored agent-kind assistant model that has no
-  row, and boot continues. Every stored version of each agent-kind assistant present at boot is
-  checked, including pinned older ones. The warning does not check workflow graph-node models,
-  agents provisioned at runtime, or agent-kind assistants or versions created after boot, and it
-  does not refuse workflow assistants; see the [Treasurer guide](../architecture/treasurer.md#pricing-as-the-cost-source).
+  for every code-registered agent model, every stored agent-kind assistant model and every node
+  model of a stored workflow assistant that has no row, and boot continues. Every stored version of
+  each assistant present at boot is checked, including pinned older ones. A workflow graph
+  registered in code that names such a model stops boot with one message listing every graph and
+  model; the shipped `paladin-server` registers no code graphs, so that applies to an embedder.
+  Agents provisioned at runtime are not checked here.
+- With no allowance configured nothing is refused: each unpriced workflow node model is reported
+  once per model per process, at boot and when a workflow assistant is created or published, and
+  the assistant is stored.
+
+The full contract, including the exact refusal bodies and the boot behaviour, is in the
+[Treasurer guide](../architecture/treasurer.md#unpriced-models-who-is-refused-who-is-reported).
 
 **The OpenAI pro-tier models.** With the Treasurer active and a principal that has a ceiling, an
 agent run on a model with no price row is refused before it starts; this covers `gpt-5.5-pro`,
 `gpt-5.4-pro`, `gpt-5.2-pro` and `gpt-5-pro`, which run over OpenAI's Responses wire. A caller
-using the adapter directly with no price table, a principal without a ceiling, and, until
-Phase 67, a model reached only through a workflow-graph node are not refused: the call returns
-`cost: None` with a one-time warning. The refusal happens at Treasurer admission, which is keyed
+using the adapter directly with no price table and a principal without a ceiling are not
+refused: the call returns `cost: None` with a one-time warning. A workflow run whose graph names
+the model is refused for a principal with a ceiling, as an agent run is. The refusal happens at Treasurer admission, which is keyed
 on the model id; the OpenAI adapter itself does not refuse an unpriced model. No price ships with
 Paladin, and the shipped example has no row for the four pro ids. The Phase 66 live probe ran on
 2026-12-10 and profiled `gpt-5.5-pro`, `gpt-5.4-pro` and `gpt-5.2-pro`, but it measures no price

@@ -596,11 +596,11 @@ on that basis, not a measurement; a value the transcript shows names the probe r
   filter is applied.
 - **Pricing: who is refused and who is not.** With the Treasurer active and a principal that has a
   ceiling, an agent run on a model with no price row is refused before it starts
-  (`422 model_unpriced`). A caller using the adapter directly with no price table, a principal
-  without a ceiling, and, until Phase 67, a model reached only through a workflow-graph node are
-  not refused: the call returns `cost: None` with a one-time warning. Phase 67 is planned to
-  report such a graph model when the graph is registered; that is a report, not a refusal. The
-  refusal happens at Treasurer admission, keyed on the model id; the OpenAI adapter itself does not
+  (`422 model_unpriced`), and so is a workflow run whose graph has a node on such a model:
+  workflow-graph nodes are refused like agent runs under a ceiling, at admission, and creating or
+  publishing a workflow assistant that names one is refused too. A caller using the adapter
+  directly with no price table and a principal without a ceiling are not refused: the call
+  returns `cost: None` with a one-time warning. The refusal happens at Treasurer admission, keyed on the model id; the OpenAI adapter itself does not
   refuse an unpriced model. The four pro ids carry no price row anywhere in Paladin: the probe
   measures no price and the owner supplied none on 2026-12-10 (`66-SEED-PROBE.md`, "Prices"); on
   2026-12-12 the owner ruled that fail-closed until an operator adds a row satisfies the requirement

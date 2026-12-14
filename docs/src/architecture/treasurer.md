@@ -94,24 +94,66 @@ flowchart LR
 The operator's price table (`treasurer.pricing`) is what turns a call's token usage into a cost the
 ledger can hold. A call's cost is rounded exactly once, half-up, to the nearest nano-unit over the
 summed axis products, not once per axis. A model with no row stays unpriced: its cost is `None`
-and one warning is logged per model name, and a principal with a ceiling that calls an agent on
-such a model is refused `422 model_unpriced`. The key format, the numeric limits and the unpriced
-cases are in the [Treasurer pricing](../getting-started/configuration.md#treasurer-pricing)
-reference.
+and one warning is logged per model name. Whether a call on such a model is refused, reported or
+only left unmetered depends on the path, and the rest of this section is that contract. The key
+format, the numeric limits and the unpriced cases are in the
+[Treasurer pricing](../getting-started/configuration.md#treasurer-pricing) reference.
+
+### Unpriced models: who is refused, who is reported
+
+With the Treasurer active (a `treasurer.allowance` is configured):
+
+| Path | Outcome for a model with no `treasurer.pricing` row |
+|------|------------------------------------------------------|
+| Agent run, principal with a ceiling | Refused at admission, `422 model_unpriced`, `details.model` names it |
+| Workflow run (submit, a schedule-fired run, fork), principal with a ceiling | Refused at admission, `422 model_unpriced`, before anything is persisted. `details.model` names the first unpriced node model in sorted order. Every Paladin node counts, including those in nested Battalion subgraphs; function and gate nodes name no model |
+| Create a workflow assistant, or publish a new version of one | Refused, `422 model_unpriced`, nothing is stored. `details.model` is the first unpriced model in sorted order and `details.models` lists every one, sorted. No `Retry-After` |
+| Code-registered workflow graph, at boot | Boot stops with one message that lists every such graph and every unpriced model in it. The shipped `paladin-server` registers no code graphs ([ADR-0039](https://github.com/DF3NDR/paladin-dev-env/blob/main/.planning/decisions/0039-http-topology-no-garrison-no-arsenal.md)), so this applies to an embedder that registers its own graphs |
+| Stored workflow assistant versions, at boot | Every unpriced node model of every stored version (pinned older ones included) is listed in the boot warning; boot continues |
+| Principal with no ceiling, or no allowance entry | Admitted, with no budget derived from the graph |
+
+The workflow run check is a coverage check only. It refuses a graph that names an unpriced model
+for a principal with a ceiling, and derives no run budget from the graph (the agent-run budget
+derivation is unchanged). It matches each model id exactly, as agent admission does: the id is
+case-sensitive, there is no prefix match, and the dated-snapshot fallback applies only when a
+call is priced, not here. As with agent runs, the exhaustion refusal (`429 allowance_exhausted`)
+wins over `model_unpriced` when both apply.
+
+With **no Treasurer** (no allowance configured) nothing is refused. Every unpriced workflow node
+model is still reported once per model per process, at boot (stored versions and code-registered
+graphs) and when a workflow assistant is created or published. Those reports and the settle-time
+warning share one warn-once set (`paladin_llm::pricing::claim_unpriced_model_warning`), so a model
+reported at boot is not reported again when a run settles; the set is bounded at 256 names. The
+report is made whether or not the price table has rows, so an operator who adds an allowance later
+sees the gaps first. A workflow assistant naming an unpriced model is stored in that case.
+
+Not checked at boot or at create time: agents provisioned at runtime. A graph node call on an
+unpriced model that does reach a run still settles nothing, because an unpriced call has no cost
+and Paladin never invents one, so price every model a graph can reach.
+
+**The per-call output cap is not an admission input.** Admission reads the subject, the run and
+the model, and never the cap a call carries. A reasoning-budget `raise` therefore changes only
+the size of the one response that the run budget's after-the-fact cut-off may overshoot; it
+cannot move the budget derived at admission.
 
 **Boot warning.** At boot, when an allowance is configured, the server logs one warning under the
-log target `paladin::pricing` for every code-registered agent model and every stored agent-kind
-assistant model that has no row. Every stored version of each agent-kind assistant present at
-boot is checked, including pinned older ones, because a run or schedule can pin any version.
-Boot continues, and workflow assistants are not refused. The warning does not check workflow
-graph-node models (the assistant resolver cannot list them), agents provisioned at runtime, or
-agent-kind assistants or versions created after boot. Graph-node pricing
-coverage is an accepted, documented gap (`.planning/WINDOWS.md` row 67), so price every model a
-graph can reach. One line looks like this:
+log target `paladin::pricing` for every unpriced model that a metered principal can reach: every
+code-registered agent model, every stored agent-kind assistant model, and every node model of a
+stored workflow assistant. Every stored version of each assistant present at boot is checked,
+including pinned older ones, because a run or schedule can pin any version. Assistants and
+versions created after boot are checked when they are created and when they run. One line looks
+like this:
 
 ```text
-model `example-model` is reachable by a metered principal but has no treasurer.pricing row: agent-kind calls on it are refused at admission (422 model_unpriced) or halted at dispatch (model_unpriced); workflow assistants are not refused; every stored version (including pinned older ones) of the agent-kind assistants stored at boot is checked, but workflow graph-node models, runtime-provisioned agents and agent-kind assistants or versions created after boot are not checked here -- add a treasurer.pricing row for it
+model `example-model` is reachable by a metered principal but has no treasurer.pricing row: agent-kind calls on it are refused at admission (422 model_unpriced) or halted at dispatch (model_unpriced); workflow runs whose graph names it are refused at admission (422 model_unpriced) for a principal with a ceiling; every stored version (including pinned older ones) of the agent-kind and workflow-kind assistants stored at boot is checked, and assistants or versions created after boot are checked when created and when run, but runtime-provisioned agents are not checked here -- add a treasurer.pricing row for it
 ```
+
+With no allowance the boot warning above is not logged. A workflow model is reported through the
+shared warn-once set instead, with a line of the form ``model `<name>` named by <where> has no
+treasurer.pricing row; nothing is refused because no allowance is configured -- add a
+treasurer.pricing row for it before configuring an allowance, or runs on it will be refused at
+admission (422 model_unpriced) for a principal with a ceiling``. Agent-kind stored versions are
+listed only under a Treasurer, as before.
 
 ## Rate pacing (Cadence)
 

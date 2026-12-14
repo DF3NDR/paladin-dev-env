@@ -554,7 +554,7 @@ impl ChunkMetadata {
     /// let execution = ExecutionMetadata::builder()
     ///     .execution_id(Uuid::new_v4())
     ///     .start_time(Utc::now())
-    ///     .model_used("gpt-4".to_string())
+    ///     .model_used("gpt-4o-mini".to_string())
     ///     .token_usage(TokenUsage::new(1_000, 2_000))
     ///     .build()
     ///     .expect("valid metadata");

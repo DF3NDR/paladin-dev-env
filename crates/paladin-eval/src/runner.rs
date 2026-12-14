@@ -1527,7 +1527,7 @@ mod tests {
             graph.add_node(
                 first.clone(),
                 EngineNodeSpec::paladin(
-                    make_paladin("First", "gpt-4"),
+                    make_paladin("First", "gpt-4o-mini"),
                     InputMapping::new("{topic}"),
                     field("step_one"),
                 ),
@@ -1535,7 +1535,7 @@ mod tests {
             graph.add_node(
                 second.clone(),
                 EngineNodeSpec::paladin(
-                    make_paladin("Second", "gpt-4"),
+                    make_paladin("Second", "gpt-4o-mini"),
                     InputMapping::new("{step_one}"),
                     field("step_two"),
                 ),

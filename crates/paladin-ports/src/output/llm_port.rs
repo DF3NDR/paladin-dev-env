@@ -55,7 +55,7 @@
 //!
 //! async fn basic_completion(llm: &dyn LlmPort) -> Result<String, Box<dyn std::error::Error>> {
 //!     let request = LlmRequest::new(
-//!         "gpt-4",
+//!         "gpt-4o-mini",
 //!         PromptItem::new(PromptType::User(UserPrompt {
 //!             query: "Explain hexagonal architecture".to_string(),
 //!             context: None,
@@ -83,7 +83,7 @@
 //!     }
 //!
 //!     let request = LlmRequest::new(
-//!         "gpt-4",
+//!         "gpt-4o-mini",
 //!         PromptItem::new(PromptType::User(UserPrompt {
 //!             query: "Write a story".to_string(),
 //!             context: None,
@@ -1227,7 +1227,7 @@ pub enum ResponseFormat {
 /// # Fields
 ///
 /// - `id`: Unique identifier for this request (for tracking and correlation)
-/// - `model`: Model identifier (e.g., "gpt-4", "claude-3-opus", "deepseek-chat")
+/// - `model`: Model identifier (e.g., "gpt-4o-mini", "claude-3-opus", "deepseek-chat")
 /// - `prompt`: The prompt to send to the model (may include system/user messages)
 /// - `attachments`: Additional content items (images, documents) for context
 /// - `stream`: Whether to stream the response incrementally
@@ -1252,7 +1252,7 @@ pub enum ResponseFormat {
 /// use paladin_core::platform::container::prompt::{PromptItem, PromptType, UserPrompt};
 ///
 /// let request = LlmRequest::new(
-///     "gpt-4",
+///     "gpt-4o-mini",
 ///     PromptItem::new(PromptType::User(UserPrompt {
 ///         query: "Explain Rust ownership".to_string(),
 ///         context: None,
@@ -1273,7 +1273,7 @@ pub enum ResponseFormat {
 /// metadata.insert("temperature".to_string(), "0.7".to_string());
 ///
 /// let request = LlmRequest::new(
-///     "gpt-4",
+///     "gpt-4o-mini",
 ///     PromptItem::new(PromptType::User(UserPrompt {
 ///         query: "Analyze this data".to_string(),
 ///         context: None,
@@ -1285,7 +1285,7 @@ pub enum ResponseFormat {
 pub struct LlmRequest {
     /// Unique identifier for request tracking and correlation
     pub id: Uuid,
-    /// Model identifier (provider-specific: "gpt-4", "claude-3-opus", etc.)
+    /// Model identifier (provider-specific: "gpt-4o-mini", "claude-3-opus", etc.)
     pub model: String,
     /// Prompt containing messages to send to the model
     pub prompt: PromptItem,
@@ -1340,9 +1340,9 @@ impl LlmRequest {
     ///     query: "Hello".to_string(),
     ///     context: None,
     /// })).unwrap();
-    /// let request = LlmRequest::new("gpt-4", prompt);
+    /// let request = LlmRequest::new("gpt-4o-mini", prompt);
     ///
-    /// assert_eq!(request.model, "gpt-4");
+    /// assert_eq!(request.model, "gpt-4o-mini");
     /// assert!(request.attachments.is_empty());
     /// assert!(!request.stream);
     /// assert!(request.metadata.is_empty());
@@ -1376,7 +1376,7 @@ impl LlmRequest {
     ///     query: "Describe this image".to_string(),
     ///     context: None,
     /// })).unwrap();
-    /// let request = LlmRequest::new("gpt-4-vision", prompt).with_attachments(vec![]);
+    /// let request = LlmRequest::new("gpt-4o-mini", prompt).with_attachments(vec![]);
     ///
     /// assert!(request.attachments.is_empty());
     /// ```
@@ -1397,7 +1397,7 @@ impl LlmRequest {
     ///     query: "Write a story".to_string(),
     ///     context: None,
     /// })).unwrap();
-    /// let request = LlmRequest::new("gpt-4", prompt).with_stream(true);
+    /// let request = LlmRequest::new("gpt-4o-mini", prompt).with_stream(true);
     ///
     /// assert!(request.stream);
     /// ```
@@ -1422,7 +1422,7 @@ impl LlmRequest {
     ///     query: "Hello".to_string(),
     ///     context: None,
     /// })).unwrap();
-    /// let request = LlmRequest::new("gpt-4", prompt).with_metadata(metadata);
+    /// let request = LlmRequest::new("gpt-4o-mini", prompt).with_metadata(metadata);
     ///
     /// assert_eq!(request.metadata.get("user_id"), Some(&"user123".to_string()));
     /// ```
@@ -1444,7 +1444,7 @@ impl LlmRequest {
     ///     query: "Return JSON".to_string(),
     ///     context: None,
     /// })).unwrap();
-    /// let request = LlmRequest::new("gpt-4", prompt)
+    /// let request = LlmRequest::new("gpt-4o-mini", prompt)
     ///     .with_response_format(ResponseFormat::JsonObject);
     ///
     /// assert_eq!(request.response_format, Some(ResponseFormat::JsonObject));
@@ -1472,7 +1472,7 @@ impl LlmRequest {
     ///     query: "Prove it".to_string(),
     ///     context: None,
     /// })).unwrap();
-    /// let request = LlmRequest::new("gpt-4", prompt).with_reasoning(ReasoningEffort::High);
+    /// let request = LlmRequest::new("gpt-4o-mini", prompt).with_reasoning(ReasoningEffort::High);
     ///
     /// assert_eq!(request.reasoning, Some(ReasoningEffort::High));
     /// ```
@@ -1496,7 +1496,7 @@ impl LlmRequest {
     ///     query: "Prove it".to_string(),
     ///     context: None,
     /// })).unwrap();
-    /// let request = LlmRequest::new("gpt-4", prompt)
+    /// let request = LlmRequest::new("gpt-4o-mini", prompt)
     ///     .with_reasoning_fallback(ReasoningFallback::NearestLower);
     ///
     /// assert_eq!(request.reasoning_fallback, Some(ReasoningFallback::NearestLower));
@@ -2206,7 +2206,7 @@ impl Default for ProviderCapabilities {
 /// println!("Using provider: {}", llm.get_provider_name());
 ///
 /// // Validate model availability
-/// if !llm.validate_model("gpt-4").await? {
+/// if !llm.validate_model("gpt-4o-mini").await? {
 ///     println!("Model not available, checking alternatives...");
 ///     let models = llm.get_available_models().await?;
 ///     println!("Available: {:?}", models);
@@ -2214,7 +2214,7 @@ impl Default for ProviderCapabilities {
 ///
 /// // Generate completion
 /// let request = LlmRequest::new(
-///     "gpt-4",
+///     "gpt-4o-mini",
 ///     PromptItem::new(PromptType::User(UserPrompt {
 ///         query: "Hello, world!".to_string(),
 ///         context: None,
@@ -2237,7 +2237,7 @@ pub trait LlmPort: Send + Sync {
     /// # Parameters
     ///
     /// - `request`: The LLM request containing:
-    ///   - `model`: Model identifier (e.g., "gpt-4", "claude-3-opus")
+    ///   - `model`: Model identifier (e.g., "gpt-4o-mini", "claude-3-opus")
     ///   - `prompt`: Messages to send to the model
     ///   - `attachments`: Additional content for multimodal models
     ///   - `metadata`: Provider-specific options (temperature, max_tokens, etc.)
@@ -2278,7 +2278,7 @@ pub trait LlmPort: Send + Sync {
     ///
     /// async fn generate_text(llm: &dyn LlmPort) -> Result<String, Box<dyn std::error::Error>> {
     ///     let request = LlmRequest::new(
-    ///         "gpt-4",
+    ///         "gpt-4o-mini",
     ///         PromptItem::new(PromptType::User(UserPrompt {
     ///             query: "Write a haiku about Rust".to_string(),
     ///             context: None,
@@ -2298,7 +2298,7 @@ pub trait LlmPort: Send + Sync {
     ///
     /// async fn generate_with_retry(llm: &dyn LlmPort) -> Result<String, LlmError> {
     ///     let request = LlmRequest::new(
-    ///         "gpt-4",
+    ///         "gpt-4o-mini",
     ///         PromptItem::new(PromptType::User(UserPrompt {
     ///             query: "Explain async Rust".to_string(),
     ///             context: None,
@@ -2369,7 +2369,7 @@ pub trait LlmPort: Send + Sync {
     ///
     /// async fn stream_response(llm: &dyn LlmPort) -> Result<String, Box<dyn std::error::Error>> {
     ///     let request = LlmRequest::new(
-    ///         "gpt-4",
+    ///         "gpt-4o-mini",
     ///         PromptItem::new(PromptType::User(UserPrompt {
     ///             query: "Write a story".to_string(),
     ///             context: None,
@@ -2433,7 +2433,7 @@ pub trait LlmPort: Send + Sync {
     ///
     /// # Parameters
     ///
-    /// - `model`: Model identifier to validate (e.g., "gpt-4", "claude-3-opus")
+    /// - `model`: Model identifier to validate (e.g., "gpt-4o-mini", "claude-3-opus")
     ///
     /// # Returns
     ///
@@ -2480,7 +2480,7 @@ pub trait LlmPort: Send + Sync {
     /// # Returns
     ///
     /// Returns `Result<Vec<String>, LlmError>` where:
-    /// - `Ok(models)` - List of model identifiers (e.g., ["gpt-4", "gpt-3.5-turbo"])
+    /// - `Ok(models)` - List of model identifiers (e.g., ["gpt-4o-mini", "gpt-5.4-mini"])
     /// - `Err(error)` - Could not retrieve model list
     ///
     /// # Errors
@@ -2753,9 +2753,9 @@ mod tests {
             context: None,
         }))
         .unwrap();
-        let request = LlmRequest::new("gpt-4", prompt);
+        let request = LlmRequest::new("gpt-4o-mini", prompt);
 
-        assert_eq!(request.model, "gpt-4");
+        assert_eq!(request.model, "gpt-4o-mini");
         assert!(request.attachments.is_empty());
         assert!(!request.stream);
         assert!(request.metadata.is_empty());
@@ -2775,7 +2775,7 @@ mod tests {
     /// D-00e: an unset request serialises with neither effort key, so its JSON is unchanged.
     #[test]
     fn unset_reasoning_is_absent_from_the_serialised_request() {
-        let request = LlmRequest::new("gpt-4", user_prompt("hi"));
+        let request = LlmRequest::new("gpt-4o-mini", user_prompt("hi"));
         let json = serde_json::to_string(&request).unwrap();
         assert!(!json.contains("reasoning"), "{json}");
         let back: LlmRequest = serde_json::from_str(&json).unwrap();
@@ -2785,7 +2785,7 @@ mod tests {
     /// D-00e: a set effort and fallback survive a serde round trip and are set by the builders.
     #[test]
     fn with_reasoning_and_fallback_set_and_round_trip() {
-        let request = LlmRequest::new("gpt-4", user_prompt("hi"))
+        let request = LlmRequest::new("gpt-4o-mini", user_prompt("hi"))
             .with_reasoning(ReasoningEffort::High)
             .with_reasoning_fallback(ReasoningFallback::NearestHigher);
         assert_eq!(request.reasoning, Some(ReasoningEffort::High));
@@ -2807,7 +2807,7 @@ mod tests {
     #[test]
     fn auto_is_serialised_as_a_set_value() {
         let request =
-            LlmRequest::new("gpt-4", user_prompt("hi")).with_reasoning(ReasoningEffort::Auto);
+            LlmRequest::new("gpt-4o-mini", user_prompt("hi")).with_reasoning(ReasoningEffort::Auto);
         assert!(
             serde_json::to_string(&request)
                 .unwrap()
@@ -2893,8 +2893,8 @@ mod tests {
             context: None,
         }))
         .unwrap();
-        let request_a = LlmRequest::new("gpt-4", prompt_a);
-        let request_b = LlmRequest::new("gpt-4", prompt_b);
+        let request_a = LlmRequest::new("gpt-4o-mini", prompt_a);
+        let request_b = LlmRequest::new("gpt-4o-mini", prompt_b);
 
         assert_ne!(request_a.id, request_b.id);
     }
@@ -2908,7 +2908,7 @@ mod tests {
             context: None,
         }))
         .unwrap();
-        let request = LlmRequest::new("gpt-4", prompt)
+        let request = LlmRequest::new("gpt-4o-mini", prompt)
             .with_stream(true)
             .with_response_format(ResponseFormat::JsonObject)
             .with_stream(false);
@@ -2927,7 +2927,7 @@ mod tests {
             context: None,
         }))
         .unwrap();
-        let request = LlmRequest::new("gpt-4", prompt);
+        let request = LlmRequest::new("gpt-4o-mini", prompt);
         let mut json = serde_json::to_value(&request).unwrap();
         json.as_object_mut().unwrap().remove("response_format");
         let deserialized: LlmRequest = serde_json::from_value(json).unwrap();
@@ -3142,7 +3142,7 @@ mod tests {
         LlmResponse {
             id: Uuid::new_v4(),
             request_id: Uuid::new_v4(),
-            model: "gpt-4".to_string(),
+            model: "gpt-4o-mini".to_string(),
             content: "hello".to_string(),
             finish_reason: FinishReason::Stop,
             usage: TokenUsage::new(1, 2),

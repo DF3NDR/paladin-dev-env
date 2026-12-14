@@ -95,7 +95,7 @@ pub trait VisionCapableLlm: LlmPort + Send + Sync {
     ///     context: None,
     /// };
     ///
-    /// let request = LlmRequest::new("gpt-4o", PromptItem::new(PromptType::User(user_prompt))?);
+    /// let request = LlmRequest::new("gpt-4o-mini", PromptItem::new(PromptType::User(user_prompt))?);
     ///
     /// let vision = VisionRequest::new(
     ///     "Describe the contents of this image in detail.".to_string(),
@@ -194,7 +194,7 @@ mod tests {
         }
 
         async fn get_available_models(&self) -> Result<Vec<String>, LlmError> {
-            Ok(vec!["gpt-4o".to_string()])
+            Ok(vec!["gpt-4o-mini".to_string()])
         }
 
         fn get_provider_name(&self) -> &'static str {

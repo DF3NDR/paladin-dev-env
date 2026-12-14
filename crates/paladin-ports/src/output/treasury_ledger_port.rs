@@ -166,7 +166,7 @@ pub enum TreasuryLedgerError {
 ///         paladin_core::platform::container::treasury_ledger::LedgerScope::unattributed(),
 ///         key.clone(),
 ///         amount.clone(),
-///         BTreeMap::from([("gpt-4".to_string(), 45_000_000_i64)]),
+///         BTreeMap::from([("gpt-4o-mini".to_string(), 45_000_000_i64)]),
 ///     );
 ///
 ///     let first = ledger.settle(request.clone()).await?;

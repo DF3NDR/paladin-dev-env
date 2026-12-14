@@ -70,7 +70,7 @@ pub struct VisionTokenUsage {
 ///     vision: &dyn VisionPort,
 ///     image_url: &str,
 /// ) -> Result<String, VisionError> {
-///     let model = "gpt-4-vision";
+///     let model = "gpt-4o-mini";
 ///     if !vision.is_vision_model(model) {
 ///         return Err(VisionError::ModelNotSupported(model.to_string()));
 ///     }

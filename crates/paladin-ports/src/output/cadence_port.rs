@@ -81,10 +81,10 @@ pub const CADENCE_DELAY_CEILING: Duration = Duration::from_secs(24 * 60 * 60);
 /// ```
 /// use paladin_ports::output::cadence_port::CadenceKey;
 ///
-/// let key = CadenceKey::new("openai", "gpt-4o");
+/// let key = CadenceKey::new("openai", "gpt-4o-mini");
 /// assert_eq!(key.provider(), "openai");
-/// assert_eq!(key.model(), "gpt-4o");
-/// assert_ne!(key, CadenceKey::new("openai", "gpt-4o-mini"));
+/// assert_eq!(key.model(), "gpt-4o-mini");
+/// assert_ne!(key, CadenceKey::new("openai", "gpt-5.4-mini"));
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct CadenceKey {
@@ -472,7 +472,7 @@ fn sanitize_fraction(fraction: f64) -> f64 {
 /// #[tokio::main]
 /// async fn main() -> Result<(), Box<dyn std::error::Error>> {
 ///     let cadence = ToyCadence { streaks: Mutex::new(HashMap::new()) };
-///     let key = CadenceKey::new("openai", "gpt-4o");
+///     let key = CadenceKey::new("openai", "gpt-4o-mini");
 ///
 ///     assert!(cadence.gate(&key).await?.is_clear(), "an unknown key is clear");
 ///

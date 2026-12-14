@@ -305,9 +305,12 @@ pub enum EmbeddingError {
 /// - `model`: Model identifier used to generate this embedding
 /// - `dimension`: Number of dimensions in the vector
 /// - `token_count`: Optional token count (useful for billing estimation)
+/// - `truncated`: `true` when the input exceeded the model's token window and was cut
+///   before embedding (EMBED-05); `false` for every embedder that does not truncate
 ///
-/// Build values with [`Embedding::new`] (and [`Embedding::with_token_count`] when the
-/// provider reports a token count) rather than a struct literal.
+/// Build values with [`Embedding::new`] (and [`Embedding::with_token_count`] /
+/// [`Embedding::with_truncated`] when the provider reports them) rather than a struct
+/// literal.
 ///
 /// # Examples
 ///
@@ -315,7 +318,8 @@ pub enum EmbeddingError {
 /// use paladin_ports::output::embedding_port::Embedding;
 ///
 /// let embedding = Embedding::new(vec![0.1, 0.2, 0.3], "text-embedding-3-small", 3)
-///     .with_token_count(5);
+///     .with_token_count(5)
+///     .with_truncated(false);
 ///
 /// assert_eq!(embedding.dimension, embedding.vector.len());
 /// assert_eq!(embedding.model, "text-embedding-3-small");
@@ -340,7 +344,12 @@ pub enum EmbeddingError {
 /// let similarity = cosine_similarity(&emb1, &emb2);
 /// assert!((similarity - 0.8).abs() < 0.01);
 /// ```
+///
+/// Marked `#[non_exhaustive]` (plan 68-05, D-05): later fields are additive, so build
+/// values with [`Embedding::new`] and the `with_*` builders; a struct literal does not
+/// compile outside this crate.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[non_exhaustive]
 pub struct Embedding {
     /// The embedding vector
     pub vector: Vec<f32>,
@@ -353,10 +362,16 @@ pub struct Embedding {
 
     /// Optional token count for the embedded text
     pub token_count: Option<u32>,
+
+    /// True when the input exceeded the model's token window and was cut before
+    /// embedding (EMBED-05). JSON written before this field existed has no key and
+    /// reads as `false`.
+    #[serde(default)]
+    pub truncated: bool,
 }
 
 impl Embedding {
-    /// Creates an embedding with no token count.
+    /// Creates an embedding with no token count and `truncated` set to `false`.
     ///
     /// `token_count` starts as `None`; chain [`Embedding::with_token_count`] when the
     /// provider reports one. `dimension` is an explicit argument, never derived from
@@ -373,6 +388,7 @@ impl Embedding {
     /// assert_eq!(embedding.model, "my-model");
     /// assert_eq!(embedding.dimension, 2);
     /// assert_eq!(embedding.token_count, None);
+    /// assert!(!embedding.truncated);
     /// ```
     #[must_use]
     pub fn new(vector: Vec<f32>, model: impl Into<String>, dimension: usize) -> Self {
@@ -381,6 +397,7 @@ impl Embedding {
             model: model.into(),
             dimension,
             token_count: None,
+            truncated: false,
         }
     }
 
@@ -398,6 +415,26 @@ impl Embedding {
     #[must_use]
     pub fn with_token_count(mut self, token_count: u32) -> Self {
         self.token_count = Some(token_count);
+        self
+    }
+
+    /// Returns this embedding with its `truncated` flag set.
+    ///
+    /// Set it to `true` when the input exceeded the embedder's token window and was cut
+    /// before embedding (EMBED-05).
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use paladin_ports::output::embedding_port::Embedding;
+    ///
+    /// let embedding = Embedding::new(vec![1.0], "my-model", 1).with_truncated(true);
+    ///
+    /// assert!(embedding.truncated);
+    /// ```
+    #[must_use]
+    pub fn with_truncated(mut self, truncated: bool) -> Self {
+        self.truncated = truncated;
         self
     }
 }

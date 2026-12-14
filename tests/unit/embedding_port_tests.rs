@@ -67,6 +67,45 @@ mod embedding_tests {
     }
 
     #[test]
+    fn test_embedding_truncated_defaults_false() {
+        let embedding = Embedding::new(vec![1.0], "m", 1);
+
+        assert!(!embedding.truncated);
+    }
+
+    #[test]
+    fn test_embedding_with_truncated() {
+        let embedding = Embedding::new(vec![1.0], "m", 1).with_truncated(true);
+
+        assert!(embedding.truncated);
+        assert_eq!(embedding.token_count, None);
+        assert!(!embedding.with_truncated(false).truncated);
+    }
+
+    #[test]
+    fn test_embedding_without_truncated_key_deserialises_false() {
+        // JSON written before the `truncated` field existed carries no such key.
+        let legacy = r#"{"vector":[1.0],"model":"m","dimension":1,"token_count":null}"#;
+
+        let embedding: Embedding = serde_json::from_str(legacy).unwrap();
+
+        assert!(!embedding.truncated);
+        assert_eq!(embedding.vector, vec![1.0]);
+        assert_eq!(embedding.model, "m");
+    }
+
+    #[test]
+    fn test_embedding_truncated_round_trips() {
+        let embedding = Embedding::new(vec![1.0], "m", 1).with_truncated(true);
+
+        let json = serde_json::to_string(&embedding).unwrap();
+        assert!(json.contains("\"truncated\":true"), "json was {json}");
+
+        let back: Embedding = serde_json::from_str(&json).unwrap();
+        assert!(back.truncated);
+    }
+
+    #[test]
     fn test_embedding_creation() {
         let vector = vec![0.1, 0.2, 0.3];
         let embedding = Embedding::new(vector.clone(), "test-model", 3).with_token_count(10);

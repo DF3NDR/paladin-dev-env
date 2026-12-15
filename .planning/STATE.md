@@ -4,15 +4,15 @@ milestone: v0.12.0
 milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-71) — in progress
 current_phase: 69
 current_phase_name: Credential & Config Hygiene
-status: planning
+status: executing
 stopped_at: Phase 69 context gathered
-last_updated: "2026-12-15T20:38:52.000Z"
+last_updated: "2026-12-15T21:36:03.730Z"
 last_activity: 2026-12-15
 last_activity_desc: Phase 68 complete, transitioned to Phase 69
 progress:
   total_phases: 11
   completed_phases: 10
-  total_plans: 109
+  total_plans: 126
   completed_plans: 109
 ---
 
@@ -55,7 +55,7 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 Phase: 69 — Credential & Config Hygiene
 Plan: Not started
-Status: Ready to plan
+Status: Ready to execute
 Last activity: 2026-12-15 — Phase 68 complete, transitioned to Phase 69
 
 Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete

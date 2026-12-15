@@ -125,8 +125,8 @@ These land before any of them.
 - [x] **EMBED-03**: Each setup failure (missing runtime library, missing model file, size or sha256 mismatch, telemetry guard) returns a distinct typed error that reads as permanent, not transient
 - [ ] **EMBED-04**: An operator can place the model files and ONNX Runtime library by following a documented setup recipe, and the Linux-only platform scope is stated
 - [ ] **EMBED-05**: The embedder reports `token_count` and signals when an input was truncated at 512 tokens
-- [ ] **EMBED-06**: The telemetry guard is kept with a cited source or relaxed where ONNX Runtime has no telemetry
-- [ ] **EMBED-07**: The claim that a Sanctum snapshot is refused across embedders is verified against the code, and the code or the docs are corrected to match
+- [x] **EMBED-06**: The telemetry guard is kept with a cited source or relaxed where ONNX Runtime has no telemetry
+- [x] **EMBED-07**: The claim that a Sanctum snapshot is refused across embedders is verified against the code, and the code or the docs are corrected to match
 - [ ] **EMBED-08**: The new dependency set passes `make security`, with the `paste` row kept with `tokenizers` provenance and the `fastembed` / `ort` pin comment stating the real reason
 - [ ] **EMBED-09**: The feature passes the `--all-features` clippy and `cargo doc -D warnings` bars, and `feature-flags.md`, `installation.md` and the `paladin-llm` feature table list it
 - [ ] **EMBED-10**: A human-run real-weights embedding run is recorded as evidence, and the coverage treatment of code that cannot run in CI is stated
@@ -275,8 +275,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 | EMBED-03 | Phase 68 | Complete |
 | EMBED-04 | Phase 68 | Pending |
 | EMBED-05 | Phase 68 | Pending |
-| EMBED-06 | Phase 68 | Pending |
-| EMBED-07 | Phase 68 | Pending |
+| EMBED-06 | Phase 68 | Complete |
+| EMBED-07 | Phase 68 | Complete |
 | EMBED-08 | Phase 68 | Pending |
 | EMBED-09 | Phase 68 | Pending |
 | EMBED-10 | Phase 68 | Pending |

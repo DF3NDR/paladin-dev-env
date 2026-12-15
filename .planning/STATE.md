@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 68
 current_phase_name: local-embeddings-pr-68
 status: executing
-stopped_at: Completed 68-07-PLAN.md
-last_updated: "2026-12-15T00:52:19.083Z"
+stopped_at: Completed 68-08-PLAN.md
+last_updated: "2026-12-15T00:55:24.150Z"
 last_activity: 2026-12-14
 last_activity_desc: Phase 68 execution started
 progress:
   total_phases: 10
   completed_phases: 9
   total_plans: 109
-  completed_plans: 107
+  completed_plans: 108
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 68 (local-embeddings-pr-68) — EXECUTING
-Plan: 8 of 9
+Plan: 9 of 9
 Status: Ready to execute
 Last activity: 2026-12-14 — Phase 68 execution started
 
-Progress: [████████████████████] 25/25 plans ([██████████] 98%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([██████████] 99%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -563,6 +563,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 68 P05 | n/a | 2 tasks | 7 files |
 | Phase 68 P06 | n/a | 3 tasks | 2 files |
 | Phase 68 P07 | n/a | 2 tasks | 2 files |
+| Phase 68 P08 | n/a | 2 tasks | 1 files |
 
 ## Accumulated Context
 
@@ -746,6 +747,7 @@ kept here:
 - [Phase ?]: 68-05: Embedding.truncated + #[non_exhaustive] registered with only the measured lint struct_marked_non_exhaustive; facade api-surface baseline unchanged (Embedding not in it)
 - [Phase ?]: 68-06: Worker (setup-task join failure) is the one constructor error not classified permanent; platform check runs after model files and before the runtime library; runtime pin re-verified against GitHub release 1.31.0 (glibc 2.28 floor)
 - [Phase ?]: 68-07: token_count comes from a count-only second tokenization (clone of fastembed's public tokenizer, truncation and padding off); truncated == (count > max_length); u32 overflow is an Inference error
+- [Phase ?]: 68-08: local-embedder recipe states the TOCTOU (library hashed by path then loaded by path) and requires a directory writable only by the service account; Sanctum identity enforcement documented as not implemented (D-07)
 
 ### Pending Todos
 
@@ -1283,8 +1285,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-15T00:52:19.058Z
-Stopped at: Completed 68-07-PLAN.md
+Last session: 2026-12-15T00:55:24.125Z
+Stopped at: Completed 68-08-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

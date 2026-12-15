@@ -30,6 +30,15 @@
 //!   that string (only the vector dimension is checked), so mixing embedders in one collection is
 //!   unsafe: similarities between vectors of different models or revisions are meaningless. Rebuild
 //!   a collection after any embedder or pin change.
+//! - **Reports the real token count and whether the text was cut.** Every [`Embedding`] has
+//!   `token_count = Some(n)`, where `n` is the uncapped number of tokens of the whole input in the
+//!   pinned `tokenizer.json`, special tokens (`[CLS]`, `[SEP]`) included, and `truncated` is true
+//!   exactly when `n` exceeds [`LocalModelSpec::max_length`] (512 for [`LOCAL_BGE_SMALL_SPEC`]);
+//!   the vector itself is computed from the first 512 tokens. `fastembed` 7.1.0 truncates inside
+//!   its own tokenizer and discards the encoding, so the count cannot be had from the embedding
+//!   call: the adapter tokenizes every text a second time, count-only (a clone of the model's
+//!   tokenizer with truncation and padding off). This deliberately departs from "tokenize once"
+//!   (D-06, amended 2026-12-14); the cost is one more linear pass per text.
 //!
 //! The library is loaded once per process: the first verified path wins, and a later adapter that
 //! names a different path is refused rather than silently served by the first library. The check
@@ -548,21 +557,53 @@ fn verify_runtime_library(
     Ok(())
 }
 
-/// The inference seam: texts in, one raw vector per text out.
+/// The inference seam.
+///
+/// `embed` returns one raw vector and one uncapped token count per input text, in input order. The
+/// count is the number of tokens of the whole text (special tokens included) before any
+/// truncation to the model window, so it can exceed the window; it is never capped or estimated.
 trait EmbedBackend {
-    fn embed(&mut self, texts: &[&str]) -> Result<Vec<Vec<f32>>, String>;
+    fn embed(&mut self, texts: &[&str]) -> Result<Vec<(Vec<f32>, usize)>, String>;
 }
 
+/// Counts the tokens of one text with the pinned tokenizer, truncation and padding off.
+type TokenCounter = Box<dyn Fn(&str) -> Result<usize, String> + Send>;
+
 /// The real backend: a `fastembed` text model built from verified bytes.
+///
+/// # Token counts: a second, count-only tokenization
+///
+/// `fastembed` 7.1.0 tokenizes each text with truncation to the model window and padding on, and
+/// then discards the encoding, so the real length of a text is not available from its `embed`
+/// call. `count` therefore tokenizes every text a second time, with a clone of the model's own
+/// tokenizer taken once after load (public field `TextEmbedding::tokenizer`) with truncation and
+/// padding switched off, and reports the length of `encode(text, true)`. That count is the true
+/// pre-truncation length in tokens of the pinned `tokenizer.json` and includes the special tokens
+/// (`[CLS]` and `[SEP]`). It is not capped at the window: it is how the adapter knows a text was
+/// cut (D-06, amended 2026-12-14). The cost is one more linear pass over each text.
 struct FastembedBackend {
     model: fastembed::TextEmbedding,
+    count: TokenCounter,
 }
 
 impl EmbedBackend for FastembedBackend {
-    fn embed(&mut self, texts: &[&str]) -> Result<Vec<Vec<f32>>, String> {
-        self.model
+    fn embed(&mut self, texts: &[&str]) -> Result<Vec<(Vec<f32>, usize)>, String> {
+        let vectors = self
+            .model
             .embed(texts, Some(SUB_BATCH))
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.to_string())?;
+        if vectors.len() != texts.len() {
+            return Err(format!(
+                "the model returned {} vectors for {} texts",
+                vectors.len(),
+                texts.len()
+            ));
+        }
+        vectors
+            .into_iter()
+            .zip(texts)
+            .map(|(vector, text)| Ok((vector, (self.count)(text)?)))
+            .collect()
     }
 }
 
@@ -672,20 +713,38 @@ fn load_backend_for_host(
         .with_intra_threads(threads.max(1));
     let text_model = fastembed::TextEmbedding::try_new_from_user_defined(model, options)
         .map_err(|error| LocalEmbeddingError::ModelLoad(error.to_string()))?;
+    // Count-only tokenizer: a clone of the model's own, with truncation and padding off, so the
+    // length it reports is the real pre-truncation token count. It is moved into a boxed closure,
+    // so no type of the `tokenizers` crate (not a direct dependency) is named here.
+    let mut counter = text_model.tokenizer.clone();
+    counter
+        .with_truncation(None)
+        .map_err(|error| LocalEmbeddingError::ModelLoad(error.to_string()))?;
+    counter.with_padding(None);
+    let count: TokenCounter = Box::new(move |text| {
+        counter
+            .encode(text, true)
+            .map(|encoding| encoding.len())
+            .map_err(|error| error.to_string())
+    });
     // `loaded` (any bytes not consumed) and the moved buffers are dropped here.
-    Ok(Box::new(FastembedBackend { model: text_model }))
+    Ok(Box::new(FastembedBackend {
+        model: text_model,
+        count,
+    }))
 }
 
-/// Embed `texts` in length order, in sub-batches of [`SUB_BATCH`], and return the vectors in the
-/// caller's order, each checked for size and (when pinned) L2-normalised.
+/// Embed `texts` in length order, in sub-batches of [`SUB_BATCH`], and return, in the caller's
+/// order, each text's vector (checked for size and, when pinned, L2-normalised) with its uncapped
+/// token count.
 fn run_sorted(
     backend: &Mutex<Box<dyn EmbedBackend + Send>>,
     texts: &[String],
     spec: &LocalModelSpec,
-) -> Result<Vec<Vec<f32>>, LocalEmbeddingError> {
+) -> Result<Vec<(Vec<f32>, usize)>, LocalEmbeddingError> {
     let mut order: Vec<usize> = (0..texts.len()).collect();
     order.sort_by_key(|&index| texts.get(index).map_or(0, String::len));
-    let mut slots: Vec<Option<Vec<f32>>> = vec![None; texts.len()];
+    let mut slots: Vec<Option<(Vec<f32>, usize)>> = vec![None; texts.len()];
     let mut guard = backend
         .lock()
         .map_err(|error| LocalEmbeddingError::Worker(error.to_string()))?;
@@ -694,15 +753,15 @@ fn run_sorted(
             .iter()
             .filter_map(|&index| texts.get(index).map(String::as_str))
             .collect();
-        let vectors = guard.embed(&refs).map_err(LocalEmbeddingError::Inference)?;
-        if vectors.len() != chunk.len() {
+        let results = guard.embed(&refs).map_err(LocalEmbeddingError::Inference)?;
+        if results.len() != chunk.len() {
             return Err(LocalEmbeddingError::Inference(format!(
                 "backend returned {} vectors for {} texts",
-                vectors.len(),
+                results.len(),
                 chunk.len()
             )));
         }
-        for (&index, mut vector) in chunk.iter().zip(vectors) {
+        for (&index, (mut vector, count)) in chunk.iter().zip(results) {
             if vector.len() != spec.dimension {
                 return Err(LocalEmbeddingError::Inference(format!(
                     "backend returned a {}-dimension vector, pinned dimension {}",
@@ -714,7 +773,7 @@ fn run_sorted(
                 normalise(&mut vector)?;
             }
             if let Some(slot) = slots.get_mut(index) {
-                *slot = Some(vector);
+                *slot = Some((vector, count));
             }
         }
     }
@@ -826,6 +885,12 @@ impl LocalEmbeddingAdapter {
         })
     }
 
+    /// Embed `texts`, returning one [`Embedding`] per text in caller order.
+    ///
+    /// Every embedding carries `token_count = Some(n)`, the real, uncapped pre-truncation token
+    /// count of its text with special tokens included (a second, count-only tokenization; see the
+    /// module documentation), and `truncated == (n > max_length)` (512 for
+    /// [`LOCAL_BGE_SMALL_SPEC`]). The vector itself is computed on the first `max_length` tokens.
     async fn embed_many(&self, texts: &[&str]) -> Result<Vec<Embedding>, EmbeddingError> {
         if texts.iter().any(|text| text.trim().is_empty()) {
             return Err(EmbeddingError::InvalidInput(
@@ -838,16 +903,23 @@ impl LocalEmbeddingAdapter {
         let owned: Vec<String> = texts.iter().map(|text| (*text).to_string()).collect();
         let backend = Arc::clone(&self.backend);
         let spec = self.spec;
-        let vectors = tokio::task::spawn_blocking(move || run_sorted(&backend, &owned, spec))
+        let results = tokio::task::spawn_blocking(move || run_sorted(&backend, &owned, spec))
             .await
             .map_err(|error| LocalEmbeddingError::Worker(error.to_string()))??;
-        Ok(vectors
-            .into_iter()
-            .map(|vector| {
-                let dimension = vector.len();
+        let mut embeddings = Vec::with_capacity(results.len());
+        for (vector, raw_count) in results {
+            // A count that does not fit `u32` is an error, never a saturated or capped value.
+            let count = u32::try_from(raw_count).map_err(|_| {
+                LocalEmbeddingError::Inference(format!("token count {raw_count} does not fit u32"))
+            })?;
+            let dimension = vector.len();
+            embeddings.push(
                 Embedding::new(vector, self.identity.clone(), dimension)
-            })
-            .collect())
+                    .with_token_count(count)
+                    .with_truncated(raw_count > self.spec.max_length),
+            );
+        }
+        Ok(embeddings)
     }
 }
 
@@ -888,18 +960,19 @@ mod tests {
     }
 
     impl EmbedBackend for LengthBackend {
-        fn embed(&mut self, texts: &[&str]) -> Result<Vec<Vec<f32>>, String> {
+        fn embed(&mut self, texts: &[&str]) -> Result<Vec<(Vec<f32>, usize)>, String> {
             let lengths: Vec<usize> = texts.iter().map(|t| t.len()).collect();
             self.calls
                 .lock()
                 .map_err(|e| e.to_string())?
                 .push(lengths.clone());
+            // The fake's "token count" is the byte length, uncapped.
             Ok(lengths
                 .iter()
                 .map(|len| {
                     let mut v = vec![0.0_f32; 384];
                     v[*len % 384] = self.scale;
-                    v
+                    (v, *len)
                 })
                 .collect())
         }
@@ -1073,6 +1146,112 @@ mod tests {
             calls.lock().expect("calls").is_empty(),
             "nothing reached the backend"
         );
+        // A one-text batch is one embedding, with its count set.
+        let one = adapter
+            .embed_batch(&["fine"])
+            .await
+            .expect("one-text batch");
+        assert_eq!(one.len(), 1);
+        assert_eq!(one.first().and_then(|e| e.token_count), Some(4));
+    }
+
+    #[tokio::test]
+    async fn token_count_is_reported_for_every_text() {
+        let (adapter, _calls) = fake(1.0);
+        let single = adapter.embed_text("hello").await.expect("single");
+        assert_eq!(single.token_count, Some(5));
+        assert!(!single.truncated);
+        let batch = adapter
+            .embed_batch(&["a", "bb", "ccc"])
+            .await
+            .expect("batch");
+        let counts: Vec<Option<u32>> = batch.iter().map(|e| e.token_count).collect();
+        assert_eq!(counts, vec![Some(1), Some(2), Some(3)]);
+    }
+
+    #[tokio::test]
+    async fn truncated_flips_above_the_window() {
+        let (adapter, _calls) = fake(1.0);
+        let window = LOCAL_BGE_SMALL_SPEC.max_length;
+        for (length, count, truncated) in [
+            (window, 512_u32, false),
+            (window + 1, 513, true),
+            (600, 600, true),
+        ] {
+            let text = "x".repeat(length);
+            let embedding = adapter.embed_text(&text).await.expect("embed");
+            assert_eq!(embedding.token_count, Some(count), "length {length}");
+            assert_eq!(embedding.truncated, truncated, "length {length}");
+        }
+    }
+
+    #[tokio::test]
+    async fn counts_follow_caller_order() {
+        let (adapter, _calls) = fake(1.0);
+        let owned: Vec<String> = (0..20)
+            .map(|i| "x".repeat(((i * 7) % 19) + 1 + i))
+            .collect();
+        let texts: Vec<&str> = owned.iter().map(String::as_str).collect();
+        let out = adapter.embed_batch(&texts).await.expect("batch");
+        assert_eq!(out.len(), texts.len());
+        for (text, embedding) in texts.iter().zip(&out) {
+            assert_eq!(
+                embedding.token_count,
+                u32::try_from(text.len()).ok(),
+                "each position keeps the count of its own text"
+            );
+        }
+    }
+
+    /// A backend that returns one pair too few, and one whose count cannot be a `u32`.
+    struct BadBackend {
+        short: bool,
+    }
+
+    impl EmbedBackend for BadBackend {
+        fn embed(&mut self, texts: &[&str]) -> Result<Vec<(Vec<f32>, usize)>, String> {
+            let mut pairs: Vec<(Vec<f32>, usize)> = texts
+                .iter()
+                .map(|_| {
+                    let mut v = vec![0.0_f32; 384];
+                    v[0] = 1.0;
+                    (v, if self.short { 3 } else { usize::MAX })
+                })
+                .collect();
+            if self.short {
+                pairs.pop();
+            }
+            Ok(pairs)
+        }
+    }
+
+    #[tokio::test]
+    async fn short_count_list_is_an_inference_error() {
+        let adapter = LocalEmbeddingAdapter::with_backend(
+            &LOCAL_BGE_SMALL_SPEC,
+            Box::new(BadBackend { short: true }),
+        );
+        match adapter.embed_batch(&["one", "two"]).await {
+            Err(EmbeddingError::ProviderError(message)) => {
+                assert!(message.contains("backend returned"), "{message}");
+            }
+            other => panic!("expected a provider error, got {other:?}"),
+        }
+    }
+
+    #[cfg(target_pointer_width = "64")]
+    #[tokio::test]
+    async fn a_count_that_does_not_fit_u32_is_an_inference_error() {
+        let adapter = LocalEmbeddingAdapter::with_backend(
+            &LOCAL_BGE_SMALL_SPEC,
+            Box::new(BadBackend { short: false }),
+        );
+        match adapter.embed_text("one").await {
+            Err(EmbeddingError::ProviderError(message)) => {
+                assert!(message.contains("does not fit u32"), "{message}");
+            }
+            other => panic!("a count must never saturate or cap: {other:?}"),
+        }
     }
 
     #[tokio::test]
@@ -1085,7 +1264,8 @@ mod tests {
         assert_eq!(one.dimension, 384);
         assert_eq!(adapter.dimension(), 384);
         assert_eq!(one.vector.len(), 384);
-        assert!(one.token_count.is_none());
+        assert_eq!(one.token_count, Some(5));
+        assert!(!one.truncated);
         let norm = one.vector.iter().map(|x| x * x).sum::<f32>().sqrt();
         assert!((norm - 1.0).abs() < 1e-5, "norm {norm}");
     }

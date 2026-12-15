@@ -4,16 +4,16 @@ milestone: v0.12.0
 milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-71) — in progress
 current_phase: 68
 current_phase_name: local-embeddings-pr-68
-status: executing
-stopped_at: Completed 68-08-PLAN.md
-last_updated: "2026-12-15T00:55:24.150Z"
+status: verifying
+stopped_at: Completed 68-09-PLAN.md
+last_updated: "2026-12-15T02:00:29.415Z"
 last_activity: 2026-12-14
 last_activity_desc: Phase 68 execution started
 progress:
   total_phases: 10
   completed_phases: 9
   total_plans: 109
-  completed_plans: 108
+  completed_plans: 109
 ---
 
 # Project State
@@ -55,10 +55,10 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 Phase: 68 (local-embeddings-pr-68) — EXECUTING
 Plan: 9 of 9
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-14 — Phase 68 execution started
 
-Progress: [████████████████████] 25/25 plans ([██████████] 99%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -564,6 +564,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 68 P06 | n/a | 3 tasks | 2 files |
 | Phase 68 P07 | n/a | 2 tasks | 2 files |
 | Phase 68 P08 | n/a | 2 tasks | 1 files |
+| Phase 68 P09 | 25min | 3 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -741,13 +742,14 @@ kept here:
 - [Phase ?]: 67-16: run admission 422 carries details.model only; details.models exists only on assistant create/publish
 - [Phase ?]: 67-16: reasoning-budget MIGRATION/CHANGELOG rows were written in 67-16 per orchestrator brief; 67-18 extends them, no duplicates
 - [Phase ?]: 67-17: the model-id gate lexes non-test Rust (strings and comments only) and cuts test code only at a test-guarded mod; test code is not gated on membership; allowlist matches the raw source line
-- [Phase ?]: 68-01: Embedding::new keeps dimension explicit (never derived from vector.len()); fields unchanged until 68-05 adds truncated and non_exhaustive
-- [Phase ?]: 68-02: fastembed/ort pin comment states the verifiable reasons (ort 2.0 has only release candidates, no stable 2.x line); no-security-patch-commitment claim not asserted (unverifiable)
-- [Phase ?]: 68-04: D-09 enforced by feature-list scope plus lcov tripwire in Coverage summary; no #[coverage(off)] (E0658); 82% floor unchanged
-- [Phase ?]: 68-05: Embedding.truncated + #[non_exhaustive] registered with only the measured lint struct_marked_non_exhaustive; facade api-surface baseline unchanged (Embedding not in it)
-- [Phase ?]: 68-06: Worker (setup-task join failure) is the one constructor error not classified permanent; platform check runs after model files and before the runtime library; runtime pin re-verified against GitHub release 1.31.0 (glibc 2.28 floor)
-- [Phase ?]: 68-07: token_count comes from a count-only second tokenization (clone of fastembed's public tokenizer, truncation and padding off); truncated == (count > max_length); u32 overflow is an Inference error
-- [Phase ?]: 68-08: local-embedder recipe states the TOCTOU (library hashed by path then loaded by path) and requires a directory writable only by the service account; Sanctum identity enforcement documented as not implemented (D-07)
+- [Phase 68]: 68-01: Embedding::new keeps dimension explicit (never derived from vector.len()); fields unchanged until 68-05 adds truncated and non_exhaustive
+- [Phase 68]: 68-02: fastembed/ort pin comment states the verifiable reasons (ort 2.0 has only release candidates, no stable 2.x line); no-security-patch-commitment claim not asserted (unverifiable)
+- [Phase 68]: 68-04: D-09 enforced by feature-list scope plus lcov tripwire in Coverage summary; no #[coverage(off)] (E0658); 82% floor unchanged
+- [Phase 68]: 68-05: Embedding.truncated + #[non_exhaustive] registered with only the measured lint struct_marked_non_exhaustive; facade api-surface baseline unchanged (Embedding not in it)
+- [Phase 68]: 68-06: Worker (setup-task join failure) is the one constructor error not classified permanent; platform check runs after model files and before the runtime library; runtime pin re-verified against GitHub release 1.31.0 (glibc 2.28 floor)
+- [Phase 68]: 68-07: token_count comes from a count-only second tokenization (clone of fastembed's public tokenizer, truncation and padding off); truncated == (count > max_length); u32 overflow is an Inference error
+- [Phase 68]: 68-08: local-embedder recipe states the TOCTOU (library hashed by path then loaded by path) and requires a directory writable only by the service account; Sanctum identity enforcement documented as not implemented (D-07)
+- [Phase 68]: 68-09: EMBED-01 closed on re-run evidence (68-EMBED01-EVIDENCE.md), not a rebase; EMBED-02, -04, -05, -10 stay Pending until the human real-weights run is recorded in 68-HUMAN-EVIDENCE.md
 
 ### Pending Todos
 
@@ -1285,8 +1287,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-15T00:55:24.125Z
-Stopped at: Completed 68-08-PLAN.md
+Last session: 2026-12-15T02:00:19.306Z
+Stopped at: Completed 68-09-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

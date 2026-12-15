@@ -1,18 +1,14 @@
 ---
-status: testing
+status: complete
 phase: 68-local-embeddings-pr-68
 source: [68-VERIFICATION.md]
 started: 2026-12-15T02:38:36Z
-updated: 2026-12-15T18:43:04Z
+updated: 2026-12-15T18:44:04Z
 ---
 
 ## Current Test
 
-number: 2
-name: "Coverage figure for the phase PR"
-expected: |
-  CI 'Coverage' job Lines: at or above 82 %
-awaiting: user response
+[testing complete]
 
 ## Tests
 
@@ -23,14 +19,15 @@ evidence: 68-HUMAN-EVIDENCE.md (commit 5ca24d62; steps 1-10 met the runbook pass
 
 ### 2. Coverage figure for the phase PR
 expected: CI 'Coverage' job Lines: at or above 82 %
-result: [pending]
+result: pass
+evidence: Coverage job 152708592821 of push run 49591147428 on 1ecad0f2, Lines 186456/199782 = 93.33% (push run, no open phase PR; 68-HUMAN-EVIDENCE.md step 10)
 
 ## Summary
 
 total: 2
-passed: 1
+passed: 2
 issues: 0
-pending: 1
+pending: 0
 skipped: 0
 blocked: 0
 

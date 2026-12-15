@@ -121,15 +121,15 @@ These land before any of them.
 ### Local Embeddings (EMBED)
 
 - [x] **EMBED-01**: `LocalEmbeddingAdapter` from PR #68 is on `main` (merged 2026-12-03, merge commit `b5e7eb8`), with `Cargo.lock` consistent with the manifests (`cargo metadata --locked` clean; resolved by cargo, not hand-merged) and every path-dependency version equal to the workspace version
-- [ ] **EMBED-02**: A developer can embed text offline behind the off-by-default `local-embeddings` feature, which is not part of `full`
+- [x] **EMBED-02**: A developer can embed text offline behind the off-by-default `local-embeddings` feature, which is not part of `full`
 - [x] **EMBED-03**: Each setup failure (missing runtime library, missing model file, size or sha256 mismatch, telemetry guard) returns a distinct typed error that reads as permanent, not transient
-- [ ] **EMBED-04**: An operator can place the model files and ONNX Runtime library by following a documented setup recipe, and the Linux-only platform scope is stated
-- [ ] **EMBED-05**: The embedder reports `token_count` and signals when an input was truncated at 512 tokens
+- [x] **EMBED-04**: An operator can place the model files and ONNX Runtime library by following a documented setup recipe, and the Linux-only platform scope is stated
+- [x] **EMBED-05**: The embedder reports `token_count` and signals when an input was truncated at 512 tokens
 - [x] **EMBED-06**: The telemetry guard is kept with a cited source or relaxed where ONNX Runtime has no telemetry
 - [x] **EMBED-07**: The claim that a Sanctum snapshot is refused across embedders is verified against the code, and the code or the docs are corrected to match
 - [x] **EMBED-08**: The new dependency set passes `make security`, with the `paste` row kept with `tokenizers` provenance and the `fastembed` / `ort` pin comment stating the real reason
 - [x] **EMBED-09**: The feature passes the `--all-features` clippy and `cargo doc -D warnings` bars, and `feature-flags.md`, `installation.md` and the `paladin-llm` feature table list it
-- [ ] **EMBED-10**: A human-run real-weights embedding run is recorded as evidence, and the coverage treatment of code that cannot run in CI is stated
+- [x] **EMBED-10**: A human-run real-weights embedding run is recorded as evidence, and the coverage treatment of code that cannot run in CI is stated
 
 ### CI and Docs (CIREL, DOCS)
 
@@ -271,15 +271,15 @@ Which phases cover which requirements. Updated during roadmap creation.
 | REASON-09 | Phase 67 | Complete |
 | REASON-10 | Phase 67 | Complete |
 | EMBED-01 | Phase 68 | Complete |
-| EMBED-02 | Phase 68 | Pending |
+| EMBED-02 | Phase 68 | Complete |
 | EMBED-03 | Phase 68 | Complete |
-| EMBED-04 | Phase 68 | Pending |
-| EMBED-05 | Phase 68 | Pending |
+| EMBED-04 | Phase 68 | Complete |
+| EMBED-05 | Phase 68 | Complete |
 | EMBED-06 | Phase 68 | Complete |
 | EMBED-07 | Phase 68 | Complete |
 | EMBED-08 | Phase 68 | Complete |
 | EMBED-09 | Phase 68 | Complete |
-| EMBED-10 | Phase 68 | Pending |
+| EMBED-10 | Phase 68 | Complete |
 | CIREL-11 | Phase 70 | Pending |
 | CIREL-12 | Phase 70 | Pending |
 | DOCS-09 | Phase 70 | Pending |

@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v0.12.0
 milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-71) — in progress
-current_phase: 68
-current_phase_name: local-embeddings-pr-68
-status: verifying
-stopped_at: Completed 68-09-PLAN.md
-last_updated: "2026-12-15T02:00:29.415Z"
-last_activity: 2026-12-14
-last_activity_desc: Phase 68 execution started
+current_phase: 69
+current_phase_name: Credential & Config Hygiene
+status: planning
+stopped_at: Phase 68 complete, ready to plan Phase 69
+last_updated: "2026-12-15T18:46:33.902Z"
+last_activity: 2026-12-15
+last_activity_desc: Phase 68 complete, transitioned to Phase 69
 progress:
   total_phases: 10
-  completed_phases: 9
+  completed_phases: 10
   total_plans: 109
   completed_plans: 109
 ---
@@ -20,12 +20,12 @@ progress:
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-10 after Phase 65)
+See: .planning/PROJECT.md (updated 2026-12-15 after Phase 68)
 
 **Core value:** A Rust developer can compose and run multi-agent workflows against any supported
 LLM provider through stable port abstractions — without their own domain code depending on a
 provider, transport, or storage implementation.
-**Current focus:** Phase 68 — local-embeddings-pr-68
+**Current focus:** Phase 69 — Credential & Config Hygiene
 created from the 47 pending todos, PR #68 and `.planning/research/SUMMARY.md`: 13 phases (59-71),
 92/92 requirements mapped. Next: Phase 59 (Owner Decisions & Gate Repair). Owner decisions at
 scoping: MSRV 1.94, base-layer Option C, PR #68 Linux-only with the researched gaps closed.
@@ -53,10 +53,10 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 ## Current Position
 
-Phase: 68 (local-embeddings-pr-68) — EXECUTING
-Plan: 9 of 9
-Status: Phase complete — ready for verification
-Last activity: 2026-12-14 — Phase 68 execution started
+Phase: 69 — Credential & Config Hygiene
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-12-15 — Phase 68 complete, transitioned to Phase 69
 
 Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete
 
@@ -64,7 +64,7 @@ Progress: [████████████████████] 25/25 p
 
 **Velocity:**
 
-- Total plans completed: 773
+- Total plans completed: 782
 - Average duration: —
 - Total execution time: —
 
@@ -141,6 +141,7 @@ Progress: [████████████████████] 25/25 p
 | 65 | 12 | - | - |
 | 66 | 23 | - | - |
 | 67 | 19 | - | - |
+| 68 | 9 | - | - |
 
 *Updated after each plan completion*
 
@@ -1287,8 +1288,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-15T02:00:19.306Z
-Stopped at: Completed 68-09-PLAN.md
+Last session: 2026-12-15T18:46:58Z
+Stopped at: Phase 68 complete, ready to plan Phase 69
 Resume file: None
 
 ## Operator Next Steps

@@ -2631,6 +2631,18 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
+*Last updated: 2026-12-15 after **Phase 68: Local Embeddings (PR #68)** completed and verified — 9 plans;
+EMBED-01..10. The local ONNX embedder sits behind `local-embeddings` (off by default, not in `full`,
+Linux x86_64 only); every setup failure is a typed permanent error; `Embedding` gained `truncated`
+and is `#[non_exhaustive]`. UAT 2/2 passed on `68-HUMAN-EVIDENCE.md`: real-weights run with all five
+ignored tests green, token counts equal to the reference tokenizer, cosine 1.000000 against
+`sentence-transformers`, no outbound connect over the 150-second hold; `Coverage` 93.33 % on the
+push run for `1ecad0f2` (no phase PR was open). The evidence run was executed by an AI agent in the
+owner's devcontainer and accepted by the owner on review. `68-SECURITY.md`: 24 threats, 0 open.
+Carried forward: the TOCTOU residual on the runtime library (T-68-12), Sanctum embedder identity
+documented but not enforced (D-07), and the evidence file's corrections to runbook steps 4 and 8.
+Next: Phase 69 Credential & Config Hygiene.*
+
 *Last updated: 2026-12-14 after **Phase 67: Model Registry, Pricing & Reasoning Budget** completed and
 verified — 19 plans; MODEL-01..MODEL-05 and REASON-08..REASON-10 validated (VERIFICATION 5/5 `passed`,
 8/8 requirement IDs). An unpriced model named by a workflow graph is now refused with 422

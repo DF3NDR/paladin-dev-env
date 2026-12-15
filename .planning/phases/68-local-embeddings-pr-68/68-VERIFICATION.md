@@ -1,28 +1,33 @@
 ---
 phase: 68-local-embeddings-pr-68
 verified: 2026-12-15T03:00:00Z
-status: human_needed
+status: passed
 score: 7/10 requirements fully verified (EMBED-01, 03, 06, 07, 08, 09 plus the code half of 02/04/05); EMBED-10 and the real-weights halves of EMBED-02/04/05 await a human run
 behavior_unverified: 3
 re_verification: null
 gaps: []
 behavior_unverified_items:
+
   - truth: "EMBED-05: token_count is the real uncapped pre-truncation count and truncated is true exactly above 512 tokens (on the real tokenizer)"
     test: "Run the five #[ignore] tests in crates/paladin-llm/tests/local_embedding_real.rs with real weights; compare token_count with the reference `tokenizers` count (runbook step 5)"
     expected: "token_count equals the reference count with special tokens; an input of 512 tokens is not truncated, 513 is; `a` is one bge-small token (FA-68-07-b, FA-68-07-c)"
     why_human: "Unit tests use a fake backend; the real tokenizer.json and fastembed's 512 window are only reachable with weights from huggingface.co, which is blocked here"
+
   - truth: "EMBED-02: a developer can embed text offline on real weights (vectors 384-dim, unit norm, related text outranks unrelated)"
     test: "Runbook steps 1 to 6 on a networked Linux x86_64 host"
     expected: "Five ignored tests pass; cosine similarity agrees with sentence-transformers at revision 5c38ec7c..."
     why_human: "The real ONNX path never runs in CI or here; only the hermetic path (fake backend, fixture files) was exercised"
+
   - truth: "EMBED-04: the documented setup recipe provisions a directory the adapter accepts"
     test: "Follow memory-management.md 'Local embedder (offline)' steps 1 to 3 verbatim, then run try_new (runbook step 1)"
     expected: "All five Hugging Face size and sha256 pins and the URL form match; the manifest check passes; try_new succeeds"
     why_human: "The five model-file pins and the Hugging Face URL form are unverified (huggingface.co blocked); the guide itself says so. The runtime tarball and library digests were verified externally by the reviewer (68-REVIEW.md header)"
 human_verification:
+
   - test: "EMBED-10: produce 68-HUMAN-EVIDENCE.md by following 68-HUMAN-RUNBOOK.md (eleven steps)"
     expected: "A dated evidence file with the real-weights run output, host facts, outbound-connection check, telemetry strings, and the phase PR's Coverage Lines: figure against the 82 % floor"
     why_human: "Roadmap criterion 5 requires a human-run real-weights run recorded as evidence. The file does not exist (checked)"
+
   - test: "Coverage figure for the phase PR"
     expected: "CI 'Coverage' job Lines: at or above 82 %"
     why_human: "cargo-llvm-cov, Redis and RustFS are absent here; no figure was measured by any executor (68-09-SUMMARY says so)"

@@ -567,25 +567,83 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 must not leave the host. It embeds with `BAAI/bge-small-en-v1.5` (384 dimensions, 512-token
 window, CLS pooling, L2-normalised, no query prefix) on ONNX Runtime.
 
+#### Platform scope
+
+The local embedder runs on **Linux x86_64 only**, with glibc 2.28 or newer (the floor measured on
+the pinned library). The pinned ONNX Runtime library is the `linux-x64` build, so an arm64, macOS
+or Windows host is refused at construction with `LocalEmbeddingError::PlatformUnsupported`;
+per-platform pins are not available yet. The feature still compiles on every host, so a workspace
+build with `--all-features` is unaffected; only constructing the adapter is refused.
+
 What it loads: five model files (`onnx/model.onnx`, `tokenizer.json`, `config.json`,
 `special_tokens_map.json`, `tokenizer_config.json`) from a model directory, and the ONNX Runtime
 shared library from an absolute path. Both are pinned in `LOCAL_BGE_SMALL_SPEC` by size and
 sha256. The adapter reads each file once, checks it, and hands the same verified bytes to the
 model; a missing, short, altered or symlinked file is refused with the file named (and, for an
 altered one, the pinned and the actual digest). The library is hashed the same way and loaded
-from exactly that path.
+from exactly that path. The adapter downloads nothing, ever; the setup recipe below is a step you
+run yourself, before constructing it.
 
-What it expects of you:
+#### Setup recipe
 
-- **The setup step.** The adapter downloads nothing, ever. Place the files with an explicit setup
-  step of your own (one that checks each digest while streaming) before constructing it; a missing
-  file's error tells you so.
-- **`ORT_DISABLE_TELEMETRY=1` in the environment.** The official ONNX Runtime build carries a
-  telemetry uploader that is on by default, and only this variable (set before the library
-  starts) stops it. The crate forbids `unsafe`, so it cannot set the variable itself; the adapter
-  refuses to construct unless the host process already did.
-- **One library per process.** The first verified runtime path wins; a second adapter naming a
-  different path is refused.
+Run the recipe as the account that will run the service, on the Linux x86_64 host. `DIR` is the
+final model directory and `STAGE` is a staging directory on the same filesystem as `DIR`, so the
+final `mv` is an atomic rename and the adapter never sees a half-written file under `DIR`.
+
+**Step 1: the runtime library.** The only accepted library is `libonnxruntime.so.1.31.0` from the
+GitHub release asset `onnxruntime-linux-x64-1.31.0.tgz`.
+
+```bash
+set -euo pipefail
+DIR=/var/lib/paladin/embedder
+STAGE=$(mktemp -d "$(dirname "$DIR")/.embedder-stage.XXXXXX")   # same filesystem as $DIR
+
+curl -fL -o "$STAGE/onnxruntime-linux-x64-1.31.0.tgz" \
+  https://github.com/microsoft/onnxruntime/releases/download/v1.31.0/onnxruntime-linux-x64-1.31.0.tgz
+
+# 1a. check the tarball
+echo "cc5c72baf5ae5c8238a6841f0897227be2d02826b9cf98eaf02fdefaeeb03a57  $STAGE/onnxruntime-linux-x64-1.31.0.tgz" \
+  | sha256sum -c -
+
+# 1b. extract only the one regular file (not the libonnxruntime.so and .so.1 symlinks)
+tar -xzf "$STAGE/onnxruntime-linux-x64-1.31.0.tgz" -C "$STAGE" --strip-components=2 \
+  onnxruntime-linux-x64-1.31.0/lib/libonnxruntime.so.1.31.0
+
+# 1c. check the library: size, then sha256
+test "$(stat -c %s "$STAGE/libonnxruntime.so.1.31.0")" = 29345384
+echo "469849977cb60744ea160927e1a3a0643fd4c55c0aff743251c6d293402e334e  $STAGE/libonnxruntime.so.1.31.0" \
+  | sha256sum -c -
+```
+
+The pinned library is 29,345,384 bytes with sha256
+`469849977cb60744ea160927e1a3a0643fd4c55c0aff743251c6d293402e334e`; the tarball digest above was
+computed on 2026-12-14 (GitHub published no digest to compare it with). A library from any other
+source, the PyPI `onnxruntime` wheel included, has different bytes and is refused with
+`LocalEmbeddingError::RuntimeLibraryDigest` (or `RuntimeLibrarySize`); do not substitute one, and
+do not edit the pinned values. `runtime_path` in the config must be the absolute path of the
+placed file, for example `/var/lib/paladin/embedder/libonnxruntime.so.1.31.0`.
+
+#### Telemetry
+
+Export `ORT_DISABLE_TELEMETRY=1` before the process starts (`export ORT_DISABLE_TELEMETRY=1` in
+the service unit or the shell that launches it). ONNX Runtime 1.29 and later ship cross-platform
+telemetry that is on by default in the official builds, Linux included
+([`docs/Privacy.md`](https://github.com/microsoft/onnxruntime/blob/v1.31.0/docs/Privacy.md) at tag
+`v1.31.0`, and the environment check in
+[`onnxruntime/core/platform/telemetry_environment.h`](https://github.com/microsoft/onnxruntime/blob/v1.31.0/onnxruntime/core/platform/telemetry_environment.h)
+at the same tag). The variable is the only complete opt-out: the API switch the adapter also calls
+(`with_telemetry(false)`) is partial, because ONNX Runtime may already have emitted a minimal
+initialisation event before the API can be called. The crate forbids `unsafe`, so it cannot set the
+variable itself; the adapter refuses to construct unless the host process already set it, and it
+accepts exactly `1` (ONNX Runtime itself also reads `true`, `yes`, `on` and `y`, but the adapter
+does not).
+
+Do not read a quiet CI run as evidence that telemetry is off. ONNX Runtime also turns telemetry off
+by itself when common CI variables (`CI`, `GITHUB_ACTIONS`, `GITLAB_CI`, `JENKINS_URL` and others)
+are set, so a network capture taken in CI proves nothing about a production host.
+
+**One library per process.** The first verified runtime path wins; a second adapter naming a
+different path is refused with `LocalEmbeddingError::RuntimePath`.
 
 ```rust,ignore
 use paladin_llm::local::embedding::{LocalEmbeddingAdapter, LocalEmbeddingConfig};

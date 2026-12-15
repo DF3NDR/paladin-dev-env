@@ -798,7 +798,41 @@ Plans:
   4. Tests that mutate the environment cannot race concurrent env readers, the config round-trip test no longer claims an `APP_*` independence it does not have, and `.devcontainer/Dockerfile.dev` pins the same `cargo-release` version the release process uses.
   5. Each feature-stub TODO in `trigger.rs` and `service_runner.rs` is implemented, refused with a typed error, or removed.
 
-**Plans**: TBD
+**Plans**: 17 plans
+
+Plans:
+**Wave 1** *(disjoint files)*
+
+- [ ] 69-01-PLAN.md — Tracer: `EnvLookup`/`read_env_from`, additive `apply_env_overrides_from`, `Settings::new_with` and `get_*_config_from`; round-trip test made env-independent (HYG-07, D-09, D-11, D-12) (wave 1)
+- [ ] 69-02-PLAN.md — Env-mutation gate, allowlist and fixture harness proven red; not wired yet (HYG-07, D-10) (wave 1)
+- [ ] 69-03-PLAN.md — News API key in an `X-Api-Key` header on a no-redirect client; `s3_error_code` whole-token check; manual credential review recorded (HYG-01, HYG-05) (wave 1)
+- [ ] 69-04-PLAN.md — `TriggerConditionError` and fail-closed trigger refusals at registration, matching and start; docs corrected (HYG-09, D-13, D-14, D-21) (wave 1)
+- [ ] 69-05-PLAN.md — Honest onboarding validation summary; devcontainer `cargo-release` 1.1.7; stale council TODO removed (HYG-06, HYG-08, D-16) (wave 1)
+- [ ] 69-06-PLAN.md — `PALADIN_SERVER_ROLE=worker`: deny-all auth without `http.auth`, allowance still enforced (HYG-04, D-18, D-19) (wave 1)
+
+**Wave 2** *(blocked on Wave 1; disjoint files)*
+
+- [ ] 69-07-PLAN.md — Env injection: agent_runtime, trace, engine, node_cache (HYG-07) (wave 2)
+- [ ] 69-08-PLAN.md — Env injection: run_store, run_queue, run_worker, waypoint, schedules, webhooks, assistants, run_stream, web_server (HYG-07) (wave 2)
+- [ ] 69-09-PLAN.md — Typed refusal of an explicit notifications opt-in; env injection: notifications, service_runner, file_storage, herald, citadel, queue (HYG-09 D-15/D-20, HYG-07) (wave 2)
+- [ ] 69-10-PLAN.md — Treasurer webhook secret: `${` refused on the final value, empty env keeps YAML; tests and prose (HYG-02, HYG-03, D-01..D-03) (wave 2)
+- [ ] 69-11-PLAN.md — Env injection: run_api_wiring (A2 spike, lookup-fed store builders) (HYG-07) (wave 2)
+- [ ] 69-12-PLAN.md — No production env write; system log, provider factory listing, eval flag, test bootstrap (HYG-07) (wave 2)
+
+**Wave 3** *(blocked on Wave 2; disjoint files)*
+
+- [ ] 69-13-PLAN.md — `load_settings_with` replaces `OverlayEnvGuard`; `build_cadence_with_env`; e2e, v0.9 boot and settings tests (HYG-07) (wave 3)
+- [ ] 69-14-PLAN.md — CLI export `_with_env`; CLI tests scope env to child processes (HYG-07) (wave 3)
+- [ ] 69-15-PLAN.md — `paladin-worker-secrets`, worker Deployment, worker-secrets gate proven red, every shipped config boots clean (HYG-04, D-04..D-08) (wave 3)
+
+**Wave 4**
+
+- [ ] 69-16-PLAN.md — Allowlist finalised, real tree clean; both gates wired into `check-gates` and CI (HYG-07, HYG-04, D-08, D-10) (wave 4)
+
+**Wave 5**
+
+- [ ] 69-17-PLAN.md — MIGRATION and CHANGELOG record, API baseline refresh, A3 settled, full phase gate (HYG-01..HYG-09) (wave 5)
+
 **Scope notes**:
 
 - This is the credential-handling code the project's manual review exists for (no Rust SAST gates a merge): follow `.github/instructions/security.instructions.md` for HYG-01 (a header-borne credential means the client must not follow redirects) and HYG-05 (redact before bound), and record the review in the phase.

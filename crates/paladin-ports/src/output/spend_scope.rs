@@ -61,20 +61,20 @@
 //! Battalion patterns, the Conclave, the superstep engine) must not send it again. Those layers
 //! may not import an adapter, so the fact travels on this module's scope:
 //!
-//! - **The adapter arms.** The Responses wire calls [`mark_send_in_flight`] immediately before the
-//!   request may leave and settles the returned [`SendInFlight`] once its outcome is known (a
+//! - **The adapter arms.** The Responses wire calls [`mark_send_in_flight`](crate::output::spend_scope::mark_send_in_flight) immediately before the
+//!   request may leave and settles the returned [`SendInFlight`](crate::output::spend_scope::SendInFlight) once its outcome is known (a
 //!   typed result, a failure it classified, a stream's terminal item). A guard dropped before that
 //!   -- the caller's timeout dropped the future -- is counted as a cut send.
-//! - **The retry layer reads.** [`SpendScope::sends_cut_in_flight`], after its own timeout fired.
+//! - **The retry layer reads.** [`SpendScope::sends_cut_in_flight`](crate::output::spend_scope::SpendScope::sends_cut_in_flight), after its own timeout fired.
 //!   A count greater than 0 means the attempt cut a send that may have been billed, so the layer
-//!   fails the attempt [`Transience::Permanent`] ([`cut_in_flight_failure`]) instead of retrying.
+//!   fails the attempt `Transience::Permanent` ([`cut_in_flight_failure`](crate::output::spend_scope::cut_in_flight_failure)) instead of retrying.
 //! - **A count, not a flag,** because a guard still armed when the timeout fires has not been
 //!   dropped yet: the reader adds the sends still in flight to the sends already cut, so the
 //!   answer does not depend on whether the combinator has dropped the future.
 //! - **Every reader reads its own child scope.** Attempts that share one enclosing scope (Phalanx
 //!   `FirstSuccess` polls every Paladin's attempt in one task) must never decide each other's
 //!   class: a peer whose send settles normally, or is cut, says nothing about this attempt. So
-//!   each bounded attempt installs [`SpendScope::child_with_own_sends`]: it shares the enclosing
+//!   each bounded attempt installs [`SpendScope::child_with_own_sends`](crate::output::spend_scope::SpendScope::child_with_own_sends): it shares the enclosing
 //!   spend accumulator (nothing is hidden from the engine or run worker that owns it) and owns
 //!   fresh send counters, linked upward, so an enclosing reader still sees every send under it.
 //!

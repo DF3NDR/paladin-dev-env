@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 0
+open_count: 1
 waived_count: 52
 fixed_count: 58
-total_count: 110
-last_updated: 2026-12-14T14:01:32.752Z
+total_count: 111
+last_updated: 2026-12-15T02:00:33.096Z
 ---
 
 # Broken Windows Ledger
@@ -125,6 +125,7 @@ last_updated: 2026-12-14T14:01:32.752Z
 | 108 | 43 | deviation | crates/paladin-storage/src/node_cache/redis.rs | 160 | 43-REVIEW WR-07 (found live by the Phase 57 sweep, D-14): the node-cache fence marker key {entry key}:fence can collide with an entry key (unreachable from in-tree key producers) | waived | Re-homed: owner=owner (am0rfu5@protonmail.com), revisit=when a caller can hand-compose a NodeCacheKey, or the marker key is next changed, basis=43-REVIEW WR-07; ADR-0058 line 273 (marker location, unreachable from in-tree key producers). Class other, waived at the 57-10 triage (option-a, D-14) on 2026-11-04 and re-homed under Phase 57 D-03. | 2026-11-04T22:34:43.839Z | 2026-11-04T22:34:43.922Z |
 | 109 | 61 | unmet-truth | src/application/services/run/worker.rs | 1229 | Known defect (found by plan 61-07 fault matrix): a failed or errored AwaitingInput park write makes the redelivery run a plain engine resume on the AwaitingInput Waypoint, which the engine refuses, so record_engine_failure turns the parked run Failed (both fault modes, graph route). Pinned by known_defect_graph_awaiting_input_park_write_fault_fails_the_parked_run | fixed |  | 2026-12-04T22:19:33.122Z | 2026-12-07T00:33:04.722Z |
 | 110 | 61 | unmet-truth | src/application/services/run/worker.rs | 1438 | Known defect (found by plan 61-07 fault matrix): a clear_pending_responses write that changes nothing after resume_with already completed the thread makes the redelivery call resume_with on a Completed thread, the engine refuses, and a completed run is recorded Failed. Pinned by known_defect_graph_resume_clear_write_fault_before_apply_fails_a_completed_run | fixed |  | 2026-12-04T22:19:33.232Z | 2026-12-07T00:33:04.817Z |
+| 111 | 68 | unrun-verify | .planning/phases/68-local-embeddings-pr-68/68-HUMAN-RUNBOOK.md |  | EMBED-10 real-weights run, token/vector checks, outbound-connection check and CI coverage figure await a person (68-HUMAN-EVIDENCE.md absent) | open |  | 2026-12-15T02:00:33.096Z |  |
 
 ````json
 [
@@ -1447,6 +1448,18 @@ last_updated: 2026-12-14T14:01:32.752Z
     "reason": "",
     "recorded_at": "2026-12-04T22:19:33.232Z",
     "resolved_at": "2026-12-07T00:33:04.817Z"
+  },
+  {
+    "id": 111,
+    "kind": "unrun-verify",
+    "phase": "68",
+    "file": ".planning/phases/68-local-embeddings-pr-68/68-HUMAN-RUNBOOK.md",
+    "line": null,
+    "description": "EMBED-10 real-weights run, token/vector checks, outbound-connection check and CI coverage figure await a person (68-HUMAN-EVIDENCE.md absent)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-15T02:00:33.096Z",
+    "resolved_at": null
   }
 ]
 ````

@@ -120,7 +120,7 @@ These land before any of them.
 
 ### Local Embeddings (EMBED)
 
-- [ ] **EMBED-01**: `LocalEmbeddingAdapter` from PR #68 is on `main`, rebased with the lockfile regenerated (not hand-merged) and path-dependency versions corrected
+- [ ] **EMBED-01**: `LocalEmbeddingAdapter` from PR #68 is on `main` (merged 2026-12-03, merge commit `b5e7eb8`), with `Cargo.lock` consistent with the manifests (`cargo metadata --locked` clean; resolved by cargo, not hand-merged) and every path-dependency version equal to the workspace version
 - [ ] **EMBED-02**: A developer can embed text offline behind the off-by-default `local-embeddings` feature, which is not part of `full`
 - [x] **EMBED-03**: Each setup failure (missing runtime library, missing model file, size or sha256 mismatch, telemetry guard) returns a distinct typed error that reads as permanent, not transient
 - [ ] **EMBED-04**: An operator can place the model files and ONNX Runtime library by following a documented setup recipe, and the Linux-only platform scope is stated

@@ -6,16 +6,18 @@
 <domain>
 ## Phase Boundary
 
-Land the offline `LocalEmbeddingAdapter` (PR #68, branch `feature/local-embeddings`, cut from v0.11.0
-`70657919`) on `main` behind the off-by-default `local-embeddings` feature, on the settled
-dependency graph. Every setup failure is typed and reads as permanent, the platform scope (Linux)
-is stated, `token_count` and truncation are reported, the Sanctum cross-embedder claim is verified,
-and a human-run real-weights run is recorded. Requirements EMBED-01..EMBED-10.
+The offline `LocalEmbeddingAdapter` (PR #68, branch `feature/local-embeddings`, cut from v0.11.0
+`70657919`) is on `main` behind the off-by-default `local-embeddings` feature, merged 2026-12-03 as
+`b5e7eb8`; the lockfile is consistent with the manifests and path-dependency versions equal the
+workspace version (`68-EMBED01-EVIDENCE.md`, D-11). This phase hardens the landed code: every setup
+failure is typed and reads as permanent, the platform scope (Linux) is stated, `token_count` and
+truncation are reported, the Sanctum cross-embedder claim is verified, and a human-run
+real-weights run is recorded. Requirements EMBED-01..EMBED-10.
 
 Pins are already decided by the roadmap and not reopened: `fastembed =7.1.0`, `ort =2.0.0-rc.13`,
 `sha2` 0.10, `load-dynamic`; `local-embeddings` stays out of `full`; the `paste` row returns because
-`deny.toml` uses `all-features = true`. Rebase: take `main`'s `Cargo.lock` and let cargo add the new
-packages once (conflicts are exactly `Cargo.lock` and two CHANGELOGs).
+`deny.toml` uses `all-features = true`. No rebase is performed: the merge already happened, and
+EMBED-01 closes on re-run evidence in `68-EMBED01-EVIDENCE.md` (D-11).
 
 **Correction (2026-12-14, plan-phase):** PR #68 is already merged (`b5e7eb8`, 2026-12-03) and the
 adapter is at `HEAD` and on `main`. This is a hardening phase on the landed code; the "rebase"

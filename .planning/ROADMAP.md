@@ -770,7 +770,7 @@ Plans:
 **Requirements**: EMBED-01, EMBED-02, EMBED-03, EMBED-04, EMBED-05, EMBED-06, EMBED-07, EMBED-08, EMBED-09, EMBED-10
 **Success Criteria** (what must be TRUE):
 
-  1. `LocalEmbeddingAdapter` is on `main`, rebased with `Cargo.lock` regenerated from `main`'s lock rather than hand-merged and path-dependency versions corrected, and a developer can embed text offline behind the `local-embeddings` feature, which is off by default and not part of `full`.
+  1. `LocalEmbeddingAdapter` has been on `main` since merge commit `b5e7eb8` (PR #68, merged 2026-12-03), `Cargo.lock` is consistent with the manifests (`cargo metadata --locked` clean, resolved by cargo rather than hand-merged) and every path dependency carries the workspace version, as recorded in `68-EMBED01-EVIDENCE.md`; and a developer can embed text offline behind the `local-embeddings` feature, which is off by default and not part of `full`.
   2. Each setup failure (missing runtime library, missing model file, size or sha256 mismatch, telemetry guard) returns its own typed error that reads as permanent rather than transient, and the telemetry guard is either kept with a cited source or relaxed where ONNX Runtime has no telemetry.
   3. An operator can place the model files and the ONNX Runtime library by following a documented setup recipe that states the Linux-only platform scope, and the feature passes the `--all-features` clippy and `cargo doc -D warnings` bars with `feature-flags.md`, `installation.md` and the `paladin-llm` feature table listing it.
   4. The embedder reports `token_count` and signals when an input was truncated at 512 tokens, and the claim that a Sanctum snapshot is refused across embedders is verified against the code and the code or the docs corrected to match.

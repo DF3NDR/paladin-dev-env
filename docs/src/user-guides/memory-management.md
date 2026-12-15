@@ -623,6 +623,69 @@ source, the PyPI `onnxruntime` wheel included, has different bytes and is refuse
 do not edit the pinned values. `runtime_path` in the config must be the absolute path of the
 placed file, for example `/var/lib/paladin/embedder/libonnxruntime.so.1.31.0`.
 
+**Step 2: the model files.** Five files at revision `5c38ec7c405ec4b44b94cc5a9bb96e735b38267a` of
+`BAAI/bge-small-en-v1.5`, each pinned by size and sha256 in `LOCAL_BGE_SMALL_SPEC`:
+
+| File | Size (bytes) | sha256 |
+|------|--------------|--------|
+| `onnx/model.onnx` | 133,093,490 | `828e1496d7fabb79cfa4dcd84fa38625c0d3d21da474a00f08db0f559940cf35` |
+| `tokenizer.json` | 711,396 | `d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66` |
+| `config.json` | 743 | `094f8e891b932f2000c92cfc663bac4c62069f5d8af5b5278c4306aef3084750` |
+| `special_tokens_map.json` | 125 | `b6d346be366a7d1d48332dbc9fdf3bf8960b5d879522b7799ddba59e76237ee3` |
+| `tokenizer_config.json` | 366 | `9261e7d79b44c8195c1cada2b453e55b00aeb81e907a6664974b4d7776172ab3` |
+
+```bash
+REV=5c38ec7c405ec4b44b94cc5a9bb96e735b38267a
+BASE=https://huggingface.co/BAAI/bge-small-en-v1.5/resolve/$REV
+mkdir -p "$STAGE/onnx"
+for f in onnx/model.onnx tokenizer.json config.json special_tokens_map.json tokenizer_config.json; do
+  curl -fL -o "$STAGE/$f" "$BASE/$f"
+done
+```
+
+This URL form, and the five size and digest pins in the table, could not be checked from the build
+sandbox (`huggingface.co` was not reachable there). They are confirmed by the recorded real-weights
+run (Phase 68 evidence); until that run is recorded, treat a digest mismatch as a possible error in
+the pin and report it rather than working around it.
+
+**Step 3: verify everything, then place it.** One manifest covers all six files; nothing is moved
+until every line passes.
+
+```bash
+cat > "$STAGE/SHA256SUMS" <<'MANIFEST'
+828e1496d7fabb79cfa4dcd84fa38625c0d3d21da474a00f08db0f559940cf35  onnx/model.onnx
+d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66  tokenizer.json
+094f8e891b932f2000c92cfc663bac4c62069f5d8af5b5278c4306aef3084750  config.json
+b6d346be366a7d1d48332dbc9fdf3bf8960b5d879522b7799ddba59e76237ee3  special_tokens_map.json
+9261e7d79b44c8195c1cada2b453e55b00aeb81e907a6664974b4d7776172ab3  tokenizer_config.json
+469849977cb60744ea160927e1a3a0643fd4c55c0aff743251c6d293402e334e  libonnxruntime.so.1.31.0
+MANIFEST
+(cd "$STAGE" && sha256sum -c SHA256SUMS)
+
+# Only after the manifest passed: move into place (a rename on one filesystem is atomic).
+mkdir -p "$DIR/onnx"
+for f in onnx/model.onnx tokenizer.json config.json special_tokens_map.json tokenizer_config.json \
+         libonnxruntime.so.1.31.0; do
+  mv "$STAGE/$f" "$DIR/$f"
+done
+chmod -R go-w "$DIR"
+rm -rf "$STAGE"
+```
+
+Notes on the placement:
+
+- **Interrupted or partial copies are refused.** If a copy is cut short or a file under `DIR` is
+  half-written, the adapter refuses it with `FileSize` or `FileDigest` (`RuntimeLibrarySize` or
+  `RuntimeLibraryDigest` for the library) until the file is replaced by a verified one. That is why
+  every download happens in `STAGE` and only verified files are renamed into `DIR`.
+- **`DIR` must be writable only by the service account.** The adapter hashes the library and then
+  loads it by path (`ort::init_from` takes a path, so the check and the load cannot be made one
+  step in code). Anyone who can write to `DIR` between the two can swap the file after it was
+  verified. Keep `DIR` and its parents owned by the service account and not writable by other
+  users or groups.
+- **No symlinks.** A model file or the library that is a symlink is refused with `FileNotRegular`;
+  place regular files.
+
 #### Telemetry
 
 Export `ORT_DISABLE_TELEMETRY=1` before the process starts (`export ORT_DISABLE_TELEMETRY=1` in
@@ -650,19 +713,74 @@ use paladin_llm::local::embedding::{LocalEmbeddingAdapter, LocalEmbeddingConfig}
 use paladin_ports::output::embedding_port::EmbeddingPort;
 
 // ORT_DISABLE_TELEMETRY=1 must already be set in the process environment.
-let embedder = LocalEmbeddingAdapter::try_new(LocalEmbeddingConfig {
+// try_new returns LocalEmbeddingError, and is_permanent() is true for every setup failure.
+let result = LocalEmbeddingAdapter::try_new(LocalEmbeddingConfig {
     model_dir: "/var/lib/paladin/embedder".into(),
     runtime_path: "/var/lib/paladin/embedder/libonnxruntime.so.1.31.0".into(),
     intra_threads: None, // min(4, cores)
 })
-.await?;
+.await;
+if let Err(error) = &result { eprintln!("permanent: {}: {error}", error.is_permanent()); }
+let embedder = result?;
 let vector = embedder.embed_text("outdoor activities").await?;
 ```
 
+#### When setup fails
+
+`try_new` returns `LocalEmbeddingError`. The checks run in a fixed order: the telemetry variable,
+the five model files in the order of the table above, the platform, then the runtime library
+(absolute path, presence, size, digest), then the library load and model build. The first failure
+is the one reported.
+
+| Cause | Variant | Fix |
+|-------|---------|-----|
+| `ORT_DISABLE_TELEMETRY` is not exactly `1` | `TelemetryNotDisabled` | Export `ORT_DISABLE_TELEMETRY=1` before the process starts |
+| Host is not Linux x86_64 | `PlatformUnsupported` | Run on Linux x86_64; no other platform is pinned |
+| A model file is absent | `FileMissing` | Run the setup recipe; the adapter downloads nothing |
+| A model file has the wrong size | `FileSize` | Replace it with the verified file from the recipe |
+| A model file has the wrong sha256 | `FileDigest` | Replace it with the verified file from the recipe |
+| A model file or the library is a symlink or not a regular file | `FileNotRegular` | Place a regular file |
+| A model file cannot be read | `FileUnreadable` | Fix the permissions or the disk named in the message |
+| The runtime library is absent | `RuntimeLibraryMissing` | Place `libonnxruntime.so.1.31.0` from step 1 |
+| The runtime library has the wrong size | `RuntimeLibrarySize` | Use the GitHub release library of step 1, not a wheel's |
+| The runtime library has the wrong sha256 | `RuntimeLibraryDigest` | Use the GitHub release library of step 1, not a wheel's |
+| `runtime_path` is relative, or another library is already loaded in this process | `RuntimePath` | Use the one absolute path in every adapter of the process |
+| ONNX Runtime refused to load the verified library | `RuntimeLoad` | Check the glibc version (2.28 or newer) and the message |
+| The model could not be built from the verified bytes | `ModelLoad` | Re-run the recipe; report it if the digests match |
+
+Every setup variant above is permanent: `is_permanent()` is true, so retrying without fixing the
+cause cannot succeed. The two that are not permanent, `Inference` (one embedding call failed) and
+`Worker` (a blocking task failed to join or a lock was poisoned), concern a single call. Through
+`EmbeddingPort` every variant arrives as `EmbeddingError::ProviderError`, never `NetworkError` or
+`RateLimited`, so a generic retry policy keyed on those does not retry a setup fault.
+
+#### Token count and truncation
+
+Every embedding carries `token_count`: the real count for the whole input, special tokens
+included, and never capped at the window. The embedding library truncates inside its own tokenizer
+and does not expose the count, so the adapter takes it from a second, count-only tokenization of
+the same text. `truncated` is true when that count exceeds 512, and then only the first 512 tokens
+were embedded. Split long documents before embedding if the tail matters.
+
+#### Embedder identity and Sanctum
+
 The model identity is `local:BAAI/bge-small-en-v1.5@<revision>` (`embedder.model_name()`), with
-the 40-hex model revision in it. A Sanctum snapshot built by one embedder is refused by another:
-vectors from different models, or from the same model at a different revision, are not
-comparable, so rebuild the snapshot after any change of embedder or pin.
+the 40-hex model revision in it. The identity string differs per embedder and per pinned revision,
+but nothing enforces it: Sanctum checks the vector dimension only. Vectors from another
+384-dimension embedder, or from this model at another revision, are therefore accepted into the
+same collection and give meaningless similarities. Enforcement is not implemented. Rebuild the
+collection after any change of embedder or pin.
+
+#### Running the real-weights tests
+
+The tests that need the real files are `#[ignore]`d. With the recipe's `DIR` populated:
+
+```bash
+ORT_DISABLE_TELEMETRY=1 \
+PALADIN_LOCAL_EMBEDDER_DIR=/var/lib/paladin/embedder \
+PALADIN_LOCAL_ORT_PATH=/var/lib/paladin/embedder/libonnxruntime.so.1.31.0 \
+  cargo test -p paladin-llm --features local-embeddings --test local_embedding_real -- --ignored
+```
 
 ### Hybrid Search (Keyword + Semantic)
 

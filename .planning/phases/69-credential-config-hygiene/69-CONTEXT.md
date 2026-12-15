@@ -107,7 +107,36 @@ channel features themselves are **not** built here (see D-15..D-17 and Deferred 
 - **D-17:** D-13..D-15 change behaviour for configs/triggers that set these fields: each needs a
   MIGRATION row and a CHANGELOG entry, in the fence-not-finish spirit of v0.11.1 Phase 55.
 
+### Plan-phase owner decisions (2026-12-15, after research)
+Research (`69-RESEARCH.md` §"Findings That Change the Plan") found premises above that the tree
+contradicts. The owner decided these at plan-phase; where they differ from D-06, D-13, D-14 or D-15
+as first written, these win.
+- **D-18 (amends D-06):** The worker runs the full `paladin-server` binary and today refuses to boot
+  without `http.auth` credentials. A **worker-role env var** marks the pod as a worker: that role
+  skips `build_auth_config` and builds a deny-all auth config, so every `/v1` request on the worker
+  answers 401. The API role stays fail-closed, unchanged. The new operator-visible variable is
+  accepted under "no new capability" and gets a MIGRATION row and a CHANGELOG entry. Its name is the
+  planner's call. Shipping `http.auth.enabled: false` stays rejected.
+- **D-19:** In the worker role the Treasurer allowance **cross-check against `http.auth` key names
+  is skipped, but `treasurer.allowance` is still loaded**, so allowance enforcement for scheduled
+  runs stays on. A test pins that a worker-role boot with allowance entries and no keys succeeds and
+  that scheduled-run admission still sees the policy.
+- **D-20 (amends D-15):** `NotificationConfig::default().enabled` is `true`, so the typed refusal
+  fires **only on an explicit opt-in** (the loaded config or the env variable explicitly sets
+  enabled to true). A config with no `notifications:` block boots as today. The default is not
+  flipped.
+- **D-21 (amends D-13, D-14):** The trigger refusals **fail closed everywhere**: a
+  `TriggerCondition::validate()` with a typed error, refusal at listener registration and in
+  `create_trigger`, `Trigger::matches_event` returns false for a trigger carrying a payload
+  condition or cooldown, and `start_processing` returns the typed error. This changes the behaviour
+  (not the signatures) of two existing `paladin-ai-core` methods: MIGRATION row + CHANGELOG entry.
+  The doc example at `crates/doc-examples/src/orchestration.rs:196` and
+  `docs/src/user-guides/orchestration.md:266-268` are corrected in the same phase.
+
 ### Claude's Discretion
+- **D-10 scope:** `examples/` (15 `set_var`/`remove_var` calls in 5 files at research time) is
+  excluded from the env-mutation gate as an explicit exclusion with the reason in the script
+  header, per the research recommendation; the owner was not asked.
 - **HYG-01:** key in an `X-Api-Key` header, client built with `redirect::Policy::none()`, the URL
   stripped from mapped `reqwest` errors (and redaction applied before any bound). The test at
   `news_api_fetcher.rs:299` that pins `apiKey=` in the URL is inverted. Exact error shape is the

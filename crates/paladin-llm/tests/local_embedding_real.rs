@@ -8,6 +8,16 @@
 //! PALADIN_LOCAL_ORT_PATH=/path/to/libonnxruntime.so.1.31.0 \
 //!   cargo test -p paladin-llm --features local-embeddings --test local_embedding_real -- --ignored
 //! ```
+//!
+//! `dump_vectors_for_reference_comparison` prints one JSON object per line on stdout; add
+//! `--nocapture` (and `dump_vectors_for_reference_comparison` as a filter) to see them:
+//!
+//! ```text
+//! ... --test local_embedding_real -- --ignored --nocapture dump_vectors_for_reference_comparison
+//! ```
+//!
+//! The pass/fail results, the dumped vectors and the reference comparison are recorded in
+//! `.planning/phases/68-local-embeddings-pr-68/68-HUMAN-EVIDENCE.md` (plan 68-09's runbook).
 
 use paladin_llm::local::embedding::{LocalEmbeddingAdapter, LocalEmbeddingConfig};
 use paladin_ports::output::embedding_port::EmbeddingPort;
@@ -94,4 +104,86 @@ async fn holds_the_runtime_for_150_seconds() {
             .len(),
         384
     );
+}
+
+/// `words` copies of `a`, joined by single spaces. In the bge-small (bert-base-uncased) vocabulary
+/// `a` is one token, so the text is `words + 2` tokens with `[CLS]` and `[SEP]`.
+fn a_words(words: usize) -> String {
+    vec!["a"; words].join(" ")
+}
+
+fn max_abs_difference(a: &[f32], b: &[f32]) -> f32 {
+    a.iter()
+        .zip(b)
+        .map(|(x, y)| (x - y).abs())
+        .fold(0.0_f32, f32::max)
+}
+
+/// The token count includes the two special tokens, `truncated` flips above the 512-token window,
+/// and the texts that exceed the window are embedded from the same first 512 tokens (their vectors
+/// are equal), which shows the effective window is 512 (RESEARCH A8). One call per text, so no
+/// batch padding is involved.
+#[tokio::test]
+#[ignore = "needs bge-small weights: set PALADIN_LOCAL_EMBEDDER_DIR and PALADIN_LOCAL_ORT_PATH"]
+async fn token_count_and_truncation_on_real_weights() {
+    let adapter = adapter().await;
+    let mut embedded = Vec::new();
+    for (words, count, truncated) in [
+        (509_usize, Some(511_u32), false),
+        (510, Some(512), false),
+        (511, Some(513), true),
+        (2000, Some(2002), true),
+    ] {
+        let embedding = adapter
+            .embed_text(&a_words(words))
+            .await
+            .expect("embed a run of `a` words");
+        assert_eq!(embedding.token_count, count, "{words} words");
+        assert_eq!(embedding.truncated, truncated, "{words} words");
+        embedded.push(embedding);
+    }
+    let [w509, w510, w511, w2000] = embedded.as_slice() else {
+        panic!("four embeddings expected");
+    };
+    assert!(
+        max_abs_difference(&w510.vector, &w511.vector) <= 1e-6,
+        "510 and 511 words give the same 512-token model input"
+    );
+    assert!(
+        max_abs_difference(&w510.vector, &w2000.vector) <= 1e-6,
+        "510 and 2000 words give the same 512-token model input"
+    );
+    assert!(
+        max_abs_difference(&w509.vector, &w510.vector) > 1e-6,
+        "509 words are one token shorter than the window and must differ"
+    );
+}
+
+/// Prints three fixed texts with their model identity, token count, truncation flag and vector,
+/// one JSON object per line, for comparison with a reference implementation (`sentence-transformers`
+/// or Python `onnxruntime`). Asserts only that three embeddings came back.
+#[tokio::test]
+#[ignore = "needs bge-small weights: set PALADIN_LOCAL_EMBEDDER_DIR and PALADIN_LOCAL_ORT_PATH"]
+async fn dump_vectors_for_reference_comparison() {
+    let adapter = adapter().await;
+    let paragraph = "A prover rule states what must hold after a call. ".repeat(60);
+    let texts = [
+        "The quick brown fox jumps over the lazy dog.".to_string(),
+        "How do I write a CVL rule about token transfers?".to_string(),
+        paragraph,
+    ];
+    let mut printed = 0;
+    for text in &texts {
+        let embedding = adapter.embed_text(text).await.expect("embed");
+        let line = serde_json::json!({
+            "text": text,
+            "model": embedding.model,
+            "token_count": embedding.token_count,
+            "truncated": embedding.truncated,
+            "vector": embedding.vector,
+        });
+        println!("{line}");
+        printed += 1;
+    }
+    assert_eq!(printed, 3);
 }

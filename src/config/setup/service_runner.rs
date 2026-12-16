@@ -2,7 +2,7 @@ use crate::application::services::notification_orchestrator::NotificationService
 use crate::application::services::orchestration::scheduler::Scheduler;
 use crate::config::Settings;
 use crate::config::engine::EngineConfig;
-use crate::config::env_utils::EnvOverridable;
+use crate::config::env_utils::{EnvLookup, EnvOverridable, process_env, read_env_from};
 use crate::config::user_config::UserServiceFactory;
 use crate::core::base::service::message_service::{MessageService, MessageServiceConfig};
 use crate::core::platform::manager::event_manager::EventService;
@@ -23,7 +23,6 @@ use paladin_ports::output::log_port::LogPort;
 use paladin_ports::output::queue_port::QueuePort;
 use paladin_ports::output::repository_port::MigrationManager;
 use paladin_storage::sqlite_content_repository::SqliteStore;
-use std::env;
 #[cfg(feature = "s3-storage")]
 use std::path::Path;
 use std::sync::Arc;
@@ -214,6 +213,15 @@ impl ServiceRunner {
     }
 
     fn create_message_service_config(settings: &Settings) -> MessageServiceConfig {
+        Self::create_message_service_config_from(settings, &process_env)
+    }
+
+    /// [`ServiceRunner::create_message_service_config`] with the `MESSAGE_SERVICE_*`
+    /// overrides read through `env` instead of the process environment (HYG-07, D-09).
+    fn create_message_service_config_from(
+        settings: &Settings,
+        env: EnvLookup<'_>,
+    ) -> MessageServiceConfig {
         // Get base configuration from settings or defaults
         let base_config = if let Some(msg_config) = &settings.message_service {
             MessageServiceConfig {
@@ -231,39 +239,27 @@ impl ServiceRunner {
         // Override with environment variables if present
         let mut config = base_config;
 
-        if let Ok(max_queue_size) = env::var("MESSAGE_SERVICE_MAX_QUEUE_SIZE")
-            && let Ok(size) = max_queue_size.parse::<usize>()
-        {
+        if let Some(size) = read_env_from::<usize>(env, "MESSAGE_SERVICE_MAX_QUEUE_SIZE") {
             config.max_queue_size = size;
         }
 
-        if let Ok(worker_threads) = env::var("MESSAGE_SERVICE_WORKER_THREADS")
-            && let Ok(threads) = worker_threads.parse::<usize>()
-        {
+        if let Some(threads) = read_env_from::<usize>(env, "MESSAGE_SERVICE_WORKER_THREADS") {
             config.worker_threads = threads;
         }
 
-        if let Ok(enable_persistence) = env::var("MESSAGE_SERVICE_ENABLE_PERSISTENCE")
-            && let Ok(enabled) = enable_persistence.parse::<bool>()
-        {
+        if let Some(enabled) = read_env_from::<bool>(env, "MESSAGE_SERVICE_ENABLE_PERSISTENCE") {
             config.enable_persistence = enabled;
         }
 
-        if let Ok(ttl) = env::var("MESSAGE_SERVICE_DEFAULT_TTL_SECONDS")
-            && let Ok(ttl_val) = ttl.parse::<i64>()
-        {
+        if let Some(ttl_val) = read_env_from::<i64>(env, "MESSAGE_SERVICE_DEFAULT_TTL_SECONDS") {
             config.default_ttl_seconds = ttl_val;
         }
 
-        if let Ok(retry_attempts) = env::var("MESSAGE_SERVICE_RETRY_ATTEMPTS")
-            && let Ok(attempts) = retry_attempts.parse::<u32>()
-        {
+        if let Some(attempts) = read_env_from::<u32>(env, "MESSAGE_SERVICE_RETRY_ATTEMPTS") {
             config.retry_attempts = attempts;
         }
 
-        if let Ok(retry_delay) = env::var("MESSAGE_SERVICE_RETRY_DELAY_MS")
-            && let Ok(delay) = retry_delay.parse::<u64>()
-        {
+        if let Some(delay) = read_env_from::<u64>(env, "MESSAGE_SERVICE_RETRY_DELAY_MS") {
             config.retry_delay_ms = delay;
         }
 
@@ -576,7 +572,32 @@ impl ServiceRunner {
         config: &Settings,
         message_service: Arc<MessageService>,
     ) -> Result<Arc<NotificationService>, Box<dyn std::error::Error>> {
-        let notification_config = config.get_notification_config();
+        Self::init_notification_service_with(config, message_service, &process_env).await
+    }
+
+    /// [`ServiceRunner::init_notification_service`] reading the notification overlay and the
+    /// opt-in test through `env` instead of the process environment.
+    ///
+    /// Three outcomes (D-15 as amended by D-20):
+    /// - notifications disabled (`enabled: false` in the file or in the env lookup): a service
+    ///   is returned and the disabled state is logged;
+    /// - explicitly opted in (see [`notifications_opted_in`]): refused with
+    ///   [`NotificationSetupError::ChannelAdaptersNotWired`], because no channel adapter is
+    ///   bridged to the service and it would accept messages and deliver none;
+    /// - neither (no `notifications:` block, no env opt-in): a service is returned with a
+    ///   warning that channel adapters are not wired. `UserService` needs a notification
+    ///   service, so this path must keep booting.
+    #[cfg(feature = "notifications")]
+    async fn init_notification_service_with(
+        config: &Settings,
+        message_service: Arc<MessageService>,
+        env: EnvLookup<'_>,
+    ) -> Result<Arc<NotificationService>, Box<dyn std::error::Error>> {
+        let notification_config = config.get_notification_config_from(env);
+
+        if notification_config.enabled && notifications_opted_in(config, env) {
+            return Err(Box::new(NotificationSetupError::ChannelAdaptersNotWired));
+        }
 
         // Create service config from notification config
         let service_config =
@@ -598,14 +619,58 @@ impl ServiceRunner {
             return Ok(Arc::new(notification_service));
         }
 
-        // TODO: Create adapter wrappers that implement NotificationChannelHandler
-        // The current adapters implement NotificationDeliveryPort but we need NotificationChannelHandler
-        // This will be implemented in a future phase when we create adapter bridges
-
-        log::info!("Notification service configured (adapter registration pending)");
+        log::warn!(
+            "Notifications are on by default but no channel adapter is wired: the service \
+             starts and delivers nothing; set notifications.enabled: false to silence this"
+        );
 
         Ok(Arc::new(notification_service))
     }
+}
+
+/// Why notification setup stopped (HYG-09, D-15 as amended by D-20).
+///
+/// Returned (boxed) by notification setup when an operator explicitly asks for notifications
+/// but no channel adapter can deliver them yet. The message names no adapter credential.
+///
+/// # Examples
+///
+/// ```
+/// # #[cfg(feature = "notifications")] {
+/// use paladin::config::setup::service_runner::NotificationSetupError;
+///
+/// let err = NotificationSetupError::ChannelAdaptersNotWired;
+/// assert!(err.to_string().contains("no channel adapter is wired"));
+/// # }
+/// ```
+#[cfg(feature = "notifications")]
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum NotificationSetupError {
+    /// Notifications are explicitly enabled but the `NotificationDeliveryPort` adapters are not
+    /// yet bridged to `NotificationChannelHandler`, so a started service would drop every
+    /// message.
+    #[error(
+        "notifications are enabled but no channel adapter is wired: NotificationDeliveryPort \
+         adapters are not yet bridged to NotificationChannelHandler; set \
+         notifications.enabled: false or remove the notifications block"
+    )]
+    ChannelAdaptersNotWired,
+}
+
+/// Whether the operator explicitly asked for notifications (D-20).
+///
+/// True when `settings.notifications` is `Some` with `enabled: true`, or when the lookup's
+/// `APP_NOTIFICATIONS_ENABLED` parses as a `bool`, in which case that value wins over the file
+/// exactly as the config overlay does. A loaded file with no `notifications:` block gives
+/// `None`, which is not an opt-in; neither is an unparsable env value.
+#[cfg(feature = "notifications")]
+fn notifications_opted_in(settings: &Settings, env: EnvLookup<'_>) -> bool {
+    let from_file = settings
+        .notifications
+        .as_ref()
+        .is_some_and(|notifications| notifications.enabled);
+    read_env_from::<bool>(env, "APP_NOTIFICATIONS_ENABLED").unwrap_or(from_file)
 }
 
 /// Status information for a scheduled job
@@ -855,5 +920,222 @@ mod tests {
             "ServiceRunner's shutdown wiring must cancel its ShutdownCoordinator's root token, \
              observed here via a registered run's child token"
         );
+    }
+
+    // --- Phase 69 Plan 09: MESSAGE_SERVICE_* overlay reads an injected lookup
+    // (HYG-07, D-09) ---------------------------------------------------------
+
+    /// A lookup over `vars` only: no process-environment read.
+    fn lookup_over(vars: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> + use<> {
+        let map: std::collections::HashMap<String, String> = vars
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect();
+        move |name: &str| map.get(name).cloned()
+    }
+
+    #[test]
+    fn message_service_config_from_applies_every_variable_from_the_lookup() {
+        let env = lookup_over(&[
+            ("MESSAGE_SERVICE_MAX_QUEUE_SIZE", "123"),
+            ("MESSAGE_SERVICE_WORKER_THREADS", "7"),
+            ("MESSAGE_SERVICE_ENABLE_PERSISTENCE", "true"),
+            ("MESSAGE_SERVICE_DEFAULT_TTL_SECONDS", "99"),
+            ("MESSAGE_SERVICE_RETRY_ATTEMPTS", "9"),
+            ("MESSAGE_SERVICE_RETRY_DELAY_MS", "250"),
+        ]);
+        let config = ServiceRunner::create_message_service_config_from(&Settings::default(), &env);
+        assert_eq!(config.max_queue_size, 123);
+        assert_eq!(config.worker_threads, 7);
+        assert!(config.enable_persistence);
+        assert_eq!(config.default_ttl_seconds, 99);
+        assert_eq!(config.retry_attempts, 9);
+        assert_eq!(config.retry_delay_ms, 250);
+    }
+
+    #[test]
+    fn message_service_config_from_an_empty_lookup_keeps_the_defaults() {
+        let env = lookup_over(&[]);
+        let config = ServiceRunner::create_message_service_config_from(&Settings::default(), &env);
+        assert_eq!(config.max_queue_size, 10000);
+        assert_eq!(config.worker_threads, 4);
+        assert!(!config.enable_persistence);
+    }
+
+    #[test]
+    fn message_service_config_from_ignores_an_unparseable_value() {
+        let env = lookup_over(&[("MESSAGE_SERVICE_WORKER_THREADS", "many")]);
+        let config = ServiceRunner::create_message_service_config_from(&Settings::default(), &env);
+        assert_eq!(config.worker_threads, 4);
+    }
+
+    // --- Phase 69 Plan 09: explicit notifications opt-in is refused (HYG-09,
+    // D-15 as amended by D-20) -------------------------------------------------
+
+    #[cfg(feature = "notifications")]
+    mod notification_opt_in {
+        use super::*;
+        use crate::config::notifications::NotificationConfig;
+
+        /// `Settings` whose `notifications` block is absent (`None`) or carries
+        /// the given `enabled` flag.
+        fn settings_with(enabled: Option<bool>) -> Settings {
+            Settings {
+                notifications: enabled.map(|enabled| NotificationConfig {
+                    enabled,
+                    ..NotificationConfig::default()
+                }),
+                ..Settings::default()
+            }
+        }
+
+        fn message_service() -> Arc<MessageService> {
+            Arc::new(MessageService::new(MessageServiceConfig::default()))
+        }
+
+        async fn init(
+            settings: &Settings,
+            vars: &[(&str, &str)],
+        ) -> Result<Arc<NotificationService>, Box<dyn std::error::Error>> {
+            let env = lookup_over(vars);
+            ServiceRunner::init_notification_service_with(settings, message_service(), &env).await
+        }
+
+        /// The error of a refused setup; panics (the test fails) when setup succeeded.
+        fn refusal(
+            result: Result<Arc<NotificationService>, Box<dyn std::error::Error>>,
+        ) -> Box<dyn std::error::Error> {
+            match result {
+                Ok(_) => panic!("setup must be refused for an explicit opt-in"),
+                Err(err) => err,
+            }
+        }
+
+        fn is_not_wired(err: &(dyn std::error::Error + 'static)) -> bool {
+            matches!(
+                err.downcast_ref::<NotificationSetupError>(),
+                Some(NotificationSetupError::ChannelAdaptersNotWired)
+            )
+        }
+
+        #[test]
+        fn no_block_and_no_env_is_not_an_opt_in() {
+            assert!(!notifications_opted_in(
+                &settings_with(None),
+                &lookup_over(&[])
+            ));
+        }
+
+        #[test]
+        fn env_true_without_a_block_is_an_opt_in() {
+            let env = lookup_over(&[("APP_NOTIFICATIONS_ENABLED", "true")]);
+            assert!(notifications_opted_in(&settings_with(None), &env));
+        }
+
+        #[test]
+        fn env_false_or_unparseable_without_a_block_is_not_an_opt_in() {
+            let off = lookup_over(&[("APP_NOTIFICATIONS_ENABLED", "false")]);
+            assert!(!notifications_opted_in(&settings_with(None), &off));
+            let junk = lookup_over(&[("APP_NOTIFICATIONS_ENABLED", "yes please")]);
+            assert!(!notifications_opted_in(&settings_with(None), &junk));
+        }
+
+        #[test]
+        fn a_block_with_enabled_true_is_an_opt_in() {
+            assert!(notifications_opted_in(
+                &settings_with(Some(true)),
+                &lookup_over(&[])
+            ));
+        }
+
+        #[test]
+        fn a_block_with_enabled_false_is_not_an_opt_in() {
+            assert!(!notifications_opted_in(
+                &settings_with(Some(false)),
+                &lookup_over(&[])
+            ));
+        }
+
+        #[test]
+        fn env_true_overrides_a_block_with_enabled_false() {
+            let env = lookup_over(&[("APP_NOTIFICATIONS_ENABLED", "true")]);
+            assert!(notifications_opted_in(&settings_with(Some(false)), &env));
+        }
+
+        #[test]
+        fn env_false_overrides_a_block_with_enabled_true() {
+            let env = lookup_over(&[("APP_NOTIFICATIONS_ENABLED", "false")]);
+            assert!(!notifications_opted_in(&settings_with(Some(true)), &env));
+        }
+
+        #[tokio::test]
+        async fn explicit_enabled_block_is_refused_with_the_typed_error() {
+            let err = refusal(init(&settings_with(Some(true)), &[]).await);
+            assert!(is_not_wired(err.as_ref()), "got: {err}");
+        }
+
+        #[tokio::test]
+        async fn env_opt_in_without_a_block_is_refused_with_the_typed_error() {
+            let err = refusal(
+                init(
+                    &settings_with(None),
+                    &[("APP_NOTIFICATIONS_ENABLED", "true")],
+                )
+                .await,
+            );
+            assert!(is_not_wired(err.as_ref()), "got: {err}");
+        }
+
+        #[tokio::test]
+        async fn env_opt_in_overrides_a_disabled_block_and_is_refused() {
+            let err = refusal(
+                init(
+                    &settings_with(Some(false)),
+                    &[("APP_NOTIFICATIONS_ENABLED", "true")],
+                )
+                .await,
+            );
+            assert!(is_not_wired(err.as_ref()), "got: {err}");
+        }
+
+        #[tokio::test]
+        async fn no_block_and_no_env_boots_with_a_service() {
+            assert!(init(&settings_with(None), &[]).await.is_ok());
+        }
+
+        #[tokio::test]
+        async fn an_explicitly_disabled_block_boots_with_a_service() {
+            assert!(init(&settings_with(Some(false)), &[]).await.is_ok());
+        }
+
+        #[tokio::test]
+        async fn env_disabled_over_an_enabled_block_boots_with_a_service() {
+            let result = init(
+                &settings_with(Some(true)),
+                &[("APP_NOTIFICATIONS_ENABLED", "false")],
+            )
+            .await;
+            assert!(result.is_ok());
+        }
+
+        #[test]
+        fn the_default_notification_config_stays_enabled() {
+            assert!(NotificationConfig::default().enabled);
+        }
+
+        #[test]
+        fn the_refusal_names_no_adapter_credential() {
+            let message = NotificationSetupError::ChannelAdaptersNotWired.to_string();
+            assert!(
+                message.contains("no channel adapter is wired"),
+                "got: {message}"
+            );
+            for word in ["password", "APP_EMAIL", "smtp", "token", "key"] {
+                assert!(
+                    !message.to_lowercase().contains(&word.to_lowercase()),
+                    "message names {word}"
+                );
+            }
+        }
     }
 }

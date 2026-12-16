@@ -12,3 +12,16 @@ Out-of-scope discoveries logged by executors. Not fixed by the plan that found t
   after `check-key-shapes`; `make check-gates` would fail on the same line. Fix: reword that line in
   69-03-PLAN.md so it does not contain the literal (or add a reasoned allowlist entry), preferably
   before or inside plan 69-03.
+
+## From 69-07
+
+- **Provider-credential writes in agent_runtime.rs tests (10 calls, 4 tests).**
+  `build_chain_with_model_fallback_builds_paced_and_unpaced`, `resolve_chain_builds_ports_in_configured_order`,
+  `config_holds_no_credential` and `build_chain_uses_the_documented_fixed_order` still `set_var`/`remove_var`
+  `OPENAI_API_KEY` (and `DEEPSEEK_API_KEY`) under `#[serial]`. They are not overlay tests: they exercise
+  `ModelFallbackConfig::resolve_chain`, which calls `LlmProviderFactory::create` (crates/paladin-llm), and that
+  method reads the process environment with no injected lookup (`create_from_config_with_env` is `pub(crate)`).
+  Removing them needs a public lookup-taking factory entry point in paladin-llm, which is outside plan 69-07's
+  four files. Suggested fix: add `LlmProviderFactory::create_with_env(name, EnvLookup)` (additive) and thread an
+  `EnvLookup` through `resolve_chain`/`build_chain`, then feed these tests a map. The plan's "zero set_var in
+  agent_runtime.rs" acceptance is therefore 10, not 0.

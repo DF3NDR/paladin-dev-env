@@ -831,7 +831,7 @@ Plans:
 
 **Wave 5**
 
-- [ ] 69-17-PLAN.md — MIGRATION and CHANGELOG record, API baseline refresh, A3 settled, full phase gate (HYG-01..HYG-09) (wave 5)
+- [x] 69-17-PLAN.md — MIGRATION and CHANGELOG record, API baseline refresh, A3 settled, full phase gate (HYG-01..HYG-09) (wave 5)
 
 **Scope notes**:
 

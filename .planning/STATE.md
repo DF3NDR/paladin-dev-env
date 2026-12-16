@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 69
 current_phase_name: credential-config-hygiene
 status: executing
-stopped_at: Completed 69-15-PLAN.md
-last_updated: "2026-12-16T21:22:21.720Z"
+stopped_at: Completed 69-16-PLAN.md
+last_updated: "2026-12-16T21:47:01.519Z"
 last_activity: 2026-12-16
 last_activity_desc: Phase 69 execution started
 progress:
   total_phases: 11
   completed_phases: 10
   total_plans: 126
-  completed_plans: 124
+  completed_plans: 125
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 69 (credential-config-hygiene) — EXECUTING
-Plan: 16 of 17
+Plan: 17 of 17
 Status: Ready to execute
 Last activity: 2026-12-16 — Phase 69 execution started
 
-Progress: [████████████████████] 25/25 plans ([██████████] 98%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([██████████] 99%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -581,6 +581,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 69 P13 | n/a | 3 tasks | 8 files |
 | Phase 69 P14 | 50min | 2 tasks | 9 files |
 | Phase 69 P15 | n/a | 2 tasks | 9 files |
+| Phase 69 P16 | n/a | 2 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -780,6 +781,7 @@ kept here:
 - [Phase ?]: 69-12: LlmProviderFactory gained public create_with_env, list_available_providers_with_env, get_default_provider_with_env; paladin-ai build_chain_with_env/resolve_chain_with_env are pub(crate) (69-07 carried gap closed, route b)
 - [Phase ?]: 69-13: FacadeProvisioner carries a crate-private env lookup (process_env default, cfg(test) with_env); build_cadence_with_env is additive public; CadenceConfig::policy_from is pub(crate)
 - [Phase ?]: 69-15: worker example omits the http block entirely; gate scans parsed scalars for the exact API Secret name so comments are silent
+- [Phase ?]: 69-16: env-mutation allowlist holds two reasoned entries (RUST_BACKTRACE in tests/lib.rs, NO_COLOR in tests/cli/mod.rs); both Phase 69 gates wired into check-gates and named CI steps
 
 ### Pending Todos
 
@@ -1317,8 +1319,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-16T21:22:21.682Z
-Stopped at: Completed 69-15-PLAN.md
+Last session: 2026-12-16T21:47:01.487Z
+Stopped at: Completed 69-16-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

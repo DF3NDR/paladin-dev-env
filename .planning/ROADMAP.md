@@ -827,7 +827,7 @@ Plans:
 
 **Wave 4**
 
-- [ ] 69-16-PLAN.md — Allowlist finalised, real tree clean; both gates wired into `check-gates` and CI (HYG-07, HYG-04, D-08, D-10) (wave 4)
+- [x] 69-16-PLAN.md — Allowlist finalised, real tree clean; both gates wired into `check-gates` and CI (HYG-07, HYG-04, D-08, D-10) (wave 4)
 
 **Wave 5**
 

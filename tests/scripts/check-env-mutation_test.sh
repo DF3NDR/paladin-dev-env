@@ -353,6 +353,86 @@ mkdir -p "${EMPTY}/src" "${EMPTY}/tests" "${EMPTY}/crates"
 assert_exit "${EMPTY}" "a tree with the roots but zero .rs files is PROBE_TARGET_MISSING" 2 \
     "STATUS: PROBE_TARGET_MISSING" "PROBE_TARGET_MISSING: no .rs file"
 
+# --- Allowlist: failing cases first -----------------------------------------
+#
+# Format: <path>|<snippet>|<reason>. An entry exempts only findings in that exact
+# path whose line contains the snippet. Each fixture plants its own allowlist at
+# <root>/scripts/check-env-mutation.allowlist.
+
+# plant_allow TEXT -> writes TEXT as the fixture's allowlist.
+plant_allow() {
+    put scripts/check-env-mutation.allowlist "$1"
+}
+
+fresh allow-stale
+put src/a.rs 'pub fn boot() {}'
+plant_allow 'src/a.rs|RUST_BACKTRACE|std panic hook reads it directly'
+assert_fire "${FX}" "an entry whose call was deleted fails STALE_ALLOW" \
+    "STATUS: FAIL" "FAIL: STALE_ALLOW: scripts/check-env-mutation.allowlist:1:"
+
+fresh allow-wrong-path
+put src/a.rs 'pub fn boot() {
+    unsafe { std::env::set_var("RUST_BACKTRACE", "1") };
+}'
+put src/b.rs 'pub fn other() {}'
+plant_allow 'src/b.rs|RUST_BACKTRACE|std panic hook reads it directly'
+assert_fire "${FX}" "an entry naming the right snippet but another path does not exempt" \
+    "FAIL: ENV_MUTATION: src/a.rs:2:" "FAIL: STALE_ALLOW: scripts/check-env-mutation.allowlist:1:"
+
+fresh allow-malformed
+plant_allow 'src/a.rs|RUST_BACKTRACE'
+assert_fire "${FX}" "a line with two fields is ALLOW_MALFORMED" \
+    "STATUS: FAIL" "FAIL: ALLOW_MALFORMED: scripts/check-env-mutation.allowlist:1:"
+
+fresh allow-no-reason
+put src/a.rs 'pub fn boot() {
+    unsafe { std::env::set_var("RUST_BACKTRACE", "1") };
+}'
+plant_allow 'src/a.rs|RUST_BACKTRACE|   '
+assert_fire "${FX}" "an empty third field is ALLOW_NO_REASON" \
+    "STATUS: FAIL" "FAIL: ALLOW_NO_REASON: scripts/check-env-mutation.allowlist:1:"
+
+fresh allow-per-line
+put src/a.rs 'pub fn boot() {
+    unsafe { std::env::set_var("RUST_BACKTRACE", "1") };
+    unsafe { std::env::set_var("OTHER_NAME", "2") };
+}'
+plant_allow 'src/a.rs|RUST_BACKTRACE|std panic hook reads it directly'
+assert_fire "${FX}" "a second call on another line of the allowlisted file still fires" \
+    "FAIL: ENV_MUTATION: src/a.rs:3:"
+assert_line_count "${FX}" "only the un-exempted line is reported" "FAIL: ENV_MUTATION:" 1
+
+# --- Allowlist: passing cases -----------------------------------------------
+
+fresh allow-exempts-one
+put src/a.rs 'pub fn boot() {
+    unsafe { std::env::set_var("RUST_BACKTRACE", "1") };
+}'
+plant_allow 'src/a.rs|RUST_BACKTRACE|std panic hook reads it directly'
+assert_silent "${FX}" "an entry matching exactly one finding exempts it and the run is OK" \
+    "STATUS: OK"
+
+fresh allow-comments-ignored
+put src/a.rs 'pub fn boot() {
+    unsafe { std::env::set_var("RUST_BACKTRACE", "1") };
+}'
+plant_allow '# format header: <path>|<snippet>|<reason>
+
+   # an indented comment and a blank line above are ignored
+src/a.rs|RUST_BACKTRACE|std panic hook reads it directly'
+assert_silent "${FX}" "# lines and blank lines in the allowlist are ignored" "STATUS: OK"
+
+fresh allow-header-only
+plant_allow '# only the format header, no entries'
+assert_silent "${FX}" "a header-only allowlist (the shipped shape) changes nothing" "STATUS: OK"
+
+fresh allow-reason-with-pipes
+put src/a.rs 'pub fn boot() {
+    unsafe { std::env::set_var("RUST_BACKTRACE", "1") };
+}'
+plant_allow 'src/a.rs|RUST_BACKTRACE|read by std | and by the panic hook'
+assert_silent "${FX}" "a reason that itself holds a pipe is still one reason" "STATUS: OK"
+
 # --- Checksum: this run mutated nothing in the real tree --------------------
 
 ASSERTIONS=$((ASSERTIONS + 1))

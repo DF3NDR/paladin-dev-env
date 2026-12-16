@@ -35,20 +35,35 @@
 # at the line holding the identifier. The output carries path and line only and
 # NEVER the argument values: a log line is a place a credential must not land.
 #
+# Allowlist (<root>/scripts/check-env-mutation.allowlist): one entry per line,
+# `<path>|<snippet>|<reason>`, path relative to the root, snippet normally the name
+# of the variable. An entry exempts only findings in that exact path whose source
+# line contains the snippet, so a SECOND call on another line of the same file
+# still fails: the exemption is per line, never per file, directory or keyword.
+# Every entry needs a reason a reviewer can check. A line without three fields is
+# ALLOW_MALFORMED, an empty reason is ALLOW_NO_REASON, and an entry that exempts
+# nothing is STALE_ALLOW (an allowlist that outlives its call would hide the next
+# one). Blank lines and lines starting with `#` are ignored; the reason is
+# everything after the second `|`. A missing allowlist file means no entries.
+# Plan 69-02 ships the file with the format header only; 69-16 adds the entries.
+#
 # Missing target. A required root that is absent, or a scan that finds zero `.rs`
 # files, is the named failure PROBE_TARGET_MISSING (exit 2), never a silent pass:
 # a probe that scans nothing proves nothing, and a layout change must not turn this
 # gate into a pass.
 #
 # Output: line 1 is the status token (`STATUS: OK`, `STATUS: FAIL` or
-# `STATUS: PROBE_TARGET_MISSING`), then one `FAIL:` line per finding, then a
-# summary line.
+# `STATUS: PROBE_TARGET_MISSING`), then one `FAIL:` line per finding
+# (ENV_MUTATION, STALE_ALLOW, ALLOW_MALFORMED, ALLOW_NO_REASON), then a summary
+# line. Allowlist findings print the allowlist path and line number, never the
+# entry text.
 #
 # Environment: ENV_MUTATION_ROOT (default: the repository root) is a test seam
 # used by tests/scripts/check-env-mutation_test.sh.
 #
 # Usage:  ./scripts/check-env-mutation.sh
-# Exit:   0 clean, 1 findings, 2 usage error or PROBE_TARGET_MISSING.
+# Exit:   0 clean, 1 findings or a bad/stale allowlist entry, 2 usage error or
+#         PROBE_TARGET_MISSING.
 
 set -euo pipefail
 
@@ -79,6 +94,7 @@ ROOT = sys.argv[1]
 REQUIRED_ROOTS = ("src", "tests", "crates")
 OPTIONAL_ROOTS = ("benches",)
 SKIP_DIRS = ("target",)
+ALLOWLIST_REL = "scripts/check-env-mutation.allowlist"
 
 IDENT_RE = re.compile(r"(?<![A-Za-z0-9_])(?:set_var|remove_var)(?![A-Za-z0-9_])")
 RAW_PREFIX_RE = re.compile(r'b?r(#*)"')
@@ -162,6 +178,37 @@ def rust_files(base):
     return found
 
 
+def load_allowlist():
+    """(entries, problems) from <root>/scripts/check-env-mutation.allowlist."""
+    entries = []
+    problems = []
+    path = os.path.join(ROOT, ALLOWLIST_REL)
+    if not os.path.isfile(path):
+        return entries, problems
+    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+        for number, raw in enumerate(fh, start=1):
+            line = raw.rstrip("\n")
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            parts = line.split("|", 2)
+            if len(parts) != 3 or not parts[0].strip() or not parts[1].strip():
+                problems.append(
+                    "FAIL: ALLOW_MALFORMED: %s:%d: want '<path>|<snippet>|<reason>'"
+                    % (ALLOWLIST_REL, number)
+                )
+                continue
+            if not parts[2].strip():
+                problems.append(
+                    "FAIL: ALLOW_NO_REASON: %s:%d: entry carries no reason"
+                    % (ALLOWLIST_REL, number)
+                )
+                continue
+            entries.append(
+                {"path": parts[0].strip(), "snippet": parts[1].strip(), "line": number, "used": 0}
+            )
+    return entries, problems
+
+
 def rel(path):
     return os.path.relpath(path, ROOT).replace(os.sep, "/")
 
@@ -184,18 +231,30 @@ def main():
     if not files and not missing:
         missing.append("no .rs file found under src, tests, crates")
 
+    entries, problems = load_allowlist()
     findings = []
+    allowlisted = 0
     for path in files:
+        name = rel(path)
         with open(path, "r", encoding="utf-8", errors="replace") as fh:
             src = fh.read()
+        lines = src.split("\n")
         code = strip_comments(src)
         for m in IDENT_RE.finditer(code):
             line = code.count("\n", 0, m.start()) + 1
-            findings.append((rel(path), line))
+            text = lines[line - 1] if line <= len(lines) else ""
+            exempt = [e for e in entries if e["path"] == name and e["snippet"] in text]
+            if exempt:
+                for entry in exempt:
+                    entry["used"] += 1
+                allowlisted += 1
+                continue
+            findings.append((name, line))
+    stale = [e for e in entries if e["used"] == 0]
 
     if missing:
         status = "PROBE_TARGET_MISSING"
-    elif findings:
+    elif findings or problems or stale:
         status = "FAIL"
     else:
         status = "OK"
@@ -207,12 +266,28 @@ def main():
             "FAIL: ENV_MUTATION: %s:%d: process environment mutated outside "
             "scripts/check-env-mutation.allowlist" % (name, line)
         )
+    for line in problems:
+        print(line)
+    for entry in stale:
+        print(
+            "FAIL: STALE_ALLOW: %s:%d: entry exempts nothing" % (ALLOWLIST_REL, entry["line"])
+        )
     if status == "OK":
-        print("OK: %d file(s) scanned, 0 process-env mutation(s)" % len(files))
+        print(
+            "OK: %d file(s) scanned, 0 process-env mutation(s) (allowlisted: %d)"
+            % (len(files), allowlisted)
+        )
         return 0
     print(
-        "FAIL: %d process-env mutation(s) in %d file(s); %d probe target(s) missing"
-        % (len(findings), len({f[0] for f in findings}), len(missing))
+        "FAIL: %d process-env mutation(s) in %d file(s); %d stale and %d bad allowlist "
+        "line(s); %d probe target(s) missing"
+        % (
+            len(findings),
+            len({f[0] for f in findings}),
+            len(stale),
+            len(problems),
+            len(missing),
+        )
     )
     return 2 if missing else 1
 

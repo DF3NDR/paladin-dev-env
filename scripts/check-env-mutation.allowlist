@@ -1,0 +1,23 @@
+# check-env-mutation.allowlist
+#
+# Exemptions for scripts/check-env-mutation.sh (Phase 69, HYG-07, D-10). One entry
+# per line:
+#
+#   <path>|<snippet>|<reason>
+#
+# <path> is relative to the repository root and <snippet> is text (normally the
+# name of the environment variable) that must appear on the exempted line. An
+# entry exempts only findings in that exact path whose source line contains the
+# snippet: one line in one path, never a whole file, directory or keyword, so a
+# second process-env mutation added to a file that already has an exempt call
+# still fails the gate.
+#
+# Every entry needs a reason a reviewer can check, such as why the variable must
+# be mutated in the process itself because a library reads it directly. An entry
+# is never a way to avoid injecting the environment lookup (plan 69-01's seam). An
+# entry that exempts nothing fails the gate as STALE_ALLOW, so delete an entry when
+# its call is gone. A line without three fields is ALLOW_MALFORMED and an empty
+# reason is ALLOW_NO_REASON. Blank lines and lines starting with '#' are ignored.
+#
+# This file ships with the format header only. Plan 69-16 owns the initial,
+# reasoned entries and wires the gate into `make check-gates` and CI.

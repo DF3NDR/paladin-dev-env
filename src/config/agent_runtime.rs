@@ -98,7 +98,7 @@ use crate::application::services::paladin::middleware::{
     ModelRetryMiddleware, SummarizationMiddleware, TokenBudget, ToolCallLimit,
     VaultRecallMiddleware,
 };
-use crate::config::env_utils::{EnvOverridable, read_env};
+use crate::config::env_utils::{EnvLookup, EnvOverridable, read_env_from};
 use crate::config::treasurer::CadenceConfig;
 
 /// The single X-09 config home for every built-in execution middleware
@@ -210,19 +210,19 @@ impl AgentRuntimeConfig {
 }
 
 impl EnvOverridable for AgentRuntimeConfig {
-    fn apply_env_overrides(&mut self) {
-        self.model_call_limit.apply_env_overrides();
-        self.token_budget.apply_env_overrides();
-        self.tool_call_limit.apply_env_overrides();
-        self.guardrail.apply_env_overrides();
-        self.history_trimmer.apply_env_overrides();
-        self.summarization.apply_env_overrides();
-        self.vault_recall.apply_env_overrides();
-        self.model_retry.apply_env_overrides();
-        self.model_fallback.apply_env_overrides();
-        self.tool_errors.apply_env_overrides();
-        self.structured.apply_env_overrides();
-        self.vault_tools.apply_env_overrides();
+    fn apply_env_overrides_from(&mut self, env: EnvLookup<'_>) {
+        self.model_call_limit.apply_env_overrides_from(env);
+        self.token_budget.apply_env_overrides_from(env);
+        self.tool_call_limit.apply_env_overrides_from(env);
+        self.guardrail.apply_env_overrides_from(env);
+        self.history_trimmer.apply_env_overrides_from(env);
+        self.summarization.apply_env_overrides_from(env);
+        self.vault_recall.apply_env_overrides_from(env);
+        self.model_retry.apply_env_overrides_from(env);
+        self.model_fallback.apply_env_overrides_from(env);
+        self.tool_errors.apply_env_overrides_from(env);
+        self.structured.apply_env_overrides_from(env);
+        self.vault_tools.apply_env_overrides_from(env);
     }
 }
 
@@ -586,11 +586,11 @@ impl ModelCallLimitConfig {
 }
 
 impl EnvOverridable for ModelCallLimitConfig {
-    fn apply_env_overrides(&mut self) {
-        if let Some(v) = read_env::<bool>("APP_AGENT_RUNTIME_MODEL_CALL_LIMIT_ENABLED") {
+    fn apply_env_overrides_from(&mut self, env: EnvLookup<'_>) {
+        if let Some(v) = read_env_from::<bool>(env, "APP_AGENT_RUNTIME_MODEL_CALL_LIMIT_ENABLED") {
             self.enabled = v;
         }
-        if let Some(v) = read_env::<u32>("APP_AGENT_RUNTIME_MODEL_CALL_LIMIT_MAX_CALLS") {
+        if let Some(v) = read_env_from::<u32>(env, "APP_AGENT_RUNTIME_MODEL_CALL_LIMIT_MAX_CALLS") {
             self.max_calls = v;
         }
     }
@@ -633,11 +633,11 @@ impl TokenBudgetConfig {
 }
 
 impl EnvOverridable for TokenBudgetConfig {
-    fn apply_env_overrides(&mut self) {
-        if let Some(v) = read_env::<bool>("APP_AGENT_RUNTIME_TOKEN_BUDGET_ENABLED") {
+    fn apply_env_overrides_from(&mut self, env: EnvLookup<'_>) {
+        if let Some(v) = read_env_from::<bool>(env, "APP_AGENT_RUNTIME_TOKEN_BUDGET_ENABLED") {
             self.enabled = v;
         }
-        if let Some(v) = read_env::<u32>("APP_AGENT_RUNTIME_TOKEN_BUDGET_MAX_TOKENS") {
+        if let Some(v) = read_env_from::<u32>(env, "APP_AGENT_RUNTIME_TOKEN_BUDGET_MAX_TOKENS") {
             self.max_tokens = v;
         }
     }
@@ -686,11 +686,11 @@ impl ToolCallLimitConfig {
 }
 
 impl EnvOverridable for ToolCallLimitConfig {
-    fn apply_env_overrides(&mut self) {
-        if let Some(v) = read_env::<bool>("APP_AGENT_RUNTIME_TOOL_CALL_LIMIT_ENABLED") {
+    fn apply_env_overrides_from(&mut self, env: EnvLookup<'_>) {
+        if let Some(v) = read_env_from::<bool>(env, "APP_AGENT_RUNTIME_TOOL_CALL_LIMIT_ENABLED") {
             self.enabled = v;
         }
-        if let Some(v) = read_env::<u32>("APP_AGENT_RUNTIME_TOOL_CALL_LIMIT_MAX_CALLS") {
+        if let Some(v) = read_env_from::<u32>(env, "APP_AGENT_RUNTIME_TOOL_CALL_LIMIT_MAX_CALLS") {
             self.max_calls = v;
         }
         // `per_tool` is config-file only (see module docs) -- no env var
@@ -791,11 +791,13 @@ impl GuardrailConfig {
 }
 
 impl EnvOverridable for GuardrailConfig {
-    fn apply_env_overrides(&mut self) {
-        if let Some(v) = read_env::<bool>("APP_AGENT_RUNTIME_GUARDRAIL_ENABLED") {
+    fn apply_env_overrides_from(&mut self, env: EnvLookup<'_>) {
+        if let Some(v) = read_env_from::<bool>(env, "APP_AGENT_RUNTIME_GUARDRAIL_ENABLED") {
             self.enabled = v;
         }
-        if let Some(v) = read_env::<usize>("APP_AGENT_RUNTIME_GUARDRAIL_PATTERN_SIZE_LIMIT_BYTES") {
+        if let Some(v) =
+            read_env_from::<usize>(env, "APP_AGENT_RUNTIME_GUARDRAIL_PATTERN_SIZE_LIMIT_BYTES")
+        {
             self.pattern_size_limit_bytes = v;
         }
         // `rules` is config-file only (see module docs) -- no env var
@@ -858,18 +860,24 @@ impl HistoryTrimmerConfig {
 }
 
 impl EnvOverridable for HistoryTrimmerConfig {
-    fn apply_env_overrides(&mut self) {
-        if let Some(v) = read_env::<bool>("APP_AGENT_RUNTIME_HISTORY_TRIMMER_ENABLED") {
+    fn apply_env_overrides_from(&mut self, env: EnvLookup<'_>) {
+        if let Some(v) = read_env_from::<bool>(env, "APP_AGENT_RUNTIME_HISTORY_TRIMMER_ENABLED") {
             self.enabled = v;
         }
-        if let Some(v) = read_env::<u32>("APP_AGENT_RUNTIME_HISTORY_TRIMMER_RESERVE_FOR_RESPONSE") {
+        if let Some(v) = read_env_from::<u32>(
+            env,
+            "APP_AGENT_RUNTIME_HISTORY_TRIMMER_RESERVE_FOR_RESPONSE",
+        ) {
             self.reserve_for_response = v;
         }
-        if let Some(v) = read_env::<u32>("APP_AGENT_RUNTIME_HISTORY_TRIMMER_DEFAULT_CONTEXT_TOKENS")
-        {
+        if let Some(v) = read_env_from::<u32>(
+            env,
+            "APP_AGENT_RUNTIME_HISTORY_TRIMMER_DEFAULT_CONTEXT_TOKENS",
+        ) {
             self.default_context_tokens = v;
         }
-        if let Some(v) = read_env::<u32>("APP_AGENT_RUNTIME_HISTORY_TRIMMER_RECALL_LIMIT") {
+        if let Some(v) = read_env_from::<u32>(env, "APP_AGENT_RUNTIME_HISTORY_TRIMMER_RECALL_LIMIT")
+        {
             self.recall_limit = v;
         }
         // `model_context_limits` is config-file only (see module docs) --
@@ -929,20 +937,26 @@ impl SummarizationConfig {
 }
 
 impl EnvOverridable for SummarizationConfig {
-    fn apply_env_overrides(&mut self) {
-        if let Some(v) = read_env::<bool>("APP_AGENT_RUNTIME_SUMMARIZATION_ENABLED") {
+    fn apply_env_overrides_from(&mut self, env: EnvLookup<'_>) {
+        if let Some(v) = read_env_from::<bool>(env, "APP_AGENT_RUNTIME_SUMMARIZATION_ENABLED") {
             self.enabled = v;
         }
-        if let Some(v) = read_env::<u32>("APP_AGENT_RUNTIME_SUMMARIZATION_THRESHOLD_TOKENS") {
+        if let Some(v) =
+            read_env_from::<u32>(env, "APP_AGENT_RUNTIME_SUMMARIZATION_THRESHOLD_TOKENS")
+        {
             self.threshold_tokens = Some(v);
         }
-        if let Some(v) = read_env::<u32>("APP_AGENT_RUNTIME_SUMMARIZATION_THRESHOLD_MESSAGES") {
+        if let Some(v) =
+            read_env_from::<u32>(env, "APP_AGENT_RUNTIME_SUMMARIZATION_THRESHOLD_MESSAGES")
+        {
             self.threshold_messages = v;
         }
-        if let Some(v) = read_env::<u32>("APP_AGENT_RUNTIME_SUMMARIZATION_KEEP_RECENT") {
+        if let Some(v) = read_env_from::<u32>(env, "APP_AGENT_RUNTIME_SUMMARIZATION_KEEP_RECENT") {
             self.keep_recent = v;
         }
-        if let Some(v) = read_env::<String>("APP_AGENT_RUNTIME_SUMMARIZATION_SUMMARIZER_MODEL") {
+        if let Some(v) =
+            read_env_from::<String>(env, "APP_AGENT_RUNTIME_SUMMARIZATION_SUMMARIZER_MODEL")
+        {
             self.summarizer_model = Some(v);
         }
     }
@@ -992,14 +1006,14 @@ impl VaultRecallConfig {
 }
 
 impl EnvOverridable for VaultRecallConfig {
-    fn apply_env_overrides(&mut self) {
-        if let Some(v) = read_env::<bool>("APP_AGENT_RUNTIME_VAULT_RECALL_ENABLED") {
+    fn apply_env_overrides_from(&mut self, env: EnvLookup<'_>) {
+        if let Some(v) = read_env_from::<bool>(env, "APP_AGENT_RUNTIME_VAULT_RECALL_ENABLED") {
             self.enabled = v;
         }
-        if let Some(v) = read_env::<u32>("APP_AGENT_RUNTIME_VAULT_RECALL_TOP_K") {
+        if let Some(v) = read_env_from::<u32>(env, "APP_AGENT_RUNTIME_VAULT_RECALL_TOP_K") {
             self.top_k = v;
         }
-        if let Some(v) = read_env::<f32>("APP_AGENT_RUNTIME_VAULT_RECALL_SCORE_FLOOR") {
+        if let Some(v) = read_env_from::<f32>(env, "APP_AGENT_RUNTIME_VAULT_RECALL_SCORE_FLOOR") {
             self.score_floor = v;
         }
     }
@@ -1077,26 +1091,29 @@ impl ModelRetryConfig {
 }
 
 impl EnvOverridable for ModelRetryConfig {
-    fn apply_env_overrides(&mut self) {
-        if let Some(v) = read_env::<bool>("APP_AGENT_RUNTIME_MODEL_RETRY_ENABLED") {
+    fn apply_env_overrides_from(&mut self, env: EnvLookup<'_>) {
+        if let Some(v) = read_env_from::<bool>(env, "APP_AGENT_RUNTIME_MODEL_RETRY_ENABLED") {
             self.enabled = v;
         }
-        if let Some(v) = read_env::<u32>("APP_AGENT_RUNTIME_MODEL_RETRY_MAX_ATTEMPTS") {
+        if let Some(v) = read_env_from::<u32>(env, "APP_AGENT_RUNTIME_MODEL_RETRY_MAX_ATTEMPTS") {
             self.max_attempts = v;
         }
-        if let Some(v) = read_env::<u64>("APP_AGENT_RUNTIME_MODEL_RETRY_INITIAL_INTERVAL_MS") {
+        if let Some(v) =
+            read_env_from::<u64>(env, "APP_AGENT_RUNTIME_MODEL_RETRY_INITIAL_INTERVAL_MS")
+        {
             self.initial_interval_ms = v;
         }
-        if let Some(v) = read_env::<f64>("APP_AGENT_RUNTIME_MODEL_RETRY_BACKOFF_FACTOR") {
+        if let Some(v) = read_env_from::<f64>(env, "APP_AGENT_RUNTIME_MODEL_RETRY_BACKOFF_FACTOR") {
             self.backoff_factor = v;
         }
-        if let Some(v) = read_env::<u64>("APP_AGENT_RUNTIME_MODEL_RETRY_MAX_INTERVAL_MS") {
+        if let Some(v) = read_env_from::<u64>(env, "APP_AGENT_RUNTIME_MODEL_RETRY_MAX_INTERVAL_MS")
+        {
             self.max_interval_ms = v;
         }
-        if let Some(v) = read_env::<bool>("APP_AGENT_RUNTIME_MODEL_RETRY_JITTER") {
+        if let Some(v) = read_env_from::<bool>(env, "APP_AGENT_RUNTIME_MODEL_RETRY_JITTER") {
             self.jitter = v;
         }
-        if let Some(v) = read_env::<String>("APP_AGENT_RUNTIME_MODEL_RETRY_RETRY_ON") {
+        if let Some(v) = read_env_from::<String>(env, "APP_AGENT_RUNTIME_MODEL_RETRY_RETRY_ON") {
             match v.to_ascii_lowercase().as_str() {
                 "transient_only" => self.retry_on = RetryOnConfig::TransientOnly,
                 "transient_and_unknown" => self.retry_on = RetryOnConfig::TransientAndUnknown,
@@ -1217,8 +1234,8 @@ impl ModelFallbackConfig {
 }
 
 impl EnvOverridable for ModelFallbackConfig {
-    fn apply_env_overrides(&mut self) {
-        if let Some(v) = read_env::<bool>("APP_AGENT_RUNTIME_MODEL_FALLBACK_ENABLED") {
+    fn apply_env_overrides_from(&mut self, env: EnvLookup<'_>) {
+        if let Some(v) = read_env_from::<bool>(env, "APP_AGENT_RUNTIME_MODEL_FALLBACK_ENABLED") {
             self.enabled = v;
         }
         // `providers` is config-file only (see module docs) -- no env var
@@ -1515,8 +1532,8 @@ impl ToolErrorConfig {
 }
 
 impl EnvOverridable for ToolErrorConfig {
-    fn apply_env_overrides(&mut self) {
-        if let Some(v) = read_env::<String>("APP_AGENT_RUNTIME_TOOL_ERRORS_MODE") {
+    fn apply_env_overrides_from(&mut self, env: EnvLookup<'_>) {
+        if let Some(v) = read_env_from::<String>(env, "APP_AGENT_RUNTIME_TOOL_ERRORS_MODE") {
             match v.to_ascii_lowercase().as_str() {
                 "feed_to_model" => self.mode = ToolErrorMode::FeedToModel,
                 "fail_run" => self.mode = ToolErrorMode::FailRun,
@@ -1559,8 +1576,10 @@ impl StructuredOutputConfig {
 }
 
 impl EnvOverridable for StructuredOutputConfig {
-    fn apply_env_overrides(&mut self) {
-        if let Some(v) = read_env::<u32>("APP_AGENT_RUNTIME_STRUCTURED_MAX_REPAIR_ATTEMPTS") {
+    fn apply_env_overrides_from(&mut self, env: EnvLookup<'_>) {
+        if let Some(v) =
+            read_env_from::<u32>(env, "APP_AGENT_RUNTIME_STRUCTURED_MAX_REPAIR_ATTEMPTS")
+        {
             self.max_repair_attempts = v;
         }
     }
@@ -1584,8 +1603,8 @@ impl VaultToolsConfig {
 }
 
 impl EnvOverridable for VaultToolsConfig {
-    fn apply_env_overrides(&mut self) {
-        if let Some(v) = read_env::<bool>("APP_AGENT_RUNTIME_VAULT_TOOLS_ENABLED") {
+    fn apply_env_overrides_from(&mut self, env: EnvLookup<'_>) {
+        if let Some(v) = read_env_from::<bool>(env, "APP_AGENT_RUNTIME_VAULT_TOOLS_ENABLED") {
             self.enabled = v;
         }
     }
@@ -1713,41 +1732,131 @@ mod tests {
         assert!(config.validate().unwrap_err().contains("max_attempts"));
     }
 
+    /// A lookup over an in-memory map: no process-environment read and no mutation (D-09, D-10).
+    fn lookup_over<'a>(
+        map: &'a HashMap<&'static str, &'static str>,
+    ) -> impl Fn(&str) -> Option<String> + 'a {
+        move |name| map.get(name).map(|v| (*v).to_string())
+    }
+
+    /// Applies `vars` to a default [`AgentRuntimeConfig`] through the injected lookup.
+    fn overlay(vars: &[(&'static str, &'static str)]) -> AgentRuntimeConfig {
+        let map: HashMap<&'static str, &'static str> = vars.iter().copied().collect();
+        let lookup = lookup_over(&map);
+        let mut config = AgentRuntimeConfig::default();
+        config.apply_env_overrides_from(&lookup);
+        config
+    }
+
     /// Test 5: `APP_AGENT_RUNTIME_TOKEN_BUDGET_*` env vars override their
     /// scalar fields; env vars named after a map/list-shaped field have no
     /// effect at all.
     #[test]
-    #[serial]
     fn env_overrides_apply_to_scalar_fields_only() {
-        unsafe {
-            env::set_var("APP_AGENT_RUNTIME_TOKEN_BUDGET_ENABLED", "true");
-            env::set_var("APP_AGENT_RUNTIME_TOKEN_BUDGET_MAX_TOKENS", "250");
+        let config = overlay(&[
+            ("APP_AGENT_RUNTIME_TOKEN_BUDGET_ENABLED", "true"),
+            ("APP_AGENT_RUNTIME_TOKEN_BUDGET_MAX_TOKENS", "250"),
             // These names follow the documented scheme but target
             // map/list-shaped fields -- no code reads them.
-            env::set_var("APP_AGENT_RUNTIME_GUARDRAIL_RULES", "[]");
-            env::set_var("APP_AGENT_RUNTIME_TOOL_CALL_LIMIT_PER_TOOL", "{}");
-            env::set_var(
+            ("APP_AGENT_RUNTIME_GUARDRAIL_RULES", "[]"),
+            ("APP_AGENT_RUNTIME_TOOL_CALL_LIMIT_PER_TOOL", "{}"),
+            (
                 "APP_AGENT_RUNTIME_HISTORY_TRIMMER_MODEL_CONTEXT_LIMITS",
                 "{}",
-            );
-        }
-
-        let mut config = AgentRuntimeConfig::default();
-        config.apply_env_overrides();
+            ),
+        ]);
 
         assert!(config.token_budget.enabled);
         assert_eq!(config.token_budget.max_tokens, 250);
         assert!(config.guardrail.rules.is_empty());
         assert!(config.tool_call_limit.per_tool.is_empty());
         assert!(config.history_trimmer.model_context_limits.is_empty());
+    }
 
-        unsafe {
-            env::remove_var("APP_AGENT_RUNTIME_TOKEN_BUDGET_ENABLED");
-            env::remove_var("APP_AGENT_RUNTIME_TOKEN_BUDGET_MAX_TOKENS");
-            env::remove_var("APP_AGENT_RUNTIME_GUARDRAIL_RULES");
-            env::remove_var("APP_AGENT_RUNTIME_TOOL_CALL_LIMIT_PER_TOOL");
-            env::remove_var("APP_AGENT_RUNTIME_HISTORY_TRIMMER_MODEL_CONTEXT_LIMITS");
-        }
+    /// HYG-07 / D-09: one variable per middleware, passed to `AgentRuntimeConfig` only, reaches
+    /// every child through the same lookup and sets exactly that field.
+    #[test]
+    fn one_variable_per_middleware_reaches_its_field_through_the_injected_lookup() {
+        let config = overlay(&[
+            ("APP_AGENT_RUNTIME_MODEL_CALL_LIMIT_MAX_CALLS", "7"),
+            ("APP_AGENT_RUNTIME_TOKEN_BUDGET_ENABLED", "true"),
+            ("APP_AGENT_RUNTIME_TOOL_CALL_LIMIT_MAX_CALLS", "9"),
+            (
+                "APP_AGENT_RUNTIME_GUARDRAIL_PATTERN_SIZE_LIMIT_BYTES",
+                "4096",
+            ),
+            ("APP_AGENT_RUNTIME_HISTORY_TRIMMER_RECALL_LIMIT", "11"),
+            (
+                "APP_AGENT_RUNTIME_SUMMARIZATION_SUMMARIZER_MODEL",
+                "summary-model",
+            ),
+            ("APP_AGENT_RUNTIME_VAULT_RECALL_TOP_K", "3"),
+            ("APP_AGENT_RUNTIME_MODEL_RETRY_MAX_ATTEMPTS", "4"),
+            ("APP_AGENT_RUNTIME_MODEL_FALLBACK_ENABLED", "true"),
+            ("APP_AGENT_RUNTIME_TOOL_ERRORS_MODE", "fail_run"),
+            ("APP_AGENT_RUNTIME_STRUCTURED_MAX_REPAIR_ATTEMPTS", "2"),
+            ("APP_AGENT_RUNTIME_VAULT_TOOLS_ENABLED", "true"),
+        ]);
+
+        assert_eq!(config.model_call_limit.max_calls, 7);
+        assert!(
+            !config.model_call_limit.enabled,
+            "only the named field changes"
+        );
+        assert!(config.token_budget.enabled);
+        assert_eq!(config.tool_call_limit.max_calls, 9);
+        assert_eq!(config.guardrail.pattern_size_limit_bytes, 4096);
+        assert_eq!(config.history_trimmer.recall_limit, 11);
+        assert_eq!(
+            config.summarization.summarizer_model.as_deref(),
+            Some("summary-model")
+        );
+        assert_eq!(config.vault_recall.top_k, 3);
+        assert_eq!(config.model_retry.max_attempts, 4);
+        assert!(config.model_fallback.enabled);
+        assert_eq!(config.tool_errors.mode, ToolErrorMode::FailRun);
+        assert_eq!(config.structured.max_repair_attempts, 2);
+        assert!(config.vault_tools.enabled);
+    }
+
+    /// An empty lookup leaves every section at its default.
+    #[test]
+    fn an_empty_lookup_leaves_every_field_at_its_default() {
+        assert_eq!(overlay(&[]), AgentRuntimeConfig::default());
+    }
+
+    /// Values the old `read_env` path refused or ignored behave identically through the lookup:
+    /// a non-numeric limit, a non-boolean flag and an unknown mode leave the field unchanged.
+    #[test]
+    fn invalid_values_are_ignored_through_the_injected_lookup() {
+        let config = overlay(&[
+            ("APP_AGENT_RUNTIME_MODEL_CALL_LIMIT_MAX_CALLS", "many"),
+            ("APP_AGENT_RUNTIME_TOKEN_BUDGET_ENABLED", "yes"),
+            ("APP_AGENT_RUNTIME_TOOL_CALL_LIMIT_MAX_CALLS", "-1"),
+            ("APP_AGENT_RUNTIME_MODEL_RETRY_RETRY_ON", "sometimes"),
+            ("APP_AGENT_RUNTIME_TOOL_ERRORS_MODE", "explode"),
+            ("APP_AGENT_RUNTIME_VAULT_RECALL_SCORE_FLOOR", "high"),
+        ]);
+
+        assert_eq!(config, AgentRuntimeConfig::default());
+    }
+
+    /// The mode and retry-policy spellings are case-insensitive, as before.
+    #[test]
+    fn mode_spellings_are_case_insensitive_through_the_injected_lookup() {
+        let config = overlay(&[
+            (
+                "APP_AGENT_RUNTIME_MODEL_RETRY_RETRY_ON",
+                "TRANSIENT_AND_UNKNOWN",
+            ),
+            ("APP_AGENT_RUNTIME_TOOL_ERRORS_MODE", "Fail_Run"),
+        ]);
+
+        assert_eq!(
+            config.model_retry.retry_on,
+            RetryOnConfig::TransientAndUnknown
+        );
+        assert_eq!(config.tool_errors.mode, ToolErrorMode::FailRun);
     }
 
     /// Test 6: `ModelFallbackConfig` -- the one sub-struct that names an
@@ -1793,7 +1902,6 @@ mod tests {
     /// developer's untracked local `config.yml` (Phase 24's carried
     /// concern: that file is known not to deserialize).
     #[test]
-    #[serial]
     fn v0_9_config_resolves_every_agent_runtime_section_inert() {
         let settings = crate::config::settings::Settings::load_from_file("config.test.yml")
             .expect("config.test.yml should load");
@@ -1807,7 +1915,6 @@ mod tests {
     /// so the documented example and the code default cannot silently
     /// drift apart.
     #[test]
-    #[serial]
     fn example_config_agent_runtime_block_round_trips_to_default() {
         let wrapper = deserialize_wrapper_from_file("config.example.yml");
         assert_eq!(wrapper.agent_runtime, AgentRuntimeConfig::default());
@@ -1954,6 +2061,10 @@ mod tests {
 
     /// Opting out through the dependencies reaches `build_chain`: a config-built chain with
     /// `cadence: None` still builds, and so does one with the default wiring.
+    ///
+    /// `#[serial]` guards the process environment's provider credential, not an overlay:
+    /// `LlmProviderFactory::create` (in `paladin-llm`) reads `OPENAI_API_KEY` from the process and
+    /// takes no injected lookup, so this test has to set it (see the 69-07 summary).
     #[test]
     #[serial]
     fn build_chain_with_model_fallback_builds_paced_and_unpaced() {
@@ -1989,8 +2100,9 @@ mod tests {
     /// resolves to two ports, in that order. Both are default-compiled
     /// features, so this runs under both the default and `--all-features`
     /// builds; credentials come only from the factory's own env path
-    /// (D-12) -- set here, under `#[serial]`, exactly like this module's
-    /// own `env_overrides_apply_to_scalar_fields_only`.
+    /// (D-12) -- set here, under `#[serial]`. `#[serial]` guards the process
+    /// environment's provider credentials, not an overlay: the `paladin-llm`
+    /// factory reads them from the process and takes no injected lookup.
     #[test]
     #[serial]
     fn resolve_chain_builds_ports_in_configured_order() {
@@ -2115,6 +2227,9 @@ mod tests {
     /// env/config path only -- `ModelFallbackConfig` itself contributes no
     /// credential, and a resolved port still works when the ONLY source of
     /// its credential is that env var.
+    ///
+    /// `#[serial]` guards the process environment's `OPENAI_API_KEY`: the `paladin-llm` factory
+    /// reads it from the process and takes no injected lookup.
     #[test]
     #[serial]
     fn config_holds_no_credential() {
@@ -2478,8 +2593,10 @@ agent_runtime:
     /// sub-struct (D-36) and is therefore not part of `build_chain`'s own
     /// output -- see `build_chain`'s rustdoc.
     ///
-    /// `#[serial]` (plan 43-06): it sets and removes `OPENAI_API_KEY`, which the other env tests in
-    /// this module also own, so an unserialised run could race them.
+    /// `#[serial]` (plan 43-06): it sets and removes `OPENAI_API_KEY`, which the other factory
+    /// credential tests in this module also own, so an unserialised run could race them. The
+    /// `paladin-llm` factory reads the key from the process and takes no injected lookup, so this
+    /// is the one process-environment write the 69-07 conversion could not remove.
     #[test]
     #[serial]
     fn build_chain_uses_the_documented_fixed_order() {

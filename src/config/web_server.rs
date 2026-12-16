@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::env_utils::{EnvOverridable, read_env};
+use crate::config::env_utils::{EnvLookup, EnvOverridable, read_env_from};
 
 /// Configuration for a content source
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -89,8 +89,8 @@ impl WebServerConfig {
 }
 
 impl EnvOverridable for WebServerConfig {
-    fn apply_env_overrides(&mut self) {
-        if let Some(v) = read_env::<String>("APP_WEB_SERVER_DEV_UI_MERMAID_URL") {
+    fn apply_env_overrides_from(&mut self, env: EnvLookup<'_>) {
+        if let Some(v) = read_env_from::<String>(env, "APP_WEB_SERVER_DEV_UI_MERMAID_URL") {
             self.dev_ui.mermaid_url = v;
         }
     }
@@ -99,6 +99,24 @@ impl EnvOverridable for WebServerConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
+
+    /// Behavior 0: `APP_WEB_SERVER_DEV_UI_MERMAID_URL` in an injected lookup is applied through
+    /// `apply_env_overrides_from`; an empty lookup leaves the default.
+    #[test]
+    fn mermaid_url_is_applied_from_the_injected_lookup() {
+        let map: HashMap<String, String> = HashMap::from([(
+            "APP_WEB_SERVER_DEV_UI_MERMAID_URL".to_string(),
+            "/static/mermaid.esm.min.mjs".to_string(),
+        )]);
+        let mut config = WebServerConfig::default();
+        config.apply_env_overrides_from(&|name: &str| map.get(name).cloned());
+        assert_eq!(config.dev_ui.mermaid_url, "/static/mermaid.esm.min.mjs");
+
+        let mut config = WebServerConfig::default();
+        config.apply_env_overrides_from(&|_: &str| None);
+        assert_eq!(config, WebServerConfig::default());
+    }
 
     /// Behavior 1: `WebServerConfig::default().dev_ui.mermaid_url` is the
     /// jsDelivr `mermaid@11` ESM bundle URL (D-26, D-36).

@@ -995,10 +995,8 @@ mod tests {
     /// DF-26: the section accessors return an overlaid COPY and never mutate `self`.
     ///
     /// The overlay itself is proven through the getters that read the injected lookup
-    /// (garrison, sanctum, vision above; trace and agent_runtime since plan 69-07). The
-    /// web_server overlay is converted by plan 69-08, so until then its `_from` getter ignores the
-    /// map; the variable it reads is passed here anyway so that plan only has to add the
-    /// assertion (see the plan 69-01 SUMMARY, "Follow-ups for later plans").
+    /// (garrison, sanctum, vision above; trace and agent_runtime since plan 69-07; web_server
+    /// since plan 69-08).
     #[test]
     fn section_wrappers_return_an_overlaid_copy_and_leave_settings_untouched() {
         let map = std::collections::HashMap::from([
@@ -1018,7 +1016,11 @@ mod tests {
             agent_runtime.token_budget.enabled,
             "APP_AGENT_RUNTIME_TOKEN_BUDGET_ENABLED was not overlaid"
         );
-        let _web_server = settings.get_web_server_config_from(&lookup);
+        let web_server = settings.get_web_server_config_from(&lookup);
+        assert_eq!(
+            web_server.dev_ui.mermaid_url, "/static/mermaid.esm.min.mjs",
+            "APP_WEB_SERVER_DEV_UI_MERMAID_URL was not overlaid"
+        );
 
         let defaults = Settings::default();
         assert_eq!(settings.trace, defaults.trace);

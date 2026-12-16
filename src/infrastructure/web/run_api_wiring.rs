@@ -89,7 +89,7 @@ use crate::config::run_stream::RunStreamConfig;
 use crate::config::run_worker::RunWorkerConfig;
 use crate::config::schedules::SchedulesConfig;
 use crate::config::settings::Settings;
-use crate::config::treasurer::AllowanceWebhookConfig;
+use crate::config::treasurer::{AllowanceConfig, AllowanceWebhookConfig};
 use crate::config::webhooks::WebhooksConfig;
 use crate::infrastructure::cadence::build_cadence;
 use crate::infrastructure::web::facade_provisioner::paladin_port_from_settings_with_cadence;
@@ -1321,12 +1321,13 @@ pub(crate) async fn build_run_api_with_engine_port(
     auth: AgentAuthConfig,
     code_registry: Arc<AgentRegistry>,
     engine_port: EnginePortSource,
-    _role: ServerRole,
+    role: ServerRole,
 ) -> Result<RunApiHandles, Box<dyn std::error::Error>> {
     // D-11: an allowance that would silently enforce nothing is a boot error, checked BEFORE
     // the disabled-store early return so a disabled store cannot hide a configured allowance.
     let treasurer_config = settings.get_treasurer_config();
-    let (known_tenants, known_api_keys) = known_allowance_targets(&auth);
+    let (known_tenants, known_api_keys) =
+        allowance_targets_for_role(role, &auth, &treasurer_config.allowance);
     treasurer_config.allowance.validate_against(
         &known_tenants,
         &known_api_keys,
@@ -1710,6 +1711,35 @@ pub(crate) async fn build_run_api_with_engine_port(
         treasurer,
         tasks,
     })
+}
+
+/// The tenants and API key names `treasurer.allowance` entries are checked against at boot,
+/// for the process's [`ServerRole`] (HYG-04, D-19).
+///
+/// [`ServerRole::Api`] returns [`known_allowance_targets`]: every entry must name a key or
+/// tenant `http.auth` knows. [`ServerRole::Worker`] returns the allowance's own tenant ids and
+/// key names, which makes the membership loops of
+/// [`AllowanceConfig::validate_against`](crate::config::treasurer::AllowanceConfig::validate_against)
+/// vacuous while its empty-allowance and disabled-run-store checks still run.
+///
+/// Why: the worker holds no `http.auth` keys (D-05), so there is nothing to cross-check against;
+/// the API pod already cross-checked the same `treasurer.allowance` names against its own
+/// `http.auth` at its own boot. Admission on the worker still enforces the policy (D-19): the
+/// Treasurer is built from the whole allowance regardless of role, so skipping the membership
+/// check never weakens a spend cap, it only stops a worker from refusing to boot for lacking keys
+/// it was deliberately never given.
+fn allowance_targets_for_role(
+    role: ServerRole,
+    auth: &AgentAuthConfig,
+    allowance: &AllowanceConfig,
+) -> (BTreeSet<String>, BTreeSet<String>) {
+    match role {
+        ServerRole::Worker => (
+            allowance.tenants.keys().cloned().collect(),
+            allowance.api_keys.keys().cloned().collect(),
+        ),
+        ServerRole::Api => known_allowance_targets(auth),
+    }
 }
 
 /// The tenants and API key names the authentication configuration knows -- the targets a
@@ -4977,6 +5007,230 @@ mod tests {
 
         cleanup(&path);
     }
+
+    // ---- Phase 69 (69-06): server role (HYG-04, D-18) ----
+
+    #[test]
+    fn server_role_unset_and_empty_mean_api() {
+        assert_eq!(ServerRole::from_env_value(None), Ok(ServerRole::Api));
+        assert_eq!(ServerRole::from_env_value(Some("")), Ok(ServerRole::Api));
+        assert_eq!(ServerRole::default(), ServerRole::Api);
+    }
+
+    #[test]
+    fn server_role_api_and_worker_parse_exactly() {
+        assert_eq!(ServerRole::from_env_value(Some("api")), Ok(ServerRole::Api));
+        assert_eq!(
+            ServerRole::from_env_value(Some("worker")),
+            Ok(ServerRole::Worker)
+        );
+    }
+
+    #[test]
+    fn server_role_refuses_anything_else_without_echoing_the_value() {
+        for given in ["Worker ", "admin", "WORKER", " worker", "api,worker"] {
+            let err = ServerRole::from_env_value(Some(given))
+                .expect_err("a value other than api or worker must be refused");
+            assert!(err.contains(SERVER_ROLE_ENV), "names the variable: {err}");
+            assert!(err.contains("api"), "names the accepted value api: {err}");
+            assert!(
+                err.contains("worker"),
+                "names the accepted value worker: {err}"
+            );
+            assert!(
+                !err.contains(given),
+                "never echoes the supplied value {given:?}: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn server_role_env_constant_is_the_documented_variable() {
+        assert_eq!(SERVER_ROLE_ENV, "PALADIN_SERVER_ROLE");
+    }
+
+    // ---- Phase 69 (69-06): role-aware allowance cross-check (HYG-04, D-19) ----
+
+    /// The deny-all auth configuration a worker serves: enabled, no key, no verifier, no tenant.
+    fn worker_deny_all_auth() -> AgentAuthConfig {
+        AgentAuthConfig {
+            enabled: true,
+            api_keys: std::collections::HashMap::new(),
+            token_verifier: None,
+            bearer_tenant: None,
+        }
+    }
+
+    /// `build_run_api_with_engine_port` for `role` with a scripted engine port, so no API key
+    /// is read and no process environment variable is touched.
+    async fn build_for_role(
+        configs: RunApiConfigs,
+        settings: &Settings,
+        waypoint_store: Option<Arc<dyn WaypointPort>>,
+        auth: AgentAuthConfig,
+        role: ServerRole,
+    ) -> Result<(RunApiHandles, ShutdownCoordinator), Box<dyn std::error::Error>> {
+        let coordinator = ShutdownCoordinator::new();
+        let handles = build_run_api_with_engine_port(
+            configs,
+            settings,
+            coordinator.clone(),
+            waypoint_store,
+            auth,
+            Arc::new(AgentRegistry::new()),
+            EnginePortSource {
+                cadence: None,
+                paladin_port_override: Some(Arc::new(CannedAnswerPaladinPort)),
+            },
+            role,
+        )
+        .await?;
+        Ok((handles, coordinator))
+    }
+
+    #[tokio::test]
+    async fn api_role_still_refuses_an_allowance_for_a_key_http_auth_does_not_name() {
+        let settings = allowance_settings(&[("ci", "1d", "2.50")], &[]);
+        let err = build_for_role(
+            sqlite_configs("sqlite::memory:"),
+            &settings,
+            None,
+            principal_auth(&[("secret-a", "svc-a", "acme")]),
+            ServerRole::Api,
+        )
+        .await
+        .err()
+        .expect("the API role keeps the allowance cross-check against http.auth")
+        .to_string();
+        assert!(err.contains("treasurer.allowance.api_keys.ci"), "{err}");
+        assert!(err.contains("http.auth.api_keys"), "{err}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn worker_role_boots_with_allowance_entries_and_no_http_auth_keys() {
+        let (run_path, run_url) = temp_sqlite_url("worker_role_boots");
+        let (wp_path, wp_url) = temp_sqlite_url("worker_role_boots_wp");
+        let settings = allowance_settings(&[("ci", "1d", "2.50")], &[("globex", "7d", "25.00")]);
+        let (handles, coordinator) = build_for_role(
+            sqlite_configs(&run_url),
+            &settings,
+            Some(sqlite_waypoints(&wp_url).await),
+            worker_deny_all_auth(),
+            ServerRole::Worker,
+        )
+        .await
+        .expect("a worker skips the membership cross-check: it holds no http.auth keys");
+        assert!(
+            handles.treasurer.is_some(),
+            "the allowance is still loaded: a Treasurer is built on the worker"
+        );
+        coordinator.cancel_and_wait(Duration::from_secs(1)).await;
+        cleanup(&run_path);
+        cleanup(&wp_path);
+    }
+
+    #[tokio::test]
+    async fn worker_role_still_refuses_allowance_entries_over_a_disabled_run_store() {
+        let settings = allowance_settings(&[("ci", "1d", "2.50")], &[]);
+        let err = build_for_role(
+            default_configs(),
+            &settings,
+            None,
+            worker_deny_all_auth(),
+            ServerRole::Worker,
+        )
+        .await
+        .err()
+        .expect("the run-store check still runs on a worker")
+        .to_string();
+        assert!(err.contains("treasurer.allowance"), "{err}");
+        assert!(err.contains("run_store.backend"), "{err}");
+    }
+
+    /// D-19: the worker's Treasurer applies the named key's allowance at admission. The key `ci`
+    /// is seeded at its ceiling and a submission attributed to it is refused. A UTC window
+    /// rollover between seeding and the admission (Pitfall 10) re-runs the scenario once.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn worker_role_admission_still_refuses_a_submission_over_the_allowance() {
+        use crate::application::services::treasurer::window_for;
+        use paladin_core::platform::container::cost::{Cost, CurrencyCode};
+        use paladin_core::platform::container::principal::RunAttribution;
+        use paladin_core::platform::container::run::RunId;
+        use paladin_core::platform::container::treasury_ledger::{
+            LedgerScope, SettleRequest, SettlementKey,
+        };
+        use paladin_ports::input::allowance_admission_port::AdmissionError;
+
+        let (run_path, run_url) = temp_sqlite_url("worker_role_admission");
+        let (wp_path, wp_url) = temp_sqlite_url("worker_role_admission_wp");
+        let configs = sqlite_configs(&run_url);
+        let ledger = build_treasury_ledger(&configs.run_store)
+            .await
+            .expect("ledger opens")
+            .expect("a sqlite run store yields a ledger");
+        let (handles, coordinator) = build_for_role(
+            configs,
+            // 1d per Pitfall 10: a short window would roll over mid-test.
+            &allowance_settings(&[("ci", "1d", "2.50")], &[]),
+            Some(sqlite_waypoints(&wp_url).await),
+            worker_deny_all_auth(),
+            ServerRole::Worker,
+        )
+        .await
+        .expect("a worker with allowance entries and no http.auth keys boots");
+        let treasurer = handles
+            .treasurer
+            .clone()
+            .expect("the worker loads the allowance");
+        let subject = RunAttribution::new(TenantId::new("acme").expect("tenant"), "ci");
+
+        let mut checked = false;
+        for _ in 0..2 {
+            let before =
+                window_for(ledger.store_now().await.expect("store clock"), 86_400).expect("window");
+            let usd = CurrencyCode::new("USD").expect("usd");
+            ledger
+                .settle(SettleRequest::unreserved(
+                    LedgerScope::new("acme", "ci"),
+                    SettlementKey::new(RunId::new_v7(), 0, 0),
+                    Cost::new(2_500_000_000, usd),
+                    std::collections::BTreeMap::from([(
+                        "gpt-4o-mini".to_string(),
+                        2_500_000_000_i64,
+                    )]),
+                ))
+                .await
+                .expect("seed the key at its ceiling");
+            let refused = treasurer.admit(&subject, None).await;
+            let after =
+                window_for(ledger.store_now().await.expect("store clock"), 86_400).expect("window");
+            if before != after {
+                continue;
+            }
+            let err = refused.expect_err("a key at its ceiling is refused on the worker");
+            assert!(matches!(err, AdmissionError::Refused(_)), "got {err:?}");
+            assert!(
+                err.to_string().contains("allowance exhausted"),
+                "the refusal is the allowance error: {err}"
+            );
+            // A key with no entry (and a tenant with none) is still admitted (D-03).
+            let other = RunAttribution::new(TenantId::new("acme").expect("tenant"), "svc-b");
+            treasurer
+                .admit(&other, None)
+                .await
+                .expect("a key with no allowance entry is admitted");
+            checked = true;
+            break;
+        }
+        assert!(
+            checked,
+            "a UTC window boundary was crossed on both attempts"
+        );
+
+        coordinator.cancel_and_wait(Duration::from_secs(1)).await;
+        cleanup(&run_path);
+        cleanup(&wp_path);
+    }
 }
 
 #[cfg(all(test, not(feature = "storage-postgres")))]
@@ -5077,46 +5331,5 @@ mod redis_feature_gate_tests {
         unsafe {
             std::env::remove_var("APP_RUN_API_WIRING_TEST_REDIS_URL");
         }
-    }
-
-    // ---- Phase 69 (69-06): server role (HYG-04, D-18) ----
-
-    #[test]
-    fn server_role_unset_and_empty_mean_api() {
-        assert_eq!(ServerRole::from_env_value(None), Ok(ServerRole::Api));
-        assert_eq!(ServerRole::from_env_value(Some("")), Ok(ServerRole::Api));
-        assert_eq!(ServerRole::default(), ServerRole::Api);
-    }
-
-    #[test]
-    fn server_role_api_and_worker_parse_exactly() {
-        assert_eq!(ServerRole::from_env_value(Some("api")), Ok(ServerRole::Api));
-        assert_eq!(
-            ServerRole::from_env_value(Some("worker")),
-            Ok(ServerRole::Worker)
-        );
-    }
-
-    #[test]
-    fn server_role_refuses_anything_else_without_echoing_the_value() {
-        for given in ["Worker ", "admin", "WORKER", " worker", "api,worker"] {
-            let err = ServerRole::from_env_value(Some(given))
-                .expect_err("a value other than api or worker must be refused");
-            assert!(err.contains(SERVER_ROLE_ENV), "names the variable: {err}");
-            assert!(err.contains("api"), "names the accepted value api: {err}");
-            assert!(
-                err.contains("worker"),
-                "names the accepted value worker: {err}"
-            );
-            assert!(
-                !err.contains(given),
-                "never echoes the supplied value {given:?}: {err}"
-            );
-        }
-    }
-
-    #[test]
-    fn server_role_env_constant_is_the_documented_variable() {
-        assert_eq!(SERVER_ROLE_ENV, "PALADIN_SERVER_ROLE");
     }
 }

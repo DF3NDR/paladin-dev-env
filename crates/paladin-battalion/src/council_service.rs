@@ -731,7 +731,6 @@ mod tests {
             None,
             Arc::new(MockPaladinRegistry::new()),
         );
-        // TODO: Add registry parameter to service constructor
 
         // Create Council with a non-existent participant ID
         let config = CouncilConfig {

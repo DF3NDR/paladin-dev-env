@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 1
+open_count: 3
 waived_count: 52
 fixed_count: 58
-total_count: 111
-last_updated: 2026-12-15T02:00:33.096Z
+total_count: 113
+last_updated: 2026-12-16T22:45:44.577Z
 ---
 
 # Broken Windows Ledger
@@ -126,6 +126,8 @@ last_updated: 2026-12-15T02:00:33.096Z
 | 109 | 61 | unmet-truth | src/application/services/run/worker.rs | 1229 | Known defect (found by plan 61-07 fault matrix): a failed or errored AwaitingInput park write makes the redelivery run a plain engine resume on the AwaitingInput Waypoint, which the engine refuses, so record_engine_failure turns the parked run Failed (both fault modes, graph route). Pinned by known_defect_graph_awaiting_input_park_write_fault_fails_the_parked_run | fixed |  | 2026-12-04T22:19:33.122Z | 2026-12-07T00:33:04.722Z |
 | 110 | 61 | unmet-truth | src/application/services/run/worker.rs | 1438 | Known defect (found by plan 61-07 fault matrix): a clear_pending_responses write that changes nothing after resume_with already completed the thread makes the redelivery call resume_with on a Completed thread, the engine refuses, and a completed run is recorded Failed. Pinned by known_defect_graph_resume_clear_write_fault_before_apply_fails_a_completed_run | fixed |  | 2026-12-04T22:19:33.232Z | 2026-12-07T00:33:04.817Z |
 | 111 | 68 | unrun-verify | .planning/phases/68-local-embeddings-pr-68/68-HUMAN-RUNBOOK.md |  | EMBED-10 real-weights run, token/vector checks, outbound-connection check and CI coverage figure await a person (68-HUMAN-EVIDENCE.md absent) | open |  | 2026-12-15T02:00:33.096Z |  |
+| 112 | 69 | unrun-verify | .planning/phases/69-credential-config-hygiene/69-VALIDATION.md |  | A1: News API acceptance of the X-Api-Key header not checked against the provider (newsapi.org blocked) | open |  | 2026-12-16T22:45:42.170Z |  |
+| 113 | 69 | unrun-verify | k8s/server/worker-deployment.yaml |  | Worker manifests never rendered or applied to a cluster (no kubectl, helm or kustomize); HYG-04 rests on the structural gate | open |  | 2026-12-16T22:45:44.577Z |  |
 
 ````json
 [
@@ -1459,6 +1461,30 @@ last_updated: 2026-12-15T02:00:33.096Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-15T02:00:33.096Z",
+    "resolved_at": null
+  },
+  {
+    "id": 112,
+    "kind": "unrun-verify",
+    "phase": "69",
+    "file": ".planning/phases/69-credential-config-hygiene/69-VALIDATION.md",
+    "line": null,
+    "description": "A1: News API acceptance of the X-Api-Key header not checked against the provider (newsapi.org blocked)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-16T22:45:42.170Z",
+    "resolved_at": null
+  },
+  {
+    "id": 113,
+    "kind": "unrun-verify",
+    "phase": "69",
+    "file": "k8s/server/worker-deployment.yaml",
+    "line": null,
+    "description": "Worker manifests never rendered or applied to a cluster (no kubectl, helm or kustomize); HYG-04 rests on the structural gate",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-16T22:45:44.577Z",
     "resolved_at": null
   }
 ]

@@ -446,8 +446,44 @@ impl LlmProviderFactory {
     /// required environment variable is absent, or the adapter fails to
     /// initialise.
     pub fn create(&self, provider_name: &str) -> Result<Arc<dyn LlmPort>, ProviderFactoryError> {
+        self.create_with_env(provider_name, &process_env)
+    }
+
+    /// [`create`](Self::create) over an injected environment lookup.
+    ///
+    /// Behaves exactly as `create`, except every environment variable the provider's adapter
+    /// reads is looked up through `env` instead of the process environment. Production callers
+    /// use `create`, which passes the process; a test passes a closure over a map, so it needs
+    /// no `std::env::set_var` (`unsafe` under edition 2024, and shared by every thread).
+    ///
+    /// A pure function of `provider_name` and the snapshot `env` returns: it holds no lock and
+    /// writes no environment.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`create`](Self::create).
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use paladin_llm::provider_factory::{LlmProviderFactory, ProviderFactoryError};
+    ///
+    /// // An environment that holds nothing: a name no build registers is unknown, whatever the
+    /// // process holds.
+    /// let empty = |_: &str| None::<String>;
+    /// let result = LlmProviderFactory::new().create_with_env("no-such-provider", &empty);
+    /// assert!(matches!(
+    ///     result.err(),
+    ///     Some(ProviderFactoryError::UnknownProvider(_))
+    /// ));
+    /// ```
+    pub fn create_with_env(
+        &self,
+        provider_name: &str,
+        env: &dyn Fn(&str) -> Option<String>,
+    ) -> Result<Arc<dyn LlmPort>, ProviderFactoryError> {
         match find_row(provider_name) {
-            Some(row) => (row.construct_from_config)(None, None, &process_env),
+            Some(row) => (row.construct_from_config)(None, None, env),
             None => Err(ProviderFactoryError::UnknownProvider(
                 provider_name.to_string(),
             )),
@@ -617,12 +653,39 @@ impl LlmProviderFactory {
     /// Returns `None` when the table is empty (no provider feature
     /// compiled in) or no row's credential is present and non-blank.
     pub fn get_default_provider() -> Option<String> {
+        Self::get_default_provider_with_env(&process_env)
+    }
+
+    /// [`get_default_provider`](Self::get_default_provider) over an injected environment lookup.
+    ///
+    /// The same scan, with each row's credential variable looked up through `env` instead of
+    /// the process environment; a value that is empty or whitespace-only counts as unset.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use paladin_llm::provider_factory::LlmProviderFactory;
+    ///
+    /// // An environment that holds no credential at all.
+    /// let empty = |_: &str| None::<String>;
+    /// let default = LlmProviderFactory::get_default_provider_with_env(&empty);
+    /// // Only a credential-free row (Ollama, when compiled in) can be the default.
+    /// assert!(default.is_none() || default.as_deref() == Some("ollama"));
+    ///
+    /// # #[cfg(feature = "openai")]
+    /// # {
+    /// let vars = std::collections::HashMap::from([("OPENAI_API_KEY", "test-key")]);
+    /// let lookup = |name: &str| vars.get(name).map(|value| (*value).to_string());
+    /// assert_eq!(
+    ///     LlmProviderFactory::get_default_provider_with_env(&lookup),
+    ///     Some("openai".to_string())
+    /// );
+    /// # }
+    /// ```
+    pub fn get_default_provider_with_env(env: &dyn Fn(&str) -> Option<String>) -> Option<String> {
         provider_registry()
             .iter()
-            .find(|row| match row.env_var {
-                Some(var) => std::env::var(var).is_ok_and(|v| !v.trim().is_empty()),
-                None => true,
-            })
+            .find(|row| credential_available(row, env))
             .map(|row| row.name.to_string())
     }
 
@@ -636,14 +699,46 @@ impl LlmProviderFactory {
     /// [`create`](Self::create): a name reported here is always one
     /// `create()` can actually construct.
     pub fn list_available_providers() -> Vec<String> {
+        Self::list_available_providers_with_env(&process_env)
+    }
+
+    /// [`list_available_providers`](Self::list_available_providers) over an injected
+    /// environment lookup.
+    ///
+    /// The same filter, with each row's credential variable looked up through `env` instead of
+    /// the process environment; a value that is empty or whitespace-only counts as unset.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use paladin_llm::provider_factory::LlmProviderFactory;
+    ///
+    /// let empty = |_: &str| None::<String>;
+    /// let baseline = LlmProviderFactory::list_available_providers_with_env(&empty);
+    ///
+    /// # #[cfg(feature = "openai")]
+    /// # {
+    /// let vars = std::collections::HashMap::from([("OPENAI_API_KEY", "test-key")]);
+    /// let lookup = |name: &str| vars.get(name).map(|value| (*value).to_string());
+    /// let listed = LlmProviderFactory::list_available_providers_with_env(&lookup);
+    /// assert!(listed.contains(&"openai".to_string()));
+    /// assert_eq!(listed.len(), baseline.len() + 1);
+    /// # }
+    /// ```
+    pub fn list_available_providers_with_env(env: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
         provider_registry()
             .iter()
-            .filter(|row| match row.env_var {
-                Some(var) => std::env::var(var).is_ok_and(|v| !v.trim().is_empty()),
-                None => true,
-            })
+            .filter(|row| credential_available(row, env))
             .map(|row| row.name.to_string())
             .collect()
+    }
+}
+
+/// Whether a registry row's credential is present and non-blank in `env`, or the row needs none.
+fn credential_available(row: &ProviderRegistration, env: EnvLookup<'_>) -> bool {
+    match row.env_var {
+        Some(var) => env(var).is_some_and(|v| !v.trim().is_empty()),
+        None => true,
     }
 }
 

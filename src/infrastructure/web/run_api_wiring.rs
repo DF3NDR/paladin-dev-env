@@ -82,7 +82,7 @@ use crate::application::services::treasurer::coverage::{CoverageVerdict, Pricing
 use crate::application::services::treasurer::{OperatorNoticeTarget, Treasurer};
 use crate::config::assistants::AssistantsConfig;
 use crate::config::engine::EngineConfig;
-use crate::config::env_utils::EnvOverridable;
+use crate::config::env_utils::{EnvLookup, EnvOverridable, process_env};
 use crate::config::run_queue::{RunQueueBackend, RunQueueConfig};
 use crate::config::run_store::{RunStoreBackend, RunStoreConfig};
 use crate::config::run_stream::RunStreamConfig;
@@ -337,8 +337,11 @@ async fn build_sqlite_quartet(path: &str) -> Result<RepoQuartet, Box<dyn std::er
 }
 
 #[cfg(feature = "storage-postgres")]
-async fn build_postgres_quartet(url_env: &str) -> Result<RepoQuartet, Box<dyn std::error::Error>> {
-    let url = std::env::var(url_env).map_err(|_| {
+async fn build_postgres_quartet(
+    url_env: &str,
+    env: EnvLookup<'_>,
+) -> Result<RepoQuartet, Box<dyn std::error::Error>> {
+    let url = env(url_env).ok_or_else(|| {
         format!("run store postgres backend names env var '{url_env}', which is not set")
     })?;
     let run_repository: Arc<dyn RunRepositoryPort> = Arc::new(
@@ -373,7 +376,10 @@ async fn build_postgres_quartet(url_env: &str) -> Result<RepoQuartet, Box<dyn st
 /// backend is a startup error naming the missing feature, never a silent fallback --
 /// mirrors `paladin-server.rs`'s own `build_postgres_thread_state` twin.
 #[cfg(not(feature = "storage-postgres"))]
-async fn build_postgres_quartet(url_env: &str) -> Result<RepoQuartet, Box<dyn std::error::Error>> {
+async fn build_postgres_quartet(
+    url_env: &str,
+    _env: EnvLookup<'_>,
+) -> Result<RepoQuartet, Box<dyn std::error::Error>> {
     Err(format!(
         "run_store.backend is configured as 'postgres' (env var '{url_env}') but this binary \
          was built without the 'storage-postgres' feature; rebuild with \
@@ -400,6 +406,16 @@ async fn build_postgres_quartet(url_env: &str) -> Result<RepoQuartet, Box<dyn st
 pub async fn build_treasury_ledger(
     config: &RunStoreConfig,
 ) -> Result<Option<Arc<dyn TreasuryLedgerPort>>, Box<dyn std::error::Error>> {
+    build_treasury_ledger_with_env(config, &process_env).await
+}
+
+/// [`build_treasury_ledger`] with the postgres URL variable resolved through `env` instead of
+/// the process environment (HYG-07, D-09). The public builder passes [`process_env`], so
+/// operator URLs still apply; a test passes a map.
+pub(crate) async fn build_treasury_ledger_with_env(
+    config: &RunStoreConfig,
+    env: EnvLookup<'_>,
+) -> Result<Option<Arc<dyn TreasuryLedgerPort>>, Box<dyn std::error::Error>> {
     match &config.backend {
         RunStoreBackend::Disabled => Ok(None),
         RunStoreBackend::Sqlite { path } => {
@@ -408,15 +424,16 @@ pub async fn build_treasury_ledger(
                 .map_err(|e| format!("failed to open sqlite treasury ledger at '{path}': {e}"))?;
             Ok(Some(Arc::new(ledger) as Arc<dyn TreasuryLedgerPort>))
         }
-        RunStoreBackend::Postgres { url_env } => build_postgres_treasury_ledger(url_env).await,
+        RunStoreBackend::Postgres { url_env } => build_postgres_treasury_ledger(url_env, env).await,
     }
 }
 
 #[cfg(feature = "storage-postgres")]
 async fn build_postgres_treasury_ledger(
     url_env: &str,
+    env: EnvLookup<'_>,
 ) -> Result<Option<Arc<dyn TreasuryLedgerPort>>, Box<dyn std::error::Error>> {
-    let url = std::env::var(url_env).map_err(|_| {
+    let url = env(url_env).ok_or_else(|| {
         format!("run store postgres backend names env var '{url_env}', which is not set")
     })?;
     let ledger = paladin_storage::treasury::postgres::PostgresTreasuryLedger::new(&url)
@@ -431,6 +448,7 @@ async fn build_postgres_treasury_ledger(
 #[cfg(not(feature = "storage-postgres"))]
 async fn build_postgres_treasury_ledger(
     url_env: &str,
+    _env: EnvLookup<'_>,
 ) -> Result<Option<Arc<dyn TreasuryLedgerPort>>, Box<dyn std::error::Error>> {
     Err(format!(
         "run_store.backend is configured as 'postgres' (env var '{url_env}') but this binary \
@@ -458,6 +476,15 @@ async fn build_postgres_treasury_ledger(
 pub async fn build_treasury_notices(
     config: &RunStoreConfig,
 ) -> Result<Option<Arc<dyn TreasuryNoticePort>>, Box<dyn std::error::Error>> {
+    build_treasury_notices_with_env(config, &process_env).await
+}
+
+/// [`build_treasury_notices`] with the postgres URL variable resolved through `env` instead of
+/// the process environment (HYG-07, D-09). The public builder passes [`process_env`].
+pub(crate) async fn build_treasury_notices_with_env(
+    config: &RunStoreConfig,
+    env: EnvLookup<'_>,
+) -> Result<Option<Arc<dyn TreasuryNoticePort>>, Box<dyn std::error::Error>> {
     match &config.backend {
         RunStoreBackend::Disabled => Ok(None),
         RunStoreBackend::Sqlite { path } => {
@@ -466,15 +493,18 @@ pub async fn build_treasury_notices(
                 .map_err(|e| format!("failed to open sqlite treasury notices at '{path}': {e}"))?;
             Ok(Some(Arc::new(store) as Arc<dyn TreasuryNoticePort>))
         }
-        RunStoreBackend::Postgres { url_env } => build_postgres_treasury_notices(url_env).await,
+        RunStoreBackend::Postgres { url_env } => {
+            build_postgres_treasury_notices(url_env, env).await
+        }
     }
 }
 
 #[cfg(feature = "storage-postgres")]
 async fn build_postgres_treasury_notices(
     url_env: &str,
+    env: EnvLookup<'_>,
 ) -> Result<Option<Arc<dyn TreasuryNoticePort>>, Box<dyn std::error::Error>> {
-    let url = std::env::var(url_env).map_err(|_| {
+    let url = env(url_env).ok_or_else(|| {
         format!("run store postgres backend names env var '{url_env}', which is not set")
     })?;
     let store = paladin_storage::treasury::postgres::PostgresTreasuryLedger::new(&url)
@@ -489,6 +519,7 @@ async fn build_postgres_treasury_notices(
 #[cfg(not(feature = "storage-postgres"))]
 async fn build_postgres_treasury_notices(
     url_env: &str,
+    _env: EnvLookup<'_>,
 ) -> Result<Option<Arc<dyn TreasuryNoticePort>>, Box<dyn std::error::Error>> {
     Err(format!(
         "run_store.backend is configured as 'postgres' (env var '{url_env}') but this binary \
@@ -514,6 +545,7 @@ async fn build_postgres_treasury_notices(
 /// (T-39-04).
 async fn build_run_trace_store(
     config: &RunStoreConfig,
+    env: EnvLookup<'_>,
 ) -> Result<Option<Arc<dyn RunTracePort>>, Box<dyn std::error::Error>> {
     match &config.backend {
         RunStoreBackend::Disabled => Ok(None),
@@ -523,15 +555,16 @@ async fn build_run_trace_store(
                 .map_err(|e| format!("failed to open sqlite trace store at '{path}': {e}"))?;
             Ok(Some(Arc::new(store) as Arc<dyn RunTracePort>))
         }
-        RunStoreBackend::Postgres { url_env } => build_postgres_run_trace_store(url_env).await,
+        RunStoreBackend::Postgres { url_env } => build_postgres_run_trace_store(url_env, env).await,
     }
 }
 
 #[cfg(feature = "storage-postgres")]
 async fn build_postgres_run_trace_store(
     url_env: &str,
+    env: EnvLookup<'_>,
 ) -> Result<Option<Arc<dyn RunTracePort>>, Box<dyn std::error::Error>> {
-    let url = std::env::var(url_env).map_err(|_| {
+    let url = env(url_env).ok_or_else(|| {
         format!("run store postgres backend names env var '{url_env}', which is not set")
     })?;
     let store = paladin_storage::run_trace::postgres::PostgresRunTraceStore::new(&url)
@@ -546,6 +579,7 @@ async fn build_postgres_run_trace_store(
 #[cfg(not(feature = "storage-postgres"))]
 async fn build_postgres_run_trace_store(
     url_env: &str,
+    _env: EnvLookup<'_>,
 ) -> Result<Option<Arc<dyn RunTracePort>>, Box<dyn std::error::Error>> {
     Err(format!(
         "run_store.backend is configured as 'postgres' (env var '{url_env}') but this binary \
@@ -560,8 +594,9 @@ async fn build_postgres_run_trace_store(
 async fn build_redis_run_queue(
     url_env: &str,
     key_prefix: &str,
+    env: EnvLookup<'_>,
 ) -> Result<Arc<dyn RunQueuePort>, Box<dyn std::error::Error>> {
-    let url = std::env::var(url_env).map_err(|_| {
+    let url = env(url_env).ok_or_else(|| {
         format!("run queue redis backend names env var '{url_env}', which is not set")
     })?;
     let config = paladin_storage::run_queue::redis::RedisRunQueueConfig {
@@ -580,6 +615,7 @@ async fn build_redis_run_queue(
 async fn build_redis_run_queue(
     url_env: &str,
     _key_prefix: &str,
+    _env: EnvLookup<'_>,
 ) -> Result<Arc<dyn RunQueuePort>, Box<dyn std::error::Error>> {
     Err(format!(
         "run_queue.backend is configured as 'redis' (env var '{url_env}') but this binary was \
@@ -824,11 +860,15 @@ fn unpriced_model_warning_line(model: &str) -> String {
 /// (41-REVIEW WR-05, D-14), or `None` when there is nothing to say.
 ///
 /// Returns `Some` exactly when a webhook is configured and its secret is absent or empty; a
-/// configured secret -- including an unexpanded `${...}` placeholder, the deferred Phase 54
-/// WR-04 -- and an unconfigured webhook are both silent. The sentence names the config key and
-/// the env var an operator would set, and never the webhook URL, a secret value, a tenant or
-/// an API key name (T-57-19). Additive by design: boot is never refused. Pure, so the content
-/// is tested without a process-wide logger.
+/// configured secret and an unconfigured webhook are both silent. A secret holding an unexpanded
+/// `${...}` placeholder never relies on this silence: such a secret is refused at boot by
+/// `AllowanceConfig::resolve` (HYG-02, plan 69-10), so by the time this runs the placeholder has
+/// already stopped the boot. An empty `APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET` is ignored by the overlay (HYG-03), so
+/// a secret set in YAML survives it; an empty secret written in the file itself still counts as
+/// unset here. The sentence names the config key and the env var an operator would set, and
+/// never the webhook URL, a secret value (a placeholder included), a tenant or an API key name
+/// (T-57-19). This warning is additive: it never refuses boot itself. Pure, so the content is
+/// tested without a process-wide logger.
 fn operator_webhook_secret_warning_line(
     webhook: Option<&AllowanceWebhookConfig>,
 ) -> Option<String> {
@@ -1285,6 +1325,7 @@ pub async fn build_run_api_for_role(
         EnginePortSource {
             cadence,
             paladin_port_override: None,
+            env: &process_env,
         },
         role,
     )
@@ -1300,13 +1341,18 @@ pub async fn build_run_api_for_role(
 /// in-crate tests only, so a test can drive a run through the production router and worker pool
 /// with a scripted port and no network. Crate-private on purpose: no public surface can inject an
 /// engine port.
-pub(crate) struct EnginePortSource {
+pub(crate) struct EnginePortSource<'a> {
     /// The pacing wiring handed to the real port (`None` installs no pacing). Unused when
     /// `paladin_port_override` is `Some`.
     pub(crate) cadence: Option<CadenceWiring>,
     /// A port used in place of the one built from `settings`. Only this file's `#[cfg(test)]`
     /// module constructs `Some`.
     pub(crate) paladin_port_override: Option<Arc<dyn PaladinPort>>,
+    /// Where the wiring reads the environment from (HYG-07, D-09): the store builders resolve the
+    /// variable a `url_env` names through it, and the treasurer and engine overlays read it.
+    /// Shipped wiring always passes [`process_env`], so an operator's variables still apply; a
+    /// test passes a map, so no test writes the process environment.
+    pub(crate) env: EnvLookup<'a>,
 }
 
 /// The body of [`build_run_api_with_cadence`], with the run engine's port source supplied
@@ -1320,12 +1366,15 @@ pub(crate) async fn build_run_api_with_engine_port(
     waypoint_store: Option<Arc<dyn WaypointPort>>,
     auth: AgentAuthConfig,
     code_registry: Arc<AgentRegistry>,
-    engine_port: EnginePortSource,
+    engine_port: EnginePortSource<'_>,
     role: ServerRole,
 ) -> Result<RunApiHandles, Box<dyn std::error::Error>> {
+    // HYG-07, D-09: every environment read below goes through this one lookup -- the process
+    // environment in shipped wiring, a map in a test.
+    let env = engine_port.env;
     // D-11: an allowance that would silently enforce nothing is a boot error, checked BEFORE
     // the disabled-store early return so a disabled store cannot hide a configured allowance.
-    let treasurer_config = settings.get_treasurer_config();
+    let treasurer_config = settings.get_treasurer_config_from(env);
     let (known_tenants, known_api_keys) =
         allowance_targets_for_role(role, &auth, &treasurer_config.allowance);
     treasurer_config.allowance.validate_against(
@@ -1377,7 +1426,7 @@ pub(crate) async fn build_run_api_with_engine_port(
         match &configs.run_store.backend {
             RunStoreBackend::Disabled => unreachable!("handled above"),
             RunStoreBackend::Sqlite { path } => build_sqlite_quartet(path).await?,
-            RunStoreBackend::Postgres { url_env } => build_postgres_quartet(url_env).await?,
+            RunStoreBackend::Postgres { url_env } => build_postgres_quartet(url_env, env).await?,
         };
 
     // TENANT-10, D-14: surface schedules with no recorded creator once, read-only and advisory.
@@ -1389,7 +1438,7 @@ pub(crate) async fn build_run_api_with_engine_port(
     // backend selection -- `None` only when `build_treasury_ledger` itself hits the
     // `Disabled` arm, which is unreachable here (handled by the early return above), so a
     // configured run store always yields `Some` or a hard startup error.
-    let treasury_ledger = build_treasury_ledger(&configs.run_store).await?;
+    let treasury_ledger = build_treasury_ledger_with_env(&configs.run_store, env).await?;
 
     let run_queue: Arc<dyn RunQueuePort> = match &configs.run_queue.backend {
         RunQueueBackend::InMemory => {
@@ -1398,7 +1447,7 @@ pub(crate) async fn build_run_api_with_engine_port(
         RunQueueBackend::Redis {
             url_env,
             key_prefix,
-        } => build_redis_run_queue(url_env, key_prefix).await?,
+        } => build_redis_run_queue(url_env, key_prefix, env).await?,
     };
 
     // Resolvers: stored assistants first, code-registered agents second (D-32).
@@ -1429,7 +1478,7 @@ pub(crate) async fn build_run_api_with_engine_port(
     };
 
     let mut engine_config = EngineConfig::default();
-    engine_config.apply_env_overrides();
+    engine_config.apply_env_overrides_from(env);
     engine_config
         .validate()
         .map_err(|e| format!("invalid engine configuration: {e}"))?;
@@ -1483,7 +1532,7 @@ pub(crate) async fn build_run_api_with_engine_port(
     // cheap, and it keeps the worker correct across a config change). The worker reads a
     // run's notices on its first dispatch and emits one allowance trace event per row; the
     // Treasurer below claims through the same store.
-    let treasury_notices = build_treasury_notices(&configs.run_store).await?;
+    let treasury_notices = build_treasury_notices_with_env(&configs.run_store, env).await?;
     // D-06, C14: one Treasurer over the run store's own ledger, built only when an allowance
     // entry exists (no entries => admission is a no-op and nothing is built). Phase 42 G3: it
     // is built BEFORE the worker pool so the pool and the submission service share the one
@@ -1579,7 +1628,7 @@ pub(crate) async fn build_run_api_with_engine_port(
     // OBS-02, D-17: the durable trace store, opened only when `trace.persist` asks for it --
     // with the flag off the port would be a no-op, so no connection is spent on it.
     if settings.trace.persist
-        && let Some(traces) = build_run_trace_store(&configs.run_store).await?
+        && let Some(traces) = build_run_trace_store(&configs.run_store, env).await?
     {
         pool = pool.with_run_trace_port(traces);
     }
@@ -1807,6 +1856,23 @@ mod tests {
                 ..LlmConfig::default()
             }),
             ..Settings::default()
+        }
+    }
+
+    /// An empty environment: the lookup the wiring tests that go through
+    /// `build_run_api_with_engine_port` hand it, so nothing they build depends on the variables
+    /// the test runner happens to hold.
+    fn no_env(_name: &str) -> Option<String> {
+        None
+    }
+
+    /// A lookup over a fixed list of `(name, value)` pairs.
+    fn env_of<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
+        move |name| {
+            pairs
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| (*value).to_string())
         }
     }
 
@@ -3228,6 +3294,7 @@ mod tests {
             EnginePortSource {
                 cadence: None,
                 paladin_port_override: Some(Arc::new(CannedAnswerPaladinPort)),
+                env: &no_env,
             },
             ServerRole::Api,
         )
@@ -3588,9 +3655,10 @@ mod tests {
         }
     }
 
-    /// 41-REVIEW WR-05 (D-00b, P-05-2): a configured secret -- including an unexpanded
-    /// `${...}` placeholder, which is the deferred Phase 54 WR-04 -- and no webhook at all
-    /// are both silent.
+    /// 41-REVIEW WR-05 (D-00b, P-05-2): a configured secret and no webhook at all are both
+    /// silent. A `${...}` placeholder is silent HERE only because it never gets this far: it is
+    /// refused at boot by `AllowanceConfig::resolve` (HYG-02, 69-10), so this function has
+    /// nothing to add for it.
     #[test]
     fn operator_webhook_secret_warning_line_is_silent_with_a_secret() {
         for secret in ["op-secret-0123456789", "${ALLOWANCE_WEBHOOK_SECRET}"] {
@@ -4696,6 +4764,7 @@ mod tests {
             EnginePortSource {
                 cadence: None,
                 paladin_port_override: Some(Arc::new(CannedAnswerPaladinPort)),
+                env: &no_env,
             },
             ServerRole::Api,
         )
@@ -4985,6 +5054,7 @@ mod tests {
             EnginePortSource {
                 cadence: None,
                 paladin_port_override: Some(Arc::new(CannedAnswerPaladinPort)),
+                env: &no_env,
             },
             role,
         )
@@ -5135,6 +5205,170 @@ mod tests {
         cleanup(&run_path);
         cleanup(&wp_path);
     }
+
+    // ---- HYG-07, D-09: the store builders resolve their URL variable through the lookup ----
+
+    const PG_URL_VAR: &str = "APP_RUN_API_WIRING_TEST_PG_URL";
+    const PG_URL_VALUE: &str = "postgres://unused/db";
+    const REDIS_URL_VAR: &str = "APP_RUN_API_WIRING_TEST_REDIS_URL";
+    /// Deliberately not a parsable URL: with `redis-queue` on, the builder's connect attempt then
+    /// fails at once, where a well-formed `redis://` URL would wait on connection retries.
+    const REDIS_URL_VALUE: &str = "unusable redis url";
+
+    /// Run `configs` through the production builder over an in-memory waypoint store and a
+    /// scripted engine port, reading the environment only through `env`.
+    async fn build_over_env(
+        configs: RunApiConfigs,
+        env: EnvLookup<'_>,
+    ) -> Result<(RunApiHandles, ShutdownCoordinator), Box<dyn std::error::Error>> {
+        let waypoint_store: Arc<dyn WaypointPort> =
+            Arc::new(paladin_storage::waypoint::in_memory::InMemoryWaypointStore::new());
+        let coordinator = ShutdownCoordinator::new();
+        let handles = build_run_api_with_engine_port(
+            configs,
+            &Settings::default(),
+            coordinator.clone(),
+            Some(waypoint_store),
+            AgentAuthConfig::default(),
+            Arc::new(AgentRegistry::new()),
+            EnginePortSource {
+                cadence: None,
+                paladin_port_override: Some(Arc::new(CannedAnswerPaladinPort)),
+                env,
+            },
+            ServerRole::Api,
+        )
+        .await?;
+        Ok((handles, coordinator))
+    }
+
+    fn postgres_store_configs() -> RunApiConfigs {
+        let mut configs = default_configs();
+        configs.run_store.backend = RunStoreBackend::Postgres {
+            url_env: PG_URL_VAR.to_string(),
+        };
+        configs
+    }
+
+    /// A URL held by the lookup reaches the postgres builder (with the feature, as a connect
+    /// attempt that fails; without it, as the named-feature refusal) and is never echoed.
+    #[tokio::test]
+    async fn postgres_url_variable_is_resolved_through_the_lookup() {
+        let env = env_of(&[(PG_URL_VAR, PG_URL_VALUE)]);
+        let err = build_over_env(postgres_store_configs(), &env)
+            .await
+            .err()
+            .expect("an unreachable postgres store fails the build")
+            .to_string();
+        assert!(
+            !err.contains("which is not set"),
+            "the lookup held the variable, so it was found: {err}"
+        );
+        assert!(!err.contains(PG_URL_VALUE), "the URL value leaked: {err}");
+    }
+
+    /// An empty lookup is a fail-closed refusal naming the variable (T-69-29), never a value.
+    #[tokio::test]
+    async fn postgres_url_variable_missing_from_the_lookup_fails_closed_naming_it() {
+        let err = build_over_env(postgres_store_configs(), &no_env)
+            .await
+            .err()
+            .expect("a postgres store with no URL variable fails closed")
+            .to_string();
+        assert!(
+            err.contains(PG_URL_VAR),
+            "error must name the variable: {err}"
+        );
+        assert!(!err.contains(PG_URL_VALUE), "the URL value leaked: {err}");
+        #[cfg(feature = "storage-postgres")]
+        assert!(err.contains("which is not set"), "{err}");
+    }
+
+    /// The same two properties for the redis run queue.
+    #[tokio::test]
+    async fn redis_url_variable_is_resolved_through_the_lookup() {
+        let (run_path, run_url) = temp_sqlite_url("redis_lookup");
+        let mut configs = sqlite_configs(&run_url);
+        configs.run_queue.backend = RunQueueBackend::Redis {
+            url_env: REDIS_URL_VAR.to_string(),
+            key_prefix: "paladin:run_queue".to_string(),
+        };
+
+        let env = env_of(&[(REDIS_URL_VAR, REDIS_URL_VALUE)]);
+        let err = build_over_env(configs.clone(), &env)
+            .await
+            .err()
+            .expect("an unreachable redis queue fails the build")
+            .to_string();
+        assert!(
+            !err.contains("which is not set"),
+            "the lookup held the variable, so it was found: {err}"
+        );
+        assert!(
+            !err.contains(REDIS_URL_VALUE),
+            "the URL value leaked: {err}"
+        );
+
+        let err = build_over_env(configs, &no_env)
+            .await
+            .err()
+            .expect("a redis queue with no URL variable fails closed")
+            .to_string();
+        assert!(
+            err.contains(REDIS_URL_VAR),
+            "error must name the variable: {err}"
+        );
+        assert!(
+            !err.contains(REDIS_URL_VALUE),
+            "the URL value leaked: {err}"
+        );
+        #[cfg(feature = "redis-queue")]
+        assert!(err.contains("which is not set"), "{err}");
+        cleanup(&run_path);
+    }
+
+    /// The two public treasury builders keep their signatures and read the PROCESS environment
+    /// (T-69-30): a variable no process holds fails closed naming it, exactly as before, and the
+    /// `_with_env` siblings they delegate to answer the same from a lookup.
+    #[tokio::test]
+    async fn public_treasury_builders_still_read_the_process_and_siblings_read_the_lookup() {
+        let config = postgres_store_configs().run_store;
+
+        let err = build_treasury_ledger(&config)
+            .await
+            .err()
+            .expect("the process holds no such variable")
+            .to_string();
+        assert!(err.contains(PG_URL_VAR), "{err}");
+        let err = build_treasury_notices(&config)
+            .await
+            .err()
+            .expect("the process holds no such variable")
+            .to_string();
+        assert!(err.contains(PG_URL_VAR), "{err}");
+
+        let err = build_treasury_ledger_with_env(&config, &no_env)
+            .await
+            .err()
+            .expect("the lookup holds no such variable")
+            .to_string();
+        assert!(err.contains(PG_URL_VAR), "{err}");
+        let err = build_treasury_notices_with_env(&config, &no_env)
+            .await
+            .err()
+            .expect("the lookup holds no such variable")
+            .to_string();
+        assert!(err.contains(PG_URL_VAR), "{err}");
+
+        let env = env_of(&[(PG_URL_VAR, PG_URL_VALUE)]);
+        let err = build_treasury_ledger_with_env(&config, &env)
+            .await
+            .err()
+            .expect("an unreachable postgres store fails")
+            .to_string();
+        assert!(!err.contains(PG_URL_VALUE), "the URL value leaked: {err}");
+        assert!(!err.contains("which is not set"), "{err}");
+    }
 }
 
 #[cfg(all(test, not(feature = "storage-postgres")))]
@@ -5154,24 +5388,31 @@ mod postgres_feature_gate_tests {
         };
         // Named so `validate()` (not exercised here) would also pass, but
         // `build_run_api` itself must fail closed BEFORE ever touching the
-        // network, naming the missing cargo feature.
-        unsafe {
-            std::env::set_var("APP_RUN_API_WIRING_TEST_PG_URL", "postgres://unused/db");
-        }
+        // network, naming the missing cargo feature. The variable is held by a lookup,
+        // never by the process (HYG-07, D-09).
         configs.run_store.backend = RunStoreBackend::Postgres {
             url_env: "APP_RUN_API_WIRING_TEST_PG_URL".to_string(),
         };
 
         let waypoint_store: Arc<dyn WaypointPort> =
             Arc::new(paladin_storage::waypoint::in_memory::InMemoryWaypointStore::new());
+        let env = |name: &str| {
+            (name == "APP_RUN_API_WIRING_TEST_PG_URL").then(|| "postgres://unused/db".to_string())
+        };
 
-        let err = build_run_api(
+        let err = build_run_api_with_engine_port(
             configs,
             &Settings::default(),
             ShutdownCoordinator::new(),
             Some(waypoint_store),
             AgentAuthConfig::default(),
             Arc::new(AgentRegistry::new()),
+            EnginePortSource {
+                cadence: None,
+                paladin_port_override: None,
+                env: &env,
+            },
+            ServerRole::Api,
         )
         .await
         .err()
@@ -5180,10 +5421,6 @@ mod postgres_feature_gate_tests {
             err.to_string().contains("storage-postgres"),
             "error must name the missing feature: {err}"
         );
-
-        unsafe {
-            std::env::remove_var("APP_RUN_API_WIRING_TEST_PG_URL");
-        }
     }
 }
 
@@ -5205,9 +5442,6 @@ mod redis_feature_gate_tests {
         configs.run_store.backend = RunStoreBackend::Sqlite {
             path: "sqlite::memory:".to_string(),
         };
-        unsafe {
-            std::env::set_var("APP_RUN_API_WIRING_TEST_REDIS_URL", "redis://unused:6379");
-        }
         configs.run_queue.backend = RunQueueBackend::Redis {
             url_env: "APP_RUN_API_WIRING_TEST_REDIS_URL".to_string(),
             key_prefix: "paladin:run_queue".to_string(),
@@ -5215,14 +5449,23 @@ mod redis_feature_gate_tests {
 
         let waypoint_store: Arc<dyn WaypointPort> =
             Arc::new(paladin_storage::waypoint::in_memory::InMemoryWaypointStore::new());
+        let env = |name: &str| {
+            (name == "APP_RUN_API_WIRING_TEST_REDIS_URL").then(|| "redis://unused:6379".to_string())
+        };
 
-        let err = build_run_api(
+        let err = build_run_api_with_engine_port(
             configs,
             &Settings::default(),
             ShutdownCoordinator::new(),
             Some(waypoint_store),
             AgentAuthConfig::default(),
             Arc::new(AgentRegistry::new()),
+            EnginePortSource {
+                cadence: None,
+                paladin_port_override: None,
+                env: &env,
+            },
+            ServerRole::Api,
         )
         .await
         .err()
@@ -5231,9 +5474,5 @@ mod redis_feature_gate_tests {
             err.to_string().contains("redis-queue"),
             "error must name the missing feature: {err}"
         );
-
-        unsafe {
-            std::env::remove_var("APP_RUN_API_WIRING_TEST_REDIS_URL");
-        }
     }
 }

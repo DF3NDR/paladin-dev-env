@@ -241,6 +241,10 @@ check-first-log-line: ## Fail when startup code renders a whole config with Debu
 check-env-mutation: ## Fail on any process-env mutation in src/tests/crates outside the reasoned allowlist (HYG-07)
 	@./scripts/check-env-mutation.sh
 
+.PHONY: check-worker-secrets
+check-worker-secrets: ## Fail if worker pods can mount paladin-server-secrets or admin API keys (HYG-04)
+	@./scripts/check-worker-secrets.sh
+
 .PHONY: check-no-stub-panics
 check-no-stub-panics: ## Fail on a todo!/unimplemented! reachable outside #[cfg(test)] in a published crate (FIXES-01)
 	@./scripts/check-no-stub-panics.sh
@@ -294,7 +298,7 @@ check-semver: ## Run cargo-semver-checks for every publishable crate against the
 	@./scripts/check-semver.sh
 
 .PHONY: check-gates
-check-gates: check-changelogs check-crate-names check-advisory-register check-workflow-suppressions check-workflow-triggers check-codeql-dismissals check-migration-allowlist check-publish-order check-dependency-allowlist check-version-strings check-no-stub-panics check-doc-models check-key-shapes check-first-log-line check-env-mutation ## Run all offline release-gate guards
+check-gates: check-changelogs check-crate-names check-advisory-register check-workflow-suppressions check-workflow-triggers check-codeql-dismissals check-migration-allowlist check-publish-order check-dependency-allowlist check-version-strings check-no-stub-panics check-doc-models check-key-shapes check-first-log-line check-env-mutation check-worker-secrets ## Run all offline release-gate guards
 
 .PHONY: test-shell-guards
 # Loops over every tests/scripts/*_test.sh rather than a hardcoded list, so

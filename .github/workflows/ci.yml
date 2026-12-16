@@ -213,6 +213,14 @@ jobs:
       - name: Check tests do not mutate the process environment (HYG-07)
         run: ./scripts/check-env-mutation.sh
 
+      # Phase 69 HYG-04 / D-08: worker pods drive the run queue and never serve
+      # the public API, so they must not mount paladin-server-secrets or carry
+      # http.auth.api_keys. Static check over k8s/server/worker-deployment.yaml
+      # and worker-secret.yaml.example. CI runs each gate script itself and does
+      # not call `make check-gates`, so the gate needs its own step.
+      - name: Check worker pods mount no admin API keys (HYG-04)
+        run: ./scripts/check-worker-secrets.sh
+
       # Phase 59 GATE-08 / DF-18: check-doc-models was a member of
       # `make check-gates` but no CI step ran it, so a deprecated model id in
       # docs, examples/ or the README could not fail a pull request. A gate

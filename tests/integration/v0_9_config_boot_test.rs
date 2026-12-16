@@ -20,13 +20,13 @@
 //!    (27-DISCUSSION-LOG.md line 216).
 #![cfg(feature = "web-server")]
 
-use std::env;
+use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use serial_test::serial;
 use tower::ServiceExt;
 
 use paladin::config::agent_runtime::AgentRuntimeConfig;
@@ -51,11 +51,12 @@ use paladin::infrastructure::web::{
 use paladin_battalion::engine::shutdown::ShutdownCoordinator;
 
 /// Every `APP_*` variable read by any of the nine platform config structs'
-/// `apply_env_overrides()` (26 total, enumerated in 29-01-PLAN.md's `<interfaces>` and
-/// re-verified directly against each module's own `apply_env_overrides` body). Isolating
-/// exactly this set — no more, no less — is what lets
-/// `apply_env_overrides_is_a_no_op_with_no_app_vars` claim a CI runner's ambient
-/// environment cannot make this proof diverge from a real v0.9 operator's file.
+/// `apply_env_overrides_from()` (26 total, enumerated in 29-01-PLAN.md's `<interfaces>` and
+/// re-verified directly against each module's own override body). The test
+/// `apply_env_overrides_is_a_no_op_with_no_app_vars` hands the structs an empty injected lookup
+/// (no process-environment read or write, HYG-07) and asserts every name they ask for is in
+/// this list, so the list stays an exact enumeration of what a real v0.9 operator's file could
+/// be overridden by.
 const ALL_PLATFORM_APP_ENV_VARS: &[&str] = &[
     "APP_ENGINE_GRACEFUL_SHUTDOWN",
     "APP_ENGINE_MAX_MUSTER_TASKS",
@@ -330,108 +331,107 @@ fn graceful_shutdown_defaults_true_by_m_b_02() {
     );
 }
 
-/// Threat T-29-01-02 mitigation: with every one of the 26 `APP_*` variables the nine
-/// platform structs read cleared, `apply_env_overrides()` must leave each struct
-/// unchanged from its own `::default()` -- neither a CI runner's ambient environment nor
-/// a sibling test can produce a pass for a reason a real v0.9 operator's file would not
-/// reproduce. `#[serial]` because this test mutates process-wide environment state.
+/// Threat T-29-01-02 mitigation: with an injected environment holding none of the 26 `APP_*`
+/// variables the nine platform structs read, `apply_env_overrides_from()` must leave each
+/// struct unchanged from its own `::default()` -- neither a CI runner's ambient environment
+/// nor a sibling test can produce a pass for a reason a real v0.9 operator's file would not
+/// reproduce, because the lookup never reaches the process environment (HYG-07, D-09). The
+/// lookup also records every name asked for; each must be one of
+/// `ALL_PLATFORM_APP_ENV_VARS`.
 /// `EngineConfig` and `WaypointStoreConfig` are compared through serialized JSON (no
 /// `PartialEq` on the whole struct, and X-03 forbids adding one); the remaining seven
 /// already derive `PartialEq` and are compared directly.
 #[test]
-#[serial]
 fn apply_env_overrides_is_a_no_op_with_no_app_vars() {
-    let saved: Vec<(&str, Option<String>)> = ALL_PLATFORM_APP_ENV_VARS
-        .iter()
-        .map(|k| (*k, env::var(k).ok()))
-        .collect();
-    unsafe {
-        for k in ALL_PLATFORM_APP_ENV_VARS {
-            env::remove_var(k);
-        }
-    }
+    let asked: RefCell<BTreeSet<String>> = RefCell::new(BTreeSet::new());
+    let empty_env = |name: &str| -> Option<String> {
+        asked.borrow_mut().insert(name.to_string());
+        None
+    };
 
     let mut engine = EngineConfig::default();
-    engine.apply_env_overrides();
+    engine.apply_env_overrides_from(&empty_env);
     assert_eq!(
         serde_json::to_value(&engine).expect("EngineConfig serializes"),
         serde_json::to_value(EngineConfig::default()).expect("EngineConfig serializes"),
-        "EngineConfig::apply_env_overrides() must be a no-op with no APP_* vars set"
+        "EngineConfig::apply_env_overrides_from() must be a no-op with no APP_* vars set"
     );
 
     let mut waypoint_store = WaypointStoreConfig::default();
-    waypoint_store.apply_env_overrides();
+    waypoint_store.apply_env_overrides_from(&empty_env);
     assert_eq!(
         serde_json::to_value(&waypoint_store).expect("WaypointStoreConfig serializes"),
         serde_json::to_value(WaypointStoreConfig::default())
             .expect("WaypointStoreConfig serializes"),
-        "WaypointStoreConfig::apply_env_overrides() must be a no-op with no APP_* vars set"
+        "WaypointStoreConfig::apply_env_overrides_from() must be a no-op with no APP_* vars set"
     );
 
     let mut run_store = RunStoreConfig::default();
-    run_store.apply_env_overrides();
+    run_store.apply_env_overrides_from(&empty_env);
     assert_eq!(
         run_store,
         RunStoreConfig::default(),
-        "RunStoreConfig::apply_env_overrides() must be a no-op with no APP_* vars set"
+        "RunStoreConfig::apply_env_overrides_from() must be a no-op with no APP_* vars set"
     );
 
     let mut run_queue = RunQueueConfig::default();
-    run_queue.apply_env_overrides();
+    run_queue.apply_env_overrides_from(&empty_env);
     assert_eq!(
         run_queue,
         RunQueueConfig::default(),
-        "RunQueueConfig::apply_env_overrides() must be a no-op with no APP_* vars set"
+        "RunQueueConfig::apply_env_overrides_from() must be a no-op with no APP_* vars set"
     );
 
     let mut run_worker = RunWorkerConfig::default();
-    run_worker.apply_env_overrides();
+    run_worker.apply_env_overrides_from(&empty_env);
     assert_eq!(
         run_worker,
         RunWorkerConfig::default(),
-        "RunWorkerConfig::apply_env_overrides() must be a no-op with no APP_* vars set"
+        "RunWorkerConfig::apply_env_overrides_from() must be a no-op with no APP_* vars set"
     );
 
     let mut run_stream = RunStreamConfig::default();
-    run_stream.apply_env_overrides();
+    run_stream.apply_env_overrides_from(&empty_env);
     assert_eq!(
         run_stream,
         RunStreamConfig::default(),
-        "RunStreamConfig::apply_env_overrides() must be a no-op with no APP_* vars set"
+        "RunStreamConfig::apply_env_overrides_from() must be a no-op with no APP_* vars set"
     );
 
     let mut assistants = AssistantsConfig::default();
-    assistants.apply_env_overrides();
+    assistants.apply_env_overrides_from(&empty_env);
     assert_eq!(
         assistants,
         AssistantsConfig::default(),
-        "AssistantsConfig::apply_env_overrides() must be a no-op with no APP_* vars set"
+        "AssistantsConfig::apply_env_overrides_from() must be a no-op with no APP_* vars set"
     );
 
     let mut schedules = SchedulesConfig::default();
-    schedules.apply_env_overrides();
+    schedules.apply_env_overrides_from(&empty_env);
     assert_eq!(
         schedules,
         SchedulesConfig::default(),
-        "SchedulesConfig::apply_env_overrides() must be a no-op with no APP_* vars set"
+        "SchedulesConfig::apply_env_overrides_from() must be a no-op with no APP_* vars set"
     );
 
     let mut webhooks = WebhooksConfig::default();
-    webhooks.apply_env_overrides();
+    webhooks.apply_env_overrides_from(&empty_env);
     assert_eq!(
         webhooks,
         WebhooksConfig::default(),
-        "WebhooksConfig::apply_env_overrides() must be a no-op with no APP_* vars set"
+        "WebhooksConfig::apply_env_overrides_from() must be a no-op with no APP_* vars set"
     );
 
-    unsafe {
-        for (k, v) in saved {
-            match v {
-                Some(val) => env::set_var(k, val),
-                None => env::remove_var(k),
-            }
-        }
-    }
+    // The enumeration above stays exact: every variable the nine structs asked for is listed.
+    let asked = asked.into_inner();
+    let unlisted: Vec<&String> = asked
+        .iter()
+        .filter(|name| !ALL_PLATFORM_APP_ENV_VARS.contains(&name.as_str()))
+        .collect();
+    assert!(
+        unlisted.is_empty(),
+        "the platform structs read variables missing from ALL_PLATFORM_APP_ENV_VARS: {unlisted:?}"
+    );
 }
 
 /// Behavioral level (D-07, part 2): the composed app mounts exactly the v0.9 route set --

@@ -24,7 +24,7 @@ use paladin::application::services::parley::{GraphRegistry, ParleyPortAdapter};
 use paladin::config::agents::AuthConfig;
 use paladin::config::assistants::AssistantsConfig;
 use paladin::config::engine::EngineConfig;
-use paladin::config::env_utils::EnvOverridable;
+use paladin::config::env_utils::{EnvLookup, EnvOverridable, process_env};
 use paladin::config::run_queue::RunQueueConfig;
 use paladin::config::run_store::{RunStoreBackend, RunStoreConfig};
 use paladin::config::run_stream::RunStreamConfig;
@@ -91,14 +91,28 @@ fn cadence_boot_summary(config: &CadenceConfig) -> String {
 
 /// Load the server configuration and refuse, at boot, any value the config types reject.
 ///
-/// Runs first in [`run`], before any store, provider, registry or listener is built, so a
-/// refusal reaches `main()`'s `paladin-server failed to start: {e}` line, the same path every
-/// other boot refusal takes. It runs, in order: [`Settings::load_from_file`]; the three overlays
-/// through [`Settings::get_trace_config`], [`Settings::get_agent_runtime_config`] and
-/// [`Settings::get_web_server_config`], written back into the returned [`Settings`]; the
+/// Reads the overlays from the process environment: this is [`load_settings_with`] over
+/// [`process_env`], the one production entry point. Runs first in [`run`], before any store,
+/// provider, registry or listener is built, so a refusal reaches `main()`'s
+/// `paladin-server failed to start: {e}` line, the same path every other boot refusal takes.
+///
+/// # Errors
+///
+/// Returns an error when the file cannot be loaded, the treasurer section is invalid, or any
+/// section checked by [`Settings::validate`] is invalid.
+fn load_settings(config_path: &str) -> Result<Settings, Box<dyn std::error::Error>> {
+    load_settings_with(config_path, &process_env)
+}
+
+/// [`load_settings`] with every overlay and both validations reading `env` instead of the
+/// process environment (D-09).
+///
+/// It runs, in order: [`Settings::load_from_file`]; the three overlays through
+/// [`Settings::get_trace_config_from`], [`Settings::get_agent_runtime_config_from`] and
+/// [`Settings::get_web_server_config_from`], written back into the returned [`Settings`]; the
 /// treasurer check (the boot-time half of PRICE-01, message
 /// `invalid treasurer configuration: ...`, unchanged and still first); then
-/// [`Settings::validate`], mapped to `invalid configuration: <key> ...`.
+/// [`Settings::validate_from`], mapped to `invalid configuration: <key> ...`.
 ///
 /// Why (DF-08): before this, the server booted on a configuration its own
 /// `Settings::validate()` rejects. `trace.channel_capacity: 0` was silently clamped to 1 and
@@ -106,42 +120,47 @@ fn cadence_boot_summary(config: &CadenceConfig) -> String {
 /// nothing. Each validator message names its full key and echoes no secret value (never an
 /// `otel.headers` entry).
 ///
-/// Double validation is deliberate and harmless (PD-12-2): `Settings::validate()` re-runs
-/// `TreasurerConfig::validate()`, which is pure and reads the same environment in the same
-/// process, so it cannot fail once the standalone check above it passed. `agent_runtime` is
-/// validated nowhere else on the server path (`validate_config` in `agent_host.rs` walks only
-/// `agents`), so this is its only boot check.
+/// Double validation is deliberate and harmless (PD-12-2): `Settings::validate_from()`
+/// re-runs `TreasurerConfig::validate_from()`, which is pure and reads the same lookup, so it
+/// cannot fail once the standalone check above it passed. `agent_runtime` is validated nowhere
+/// else on the server path (`validate_config` in `agent_host.rs` walks only `agents`), so this
+/// is its only boot check.
 ///
 /// Why the overlays come first (DF-26): the documented `PALADIN_TRACE_*`, `APP_AGENT_RUNTIME_*`
 /// and `APP_WEB_SERVER_*` overlays (MIGRATION.md section 9.5) are applied before any check, so
 /// the judged values are the running values: `PALADIN_TRACE_CHANNEL_CAPACITY=0` is refused, not
 /// booted. An overlay cannot itself fail, because an unset or unparsable variable leaves the
 /// file value, so the treasurer refusal is still first. The treasurer applies its own
-/// `APP_TREASURER_*` through [`Settings::get_treasurer_config`]. The direct readers in
-/// `run_api_wiring`, `agent_host` and `facade_provisioner` receive the overlaid values.
+/// `APP_TREASURER_*` through [`Settings::get_treasurer_config_from`]. Every one of those
+/// overlays comes from the injected lookup `env`, so a test passes a map and the process
+/// environment is never consulted or written. The direct readers in `run_api_wiring`,
+/// `agent_host` and `facade_provisioner` receive the overlaid values.
 ///
 /// # Errors
 ///
 /// Returns an error when the file cannot be loaded, the treasurer section is invalid, or any
-/// section checked by [`Settings::validate`] is invalid.
-fn load_settings(config_path: &str) -> Result<Settings, Box<dyn std::error::Error>> {
+/// section checked by [`Settings::validate_from`] is invalid.
+fn load_settings_with(
+    config_path: &str,
+    env: EnvLookup<'_>,
+) -> Result<Settings, Box<dyn std::error::Error>> {
     let mut settings = Settings::load_from_file(config_path)?;
 
     // DF-26: apply the documented PALADIN_TRACE_*, APP_AGENT_RUNTIME_* and APP_WEB_SERVER_*
     // overlays before any check, so the values judged below are the values the server runs on.
-    settings.trace = settings.get_trace_config();
-    settings.agent_runtime = settings.get_agent_runtime_config();
-    settings.web_server = settings.get_web_server_config();
+    settings.trace = settings.get_trace_config_from(env);
+    settings.agent_runtime = settings.get_agent_runtime_config_from(env);
+    settings.web_server = settings.get_web_server_config_from(env);
 
     // Boot-time half of PRICE-01: a bad treasurer.pricing entry (or APP_TREASURER_CURRENCY
     // override) stops the server here, before any agent, provider or engine is built.
     settings
-        .get_treasurer_config()
-        .validate()
+        .get_treasurer_config_from(env)
+        .validate_from(env)
         .map_err(|e| format!("invalid treasurer configuration: {e}"))?;
 
     settings
-        .validate()
+        .validate_from(env)
         .map_err(|e| format!("invalid configuration: {e}"))?;
     Ok(settings)
 }
@@ -796,7 +815,6 @@ mod tests {
     use paladin::config::agents::{ApiKeyConfig, BearerTokenAuthConfig};
     use paladin_core::platform::container::principal::RunReadScope;
     use paladin_core::platform::container::user::UserRole;
-    use serial_test::serial;
     use std::sync::{Mutex, Once};
     use tower::ServiceExt; // for `Router::oneshot`
 
@@ -883,74 +901,41 @@ mod tests {
         file
     }
 
-    /// The environment-variable prefixes `load_settings` now overlays onto `trace`,
-    /// `agent_runtime` and `web_server` (DF-26, MIGRATION.md section 9.5).
-    const OVERLAY_PREFIXES: [&str; 3] = ["PALADIN_TRACE_", "APP_AGENT_RUNTIME_", "APP_WEB_SERVER_"];
-
-    fn overlay_vars() -> Vec<(String, String)> {
-        std::env::vars()
-            .filter(|(name, _)| OVERLAY_PREFIXES.iter().any(|p| name.starts_with(p)))
+    /// An injected environment holding exactly `vars` (D-09): the three overlays and both
+    /// validations read this map, never the process, so no test writes a process variable and
+    /// none can race another test (or a developer's shell) for these names.
+    fn map_env(vars: &[(&str, &str)]) -> HashMap<String, String> {
+        vars.iter()
+            .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
             .collect()
     }
 
-    /// Restores the overlay-prefixed environment captured before a test touched it. The restore
-    /// runs in `Drop`, so it also runs when the test body panics and a failed assertion cannot
-    /// leak a variable into the next test (T-56-56).
-    struct OverlayEnvGuard {
-        snapshot: Vec<(String, String)>,
-    }
-
-    impl OverlayEnvGuard {
-        fn clear_prefixed() {
-            for (name, _) in overlay_vars() {
-                // SAFETY: every test that sets or reads these prefixes is `#[serial]`, so no
-                // other thread of this test binary reads or writes the process environment for
-                // these names concurrently (the house pattern in `src/config/trace.rs`).
-                unsafe { std::env::remove_var(name) };
-            }
-        }
-    }
-
-    impl Drop for OverlayEnvGuard {
-        fn drop(&mut self) {
-            Self::clear_prefixed();
-            for (name, value) in &self.snapshot {
-                // SAFETY: as in `clear_prefixed` -- `#[serial]` serialises every env toucher.
-                unsafe { std::env::set_var(name, value) };
-            }
-        }
-    }
-
-    /// Run `f` with the three overlay prefixes cleared and only `vars` set, then restore the
-    /// prior environment. Callers must be `#[serial]`.
-    fn with_overlay_env<R>(vars: &[(&str, &str)], f: impl FnOnce() -> R) -> R {
-        let _guard = OverlayEnvGuard {
-            snapshot: overlay_vars(),
-        };
-        OverlayEnvGuard::clear_prefixed();
-        for (name, value) in vars {
-            // SAFETY: as in `clear_prefixed` -- `#[serial]` serialises every env toucher.
-            unsafe { std::env::set_var(name, value) };
-        }
-        f()
+    /// [`load_settings_with`] over `vars` only.
+    fn load_with(
+        file: &tempfile::NamedTempFile,
+        vars: &[(&str, &str)],
+    ) -> Result<Settings, String> {
+        let env = map_env(vars);
+        load_settings_with(path_of(file), &|name: &str| env.get(name).cloned())
+            .map_err(|e| e.to_string())
     }
 
     fn path_of(file: &tempfile::NamedTempFile) -> &str {
         file.path().to_str().expect("utf-8 temp path")
     }
 
-    fn load_error(file: &tempfile::NamedTempFile) -> String {
-        match load_settings(file.path().to_str().expect("utf-8 temp path")) {
+    /// The refusal [`load_settings_with`] returns over `vars`; panics when it boots instead.
+    fn load_error(file: &tempfile::NamedTempFile, vars: &[(&str, &str)]) -> String {
+        match load_with(file, vars) {
             Ok(_) => panic!("load_settings accepted a configuration it should refuse"),
-            Err(e) => e.to_string(),
+            Err(e) => e,
         }
     }
 
     #[test]
-    #[serial]
     fn load_settings_refuses_a_zero_trace_channel_capacity() {
         let file = example_with(&[("  channel_capacity: 1024", "  channel_capacity: 0")]);
-        let err = with_overlay_env(&[], || load_error(&file));
+        let err = load_error(&file, &[]);
         assert!(
             err.contains("invalid configuration: trace.channel_capacity must be greater than 0"),
             "got: {err}"
@@ -960,19 +945,14 @@ mod tests {
     /// DF-26: a documented `PALADIN_TRACE_*` variable reaches the `Settings` the server runs on.
     /// The file says `persist: false`, so `true` can only come from the overlay.
     #[test]
-    #[serial]
     fn load_settings_applies_a_trace_env_overlay() {
         let file = example_with(&[]);
-        let from_file = with_overlay_env(&[], || {
-            Settings::load_from_file(path_of(&file)).expect("example loads")
-        });
+        let from_file = Settings::load_from_file(path_of(&file)).expect("example loads");
         assert!(
             !from_file.trace.persist,
             "premise: the shipped example says persist: false"
         );
-        let loaded = with_overlay_env(&[("PALADIN_TRACE_PERSIST", "true")], || {
-            load_settings(path_of(&file))
-        });
+        let loaded = load_with(&file, &[("PALADIN_TRACE_PERSIST", "true")]);
         let settings = loaded.expect("a valid overlay must boot");
         assert!(
             settings.trace.persist,
@@ -983,12 +963,9 @@ mod tests {
     /// DF-26 x DF-08: the overlay is applied BEFORE `validate()`, so an invalid overlaid value
     /// refuses boot on the same line a bad file value does.
     #[test]
-    #[serial]
     fn load_settings_refuses_a_zero_trace_channel_capacity_from_the_environment() {
         let file = example_with(&[]);
-        let err = with_overlay_env(&[("PALADIN_TRACE_CHANNEL_CAPACITY", "0")], || {
-            load_error(&file)
-        });
+        let err = load_error(&file, &[("PALADIN_TRACE_CHANNEL_CAPACITY", "0")]);
         assert!(
             err.contains("invalid configuration: trace.channel_capacity must be greater than 0"),
             "got: {err}"
@@ -998,20 +975,14 @@ mod tests {
     /// DF-26: an `APP_AGENT_RUNTIME_*` variable reaches the running `agent_runtime`. The shipped
     /// example says token-budget `enabled: false` (with `max_tokens: 100000`, which keeps it valid).
     #[test]
-    #[serial]
     fn load_settings_applies_an_agent_runtime_env_overlay() {
         let file = example_with(&[]);
-        let from_file = with_overlay_env(&[], || {
-            Settings::load_from_file(path_of(&file)).expect("example loads")
-        });
+        let from_file = Settings::load_from_file(path_of(&file)).expect("example loads");
         assert!(
             !from_file.agent_runtime.token_budget.enabled,
             "premise: the shipped example says token_budget.enabled: false"
         );
-        let loaded = with_overlay_env(
-            &[("APP_AGENT_RUNTIME_TOKEN_BUDGET_ENABLED", "true")],
-            || load_settings(path_of(&file)),
-        );
+        let loaded = load_with(&file, &[("APP_AGENT_RUNTIME_TOKEN_BUDGET_ENABLED", "true")]);
         let settings = loaded.expect("a valid overlay must boot");
         assert!(
             settings.agent_runtime.token_budget.enabled,
@@ -1021,15 +992,14 @@ mod tests {
 
     /// DF-26 x DF-08: an invalid overlaid `agent_runtime` value is refused at boot.
     #[test]
-    #[serial]
     fn load_settings_refuses_an_invalid_agent_runtime_value_from_the_environment() {
         let file = example_with(&[]);
-        let err = with_overlay_env(
+        let err = load_error(
+            &file,
             &[
                 ("APP_AGENT_RUNTIME_MODEL_CALL_LIMIT_ENABLED", "true"),
                 ("APP_AGENT_RUNTIME_MODEL_CALL_LIMIT_MAX_CALLS", "0"),
             ],
-            || load_error(&file),
         );
         assert!(
             err.contains(
@@ -1042,15 +1012,14 @@ mod tests {
     /// DF-26: the `APP_WEB_SERVER_*` overlay is applied for parity with MIGRATION.md section 9.5
     /// (it still changes nothing at run time: the server mounts no inspector, DF-09).
     #[test]
-    #[serial]
     fn load_settings_applies_a_web_server_env_overlay() {
         let file = example_with(&[]);
-        let loaded = with_overlay_env(
+        let loaded = load_with(
+            &file,
             &[(
                 "APP_WEB_SERVER_DEV_UI_MERMAID_URL",
                 "/static/mermaid.esm.min.mjs",
             )],
-            || load_settings(path_of(&file)),
         );
         let settings = loaded.expect("a valid overlay must boot");
         assert_eq!(
@@ -1062,15 +1031,10 @@ mod tests {
     /// DF-26 guard (T-56-55): with no overlay variable set the overlay is a no-op, so an
     /// existing deployment's behaviour is unchanged. Passes before and after the fix.
     #[test]
-    #[serial]
     fn load_settings_leaves_file_values_when_no_overlay_is_set() {
         let file = example_with(&[]);
-        let (loaded, from_file) = with_overlay_env(&[], || {
-            (
-                load_settings(path_of(&file)).expect("example boots"),
-                Settings::load_from_file(path_of(&file)).expect("example loads"),
-            )
-        });
+        let loaded = load_with(&file, &[]).expect("example boots");
+        let from_file = Settings::load_from_file(path_of(&file)).expect("example loads");
         assert_eq!(loaded.trace, from_file.trace);
         assert_eq!(loaded.agent_runtime, from_file.agent_runtime);
         assert_eq!(loaded.web_server, from_file.web_server);
@@ -1078,7 +1042,6 @@ mod tests {
 
     #[cfg(not(feature = "otel"))]
     #[test]
-    #[serial]
     fn load_settings_refuses_otel_enabled_without_the_otel_feature() {
         const SENTINEL: &str = "Bearer test-key-not-a-secret-df08-otel";
         let file = example_with(&[
@@ -1088,7 +1051,7 @@ mod tests {
                 "    headers:\n      authorization: \"Bearer test-key-not-a-secret-df08-otel\"",
             ),
         ]);
-        let err = with_overlay_env(&[], || load_error(&file));
+        let err = load_error(&file, &[]);
         assert!(err.contains("trace.otel.enabled"), "got: {err}");
         assert!(err.contains("otel"), "got: {err}");
         assert!(
@@ -1098,13 +1061,12 @@ mod tests {
     }
 
     #[test]
-    #[serial]
     fn load_settings_refuses_an_invalid_agent_runtime_value() {
         let file = example_with(&[(
             "  model_call_limit:\n    enabled: false\n    max_calls: 10",
             "  model_call_limit:\n    enabled: true\n    max_calls: 0",
         )]);
-        let err = with_overlay_env(&[], || load_error(&file));
+        let err = load_error(&file, &[]);
         assert!(
             err.contains(
                 "agent_runtime.model_call_limit.max_calls must be greater than 0 when enabled"
@@ -1114,26 +1076,52 @@ mod tests {
     }
 
     #[test]
-    #[serial]
     fn load_settings_accepts_the_shipped_example_config() {
         let file = example_with(&[]);
-        let result = with_overlay_env(&[], || load_settings(path_of(&file)));
+        let result = load_with(&file, &[]);
         assert!(
             result.is_ok(),
             "the shipped example must boot: {:?}",
-            result.err().map(|e| e.to_string())
+            result.err()
         );
     }
 
     #[test]
-    #[serial]
     fn load_settings_keeps_the_treasurer_refusal_first() {
         let file = example_with(&[("  currency: \"USD\"", "  currency: \"usd\"")]);
-        let err = with_overlay_env(&[], || load_error(&file));
+        let err = load_error(&file, &[]);
         assert!(
             err.starts_with("invalid treasurer configuration: treasurer.currency"),
             "got: {err}"
         );
+    }
+
+    /// T-69-34: the treasurer refusal also fires for a value that arrives only through the
+    /// injected environment, so the boot check judges the running value, not just the file's.
+    #[test]
+    fn load_settings_refuses_an_invalid_treasurer_currency_from_the_environment() {
+        let file = example_with(&[]);
+        let err = load_error(&file, &[("APP_TREASURER_CURRENCY", "usd")]);
+        assert!(
+            err.starts_with("invalid treasurer configuration: treasurer.currency"),
+            "got: {err}"
+        );
+    }
+
+    /// The production entry point still reads the process: `load_settings` is `load_settings_with`
+    /// over `process_env`. Pinned without writing a process variable by asserting the delegate
+    /// agrees with the injected form when the process holds none of the overlay names.
+    #[test]
+    fn load_settings_delegates_to_load_settings_with_the_process_environment() {
+        let file = example_with(&[]);
+        let delegated = load_settings(path_of(&file));
+        let injected = load_settings_with(path_of(&file), &paladin::config::env_utils::process_env);
+        assert_eq!(delegated.is_ok(), injected.is_ok());
+        if let (Ok(a), Ok(b)) = (delegated, injected) {
+            assert_eq!(a.trace, b.trace);
+            assert_eq!(a.agent_runtime, b.agent_runtime);
+            assert_eq!(a.web_server, b.web_server);
+        }
     }
 
     #[test]

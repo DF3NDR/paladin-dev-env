@@ -88,12 +88,11 @@ pub fn init_test_env() {
                 .init();
         }
 
+        // std's panic hook reads `RUST_BACKTRACE` straight from the process environment, so this
+        // write cannot be replaced by an injected lookup (69-12 allowlist candidate). No code in
+        // `src/`, `crates/` or `tests/` reads `ENVIRONMENT`, so that write was dropped (RESEARCH A5).
         unsafe {
-            // Set test-specific environment variables
             std::env::set_var("RUST_BACKTRACE", "1");
-
-            // Ensure we're in test mode
-            std::env::set_var("ENVIRONMENT", "test");
         }
     });
 }

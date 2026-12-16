@@ -1094,16 +1094,29 @@ pub enum LiveModeError {
 /// [`ScenarioRunner::run_case`] itself whenever `options.live` is `true` --
 /// never only by a caller that remembers to check first.
 pub fn check_live_mode(live_flag: bool) -> Result<(), LiveModeError> {
+    check_live_mode_with_env(live_flag, &|name| std::env::var(name).ok())
+}
+
+/// [`check_live_mode`] over an injected environment lookup: the production entry point passes a
+/// reader of the process environment, a test passes a closure over a map so it never mutates the
+/// process (which `std::env::set_var` would do for every concurrently running test).
+///
+/// `env` supplies both [`PALADIN_EVAL_LIVE_ENV`] and the provider credential variables the
+/// third gate consults.
+fn check_live_mode_with_env(
+    live_flag: bool,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<(), LiveModeError> {
     if !live_flag {
         return Err(LiveModeError::FlagNotSet);
     }
-    let env_set = std::env::var(PALADIN_EVAL_LIVE_ENV)
-        .map(|v| !v.trim().is_empty())
-        .unwrap_or(false);
+    let env_set = env(PALADIN_EVAL_LIVE_ENV).is_some_and(|v| !v.trim().is_empty());
     if !env_set {
         return Err(LiveModeError::EnvNotSet);
     }
-    if paladin_llm::provider_factory::LlmProviderFactory::get_default_provider().is_none() {
+    if paladin_llm::provider_factory::LlmProviderFactory::get_default_provider_with_env(env)
+        .is_none()
+    {
         return Err(LiveModeError::NoProviderKey);
     }
     Ok(())
@@ -1699,35 +1712,40 @@ cases:
     // -- Task 3: the LiveMode gate (D-35) -----------------------------------
     //
     // These exercise only the GATE and CLASSIFICATION logic, never a real
-    // provider call: `live_mode_requires_flag_and_env_and_keys` is the only
-    // test in this module that reads/writes `PALADIN_EVAL_LIVE_ENV`, so it
-    // owns that env var exclusively (no other test depends on its value) --
-    // the `unsafe` blocks are edition-2024's `std::env::set_var`/`remove_var`
-    // requirement, not a signal these mutations are broadly unsafe here.
+    // provider call. The gate reads its variables through an injected lookup, so
+    // the test below feeds it maps and neither reads nor writes the process
+    // environment.
+
+    /// A lookup over `pairs` (and nothing else).
+    fn lookup_of<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
+        move |name| {
+            pairs
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| (*value).to_string())
+        }
+    }
 
     #[test]
     fn live_mode_requires_flag_and_env_and_keys() {
-        // SAFETY: this is the ONLY test in this module (or crate) reading or
-        // writing PALADIN_EVAL_LIVE_ENV; no other test's outcome depends on
-        // its value, so this process-wide mutation cannot race a concurrent
-        // test's own assertion.
-        unsafe {
-            std::env::remove_var(PALADIN_EVAL_LIVE_ENV);
-        }
-
+        let unset = lookup_of(&[]);
         assert!(matches!(
-            check_live_mode(false),
+            check_live_mode_with_env(false, &unset),
             Err(LiveModeError::FlagNotSet)
         ));
         assert!(matches!(
-            check_live_mode(true),
+            check_live_mode_with_env(true, &unset),
             Err(LiveModeError::EnvNotSet)
         ));
 
-        // SAFETY: see above.
-        unsafe {
-            std::env::set_var(PALADIN_EVAL_LIVE_ENV, "1");
-        }
+        // A blank value is "not set", exactly as an absent one.
+        let blank = lookup_of(&[(PALADIN_EVAL_LIVE_ENV, "   ")]);
+        assert!(matches!(
+            check_live_mode_with_env(true, &blank),
+            Err(LiveModeError::EnvNotSet)
+        ));
+
+        let live = lookup_of(&[(PALADIN_EVAL_LIVE_ENV, "1")]);
         // The third stage depends on which providers are compiled in. This
         // crate's own `paladin-llm` edge is `default-features = false,
         // features = ["mock"]`, so a crate-local test build has no provider
@@ -1737,21 +1755,27 @@ cases:
         // which needs no key), and then `get_default_provider()` is `Some`
         // and the gate correctly passes -- assert whichever this build
         // actually is, so the test is honest under every feature set the CI
-        // matrix runs.
+        // matrix runs. The lookup holds no credential, so the answer never
+        // depends on the ambient process environment.
         let compiled_provider =
-            paladin_llm::provider_factory::LlmProviderFactory::get_default_provider();
+            paladin_llm::provider_factory::LlmProviderFactory::get_default_provider_with_env(&live);
         match compiled_provider {
             None => assert!(matches!(
-                check_live_mode(true),
+                check_live_mode_with_env(true, &live),
                 Err(LiveModeError::NoProviderKey)
             )),
-            Some(_) => assert!(check_live_mode(true).is_ok()),
+            Some(_) => assert!(check_live_mode_with_env(true, &live).is_ok()),
         }
+    }
 
-        // SAFETY: see above.
-        unsafe {
-            std::env::remove_var(PALADIN_EVAL_LIVE_ENV);
-        }
+    #[test]
+    fn the_public_live_gate_refuses_without_the_flag() {
+        // The public entry point reads the process, but the flag is checked first, so this
+        // outcome holds whatever the process holds.
+        assert!(matches!(
+            check_live_mode(false),
+            Err(LiveModeError::FlagNotSet)
+        ));
     }
 
     fn content_assertion_fixtures() -> Vec<Assertion> {

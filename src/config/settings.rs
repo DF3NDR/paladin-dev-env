@@ -209,7 +209,7 @@ impl Settings {
         self.agent_runtime.validate()?;
         self.trace.validate()?;
         self.web_server.validate()?;
-        self.get_treasurer_config_from(env).validate()?;
+        self.get_treasurer_config_from(env).validate_from(env)?;
         Ok(())
     }
 
@@ -1026,5 +1026,28 @@ mod tests {
         assert_eq!(settings.trace, defaults.trace);
         assert_eq!(settings.agent_runtime, defaults.agent_runtime);
         assert_eq!(settings.web_server, defaults.web_server);
+    }
+
+    /// Carried from 69-10: `Settings::validate_from` threads the injected lookup into the
+    /// treasurer's cadence check, so a `url_env` variable is judged through the lookup and never
+    /// through the process. The variable name is unique to this test, so the process cannot hold it.
+    #[test]
+    fn validate_from_judges_the_cadence_url_env_through_the_injected_lookup() {
+        const URL_VAR: &str = "PALADIN_TEST_SETTINGS_VALIDATE_FROM_CADENCE_URL";
+        let mut settings = Settings::default();
+        settings.treasurer.cadence.backend = crate::config::treasurer::CadenceBackend::Redis {
+            url_env: URL_VAR.to_string(),
+        };
+
+        // Variable present only in the injected lookup: valid, and the value is never echoed.
+        let set = |name: &str| (name == URL_VAR).then(|| "unused-redis-url".to_string());
+        assert_eq!(settings.validate_from(&set), Ok(()));
+
+        // Variable absent from the lookup: refused, naming the variable and nothing else.
+        let err = settings
+            .validate_from(&|_: &str| None)
+            .expect_err("an unset url_env must be refused through the injected lookup");
+        assert!(err.contains(URL_VAR), "{err}");
+        assert!(!err.contains("unused-redis-url"), "{err}");
     }
 }

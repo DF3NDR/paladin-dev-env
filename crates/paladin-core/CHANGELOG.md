@@ -7,7 +7,13 @@ and this project follows lockstep workspace versioning.
 
 ## [Unreleased]
 
+### Added
+
+- `platform::container::trigger::TriggerConditionError` (`#[non_exhaustive]`; `PayloadConditionsUnsupported`, `CooldownUnsupported`) and `TriggerCondition::validate`, which refuses a condition that sets a payload condition or a cooldown, neither of which is implemented. The messages never echo a JSONPath or a payload value (HYG-09, D-13, D-14)
+
 ### Changed
+
+- `Trigger::matches_event` now returns `false`, and `Trigger::start_processing` now returns `Err`, for a trigger whose condition carries a payload condition or a `cooldown_seconds` (it used to match every event and ignore the cooldown). `Trigger::new` and `Trigger::with_config` are unchanged and stay infallible. Behaviour change, no signature change (HYG-09, D-21, D-17)
 
 - `VisionError::PostSendFailure(String)` and `#[non_exhaustive]` on `VisionError`: a vision call that failed after its request was sent, and may have been billed, is a typed do-not-re-send error instead of a retryable `ProviderError` (WR-06, D-23). A downstream `match` on `VisionError` needs a wildcard arm. Breaking; see MIGRATION 12.2 (RESP-05, RESP-07)
 

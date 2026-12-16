@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 69
 current_phase_name: credential-config-hygiene
 status: executing
-stopped_at: Completed 69-03-PLAN.md
-last_updated: "2026-12-16T17:19:05.688Z"
+stopped_at: Completed 69-04-PLAN.md
+last_updated: "2026-12-16T17:37:19.221Z"
 last_activity: 2026-12-16
 last_activity_desc: Phase 69 execution started
 progress:
   total_phases: 11
   completed_phases: 10
   total_plans: 126
-  completed_plans: 112
+  completed_plans: 113
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 69 (credential-config-hygiene) — EXECUTING
-Plan: 4 of 17
+Plan: 5 of 17
 Status: Ready to execute
 Last activity: 2026-12-16 — Phase 69 execution started
 
-Progress: [████████████████████] 25/25 plans ([█████████░] 89%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([█████████░] 90%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -569,6 +569,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 69 P01 | n/a | 2 tasks | 3 files |
 | Phase 69 P02 | n/a | 2 tasks | 3 files |
 | Phase 69 P03 | n/a | 2 tasks | 5 files |
+| Phase 69 P04 | n/a | 2 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -757,6 +758,7 @@ kept here:
 - [Phase ?]: [69-01] EnvLookup is a plain dyn Fn alias; EnvOverridable methods are mutually-delegating provided methods (additive, D-09/D-11); Settings::new_with takes the full config::Map
 - [Phase ?]: [69-02] check-env-mutation scans src/tests/crates (+benches), excludes examples/, allowlist is per-line per-path with STALE_ALLOW; gate not wired until 69-16
 - [Phase 69]: 69-03: NewsApiFetcher key in sensitive X-Api-Key header on a Policy::none() client; s3_error_code drops non-conforming tokens whole (never truncates); A1 (News API accepts X-Api-Key) unconfirmed
+- [Phase ?]: [69-04] Trigger payload conditions and cooldowns are refused (TriggerCondition::validate); matches_event fails closed, start_processing returns Err, registration names the condition index
 
 ### Pending Todos
 
@@ -1294,8 +1296,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-16T17:19:05.654Z
-Stopped at: Completed 69-03-PLAN.md
+Last session: 2026-12-16T17:37:19.185Z
+Stopped at: Completed 69-04-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

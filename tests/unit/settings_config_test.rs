@@ -1,47 +1,36 @@
 //! Integration tests for [`Settings`] — top-level configuration struct,
 //! per-domain accessor methods, and YAML/TOML file loading.
+//!
+//! Every accessor is called through its injected-environment form
+//! (`Settings::get_*_config_from`) with a map, so no test reads or writes the process
+//! environment (HYG-07, D-09, D-10): a developer's or CI runner's ambient `APP_*` variables
+//! cannot change a result, and no test needs `#[serial]` to protect one.
 
 use paladin::config::{
     FileStorageConfig, GarrisonSettings, HeraldConfig, JsonHeraldConfig, QdrantSanctumConfig,
     SanctumAdapterType, SanctumConfig, Settings, VisionConfig, VisionProviderConfig,
     VisionRetryConfig,
 };
-use serial_test::serial;
-use std::env;
+use std::collections::HashMap;
 #[cfg(feature = "s3-storage")]
 use std::time::Duration;
+
+/// A lookup over `vars` alone: the injected environment every test below hands the `_from`
+/// accessors. An empty slice is an environment with nothing set.
+fn env_of(vars: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+    let map: HashMap<String, String> = vars
+        .iter()
+        .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
+        .collect();
+    move |name| map.get(name).cloned()
+}
 
 // ── File-storage tests ─────────────────────────────────────────────────────────
 
 #[test]
-#[serial]
 fn test_settings_with_file_storage_config() {
-    // Temporarily remove devcontainer APP_MINIO_* env vars so they don't
-    // override the values we set explicitly on the Settings struct.
-    let minio_vars = [
-        "APP_MINIO_ENDPOINT",
-        "APP_MINIO_ACCESS_KEY",
-        "APP_MINIO_SECRET_KEY",
-        "APP_MINIO_BUCKET",
-        "APP_MINIO_REGION",
-        "APP_MINIO_SECURE",
-        "APP_MINIO_PATH_STYLE",
-        "APP_MINIO_CONNECTION_TIMEOUT",
-        "APP_MINIO_REQUEST_TIMEOUT",
-        "APP_MINIO_MAX_IDLE_CONNS",
-        "APP_MINIO_MAX_FILE_SIZE",
-        "APP_MINIO_ALLOWED_EXTENSIONS",
-    ];
-    let saved: Vec<(&str, Option<String>)> = minio_vars
-        .iter()
-        .map(|k| (*k, std::env::var(k).ok()))
-        .collect();
-    unsafe {
-        for k in &minio_vars {
-            env::remove_var(k);
-        }
-    }
-
+    // An empty injected environment: no ambient `APP_MINIO_*` variable (a devcontainer sets
+    // them) can override the values set explicitly on the `Settings` struct.
     let settings = Settings {
         file_storage: Some(FileStorageConfig {
             minio_endpoint: "custom-minio:9000".to_string(),
@@ -60,21 +49,12 @@ fn test_settings_with_file_storage_config() {
         ..Default::default()
     };
 
-    let config = settings.get_file_storage_config();
+    let config = settings.get_file_storage_config_from(&env_of(&[]));
     assert_eq!(config.minio_endpoint, "custom-minio:9000");
     assert_eq!(config.minio_access_key, "custom-access");
     assert_eq!(config.minio_secret_key, "custom-secret");
     assert_eq!(config.minio_bucket, "custom-bucket");
     assert_eq!(config.minio_region, Some("eu-west-1".to_string()));
-
-    unsafe {
-        for (k, v) in saved {
-            match v {
-                Some(val) => env::set_var(k, val),
-                None => env::remove_var(k),
-            }
-        }
-    }
 }
 
 #[test]
@@ -97,10 +77,9 @@ fn test_to_minio_config_conversion() {
 // ── Garrison tests ─────────────────────────────────────────────────────────────
 
 #[test]
-#[serial]
 fn test_garrison_config_defaults() {
     let settings = Settings::default();
-    let garrison_config = settings.get_garrison_config();
+    let garrison_config = settings.get_garrison_config_from(&env_of(&[]));
 
     assert_eq!(garrison_config.garrison_type, "in_memory");
     assert_eq!(garrison_config.max_entries, 100);
@@ -112,7 +91,6 @@ fn test_garrison_config_defaults() {
 }
 
 #[test]
-#[serial]
 fn test_garrison_config_with_overrides() {
     let settings = Settings {
         garrison: Some(GarrisonSettings {
@@ -127,7 +105,7 @@ fn test_garrison_config_with_overrides() {
         ..Default::default()
     };
 
-    let config = settings.get_garrison_config();
+    let config = settings.get_garrison_config_from(&env_of(&[]));
     assert_eq!(config.garrison_type, "sqlite");
     assert_eq!(config.path, Some("./test_garrison.db".to_string()));
     assert_eq!(config.max_entries, 200);
@@ -138,20 +116,19 @@ fn test_garrison_config_with_overrides() {
 }
 
 #[test]
-#[serial]
 fn test_garrison_config_env_overrides() {
-    unsafe {
-        env::set_var("APP_GARRISON_TYPE", "sqlite");
-        env::set_var("APP_GARRISON_PATH", "./env_garrison.db");
-        env::set_var("APP_GARRISON_MAX_ENTRIES", "500");
-        env::set_var("APP_GARRISON_MAX_TOKENS", "16000");
-        env::set_var("APP_GARRISON_TOKENIZER", "claude-v1");
-        env::set_var("APP_GARRISON_EVICTION_STRATEGY", "sliding_window");
-        env::set_var("APP_GARRISON_PRESERVE_RECENT_COUNT", "50");
-    }
+    let env = env_of(&[
+        ("APP_GARRISON_TYPE", "sqlite"),
+        ("APP_GARRISON_PATH", "./env_garrison.db"),
+        ("APP_GARRISON_MAX_ENTRIES", "500"),
+        ("APP_GARRISON_MAX_TOKENS", "16000"),
+        ("APP_GARRISON_TOKENIZER", "claude-v1"),
+        ("APP_GARRISON_EVICTION_STRATEGY", "sliding_window"),
+        ("APP_GARRISON_PRESERVE_RECENT_COUNT", "50"),
+    ]);
 
     let settings = Settings::default();
-    let config = settings.get_garrison_config();
+    let config = settings.get_garrison_config_from(&env);
 
     assert_eq!(config.garrison_type, "sqlite");
     assert_eq!(config.path, Some("./env_garrison.db".to_string()));
@@ -160,16 +137,6 @@ fn test_garrison_config_env_overrides() {
     assert_eq!(config.tokenizer, "claude-v1");
     assert_eq!(config.eviction_strategy, "sliding_window");
     assert_eq!(config.preserve_recent_count, 50);
-
-    unsafe {
-        env::remove_var("APP_GARRISON_TYPE");
-        env::remove_var("APP_GARRISON_PATH");
-        env::remove_var("APP_GARRISON_MAX_ENTRIES");
-        env::remove_var("APP_GARRISON_MAX_TOKENS");
-        env::remove_var("APP_GARRISON_TOKENIZER");
-        env::remove_var("APP_GARRISON_EVICTION_STRATEGY");
-        env::remove_var("APP_GARRISON_PRESERVE_RECENT_COUNT");
-    }
 }
 
 // ── Herald tests ───────────────────────────────────────────────────────────────
@@ -272,11 +239,8 @@ fn test_create_default_herald_with_custom_config() {
 // ── Sanctum tests ──────────────────────────────────────────────────────────────
 
 #[test]
-#[serial]
 fn test_get_sanctum_config_env_enabled() {
-    unsafe {
-        env::set_var("APP_SANCTUM_ENABLED", "true");
-    }
+    let env = env_of(&[("APP_SANCTUM_ENABLED", "true")]);
 
     let settings = Settings {
         sanctum: Some(SanctumConfig {
@@ -287,20 +251,13 @@ fn test_get_sanctum_config_env_enabled() {
         ..Default::default()
     };
 
-    let config = settings.get_sanctum_config();
+    let config = settings.get_sanctum_config_from(&env);
     assert!(config.enabled);
-
-    unsafe {
-        env::remove_var("APP_SANCTUM_ENABLED");
-    }
 }
 
 #[test]
-#[serial]
 fn test_get_sanctum_config_env_adapter_type() {
-    unsafe {
-        env::set_var("APP_SANCTUM_ADAPTER_TYPE", "qdrant");
-    }
+    let env = env_of(&[("APP_SANCTUM_ADAPTER_TYPE", "qdrant")]);
 
     let settings = Settings {
         sanctum: Some(SanctumConfig {
@@ -311,20 +268,13 @@ fn test_get_sanctum_config_env_adapter_type() {
         ..Default::default()
     };
 
-    let config = settings.get_sanctum_config();
+    let config = settings.get_sanctum_config_from(&env);
     assert_eq!(config.adapter_type, SanctumAdapterType::Qdrant);
-
-    unsafe {
-        env::remove_var("APP_SANCTUM_ADAPTER_TYPE");
-    }
 }
 
 #[test]
-#[serial]
 fn test_get_sanctum_config_env_qdrant_url() {
-    unsafe {
-        env::set_var("APP_SANCTUM_QDRANT_URL", "http://custom:6334");
-    }
+    let env = env_of(&[("APP_SANCTUM_QDRANT_URL", "http://custom:6334")]);
 
     let settings = Settings {
         sanctum: Some(SanctumConfig {
@@ -339,21 +289,16 @@ fn test_get_sanctum_config_env_qdrant_url() {
         ..Default::default()
     };
 
-    let config = settings.get_sanctum_config();
+    let config = settings.get_sanctum_config_from(&env);
     assert_eq!(config.qdrant.unwrap().url, "http://custom:6334");
-
-    unsafe {
-        env::remove_var("APP_SANCTUM_QDRANT_URL");
-    }
 }
 
 // ── Vision tests ───────────────────────────────────────────────────────────────
 
 #[test]
-#[serial]
 fn test_get_vision_config_defaults() {
     let settings = Settings::default();
-    let config = settings.get_vision_config();
+    let config = settings.get_vision_config_from(&env_of(&[]));
 
     assert_eq!(config.retry.max_retries, 3);
     assert_eq!(config.retry.initial_backoff_ms, 1000);
@@ -363,36 +308,26 @@ fn test_get_vision_config_defaults() {
 }
 
 #[test]
-#[serial]
 fn test_get_vision_config_env_overrides() {
-    unsafe {
-        env::set_var("APP_VISION_RETRY_MAX_RETRIES", "5");
-        env::set_var("APP_VISION_RETRY_INITIAL_BACKOFF_MS", "2000");
-        env::set_var("APP_VISION_RETRY_BACKOFF_MULTIPLIER", "3.0");
-        env::set_var("APP_VISION_OPENAI_MAX_TOKENS", "8192");
-        env::set_var("APP_VISION_ANTHROPIC_MAX_TOKENS", "8192");
-    }
+    let env = env_of(&[
+        ("APP_VISION_RETRY_MAX_RETRIES", "5"),
+        ("APP_VISION_RETRY_INITIAL_BACKOFF_MS", "2000"),
+        ("APP_VISION_RETRY_BACKOFF_MULTIPLIER", "3.0"),
+        ("APP_VISION_OPENAI_MAX_TOKENS", "8192"),
+        ("APP_VISION_ANTHROPIC_MAX_TOKENS", "8192"),
+    ]);
 
     let settings = Settings::default();
-    let config = settings.get_vision_config();
+    let config = settings.get_vision_config_from(&env);
 
     assert_eq!(config.retry.max_retries, 5);
     assert_eq!(config.retry.initial_backoff_ms, 2000);
     assert_eq!(config.retry.backoff_multiplier, 3.0);
     assert_eq!(config.openai.max_tokens, 8192);
     assert_eq!(config.anthropic.max_tokens, 8192);
-
-    unsafe {
-        env::remove_var("APP_VISION_RETRY_MAX_RETRIES");
-        env::remove_var("APP_VISION_RETRY_INITIAL_BACKOFF_MS");
-        env::remove_var("APP_VISION_RETRY_BACKOFF_MULTIPLIER");
-        env::remove_var("APP_VISION_OPENAI_MAX_TOKENS");
-        env::remove_var("APP_VISION_ANTHROPIC_MAX_TOKENS");
-    }
 }
 
 #[test]
-#[serial]
 fn test_settings_with_vision_config() {
     let settings = Settings {
         vision: Some(VisionConfig {
@@ -407,7 +342,7 @@ fn test_settings_with_vision_config() {
         ..Default::default()
     };
 
-    let config = settings.get_vision_config();
+    let config = settings.get_vision_config_from(&env_of(&[]));
     assert_eq!(config.retry.max_retries, 5);
     assert_eq!(config.retry.initial_backoff_ms, 500);
     assert_eq!(config.retry.backoff_multiplier, 1.5);
@@ -420,8 +355,10 @@ fn test_settings_with_vision_config() {
 /// Verify Settings::load_from_file round-trips config.test.yml and that every
 /// domain's get_*_config() method returns sensible values.
 #[test]
-#[serial]
 fn test_load_from_file_regression() {
+    // Every accessor reads this empty injected environment, so the values asserted below are
+    // exactly the file's, whatever the process environment holds.
+    let env = env_of(&[]);
     let settings =
         Settings::load_from_file("config.test.yml").expect("config.test.yml should load");
 
@@ -430,25 +367,25 @@ fn test_load_from_file_regression() {
     assert_eq!(settings.server.port, 8080);
 
     // Garrison domain
-    let garrison = settings.get_garrison_config();
+    let garrison = settings.get_garrison_config_from(&env);
     assert_eq!(garrison.garrison_type, "in_memory");
     assert_eq!(garrison.max_entries, 50);
 
     // Sanctum domain
-    let sanctum = settings.get_sanctum_config();
+    let sanctum = settings.get_sanctum_config_from(&env);
     assert!(!sanctum.enabled);
 
     // Herald domain
-    let herald = settings.get_herald_config();
+    let herald = settings.get_herald_config_from(&env);
     assert_eq!(herald.default_formatter, "json");
 
     // Citadel domain
-    let citadel = settings.get_citadel_config();
+    let citadel = settings.get_citadel_config_from(&env);
     assert!(!citadel.enabled);
     assert_eq!(citadel.state_dir, "./test-states");
 
     // Vision domain
-    let vision = settings.get_vision_config();
+    let vision = settings.get_vision_config_from(&env);
     assert_eq!(vision.retry.max_retries, 2);
     assert_eq!(vision.retry.initial_backoff_ms, 500);
 }

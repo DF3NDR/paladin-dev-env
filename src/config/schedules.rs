@@ -14,7 +14,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::env_utils::{EnvOverridable, read_env};
+use crate::config::env_utils::{EnvLookup, EnvOverridable, read_env_from};
 
 /// Configuration for the Run schedules subsystem (PLAT-05, D-36, D-37,
 /// D-50, X-09). See the module-level documentation for the disabled-by-
@@ -76,11 +76,11 @@ impl SchedulesConfig {
 }
 
 impl EnvOverridable for SchedulesConfig {
-    fn apply_env_overrides(&mut self) {
-        if let Some(v) = read_env::<bool>("APP_SCHEDULES_ENABLED") {
+    fn apply_env_overrides_from(&mut self, env: EnvLookup<'_>) {
+        if let Some(v) = read_env_from::<bool>(env, "APP_SCHEDULES_ENABLED") {
             self.enabled = v;
         }
-        if let Some(v) = read_env::<u64>("APP_SCHEDULES_TICK_INTERVAL_MS") {
+        if let Some(v) = read_env_from::<u64>(env, "APP_SCHEDULES_TICK_INTERVAL_MS") {
             self.tick_interval_ms = v;
         }
     }
@@ -89,8 +89,16 @@ impl EnvOverridable for SchedulesConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serial_test::serial;
-    use std::env;
+    use std::collections::HashMap;
+
+    /// Applies the overlay to `config` through a lookup over `vars` only.
+    fn overlay(config: &mut SchedulesConfig, vars: &[(&str, &str)]) {
+        let map: HashMap<String, String> = vars
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect();
+        config.apply_env_overrides_from(&|name: &str| map.get(name).cloned());
+    }
 
     /// Test 1: the default config is disabled with a 1 s tick interval and
     /// validates cleanly.
@@ -104,23 +112,35 @@ mod tests {
 
     /// Test 2: `APP_SCHEDULES_*` variables override their fields.
     #[test]
-    #[serial]
     fn env_overrides_apply_for_every_field() {
-        unsafe {
-            env::set_var("APP_SCHEDULES_ENABLED", "true");
-            env::set_var("APP_SCHEDULES_TICK_INTERVAL_MS", "2500");
-        }
-
         let mut config = SchedulesConfig::default();
-        config.apply_env_overrides();
+        overlay(
+            &mut config,
+            &[
+                ("APP_SCHEDULES_ENABLED", "true"),
+                ("APP_SCHEDULES_TICK_INTERVAL_MS", "2500"),
+            ],
+        );
 
         assert!(config.enabled);
         assert_eq!(config.tick_interval_ms, 2500);
+    }
 
-        unsafe {
-            env::remove_var("APP_SCHEDULES_ENABLED");
-            env::remove_var("APP_SCHEDULES_TICK_INTERVAL_MS");
-        }
+    /// An empty lookup leaves the defaults, and unparseable values leave the prior value.
+    #[test]
+    fn empty_and_unparseable_lookups_leave_the_defaults() {
+        let mut config = SchedulesConfig::default();
+        overlay(&mut config, &[]);
+        assert_eq!(config, SchedulesConfig::default());
+
+        overlay(
+            &mut config,
+            &[
+                ("APP_SCHEDULES_ENABLED", "yes please"),
+                ("APP_SCHEDULES_TICK_INTERVAL_MS", "soon"),
+            ],
+        );
+        assert_eq!(config, SchedulesConfig::default());
     }
 
     /// Test 3: a zero tick interval is rejected by `validate()`.

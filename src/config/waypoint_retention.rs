@@ -1,6 +1,6 @@
 //! Configuration for the Waypoint retention/cleanup routine (ENG-FR-18).
 
-use crate::config::env_utils::{EnvOverridable, read_env};
+use crate::config::env_utils::{EnvLookup, EnvOverridable, read_env_from};
 use serde::{Deserialize, Serialize};
 
 /// Configuration for the Waypoint retention routine, driven through
@@ -62,14 +62,16 @@ impl WaypointRetentionConfig {
 }
 
 impl EnvOverridable for WaypointRetentionConfig {
-    fn apply_env_overrides(&mut self) {
-        if let Some(v) = read_env::<bool>("APP_WAYPOINT_RETENTION_ENABLED") {
+    fn apply_env_overrides_from(&mut self, env: EnvLookup<'_>) {
+        if let Some(v) = read_env_from::<bool>(env, "APP_WAYPOINT_RETENTION_ENABLED") {
             self.enabled = v;
         }
-        if let Some(v) = read_env::<u32>("APP_WAYPOINT_RETENTION_MAX_AGE_DAYS") {
+        if let Some(v) = read_env_from::<u32>(env, "APP_WAYPOINT_RETENTION_MAX_AGE_DAYS") {
             self.max_age_days = Some(v);
         }
-        if let Some(v) = read_env::<u32>("APP_WAYPOINT_RETENTION_MAX_WAYPOINTS_PER_THREAD") {
+        if let Some(v) =
+            read_env_from::<u32>(env, "APP_WAYPOINT_RETENTION_MAX_WAYPOINTS_PER_THREAD")
+        {
             self.max_waypoints_per_thread = Some(v);
         }
     }
@@ -78,8 +80,16 @@ impl EnvOverridable for WaypointRetentionConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serial_test::serial;
-    use std::env;
+    use std::collections::HashMap;
+
+    /// Applies the overlay to `config` through a lookup over `vars` only.
+    fn overlay(config: &mut WaypointRetentionConfig, vars: &[(&str, &str)]) {
+        let map: HashMap<String, String> = vars
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect();
+        config.apply_env_overrides_from(&|name: &str| map.get(name).cloned());
+    }
 
     #[test]
     fn test_waypoint_retention_config_default() {
@@ -143,26 +153,41 @@ mod tests {
     }
 
     #[test]
-    #[serial]
     fn test_waypoint_retention_config_env_override() {
-        unsafe {
-            env::set_var("APP_WAYPOINT_RETENTION_ENABLED", "true");
-            env::set_var("APP_WAYPOINT_RETENTION_MAX_AGE_DAYS", "45");
-            env::set_var("APP_WAYPOINT_RETENTION_MAX_WAYPOINTS_PER_THREAD", "20");
-        }
-
         let mut config = WaypointRetentionConfig::default();
-        config.apply_env_overrides();
+        overlay(
+            &mut config,
+            &[
+                ("APP_WAYPOINT_RETENTION_ENABLED", "true"),
+                ("APP_WAYPOINT_RETENTION_MAX_AGE_DAYS", "45"),
+                ("APP_WAYPOINT_RETENTION_MAX_WAYPOINTS_PER_THREAD", "20"),
+            ],
+        );
 
         assert!(config.enabled);
         assert_eq!(config.max_age_days, Some(45));
         assert_eq!(config.max_waypoints_per_thread, Some(20));
+    }
 
-        unsafe {
-            env::remove_var("APP_WAYPOINT_RETENTION_ENABLED");
-            env::remove_var("APP_WAYPOINT_RETENTION_MAX_AGE_DAYS");
-            env::remove_var("APP_WAYPOINT_RETENTION_MAX_WAYPOINTS_PER_THREAD");
-        }
+    #[test]
+    fn test_waypoint_retention_config_empty_and_unparseable_lookups_leave_defaults() {
+        let mut config = WaypointRetentionConfig::default();
+        overlay(&mut config, &[]);
+        assert!(!config.enabled);
+        assert_eq!(config.max_age_days, None);
+        assert_eq!(config.max_waypoints_per_thread, None);
+
+        overlay(
+            &mut config,
+            &[
+                ("APP_WAYPOINT_RETENTION_ENABLED", "sometimes"),
+                ("APP_WAYPOINT_RETENTION_MAX_AGE_DAYS", "-1"),
+                ("APP_WAYPOINT_RETENTION_MAX_WAYPOINTS_PER_THREAD", "lots"),
+            ],
+        );
+        assert!(!config.enabled);
+        assert_eq!(config.max_age_days, None);
+        assert_eq!(config.max_waypoints_per_thread, None);
     }
 
     #[test]

@@ -1,4 +1,4 @@
-# Public API Surface - Generated 2026-12-14 01:22:47 UTC
+# Public API Surface - Generated 2026-12-16 22:01:58 UTC
 # This file tracks all publicly exported items from the paladin crate
 # Generated using cargo-public-api v0.52.0
 
@@ -4427,6 +4427,7 @@ pub fn paladin::config::agent_runtime::AgentRuntimeConfig::fmt(&self, &mut core:
 impl core::marker::StructuralPartialEq for paladin::config::agent_runtime::AgentRuntimeConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::agent_runtime::AgentRuntimeConfig
 pub fn paladin::config::agent_runtime::AgentRuntimeConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::agent_runtime::AgentRuntimeConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::agent_runtime::AgentRuntimeConfig
 pub fn paladin::config::agent_runtime::AgentRuntimeConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::agent_runtime::AgentRuntimeConfig
@@ -4495,6 +4496,7 @@ pub fn paladin::config::agent_runtime::GuardrailConfig::fmt(&self, &mut core::fm
 impl core::marker::StructuralPartialEq for paladin::config::agent_runtime::GuardrailConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::agent_runtime::GuardrailConfig
 pub fn paladin::config::agent_runtime::GuardrailConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::agent_runtime::GuardrailConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::agent_runtime::GuardrailConfig
 pub fn paladin::config::agent_runtime::GuardrailConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::agent_runtime::GuardrailConfig
@@ -4548,6 +4550,7 @@ pub fn paladin::config::agent_runtime::HistoryTrimmerConfig::fmt(&self, &mut cor
 impl core::marker::StructuralPartialEq for paladin::config::agent_runtime::HistoryTrimmerConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::agent_runtime::HistoryTrimmerConfig
 pub fn paladin::config::agent_runtime::HistoryTrimmerConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::agent_runtime::HistoryTrimmerConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::agent_runtime::HistoryTrimmerConfig
 pub fn paladin::config::agent_runtime::HistoryTrimmerConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::agent_runtime::HistoryTrimmerConfig
@@ -4575,6 +4578,7 @@ pub fn paladin::config::agent_runtime::ModelCallLimitConfig::fmt(&self, &mut cor
 impl core::marker::StructuralPartialEq for paladin::config::agent_runtime::ModelCallLimitConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::agent_runtime::ModelCallLimitConfig
 pub fn paladin::config::agent_runtime::ModelCallLimitConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::agent_runtime::ModelCallLimitConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::agent_runtime::ModelCallLimitConfig
 pub fn paladin::config::agent_runtime::ModelCallLimitConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::agent_runtime::ModelCallLimitConfig
@@ -4607,6 +4611,7 @@ pub fn paladin::config::agent_runtime::ModelFallbackConfig::fmt(&self, &mut core
 impl core::marker::StructuralPartialEq for paladin::config::agent_runtime::ModelFallbackConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::agent_runtime::ModelFallbackConfig
 pub fn paladin::config::agent_runtime::ModelFallbackConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::agent_runtime::ModelFallbackConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::agent_runtime::ModelFallbackConfig
 pub fn paladin::config::agent_runtime::ModelFallbackConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::agent_runtime::ModelFallbackConfig
@@ -4641,6 +4646,7 @@ pub fn paladin::config::agent_runtime::ModelRetryConfig::fmt(&self, &mut core::f
 impl core::marker::StructuralPartialEq for paladin::config::agent_runtime::ModelRetryConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::agent_runtime::ModelRetryConfig
 pub fn paladin::config::agent_runtime::ModelRetryConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::agent_runtime::ModelRetryConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::agent_runtime::ModelRetryConfig
 pub fn paladin::config::agent_runtime::ModelRetryConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::agent_runtime::ModelRetryConfig
@@ -4667,6 +4673,7 @@ pub fn paladin::config::agent_runtime::StructuredOutputConfig::fmt(&self, &mut c
 impl core::marker::StructuralPartialEq for paladin::config::agent_runtime::StructuredOutputConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::agent_runtime::StructuredOutputConfig
 pub fn paladin::config::agent_runtime::StructuredOutputConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::agent_runtime::StructuredOutputConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::agent_runtime::StructuredOutputConfig
 pub fn paladin::config::agent_runtime::StructuredOutputConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::agent_runtime::StructuredOutputConfig
@@ -4697,6 +4704,7 @@ pub fn paladin::config::agent_runtime::SummarizationConfig::fmt(&self, &mut core
 impl core::marker::StructuralPartialEq for paladin::config::agent_runtime::SummarizationConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::agent_runtime::SummarizationConfig
 pub fn paladin::config::agent_runtime::SummarizationConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::agent_runtime::SummarizationConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::agent_runtime::SummarizationConfig
 pub fn paladin::config::agent_runtime::SummarizationConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::agent_runtime::SummarizationConfig
@@ -4724,6 +4732,7 @@ pub fn paladin::config::agent_runtime::TokenBudgetConfig::fmt(&self, &mut core::
 impl core::marker::StructuralPartialEq for paladin::config::agent_runtime::TokenBudgetConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::agent_runtime::TokenBudgetConfig
 pub fn paladin::config::agent_runtime::TokenBudgetConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::agent_runtime::TokenBudgetConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::agent_runtime::TokenBudgetConfig
 pub fn paladin::config::agent_runtime::TokenBudgetConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::agent_runtime::TokenBudgetConfig
@@ -4752,6 +4761,7 @@ pub fn paladin::config::agent_runtime::ToolCallLimitConfig::fmt(&self, &mut core
 impl core::marker::StructuralPartialEq for paladin::config::agent_runtime::ToolCallLimitConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::agent_runtime::ToolCallLimitConfig
 pub fn paladin::config::agent_runtime::ToolCallLimitConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::agent_runtime::ToolCallLimitConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::agent_runtime::ToolCallLimitConfig
 pub fn paladin::config::agent_runtime::ToolCallLimitConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::agent_runtime::ToolCallLimitConfig
@@ -4779,6 +4789,7 @@ pub fn paladin::config::agent_runtime::ToolErrorConfig::fmt(&self, &mut core::fm
 impl core::marker::StructuralPartialEq for paladin::config::agent_runtime::ToolErrorConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::agent_runtime::ToolErrorConfig
 pub fn paladin::config::agent_runtime::ToolErrorConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::agent_runtime::ToolErrorConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::agent_runtime::ToolErrorConfig
 pub fn paladin::config::agent_runtime::ToolErrorConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::agent_runtime::ToolErrorConfig
@@ -4807,6 +4818,7 @@ pub fn paladin::config::agent_runtime::VaultRecallConfig::fmt(&self, &mut core::
 impl core::marker::StructuralPartialEq for paladin::config::agent_runtime::VaultRecallConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::agent_runtime::VaultRecallConfig
 pub fn paladin::config::agent_runtime::VaultRecallConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::agent_runtime::VaultRecallConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::agent_runtime::VaultRecallConfig
 pub fn paladin::config::agent_runtime::VaultRecallConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::agent_runtime::VaultRecallConfig
@@ -4833,6 +4845,7 @@ pub fn paladin::config::agent_runtime::VaultToolsConfig::fmt(&self, &mut core::f
 impl core::marker::StructuralPartialEq for paladin::config::agent_runtime::VaultToolsConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::agent_runtime::VaultToolsConfig
 pub fn paladin::config::agent_runtime::VaultToolsConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::agent_runtime::VaultToolsConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::agent_runtime::VaultToolsConfig
 pub fn paladin::config::agent_runtime::VaultToolsConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::agent_runtime::VaultToolsConfig
@@ -5084,6 +5097,7 @@ impl core::marker::Copy for paladin::config::assistants::AssistantsConfig
 impl core::marker::StructuralPartialEq for paladin::config::assistants::AssistantsConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::assistants::AssistantsConfig
 pub fn paladin::config::assistants::AssistantsConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::assistants::AssistantsConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::assistants::AssistantsConfig
 pub fn paladin::config::assistants::AssistantsConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::assistants::AssistantsConfig
@@ -5112,6 +5126,7 @@ impl core::fmt::Debug for paladin::config::citadel::CitadelConfig
 pub fn paladin::config::citadel::CitadelConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl paladin::config::env_utils::EnvOverridable for paladin::config::citadel::CitadelConfig
 pub fn paladin::config::citadel::CitadelConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::citadel::CitadelConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::citadel::CitadelConfig
 pub fn paladin::config::citadel::CitadelConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::citadel::CitadelConfig
@@ -5144,6 +5159,7 @@ impl core::fmt::Debug for paladin::config::engine::EngineConfig
 pub fn paladin::config::engine::EngineConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl paladin::config::env_utils::EnvOverridable for paladin::config::engine::EngineConfig
 pub fn paladin::config::engine::EngineConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::engine::EngineConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::engine::EngineConfig
 pub fn paladin::config::engine::EngineConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::engine::EngineConfig
@@ -5158,71 +5174,107 @@ impl core::panic::unwind_safe::UnwindSafe for paladin::config::engine::EngineCon
 pub mod paladin::config::env_utils
 pub trait paladin::config::env_utils::EnvOverridable
 pub fn paladin::config::env_utils::EnvOverridable::apply_env_overrides(&mut self)
+pub fn paladin::config::env_utils::EnvOverridable::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl paladin::config::env_utils::EnvOverridable for paladin::config::agent_runtime::AgentRuntimeConfig
 pub fn paladin::config::agent_runtime::AgentRuntimeConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::agent_runtime::AgentRuntimeConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl paladin::config::env_utils::EnvOverridable for paladin::config::agent_runtime::GuardrailConfig
 pub fn paladin::config::agent_runtime::GuardrailConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::agent_runtime::GuardrailConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl paladin::config::env_utils::EnvOverridable for paladin::config::agent_runtime::HistoryTrimmerConfig
 pub fn paladin::config::agent_runtime::HistoryTrimmerConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::agent_runtime::HistoryTrimmerConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl paladin::config::env_utils::EnvOverridable for paladin::config::agent_runtime::ModelCallLimitConfig
 pub fn paladin::config::agent_runtime::ModelCallLimitConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::agent_runtime::ModelCallLimitConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl paladin::config::env_utils::EnvOverridable for paladin::config::agent_runtime::ModelFallbackConfig
 pub fn paladin::config::agent_runtime::ModelFallbackConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::agent_runtime::ModelFallbackConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl paladin::config::env_utils::EnvOverridable for paladin::config::agent_runtime::ModelRetryConfig
 pub fn paladin::config::agent_runtime::ModelRetryConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::agent_runtime::ModelRetryConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl paladin::config::env_utils::EnvOverridable for paladin::config::agent_runtime::StructuredOutputConfig
 pub fn paladin::config::agent_runtime::StructuredOutputConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::agent_runtime::StructuredOutputConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl paladin::config::env_utils::EnvOverridable for paladin::config::agent_runtime::SummarizationConfig
 pub fn paladin::config::agent_runtime::SummarizationConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::agent_runtime::SummarizationConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl paladin::config::env_utils::EnvOverridable for paladin::config::agent_runtime::TokenBudgetConfig
 pub fn paladin::config::agent_runtime::TokenBudgetConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::agent_runtime::TokenBudgetConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl paladin::config::env_utils::EnvOverridable for paladin::config::agent_runtime::ToolCallLimitConfig
 pub fn paladin::config::agent_runtime::ToolCallLimitConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::agent_runtime::ToolCallLimitConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl paladin::config::env_utils::EnvOverridable for paladin::config::agent_runtime::ToolErrorConfig
 pub fn paladin::config::agent_runtime::ToolErrorConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::agent_runtime::ToolErrorConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl paladin::config::env_utils::EnvOverridable for paladin::config::agent_runtime::VaultRecallConfig
 pub fn paladin::config::agent_runtime::VaultRecallConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::agent_runtime::VaultRecallConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl paladin::config::env_utils::EnvOverridable for paladin::config::agent_runtime::VaultToolsConfig
 pub fn paladin::config::agent_runtime::VaultToolsConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::agent_runtime::VaultToolsConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl paladin::config::env_utils::EnvOverridable for paladin::config::assistants::AssistantsConfig
 pub fn paladin::config::assistants::AssistantsConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::assistants::AssistantsConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl paladin::config::env_utils::EnvOverridable for paladin::config::citadel::CitadelConfig
 pub fn paladin::config::citadel::CitadelConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::citadel::CitadelConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl paladin::config::env_utils::EnvOverridable for paladin::config::engine::EngineConfig
 pub fn paladin::config::engine::EngineConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::engine::EngineConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl paladin::config::env_utils::EnvOverridable for paladin::config::file_storage::FileStorageConfig
 pub fn paladin::config::file_storage::FileStorageConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::file_storage::FileStorageConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl paladin::config::env_utils::EnvOverridable for paladin::config::herald::HeraldConfig
 pub fn paladin::config::herald::HeraldConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::herald::HeraldConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl paladin::config::env_utils::EnvOverridable for paladin::config::node_cache::NodeCacheConfig
 pub fn paladin::config::node_cache::NodeCacheConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::node_cache::NodeCacheConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl paladin::config::env_utils::EnvOverridable for paladin::config::queue::QueueConfig
 pub fn paladin::config::queue::QueueConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::queue::QueueConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl paladin::config::env_utils::EnvOverridable for paladin::config::run_queue::RunQueueConfig
 pub fn paladin::config::run_queue::RunQueueConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::run_queue::RunQueueConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl paladin::config::env_utils::EnvOverridable for paladin::config::run_store::RunStoreConfig
 pub fn paladin::config::run_store::RunStoreConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::run_store::RunStoreConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl paladin::config::env_utils::EnvOverridable for paladin::config::run_stream::RunStreamConfig
 pub fn paladin::config::run_stream::RunStreamConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::run_stream::RunStreamConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl paladin::config::env_utils::EnvOverridable for paladin::config::run_worker::RunWorkerConfig
 pub fn paladin::config::run_worker::RunWorkerConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::run_worker::RunWorkerConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl paladin::config::env_utils::EnvOverridable for paladin::config::schedules::SchedulesConfig
 pub fn paladin::config::schedules::SchedulesConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::schedules::SchedulesConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl paladin::config::env_utils::EnvOverridable for paladin::config::trace::TraceConfig
 pub fn paladin::config::trace::TraceConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::trace::TraceConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl paladin::config::env_utils::EnvOverridable for paladin::config::treasurer::CadenceConfig
 pub fn paladin::config::treasurer::CadenceConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::treasurer::CadenceConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl paladin::config::env_utils::EnvOverridable for paladin::config::treasurer::TreasurerConfig
 pub fn paladin::config::treasurer::TreasurerConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::treasurer::TreasurerConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl paladin::config::env_utils::EnvOverridable for paladin::config::waypoint_retention::WaypointRetentionConfig
 pub fn paladin::config::waypoint_retention::WaypointRetentionConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::waypoint_retention::WaypointRetentionConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl paladin::config::env_utils::EnvOverridable for paladin::config::waypoint_store::WaypointStoreConfig
 pub fn paladin::config::waypoint_store::WaypointStoreConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::waypoint_store::WaypointStoreConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl paladin::config::env_utils::EnvOverridable for paladin::config::web_server::WebServerConfig
 pub fn paladin::config::web_server::WebServerConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::web_server::WebServerConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl paladin::config::env_utils::EnvOverridable for paladin::config::webhooks::WebhooksConfig
 pub fn paladin::config::webhooks::WebhooksConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::webhooks::WebhooksConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
+pub fn paladin::config::env_utils::process_env(&str) -> core::option::Option<alloc::string::String>
 pub fn paladin::config::env_utils::read_env<T: core::str::traits::FromStr>(&str) -> core::option::Option<T>
+pub fn paladin::config::env_utils::read_env_from<T: core::str::traits::FromStr>(paladin::config::env_utils::EnvLookup<'_>, &str) -> core::option::Option<T>
+pub type paladin::config::env_utils::EnvLookup<'a> = &'a dyn core::ops::function::Fn(&str) -> core::option::Option<alloc::string::String>
 pub mod paladin::config::file_storage
 pub struct paladin::config::file_storage::FileStorageConfig
 pub paladin::config::file_storage::FileStorageConfig::allowed_extensions: core::option::Option<alloc::vec::Vec<alloc::string::String>>
@@ -5245,6 +5297,7 @@ impl core::fmt::Debug for paladin::config::file_storage::FileStorageConfig
 pub fn paladin::config::file_storage::FileStorageConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl paladin::config::env_utils::EnvOverridable for paladin::config::file_storage::FileStorageConfig
 pub fn paladin::config::file_storage::FileStorageConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::file_storage::FileStorageConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::file_storage::FileStorageConfig
 pub fn paladin::config::file_storage::FileStorageConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::file_storage::FileStorageConfig
@@ -5272,6 +5325,7 @@ impl core::fmt::Debug for paladin::config::herald::HeraldConfig
 pub fn paladin::config::herald::HeraldConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl paladin::config::env_utils::EnvOverridable for paladin::config::herald::HeraldConfig
 pub fn paladin::config::herald::HeraldConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::herald::HeraldConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::herald::HeraldConfig
 pub fn paladin::config::herald::HeraldConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::herald::HeraldConfig
@@ -5385,6 +5439,7 @@ impl core::fmt::Debug for paladin::config::node_cache::NodeCacheConfig
 pub fn paladin::config::node_cache::NodeCacheConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl paladin::config::env_utils::EnvOverridable for paladin::config::node_cache::NodeCacheConfig
 pub fn paladin::config::node_cache::NodeCacheConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::node_cache::NodeCacheConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::node_cache::NodeCacheConfig
 pub fn paladin::config::node_cache::NodeCacheConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::node_cache::NodeCacheConfig
@@ -5415,6 +5470,7 @@ impl core::fmt::Debug for paladin::config::queue::QueueConfig
 pub fn paladin::config::queue::QueueConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl paladin::config::env_utils::EnvOverridable for paladin::config::queue::QueueConfig
 pub fn paladin::config::queue::QueueConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::queue::QueueConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::queue::QueueConfig
 pub fn paladin::config::queue::QueueConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::queue::QueueConfig
@@ -5454,6 +5510,7 @@ pub struct paladin::config::run_queue::RunQueueConfig
 pub paladin::config::run_queue::RunQueueConfig::backend: paladin::config::run_queue::RunQueueBackend
 impl paladin::config::run_queue::RunQueueConfig
 pub fn paladin::config::run_queue::RunQueueConfig::validate(&self) -> core::result::Result<(), alloc::string::String>
+pub fn paladin::config::run_queue::RunQueueConfig::validate_from(&self, paladin::config::env_utils::EnvLookup<'_>) -> core::result::Result<(), alloc::string::String>
 impl core::clone::Clone for paladin::config::run_queue::RunQueueConfig
 pub fn paladin::config::run_queue::RunQueueConfig::clone(&self) -> paladin::config::run_queue::RunQueueConfig
 impl core::cmp::PartialEq for paladin::config::run_queue::RunQueueConfig
@@ -5465,6 +5522,7 @@ pub fn paladin::config::run_queue::RunQueueConfig::fmt(&self, &mut core::fmt::Fo
 impl core::marker::StructuralPartialEq for paladin::config::run_queue::RunQueueConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::run_queue::RunQueueConfig
 pub fn paladin::config::run_queue::RunQueueConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::run_queue::RunQueueConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::run_queue::RunQueueConfig
 pub fn paladin::config::run_queue::RunQueueConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::run_queue::RunQueueConfig
@@ -5505,6 +5563,7 @@ pub struct paladin::config::run_store::RunStoreConfig
 pub paladin::config::run_store::RunStoreConfig::backend: paladin::config::run_store::RunStoreBackend
 impl paladin::config::run_store::RunStoreConfig
 pub fn paladin::config::run_store::RunStoreConfig::validate(&self) -> core::result::Result<(), alloc::string::String>
+pub fn paladin::config::run_store::RunStoreConfig::validate_from(&self, paladin::config::env_utils::EnvLookup<'_>) -> core::result::Result<(), alloc::string::String>
 impl core::clone::Clone for paladin::config::run_store::RunStoreConfig
 pub fn paladin::config::run_store::RunStoreConfig::clone(&self) -> paladin::config::run_store::RunStoreConfig
 impl core::cmp::PartialEq for paladin::config::run_store::RunStoreConfig
@@ -5516,6 +5575,7 @@ pub fn paladin::config::run_store::RunStoreConfig::fmt(&self, &mut core::fmt::Fo
 impl core::marker::StructuralPartialEq for paladin::config::run_store::RunStoreConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::run_store::RunStoreConfig
 pub fn paladin::config::run_store::RunStoreConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::run_store::RunStoreConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::run_store::RunStoreConfig
 pub fn paladin::config::run_store::RunStoreConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::run_store::RunStoreConfig
@@ -5545,6 +5605,7 @@ impl core::marker::Copy for paladin::config::run_stream::RunStreamConfig
 impl core::marker::StructuralPartialEq for paladin::config::run_stream::RunStreamConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::run_stream::RunStreamConfig
 pub fn paladin::config::run_stream::RunStreamConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::run_stream::RunStreamConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::run_stream::RunStreamConfig
 pub fn paladin::config::run_stream::RunStreamConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::run_stream::RunStreamConfig
@@ -5576,6 +5637,7 @@ impl core::marker::Copy for paladin::config::run_worker::RunWorkerConfig
 impl core::marker::StructuralPartialEq for paladin::config::run_worker::RunWorkerConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::run_worker::RunWorkerConfig
 pub fn paladin::config::run_worker::RunWorkerConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::run_worker::RunWorkerConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::run_worker::RunWorkerConfig
 pub fn paladin::config::run_worker::RunWorkerConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::run_worker::RunWorkerConfig
@@ -5630,6 +5692,7 @@ impl core::marker::Copy for paladin::config::schedules::SchedulesConfig
 impl core::marker::StructuralPartialEq for paladin::config::schedules::SchedulesConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::schedules::SchedulesConfig
 pub fn paladin::config::schedules::SchedulesConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::schedules::SchedulesConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::schedules::SchedulesConfig
 pub fn paladin::config::schedules::SchedulesConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::schedules::SchedulesConfig
@@ -5672,19 +5735,32 @@ pub paladin::config::settings::Settings::web_server: paladin::config::web_server
 impl paladin::config::settings::Settings
 pub fn paladin::config::settings::Settings::create_default_herald(&self) -> core::result::Result<alloc::sync::Arc<dyn paladin_core::platform::container::herald::Herald>, alloc::string::String>
 pub fn paladin::config::settings::Settings::get_agent_runtime_config(&self) -> paladin::config::agent_runtime::AgentRuntimeConfig
+pub fn paladin::config::settings::Settings::get_agent_runtime_config_from(&self, paladin::config::env_utils::EnvLookup<'_>) -> paladin::config::agent_runtime::AgentRuntimeConfig
 pub fn paladin::config::settings::Settings::get_citadel_config(&self) -> paladin::config::citadel::CitadelConfig
+pub fn paladin::config::settings::Settings::get_citadel_config_from(&self, paladin::config::env_utils::EnvLookup<'_>) -> paladin::config::citadel::CitadelConfig
 pub fn paladin::config::settings::Settings::get_file_storage_config(&self) -> paladin::config::file_storage::FileStorageConfig
+pub fn paladin::config::settings::Settings::get_file_storage_config_from(&self, paladin::config::env_utils::EnvLookup<'_>) -> paladin::config::file_storage::FileStorageConfig
 pub fn paladin::config::settings::Settings::get_garrison_config(&self) -> paladin_memory::config::garrison::GarrisonSettings
+pub fn paladin::config::settings::Settings::get_garrison_config_from(&self, paladin::config::env_utils::EnvLookup<'_>) -> paladin_memory::config::garrison::GarrisonSettings
 pub fn paladin::config::settings::Settings::get_herald_config(&self) -> paladin::config::herald::HeraldConfig
+pub fn paladin::config::settings::Settings::get_herald_config_from(&self, paladin::config::env_utils::EnvLookup<'_>) -> paladin::config::herald::HeraldConfig
 pub fn paladin::config::settings::Settings::get_queue_config(&self) -> paladin::config::queue::QueueConfig
+pub fn paladin::config::settings::Settings::get_queue_config_from(&self, paladin::config::env_utils::EnvLookup<'_>) -> paladin::config::queue::QueueConfig
 pub fn paladin::config::settings::Settings::get_sanctum_config(&self) -> paladin_memory::config::sanctum::SanctumConfig
+pub fn paladin::config::settings::Settings::get_sanctum_config_from(&self, paladin::config::env_utils::EnvLookup<'_>) -> paladin_memory::config::sanctum::SanctumConfig
 pub fn paladin::config::settings::Settings::get_trace_config(&self) -> paladin::config::trace::TraceConfig
+pub fn paladin::config::settings::Settings::get_trace_config_from(&self, paladin::config::env_utils::EnvLookup<'_>) -> paladin::config::trace::TraceConfig
 pub fn paladin::config::settings::Settings::get_treasurer_config(&self) -> paladin::config::treasurer::TreasurerConfig
+pub fn paladin::config::settings::Settings::get_treasurer_config_from(&self, paladin::config::env_utils::EnvLookup<'_>) -> paladin::config::treasurer::TreasurerConfig
 pub fn paladin::config::settings::Settings::get_vision_config(&self) -> paladin_llm::config::vision::VisionConfig
+pub fn paladin::config::settings::Settings::get_vision_config_from(&self, paladin::config::env_utils::EnvLookup<'_>) -> paladin_llm::config::vision::VisionConfig
 pub fn paladin::config::settings::Settings::get_web_server_config(&self) -> paladin::config::web_server::WebServerConfig
+pub fn paladin::config::settings::Settings::get_web_server_config_from(&self, paladin::config::env_utils::EnvLookup<'_>) -> paladin::config::web_server::WebServerConfig
 pub fn paladin::config::settings::Settings::load_from_file(&str) -> core::result::Result<Self, alloc::boxed::Box<dyn core::error::Error>>
 pub fn paladin::config::settings::Settings::new() -> core::result::Result<Self, config::error::ConfigError>
+pub fn paladin::config::settings::Settings::new_with(&str, &config::map::Map<alloc::string::String, alloc::string::String>) -> core::result::Result<Self, config::error::ConfigError>
 pub fn paladin::config::settings::Settings::validate(&self) -> core::result::Result<(), alloc::string::String>
+pub fn paladin::config::settings::Settings::validate_from(&self, paladin::config::env_utils::EnvLookup<'_>) -> core::result::Result<(), alloc::string::String>
 impl core::clone::Clone for paladin::config::settings::Settings
 pub fn paladin::config::settings::Settings::clone(&self) -> paladin::config::settings::Settings
 impl core::default::Default for paladin::config::settings::Settings
@@ -5836,6 +5912,7 @@ pub fn paladin::config::trace::TraceConfig::fmt(&self, &mut core::fmt::Formatter
 impl core::marker::StructuralPartialEq for paladin::config::trace::TraceConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::trace::TraceConfig
 pub fn paladin::config::trace::TraceConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::trace::TraceConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::trace::TraceConfig
 pub fn paladin::config::trace::TraceConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::trace::TraceConfig where paladin::config::trace::TraceConfig: core::default::Default
@@ -5957,6 +6034,7 @@ impl paladin::config::treasurer::CadenceConfig
 pub fn paladin::config::treasurer::CadenceConfig::policy(&self) -> core::result::Result<paladin_ports::output::cadence_port::CadencePolicy, alloc::string::String>
 pub fn paladin::config::treasurer::CadenceConfig::settings(&self) -> paladin_llm::cadence::CadenceSettings
 pub fn paladin::config::treasurer::CadenceConfig::validate(&self) -> core::result::Result<(), alloc::string::String>
+pub fn paladin::config::treasurer::CadenceConfig::validate_from(&self, paladin::config::env_utils::EnvLookup<'_>) -> core::result::Result<(), alloc::string::String>
 impl core::clone::Clone for paladin::config::treasurer::CadenceConfig
 pub fn paladin::config::treasurer::CadenceConfig::clone(&self) -> paladin::config::treasurer::CadenceConfig
 impl core::cmp::PartialEq for paladin::config::treasurer::CadenceConfig
@@ -5968,6 +6046,7 @@ pub fn paladin::config::treasurer::CadenceConfig::fmt(&self, &mut core::fmt::For
 impl core::marker::StructuralPartialEq for paladin::config::treasurer::CadenceConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::treasurer::CadenceConfig
 pub fn paladin::config::treasurer::CadenceConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::treasurer::CadenceConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::treasurer::CadenceConfig
 pub fn paladin::config::treasurer::CadenceConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::treasurer::CadenceConfig where paladin::config::treasurer::CadenceConfig: core::default::Default
@@ -6012,6 +6091,7 @@ impl paladin::config::treasurer::TreasurerConfig
 pub fn paladin::config::treasurer::TreasurerConfig::allowance_policy(&self) -> core::result::Result<paladin::application::services::treasurer::AllowancePolicy, alloc::string::String>
 pub fn paladin::config::treasurer::TreasurerConfig::price_table(&self) -> core::result::Result<paladin_core::platform::container::cost::PriceTable, alloc::string::String>
 pub fn paladin::config::treasurer::TreasurerConfig::validate(&self) -> core::result::Result<(), alloc::string::String>
+pub fn paladin::config::treasurer::TreasurerConfig::validate_from(&self, paladin::config::env_utils::EnvLookup<'_>) -> core::result::Result<(), alloc::string::String>
 impl core::clone::Clone for paladin::config::treasurer::TreasurerConfig
 pub fn paladin::config::treasurer::TreasurerConfig::clone(&self) -> paladin::config::treasurer::TreasurerConfig
 impl core::cmp::PartialEq for paladin::config::treasurer::TreasurerConfig
@@ -6023,6 +6103,7 @@ pub fn paladin::config::treasurer::TreasurerConfig::fmt(&self, &mut core::fmt::F
 impl core::marker::StructuralPartialEq for paladin::config::treasurer::TreasurerConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::treasurer::TreasurerConfig
 pub fn paladin::config::treasurer::TreasurerConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::treasurer::TreasurerConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::treasurer::TreasurerConfig
 pub fn paladin::config::treasurer::TreasurerConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::treasurer::TreasurerConfig where paladin::config::treasurer::TreasurerConfig: core::default::Default
@@ -6062,6 +6143,7 @@ impl core::fmt::Debug for paladin::config::waypoint_retention::WaypointRetention
 pub fn paladin::config::waypoint_retention::WaypointRetentionConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl paladin::config::env_utils::EnvOverridable for paladin::config::waypoint_retention::WaypointRetentionConfig
 pub fn paladin::config::waypoint_retention::WaypointRetentionConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::waypoint_retention::WaypointRetentionConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::waypoint_retention::WaypointRetentionConfig
 pub fn paladin::config::waypoint_retention::WaypointRetentionConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::waypoint_retention::WaypointRetentionConfig
@@ -6102,6 +6184,7 @@ pub struct paladin::config::waypoint_store::WaypointStoreConfig
 pub paladin::config::waypoint_store::WaypointStoreConfig::backend: paladin::config::waypoint_store::WaypointStoreBackend
 impl paladin::config::waypoint_store::WaypointStoreConfig
 pub fn paladin::config::waypoint_store::WaypointStoreConfig::validate(&self) -> core::result::Result<(), alloc::string::String>
+pub fn paladin::config::waypoint_store::WaypointStoreConfig::validate_from(&self, paladin::config::env_utils::EnvLookup<'_>) -> core::result::Result<(), alloc::string::String>
 impl core::clone::Clone for paladin::config::waypoint_store::WaypointStoreConfig
 pub fn paladin::config::waypoint_store::WaypointStoreConfig::clone(&self) -> paladin::config::waypoint_store::WaypointStoreConfig
 impl core::default::Default for paladin::config::waypoint_store::WaypointStoreConfig
@@ -6110,6 +6193,7 @@ impl core::fmt::Debug for paladin::config::waypoint_store::WaypointStoreConfig
 pub fn paladin::config::waypoint_store::WaypointStoreConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl paladin::config::env_utils::EnvOverridable for paladin::config::waypoint_store::WaypointStoreConfig
 pub fn paladin::config::waypoint_store::WaypointStoreConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::waypoint_store::WaypointStoreConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::waypoint_store::WaypointStoreConfig
 pub fn paladin::config::waypoint_store::WaypointStoreConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::waypoint_store::WaypointStoreConfig
@@ -6220,6 +6304,7 @@ pub fn paladin::config::web_server::WebServerConfig::fmt(&self, &mut core::fmt::
 impl core::marker::StructuralPartialEq for paladin::config::web_server::WebServerConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::web_server::WebServerConfig
 pub fn paladin::config::web_server::WebServerConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::web_server::WebServerConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::web_server::WebServerConfig
 pub fn paladin::config::web_server::WebServerConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::web_server::WebServerConfig where paladin::config::web_server::WebServerConfig: core::default::Default
@@ -6251,6 +6336,7 @@ impl core::marker::Copy for paladin::config::webhooks::WebhooksConfig
 impl core::marker::StructuralPartialEq for paladin::config::webhooks::WebhooksConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::webhooks::WebhooksConfig
 pub fn paladin::config::webhooks::WebhooksConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::webhooks::WebhooksConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::webhooks::WebhooksConfig
 pub fn paladin::config::webhooks::WebhooksConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::webhooks::WebhooksConfig
@@ -6456,6 +6542,7 @@ pub fn paladin::config::agent_runtime::AgentRuntimeConfig::fmt(&self, &mut core:
 impl core::marker::StructuralPartialEq for paladin::config::agent_runtime::AgentRuntimeConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::agent_runtime::AgentRuntimeConfig
 pub fn paladin::config::agent_runtime::AgentRuntimeConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::agent_runtime::AgentRuntimeConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::agent_runtime::AgentRuntimeConfig
 pub fn paladin::config::agent_runtime::AgentRuntimeConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::agent_runtime::AgentRuntimeConfig
@@ -6618,6 +6705,7 @@ impl core::marker::Copy for paladin::config::assistants::AssistantsConfig
 impl core::marker::StructuralPartialEq for paladin::config::assistants::AssistantsConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::assistants::AssistantsConfig
 pub fn paladin::config::assistants::AssistantsConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::assistants::AssistantsConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::assistants::AssistantsConfig
 pub fn paladin::config::assistants::AssistantsConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::assistants::AssistantsConfig
@@ -6685,6 +6773,7 @@ impl paladin::config::treasurer::CadenceConfig
 pub fn paladin::config::treasurer::CadenceConfig::policy(&self) -> core::result::Result<paladin_ports::output::cadence_port::CadencePolicy, alloc::string::String>
 pub fn paladin::config::treasurer::CadenceConfig::settings(&self) -> paladin_llm::cadence::CadenceSettings
 pub fn paladin::config::treasurer::CadenceConfig::validate(&self) -> core::result::Result<(), alloc::string::String>
+pub fn paladin::config::treasurer::CadenceConfig::validate_from(&self, paladin::config::env_utils::EnvLookup<'_>) -> core::result::Result<(), alloc::string::String>
 impl core::clone::Clone for paladin::config::treasurer::CadenceConfig
 pub fn paladin::config::treasurer::CadenceConfig::clone(&self) -> paladin::config::treasurer::CadenceConfig
 impl core::cmp::PartialEq for paladin::config::treasurer::CadenceConfig
@@ -6696,6 +6785,7 @@ pub fn paladin::config::treasurer::CadenceConfig::fmt(&self, &mut core::fmt::For
 impl core::marker::StructuralPartialEq for paladin::config::treasurer::CadenceConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::treasurer::CadenceConfig
 pub fn paladin::config::treasurer::CadenceConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::treasurer::CadenceConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::treasurer::CadenceConfig
 pub fn paladin::config::treasurer::CadenceConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::treasurer::CadenceConfig where paladin::config::treasurer::CadenceConfig: core::default::Default
@@ -6723,6 +6813,7 @@ impl core::fmt::Debug for paladin::config::citadel::CitadelConfig
 pub fn paladin::config::citadel::CitadelConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl paladin::config::env_utils::EnvOverridable for paladin::config::citadel::CitadelConfig
 pub fn paladin::config::citadel::CitadelConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::citadel::CitadelConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::citadel::CitadelConfig
 pub fn paladin::config::citadel::CitadelConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::citadel::CitadelConfig
@@ -6795,6 +6886,7 @@ impl core::fmt::Debug for paladin::config::engine::EngineConfig
 pub fn paladin::config::engine::EngineConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl paladin::config::env_utils::EnvOverridable for paladin::config::engine::EngineConfig
 pub fn paladin::config::engine::EngineConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::engine::EngineConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::engine::EngineConfig
 pub fn paladin::config::engine::EngineConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::engine::EngineConfig
@@ -6827,6 +6919,7 @@ impl core::fmt::Debug for paladin::config::file_storage::FileStorageConfig
 pub fn paladin::config::file_storage::FileStorageConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl paladin::config::env_utils::EnvOverridable for paladin::config::file_storage::FileStorageConfig
 pub fn paladin::config::file_storage::FileStorageConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::file_storage::FileStorageConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::file_storage::FileStorageConfig
 pub fn paladin::config::file_storage::FileStorageConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::file_storage::FileStorageConfig
@@ -6853,6 +6946,7 @@ impl core::fmt::Debug for paladin::config::herald::HeraldConfig
 pub fn paladin::config::herald::HeraldConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl paladin::config::env_utils::EnvOverridable for paladin::config::herald::HeraldConfig
 pub fn paladin::config::herald::HeraldConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::herald::HeraldConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::herald::HeraldConfig
 pub fn paladin::config::herald::HeraldConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::herald::HeraldConfig
@@ -6966,6 +7060,7 @@ impl core::fmt::Debug for paladin::config::node_cache::NodeCacheConfig
 pub fn paladin::config::node_cache::NodeCacheConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl paladin::config::env_utils::EnvOverridable for paladin::config::node_cache::NodeCacheConfig
 pub fn paladin::config::node_cache::NodeCacheConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::node_cache::NodeCacheConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::node_cache::NodeCacheConfig
 pub fn paladin::config::node_cache::NodeCacheConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::node_cache::NodeCacheConfig
@@ -7043,6 +7138,7 @@ impl core::fmt::Debug for paladin::config::queue::QueueConfig
 pub fn paladin::config::queue::QueueConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl paladin::config::env_utils::EnvOverridable for paladin::config::queue::QueueConfig
 pub fn paladin::config::queue::QueueConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::queue::QueueConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::queue::QueueConfig
 pub fn paladin::config::queue::QueueConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::queue::QueueConfig
@@ -7079,6 +7175,7 @@ pub struct paladin::config::RunQueueConfig
 pub paladin::config::RunQueueConfig::backend: paladin::config::run_queue::RunQueueBackend
 impl paladin::config::run_queue::RunQueueConfig
 pub fn paladin::config::run_queue::RunQueueConfig::validate(&self) -> core::result::Result<(), alloc::string::String>
+pub fn paladin::config::run_queue::RunQueueConfig::validate_from(&self, paladin::config::env_utils::EnvLookup<'_>) -> core::result::Result<(), alloc::string::String>
 impl core::clone::Clone for paladin::config::run_queue::RunQueueConfig
 pub fn paladin::config::run_queue::RunQueueConfig::clone(&self) -> paladin::config::run_queue::RunQueueConfig
 impl core::cmp::PartialEq for paladin::config::run_queue::RunQueueConfig
@@ -7090,6 +7187,7 @@ pub fn paladin::config::run_queue::RunQueueConfig::fmt(&self, &mut core::fmt::Fo
 impl core::marker::StructuralPartialEq for paladin::config::run_queue::RunQueueConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::run_queue::RunQueueConfig
 pub fn paladin::config::run_queue::RunQueueConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::run_queue::RunQueueConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::run_queue::RunQueueConfig
 pub fn paladin::config::run_queue::RunQueueConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::run_queue::RunQueueConfig
@@ -7105,6 +7203,7 @@ pub struct paladin::config::RunStoreConfig
 pub paladin::config::RunStoreConfig::backend: paladin::config::run_store::RunStoreBackend
 impl paladin::config::run_store::RunStoreConfig
 pub fn paladin::config::run_store::RunStoreConfig::validate(&self) -> core::result::Result<(), alloc::string::String>
+pub fn paladin::config::run_store::RunStoreConfig::validate_from(&self, paladin::config::env_utils::EnvLookup<'_>) -> core::result::Result<(), alloc::string::String>
 impl core::clone::Clone for paladin::config::run_store::RunStoreConfig
 pub fn paladin::config::run_store::RunStoreConfig::clone(&self) -> paladin::config::run_store::RunStoreConfig
 impl core::cmp::PartialEq for paladin::config::run_store::RunStoreConfig
@@ -7116,6 +7215,7 @@ pub fn paladin::config::run_store::RunStoreConfig::fmt(&self, &mut core::fmt::Fo
 impl core::marker::StructuralPartialEq for paladin::config::run_store::RunStoreConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::run_store::RunStoreConfig
 pub fn paladin::config::run_store::RunStoreConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::run_store::RunStoreConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::run_store::RunStoreConfig
 pub fn paladin::config::run_store::RunStoreConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::run_store::RunStoreConfig
@@ -7144,6 +7244,7 @@ impl core::marker::Copy for paladin::config::run_stream::RunStreamConfig
 impl core::marker::StructuralPartialEq for paladin::config::run_stream::RunStreamConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::run_stream::RunStreamConfig
 pub fn paladin::config::run_stream::RunStreamConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::run_stream::RunStreamConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::run_stream::RunStreamConfig
 pub fn paladin::config::run_stream::RunStreamConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::run_stream::RunStreamConfig
@@ -7174,6 +7275,7 @@ impl core::marker::Copy for paladin::config::run_worker::RunWorkerConfig
 impl core::marker::StructuralPartialEq for paladin::config::run_worker::RunWorkerConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::run_worker::RunWorkerConfig
 pub fn paladin::config::run_worker::RunWorkerConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::run_worker::RunWorkerConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::run_worker::RunWorkerConfig
 pub fn paladin::config::run_worker::RunWorkerConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::run_worker::RunWorkerConfig
@@ -7226,6 +7328,7 @@ impl core::marker::Copy for paladin::config::schedules::SchedulesConfig
 impl core::marker::StructuralPartialEq for paladin::config::schedules::SchedulesConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::schedules::SchedulesConfig
 pub fn paladin::config::schedules::SchedulesConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::schedules::SchedulesConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::schedules::SchedulesConfig
 pub fn paladin::config::schedules::SchedulesConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::schedules::SchedulesConfig
@@ -7285,19 +7388,32 @@ pub paladin::config::Settings::web_server: paladin::config::web_server::WebServe
 impl paladin::config::settings::Settings
 pub fn paladin::config::settings::Settings::create_default_herald(&self) -> core::result::Result<alloc::sync::Arc<dyn paladin_core::platform::container::herald::Herald>, alloc::string::String>
 pub fn paladin::config::settings::Settings::get_agent_runtime_config(&self) -> paladin::config::agent_runtime::AgentRuntimeConfig
+pub fn paladin::config::settings::Settings::get_agent_runtime_config_from(&self, paladin::config::env_utils::EnvLookup<'_>) -> paladin::config::agent_runtime::AgentRuntimeConfig
 pub fn paladin::config::settings::Settings::get_citadel_config(&self) -> paladin::config::citadel::CitadelConfig
+pub fn paladin::config::settings::Settings::get_citadel_config_from(&self, paladin::config::env_utils::EnvLookup<'_>) -> paladin::config::citadel::CitadelConfig
 pub fn paladin::config::settings::Settings::get_file_storage_config(&self) -> paladin::config::file_storage::FileStorageConfig
+pub fn paladin::config::settings::Settings::get_file_storage_config_from(&self, paladin::config::env_utils::EnvLookup<'_>) -> paladin::config::file_storage::FileStorageConfig
 pub fn paladin::config::settings::Settings::get_garrison_config(&self) -> paladin_memory::config::garrison::GarrisonSettings
+pub fn paladin::config::settings::Settings::get_garrison_config_from(&self, paladin::config::env_utils::EnvLookup<'_>) -> paladin_memory::config::garrison::GarrisonSettings
 pub fn paladin::config::settings::Settings::get_herald_config(&self) -> paladin::config::herald::HeraldConfig
+pub fn paladin::config::settings::Settings::get_herald_config_from(&self, paladin::config::env_utils::EnvLookup<'_>) -> paladin::config::herald::HeraldConfig
 pub fn paladin::config::settings::Settings::get_queue_config(&self) -> paladin::config::queue::QueueConfig
+pub fn paladin::config::settings::Settings::get_queue_config_from(&self, paladin::config::env_utils::EnvLookup<'_>) -> paladin::config::queue::QueueConfig
 pub fn paladin::config::settings::Settings::get_sanctum_config(&self) -> paladin_memory::config::sanctum::SanctumConfig
+pub fn paladin::config::settings::Settings::get_sanctum_config_from(&self, paladin::config::env_utils::EnvLookup<'_>) -> paladin_memory::config::sanctum::SanctumConfig
 pub fn paladin::config::settings::Settings::get_trace_config(&self) -> paladin::config::trace::TraceConfig
+pub fn paladin::config::settings::Settings::get_trace_config_from(&self, paladin::config::env_utils::EnvLookup<'_>) -> paladin::config::trace::TraceConfig
 pub fn paladin::config::settings::Settings::get_treasurer_config(&self) -> paladin::config::treasurer::TreasurerConfig
+pub fn paladin::config::settings::Settings::get_treasurer_config_from(&self, paladin::config::env_utils::EnvLookup<'_>) -> paladin::config::treasurer::TreasurerConfig
 pub fn paladin::config::settings::Settings::get_vision_config(&self) -> paladin_llm::config::vision::VisionConfig
+pub fn paladin::config::settings::Settings::get_vision_config_from(&self, paladin::config::env_utils::EnvLookup<'_>) -> paladin_llm::config::vision::VisionConfig
 pub fn paladin::config::settings::Settings::get_web_server_config(&self) -> paladin::config::web_server::WebServerConfig
+pub fn paladin::config::settings::Settings::get_web_server_config_from(&self, paladin::config::env_utils::EnvLookup<'_>) -> paladin::config::web_server::WebServerConfig
 pub fn paladin::config::settings::Settings::load_from_file(&str) -> core::result::Result<Self, alloc::boxed::Box<dyn core::error::Error>>
 pub fn paladin::config::settings::Settings::new() -> core::result::Result<Self, config::error::ConfigError>
+pub fn paladin::config::settings::Settings::new_with(&str, &config::map::Map<alloc::string::String, alloc::string::String>) -> core::result::Result<Self, config::error::ConfigError>
 pub fn paladin::config::settings::Settings::validate(&self) -> core::result::Result<(), alloc::string::String>
+pub fn paladin::config::settings::Settings::validate_from(&self, paladin::config::env_utils::EnvLookup<'_>) -> core::result::Result<(), alloc::string::String>
 impl core::clone::Clone for paladin::config::settings::Settings
 pub fn paladin::config::settings::Settings::clone(&self) -> paladin::config::settings::Settings
 impl core::default::Default for paladin::config::settings::Settings
@@ -7379,6 +7495,7 @@ pub fn paladin::config::trace::TraceConfig::fmt(&self, &mut core::fmt::Formatter
 impl core::marker::StructuralPartialEq for paladin::config::trace::TraceConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::trace::TraceConfig
 pub fn paladin::config::trace::TraceConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::trace::TraceConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::trace::TraceConfig
 pub fn paladin::config::trace::TraceConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::trace::TraceConfig where paladin::config::trace::TraceConfig: core::default::Default
@@ -7399,6 +7516,7 @@ impl paladin::config::treasurer::TreasurerConfig
 pub fn paladin::config::treasurer::TreasurerConfig::allowance_policy(&self) -> core::result::Result<paladin::application::services::treasurer::AllowancePolicy, alloc::string::String>
 pub fn paladin::config::treasurer::TreasurerConfig::price_table(&self) -> core::result::Result<paladin_core::platform::container::cost::PriceTable, alloc::string::String>
 pub fn paladin::config::treasurer::TreasurerConfig::validate(&self) -> core::result::Result<(), alloc::string::String>
+pub fn paladin::config::treasurer::TreasurerConfig::validate_from(&self, paladin::config::env_utils::EnvLookup<'_>) -> core::result::Result<(), alloc::string::String>
 impl core::clone::Clone for paladin::config::treasurer::TreasurerConfig
 pub fn paladin::config::treasurer::TreasurerConfig::clone(&self) -> paladin::config::treasurer::TreasurerConfig
 impl core::cmp::PartialEq for paladin::config::treasurer::TreasurerConfig
@@ -7410,6 +7528,7 @@ pub fn paladin::config::treasurer::TreasurerConfig::fmt(&self, &mut core::fmt::F
 impl core::marker::StructuralPartialEq for paladin::config::treasurer::TreasurerConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::treasurer::TreasurerConfig
 pub fn paladin::config::treasurer::TreasurerConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::treasurer::TreasurerConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::treasurer::TreasurerConfig
 pub fn paladin::config::treasurer::TreasurerConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::treasurer::TreasurerConfig where paladin::config::treasurer::TreasurerConfig: core::default::Default
@@ -7435,6 +7554,7 @@ impl core::fmt::Debug for paladin::config::waypoint_retention::WaypointRetention
 pub fn paladin::config::waypoint_retention::WaypointRetentionConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl paladin::config::env_utils::EnvOverridable for paladin::config::waypoint_retention::WaypointRetentionConfig
 pub fn paladin::config::waypoint_retention::WaypointRetentionConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::waypoint_retention::WaypointRetentionConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::waypoint_retention::WaypointRetentionConfig
 pub fn paladin::config::waypoint_retention::WaypointRetentionConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::waypoint_retention::WaypointRetentionConfig
@@ -7450,6 +7570,7 @@ pub struct paladin::config::WaypointStoreConfig
 pub paladin::config::WaypointStoreConfig::backend: paladin::config::waypoint_store::WaypointStoreBackend
 impl paladin::config::waypoint_store::WaypointStoreConfig
 pub fn paladin::config::waypoint_store::WaypointStoreConfig::validate(&self) -> core::result::Result<(), alloc::string::String>
+pub fn paladin::config::waypoint_store::WaypointStoreConfig::validate_from(&self, paladin::config::env_utils::EnvLookup<'_>) -> core::result::Result<(), alloc::string::String>
 impl core::clone::Clone for paladin::config::waypoint_store::WaypointStoreConfig
 pub fn paladin::config::waypoint_store::WaypointStoreConfig::clone(&self) -> paladin::config::waypoint_store::WaypointStoreConfig
 impl core::default::Default for paladin::config::waypoint_store::WaypointStoreConfig
@@ -7458,6 +7579,7 @@ impl core::fmt::Debug for paladin::config::waypoint_store::WaypointStoreConfig
 pub fn paladin::config::waypoint_store::WaypointStoreConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl paladin::config::env_utils::EnvOverridable for paladin::config::waypoint_store::WaypointStoreConfig
 pub fn paladin::config::waypoint_store::WaypointStoreConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::waypoint_store::WaypointStoreConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::waypoint_store::WaypointStoreConfig
 pub fn paladin::config::waypoint_store::WaypointStoreConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::waypoint_store::WaypointStoreConfig
@@ -7508,6 +7630,7 @@ pub fn paladin::config::web_server::WebServerConfig::fmt(&self, &mut core::fmt::
 impl core::marker::StructuralPartialEq for paladin::config::web_server::WebServerConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::web_server::WebServerConfig
 pub fn paladin::config::web_server::WebServerConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::web_server::WebServerConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::web_server::WebServerConfig
 pub fn paladin::config::web_server::WebServerConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::web_server::WebServerConfig where paladin::config::web_server::WebServerConfig: core::default::Default
@@ -7538,6 +7661,7 @@ impl core::marker::Copy for paladin::config::webhooks::WebhooksConfig
 impl core::marker::StructuralPartialEq for paladin::config::webhooks::WebhooksConfig
 impl paladin::config::env_utils::EnvOverridable for paladin::config::webhooks::WebhooksConfig
 pub fn paladin::config::webhooks::WebhooksConfig::apply_env_overrides(&mut self)
+pub fn paladin::config::webhooks::WebhooksConfig::apply_env_overrides_from(&mut self, paladin::config::env_utils::EnvLookup<'_>)
 impl serde_core::ser::Serialize for paladin::config::webhooks::WebhooksConfig
 pub fn paladin::config::webhooks::WebhooksConfig::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for paladin::config::webhooks::WebhooksConfig
@@ -7827,6 +7951,7 @@ pub mod paladin::infrastructure::cadence
 pub use paladin::infrastructure::cadence::CadenceWiring
 pub use paladin::infrastructure::cadence::with_cadence
 pub fn paladin::infrastructure::cadence::build_cadence(&paladin::config::treasurer::CadenceConfig) -> core::result::Result<core::option::Option<paladin_llm::cadence::CadenceWiring>, alloc::string::String>
+pub fn paladin::infrastructure::cadence::build_cadence_with_env(&paladin::config::treasurer::CadenceConfig, paladin::config::env_utils::EnvLookup<'_>) -> core::result::Result<core::option::Option<paladin_llm::cadence::CadenceWiring>, alloc::string::String>
 pub fn paladin::infrastructure::cadence::compose_llm(alloc::sync::Arc<dyn paladin_ports::output::llm_port::LlmPort>, &alloc::sync::Arc<paladin_core::platform::container::cost::PriceTable>, core::option::Option<&paladin_llm::cadence::CadenceWiring>) -> alloc::sync::Arc<dyn paladin_ports::output::llm_port::LlmPort>
 pub mod paladin::infrastructure::repositories
 pub use paladin::infrastructure::repositories::sqlite_content_repository
@@ -8658,4 +8783,4 @@ pub fn T::execute_structured<'life0, 'life1, 'life2, 'async_trait, D>(&'life0 se
 pub fn T::execute_structured_with_options<'life0, 'life1, 'life2, 'life3, 'async_trait, D>(&'life0 self, &'life1 paladin_core::platform::container::paladin::Paladin, &'life2 str, &'life3 paladin_core::platform::container::structured::StructuredOptions) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<paladin_core::platform::container::structured::Structured<D>, paladin_core::platform::container::paladin_error::PaladinError>> + core::marker::Send + 'async_trait)>> where D: serde_core::de::DeserializeOwned + schemars::JsonSchema + core::marker::Send + 'async_trait, Self: core::marker::Sync + 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait, 'life2: 'async_trait, 'life3: 'async_trait
 
 ## Summary
-Total public items: 4346
+Total public items: 4471

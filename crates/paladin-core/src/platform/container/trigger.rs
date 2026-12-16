@@ -42,19 +42,107 @@ pub enum TriggerStatus {
     Expired,
 }
 
+/// Why a [`TriggerCondition`] cannot be evaluated.
+///
+/// Payload conditions and cooldowns are declared on [`TriggerCondition`] but not implemented.
+/// A trigger carrying either is refused rather than silently matching every event: a condition
+/// that is not evaluated would otherwise behave as "always true". The messages name the feature
+/// only; they never echo a JSONPath expression or a payload value.
+///
+/// # Examples
+///
+/// ```
+/// use paladin_core::platform::container::trigger::TriggerConditionError;
+///
+/// let message = TriggerConditionError::CooldownUnsupported.to_string();
+/// assert!(message.contains("not implemented"));
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum TriggerConditionError {
+    /// `payload_conditions` is non-empty; JSONPath payload matching is not implemented.
+    #[error(
+        "payload conditions are not implemented: a trigger carrying them is refused rather than \
+         matching every event"
+    )]
+    PayloadConditionsUnsupported,
+    /// `time_conditions.cooldown_seconds` is set; cooldown tracking is not implemented.
+    #[error(
+        "time_conditions.cooldown_seconds is not implemented: no last-execution tracking exists"
+    )]
+    CooldownUnsupported,
+}
+
 /// Trigger condition for determining when to fire
+///
+/// Payload conditions and cooldowns are not implemented. Call [`TriggerCondition::validate`] to
+/// learn whether a condition can be evaluated; a [`Trigger`] whose condition fails validation
+/// never matches an event and never starts processing.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TriggerCondition {
     /// Event type pattern to match (supports wildcards)
     pub event_type_pattern: String,
     /// Source pattern to match
     pub source_pattern: Option<String>,
-    /// Payload conditions (JSONPath expressions)
+    /// Payload conditions (JSONPath expressions). Not implemented: must be empty, see
+    /// [`TriggerCondition::validate`].
     pub payload_conditions: Vec<String>,
     /// Minimum priority level to trigger
     pub min_priority: Option<MessagePriority>,
     /// Time-based conditions
     pub time_conditions: Option<TimeCondition>,
+}
+
+impl TriggerCondition {
+    /// Check that every part of this condition can actually be evaluated.
+    ///
+    /// Payload conditions (JSONPath) and cooldowns are not implemented, so a condition that sets
+    /// either is refused. The payload check runs first: a condition carrying both reports
+    /// [`TriggerConditionError::PayloadConditionsUnsupported`]. Any `Some` cooldown is refused,
+    /// `Some(0)` included; `None` and an empty `payload_conditions` are accepted.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TriggerConditionError::PayloadConditionsUnsupported`] when `payload_conditions`
+    /// is non-empty, or [`TriggerConditionError::CooldownUnsupported`] when
+    /// `time_conditions.cooldown_seconds` is set.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use paladin_core::platform::container::trigger::{
+    ///     TimeCondition, TriggerCondition, TriggerConditionError,
+    /// };
+    ///
+    /// let condition = TriggerCondition {
+    ///     event_type_pattern: "*".to_string(),
+    ///     source_pattern: None,
+    ///     payload_conditions: vec![],
+    ///     min_priority: None,
+    ///     time_conditions: Some(TimeCondition {
+    ///         active_hours: None,
+    ///         active_days: None,
+    ///         cooldown_seconds: Some(300),
+    ///     }),
+    /// };
+    /// assert_eq!(
+    ///     condition.validate(),
+    ///     Err(TriggerConditionError::CooldownUnsupported)
+    /// );
+    /// ```
+    pub fn validate(&self) -> Result<(), TriggerConditionError> {
+        if !self.payload_conditions.is_empty() {
+            return Err(TriggerConditionError::PayloadConditionsUnsupported);
+        }
+        if self
+            .time_conditions
+            .as_ref()
+            .is_some_and(|time| time.cooldown_seconds.is_some())
+        {
+            return Err(TriggerConditionError::CooldownUnsupported);
+        }
+        Ok(())
+    }
 }
 
 /// Time-based trigger conditions
@@ -64,7 +152,8 @@ pub struct TimeCondition {
     pub active_hours: Option<(u8, u8)>,
     /// Days of week to be active (0 = Sunday)
     pub active_days: Option<Vec<u8>>,
-    /// Cooldown period in seconds between triggers
+    /// Cooldown period in seconds between triggers. Not implemented: must be `None`, see
+    /// [`TriggerCondition::validate`].
     pub cooldown_seconds: Option<u64>,
 }
 
@@ -192,8 +281,17 @@ impl Trigger {
         trigger
     }
 
-    /// Check if the trigger matches the given event
+    /// Check if the trigger matches the given event.
+    ///
+    /// Fails closed: a trigger whose condition fails [`TriggerCondition::validate`] (a payload
+    /// condition or a cooldown, neither of which is implemented) matches no event, however it was
+    /// built (constructor, struct literal, `serde` or later mutation).
     pub fn matches_event(&self, event: &Event) -> bool {
+        // An unevaluated condition must never act as "always true".
+        if self.condition.validate().is_err() {
+            return false;
+        }
+
         // Check event type pattern
         if !self.matches_pattern(&self.condition.event_type_pattern, &event.event_type) {
             return false;
@@ -212,9 +310,6 @@ impl Trigger {
         {
             return false;
         }
-
-        // TODO: Implement payload condition matching (JSONPath)
-        // This would require a JSONPath library for complex payload filtering
 
         true
     }
@@ -258,9 +353,6 @@ impl Trigger {
             }
         }
 
-        // TODO: Check cooldown period
-        // This would require tracking the last execution time
-
         true
     }
 
@@ -283,8 +375,19 @@ impl Trigger {
         self.attempt_count > self.config.max_retries
     }
 
-    /// Start processing the trigger
+    /// Start processing the trigger.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err` with the text of the [`TriggerConditionError`] when the condition fails
+    /// [`TriggerCondition::validate`] (a payload condition or a cooldown, neither implemented);
+    /// the trigger's state is left untouched. Also returns `Err` when the trigger cannot be
+    /// processed in its current status or has expired.
     pub fn start_processing(&mut self, worker_id: String) -> Result<(), String> {
+        if let Err(e) = self.condition.validate() {
+            return Err(e.to_string());
+        }
+
         if !self.can_process() {
             return Err(format!(
                 "Trigger cannot be processed, current status: {:?}",
@@ -634,6 +737,199 @@ mod tests {
         // Test exact matching
         assert!(trigger.matches_pattern("exact_match", "exact_match"));
         assert!(!trigger.matches_pattern("exact_match", "different"));
+    }
+
+    fn base_condition() -> TriggerCondition {
+        TriggerCondition {
+            event_type_pattern: "user_*".to_string(),
+            source_pattern: None,
+            payload_conditions: vec![],
+            min_priority: None,
+            time_conditions: None,
+        }
+    }
+
+    fn time_condition(cooldown_seconds: Option<u64>) -> TimeCondition {
+        TimeCondition {
+            active_hours: None,
+            active_days: None,
+            cooldown_seconds,
+        }
+    }
+
+    /// Build a trigger by struct literal (bypassing `Trigger::new`) so the
+    /// fail-closed behaviour is shown not to depend on the constructor.
+    fn literal_trigger(condition: TriggerCondition) -> Trigger {
+        let now = Utc::now();
+        Trigger {
+            id: Uuid::new_v4(),
+            name: "literal".to_string(),
+            description: "literal".to_string(),
+            source: "listener".to_string(),
+            target: "processor".to_string(),
+            triggering_event: Event::default(),
+            action: Action::default(),
+            condition,
+            config: TriggerConfig::default(),
+            status: TriggerStatus::Pending,
+            created_at: now,
+            updated_at: now,
+            processed_at: None,
+            attempt_count: 0,
+            worker_id: None,
+            metadata: HashMap::new(),
+            correlation_chain: Vec::new(),
+        }
+    }
+
+    fn user_event() -> Event {
+        Event::new(
+            "user_created".to_string(),
+            json!({"user_id": "123"}),
+            "user_service".to_string(),
+        )
+    }
+
+    #[test]
+    fn validate_ok_for_empty_payload_and_no_time_conditions() {
+        assert_eq!(base_condition().validate(), Ok(()));
+    }
+
+    #[test]
+    fn validate_ok_for_time_condition_without_cooldown() {
+        let mut condition = base_condition();
+        condition.time_conditions = Some(time_condition(None));
+        assert_eq!(condition.validate(), Ok(()));
+    }
+
+    #[test]
+    fn validate_refuses_payload_condition() {
+        let mut condition = base_condition();
+        condition.payload_conditions = vec!["$.user.id".to_string()];
+        assert_eq!(
+            condition.validate(),
+            Err(TriggerConditionError::PayloadConditionsUnsupported)
+        );
+    }
+
+    #[test]
+    fn validate_refuses_cooldown() {
+        let mut condition = base_condition();
+        condition.time_conditions = Some(time_condition(Some(300)));
+        assert_eq!(
+            condition.validate(),
+            Err(TriggerConditionError::CooldownUnsupported)
+        );
+    }
+
+    #[test]
+    fn validate_refuses_zero_cooldown() {
+        let mut condition = base_condition();
+        condition.time_conditions = Some(time_condition(Some(0)));
+        assert_eq!(
+            condition.validate(),
+            Err(TriggerConditionError::CooldownUnsupported)
+        );
+    }
+
+    #[test]
+    fn validate_payload_wins_when_both_are_set() {
+        let mut condition = base_condition();
+        condition.payload_conditions = vec!["$.a".to_string()];
+        condition.time_conditions = Some(time_condition(Some(60)));
+        assert_eq!(
+            condition.validate(),
+            Err(TriggerConditionError::PayloadConditionsUnsupported)
+        );
+    }
+
+    #[test]
+    fn error_messages_say_not_implemented_and_echo_nothing() {
+        let secret_path = "$.secret.token_value_9f3";
+        let mut condition = base_condition();
+        condition.payload_conditions = vec![secret_path.to_string()];
+        let payload_msg = condition.validate().unwrap_err().to_string();
+        assert!(payload_msg.contains("not implemented"), "{payload_msg}");
+        assert!(!payload_msg.contains(secret_path), "{payload_msg}");
+
+        let cooldown_msg = TriggerConditionError::CooldownUnsupported.to_string();
+        assert!(cooldown_msg.contains("not implemented"), "{cooldown_msg}");
+    }
+
+    #[test]
+    fn literal_trigger_with_payload_condition_never_matches() {
+        let mut condition = base_condition();
+        condition.payload_conditions = vec!["$.user_id".to_string()];
+        let trigger = literal_trigger(condition);
+        // The event type and source patterns match; only the condition guard stops it.
+        assert!(!trigger.matches_event(&user_event()));
+    }
+
+    #[test]
+    fn literal_trigger_with_cooldown_never_matches() {
+        let mut condition = base_condition();
+        condition.time_conditions = Some(time_condition(Some(300)));
+        let trigger = literal_trigger(condition);
+        assert!(!trigger.matches_event(&user_event()));
+    }
+
+    #[test]
+    fn literal_trigger_with_unevaluated_condition_refuses_to_start() {
+        let mut condition = base_condition();
+        condition.payload_conditions = vec!["$.user_id".to_string()];
+        let mut trigger = literal_trigger(condition);
+        let err = trigger
+            .start_processing("worker-1".to_string())
+            .unwrap_err();
+        assert!(err.contains("not implemented"), "{err}");
+        // State is untouched by the refusal.
+        assert_eq!(trigger.status, TriggerStatus::Pending);
+        assert_eq!(trigger.attempt_count, 0);
+        assert!(trigger.worker_id.is_none());
+    }
+
+    #[test]
+    fn deserialised_trigger_with_cooldown_never_matches_or_starts() {
+        let mut condition = base_condition();
+        condition.time_conditions = Some(time_condition(Some(60)));
+        let original = literal_trigger(condition);
+        let wire = serde_json::to_string(&original).unwrap();
+        // The cooldown arrives as plain data in the serialised form.
+        assert!(wire.contains("\"cooldown_seconds\":60"), "{wire}");
+
+        let mut restored: Trigger = serde_json::from_str(&wire).unwrap();
+        assert!(!restored.matches_event(&user_event()));
+        let err = restored
+            .start_processing("worker-1".to_string())
+            .unwrap_err();
+        assert!(err.contains("not implemented"), "{err}");
+    }
+
+    #[test]
+    fn post_build_mutation_is_caught() {
+        let mut trigger = Trigger::new(
+            "t".to_string(),
+            "t".to_string(),
+            "listener".to_string(),
+            "processor".to_string(),
+            user_event(),
+            Action::default(),
+            base_condition(),
+        );
+        assert!(trigger.matches_event(&user_event()));
+        trigger.condition.payload_conditions.push("$.x".to_string());
+        assert!(!trigger.matches_event(&user_event()));
+        assert!(trigger.start_processing("w".to_string()).is_err());
+    }
+
+    #[test]
+    fn valid_trigger_behaviour_is_unchanged() {
+        let mut condition = base_condition();
+        condition.time_conditions = Some(time_condition(None));
+        let mut trigger = literal_trigger(condition);
+        assert!(trigger.matches_event(&user_event()));
+        assert!(trigger.start_processing("w".to_string()).is_ok());
+        assert_eq!(trigger.status, TriggerStatus::Processing);
     }
 
     #[test]

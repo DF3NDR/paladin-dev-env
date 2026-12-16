@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 69
 current_phase_name: credential-config-hygiene
 status: executing
-stopped_at: Completed 69-09-PLAN.md
-last_updated: "2026-12-16T19:23:09.142Z"
+stopped_at: Completed 69-10-PLAN.md
+last_updated: "2026-12-16T19:32:12.559Z"
 last_activity: 2026-12-16
 last_activity_desc: Phase 69 execution started
 progress:
   total_phases: 11
   completed_phases: 10
   total_plans: 126
-  completed_plans: 118
+  completed_plans: 119
 ---
 
 # Project State
@@ -54,7 +54,7 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 69 (credential-config-hygiene) — EXECUTING
-Plan: 10 of 17
+Plan: 11 of 17
 Status: Ready to execute
 Last activity: 2026-12-16 — Phase 69 execution started
 
@@ -575,6 +575,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 69 P07 | n/a | 2 tasks | 6 files |
 | Phase 69 P08 | n/a | 3 tasks | 11 files |
 | Phase 69 P09 | n/a | 3 tasks | 6 files |
+| Phase 69 P10 | n/a | 3 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -768,6 +769,7 @@ kept here:
 - [Phase ?]: 69-07: AgentRuntimeConfig passes one injected lookup to all 12 children; 10 provider-credential env writes stay in agent_runtime.rs tests because LlmProviderFactory::create takes no lookup (deferred)
 - [Phase ?]: [69-08] Added additive validate_from(EnvLookup) on RunStoreConfig, RunQueueConfig, WaypointStoreConfig so the named url_env resolves through the lookup; validate() delegates with process_env
 - [Phase ?]: 69-09: only an explicit notifications opt-in (file enabled: true or APP_NOTIFICATIONS_ENABLED=true, env wins over file) is refused with NotificationSetupError::ChannelAdaptersNotWired; no block or enabled: false boots as today (D-15/D-20)
+- [Phase ?]: 69-10: webhook secret containing ${ refused in AllowanceConfig::resolve on the post-overlay value; empty APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET ignored before assignment
 
 ### Pending Todos
 
@@ -1305,8 +1307,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-16T19:23:09.109Z
-Stopped at: Completed 69-09-PLAN.md
+Last session: 2026-12-16T19:32:12.528Z
+Stopped at: Completed 69-10-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

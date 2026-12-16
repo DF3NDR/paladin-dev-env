@@ -7,6 +7,14 @@
 # inbound traffic; liveness/readiness probes hit the pod IP directly via the kubelet, with no
 # Service resource routing to them.
 #
+# Credentials (D-05..D-07): worker pods mount ONLY `paladin-worker-secrets` (their own config.yml,
+# which has no `http.auth` and so no admin API keys, and their own provider key) and
+# `paladin-secrets` (the shared run-store and queue connection strings). They never mount the API
+# Deployment's Secret, so rotating the API keys never restarts or reconfigures a worker. Create the
+# Secret first: `server/worker-secret.yaml.example`; see k8s/README.md for the apply order.
+# `PALADIN_SERVER_ROLE=worker` below makes the binary boot without `http.auth` and answer 401 on
+# every /v1 route (health and readiness stay open). scripts/check-worker-secrets.sh enforces this.
+#
 # Every env var below is one of the config structs `src/config/{run_store,run_queue,
 # run_worker,schedules}.rs` (Phase 27, PLAT-01/02/05) reads via `APP_`-prefixed env overrides --
 # see docs/src/api-reference/platform-api.md#configuration for the full table and defaults.
@@ -69,6 +77,12 @@ spec:
             - name: PALADIN_CONFIG
               value: /etc/paladin/config.yml
 
+            # Worker role (D-18): boot without `http.auth`, deny every /v1 request, keep
+            # enforcing spend allowances at run admission. Exact lowercase; anything else
+            # (other than the default `api`) refuses boot.
+            - name: PALADIN_SERVER_ROLE
+              value: worker
+
             # --- Durable run store (PLAT-01, D-03) -- shared with the API replicas in
             # deployment.yaml. RunStoreBackend::Postgres never carries the connection string
             # inline (src/config/run_store.rs); only the NAME of the env var that holds it does.
@@ -111,12 +125,12 @@ spec:
             - name: APP_SCHEDULES_ENABLED
               value: "true"
 
-            # Provider credentials, same shape as deployment.yaml -- a workflow assistant's
+            # Provider credentials from the worker's OWN Secret -- a workflow assistant's
             # Paladin nodes still need an LLM provider to execute.
             - name: OPENAI_API_KEY
               valueFrom:
                 secretKeyRef:
-                  name: paladin-server-secrets
+                  name: paladin-worker-secrets
                   key: openai-api-key
           volumeMounts:
             - name: config
@@ -142,12 +156,13 @@ spec:
               cpu: "2"
               memory: "1Gi"
       volumes:
-        # The config holds literal API keys, so it is a Secret, not a ConfigMap. `items` projects
-        # only config.yml (the provider key is not also exposed as a file); 0440 plus the pod's
-        # fsGroup (65532) keeps it readable by the non-root user only.
+        # The worker config is a Secret, not a ConfigMap: it may carry a Treasurer webhook secret.
+        # It holds no `http.auth` block and no API key. `items` projects only config.yml (the
+        # provider key is not also exposed as a file); 0440 plus the pod's fsGroup (65532) keeps
+        # it readable by the non-root user only.
         - name: config
           secret:
-            secretName: paladin-server-secrets
+            secretName: paladin-worker-secrets
             defaultMode: 0440
             items:
               - key: config.yml

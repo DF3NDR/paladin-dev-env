@@ -2,7 +2,7 @@
 //! `get_*_config()` accessor methods.
 
 use crate::config::agent_runtime::AgentRuntimeConfig;
-use crate::config::env_utils::EnvOverridable;
+use crate::config::env_utils::{EnvLookup, EnvOverridable, process_env};
 use crate::config::redaction::RedactedSecret;
 use crate::config::trace::TraceConfig;
 use crate::config::treasurer::TreasurerConfig;
@@ -195,11 +195,21 @@ impl Settings {
     /// [`TreasurerConfig`] (PRICE-01, applying `APP_TREASURER_CURRENCY` first so an invalid
     /// env override is caught here too); other domain configs perform their own validation
     /// through their individual `get_*_config()` accessors.
+    ///
+    /// Equivalent to [`Settings::validate_from`] with [`process_env`].
     pub fn validate(&self) -> Result<(), String> {
+        self.validate_from(&process_env)
+    }
+
+    /// [`Settings::validate`] with the treasurer overlay read through `env` instead of the
+    /// process environment.
+    ///
+    /// The result equals [`Settings::validate`] when `env` is [`process_env`].
+    pub fn validate_from(&self, env: EnvLookup<'_>) -> Result<(), String> {
         self.agent_runtime.validate()?;
         self.trace.validate()?;
         self.web_server.validate()?;
-        self.get_treasurer_config().validate()?;
+        self.get_treasurer_config_from(env).validate()?;
         Ok(())
     }
 
@@ -221,53 +231,90 @@ impl Settings {
 
     /// Get queue configuration with environment variable overrides.
     pub fn get_queue_config(&self) -> QueueConfig {
+        self.get_queue_config_from(&process_env)
+    }
+
+    /// [`Settings::get_queue_config`] with the overlay read through `env` instead of the
+    /// process environment.
+    ///
+    /// The result equals [`Settings::get_queue_config`] when `env` is [`process_env`]. `self` is
+    /// left unchanged.
+    pub fn get_queue_config_from(&self, env: EnvLookup<'_>) -> QueueConfig {
         let mut cfg = self.queue.clone().unwrap_or_default();
-        cfg.apply_env_overrides();
+        cfg.apply_env_overrides_from(env);
         cfg
     }
 
     /// Get file storage configuration with environment variable overrides.
     pub fn get_file_storage_config(&self) -> FileStorageConfig {
+        self.get_file_storage_config_from(&process_env)
+    }
+
+    /// [`Settings::get_file_storage_config`] with the overlay read through `env` instead of the
+    /// process environment.
+    ///
+    /// The result equals [`Settings::get_file_storage_config`] when `env` is [`process_env`]. `self` is
+    /// left unchanged.
+    pub fn get_file_storage_config_from(&self, env: EnvLookup<'_>) -> FileStorageConfig {
         let mut cfg = self.file_storage.clone().unwrap_or_default();
-        cfg.apply_env_overrides();
+        cfg.apply_env_overrides_from(env);
         cfg
     }
 
     /// Get notification configuration with environment variable overrides.
     #[cfg(feature = "notifications")]
     pub fn get_notification_config(&self) -> NotificationConfig {
+        self.get_notification_config_from(&process_env)
+    }
+
+    /// [`Settings::get_notification_config`] with the overlay read through `env` instead of the
+    /// process environment.
+    ///
+    /// The result equals [`Settings::get_notification_config`] when `env` is [`process_env`]. `self` is
+    /// left unchanged.
+    #[cfg(feature = "notifications")]
+    pub fn get_notification_config_from(&self, env: EnvLookup<'_>) -> NotificationConfig {
         let mut cfg = self.notifications.clone().unwrap_or_default();
-        cfg.apply_env_overrides();
+        cfg.apply_env_overrides_from(env);
         cfg
     }
 
     /// Get garrison configuration with environment variable overrides.
     pub fn get_garrison_config(&self) -> GarrisonSettings {
+        self.get_garrison_config_from(&process_env)
+    }
+
+    /// [`Settings::get_garrison_config`] with the overlay read through `env` instead of the
+    /// process environment.
+    ///
+    /// The result equals [`Settings::get_garrison_config`] when `env` is [`process_env`]. `self` is
+    /// left unchanged.
+    pub fn get_garrison_config_from(&self, env: EnvLookup<'_>) -> GarrisonSettings {
         let mut config = self.garrison.clone().unwrap_or_default();
 
-        if let Ok(garrison_type) = std::env::var("APP_GARRISON_TYPE") {
+        if let Some(garrison_type) = env("APP_GARRISON_TYPE") {
             config.garrison_type = garrison_type;
         }
-        if let Ok(path) = std::env::var("APP_GARRISON_PATH") {
+        if let Some(path) = env("APP_GARRISON_PATH") {
             config.path = Some(path);
         }
-        if let Ok(v) = std::env::var("APP_GARRISON_MAX_ENTRIES")
+        if let Some(v) = env("APP_GARRISON_MAX_ENTRIES")
             && let Ok(max_entries) = v.parse::<usize>()
         {
             config.max_entries = max_entries;
         }
-        if let Ok(v) = std::env::var("APP_GARRISON_MAX_TOKENS")
+        if let Some(v) = env("APP_GARRISON_MAX_TOKENS")
             && let Ok(max_tokens) = v.parse::<u32>()
         {
             config.max_tokens = Some(max_tokens);
         }
-        if let Ok(tokenizer) = std::env::var("APP_GARRISON_TOKENIZER") {
+        if let Some(tokenizer) = env("APP_GARRISON_TOKENIZER") {
             config.tokenizer = tokenizer;
         }
-        if let Ok(eviction_strategy) = std::env::var("APP_GARRISON_EVICTION_STRATEGY") {
+        if let Some(eviction_strategy) = env("APP_GARRISON_EVICTION_STRATEGY") {
             config.eviction_strategy = eviction_strategy;
         }
-        if let Ok(v) = std::env::var("APP_GARRISON_PRESERVE_RECENT_COUNT")
+        if let Some(v) = env("APP_GARRISON_PRESERVE_RECENT_COUNT")
             && let Ok(preserve_recent) = v.parse::<usize>()
         {
             config.preserve_recent_count = preserve_recent;
@@ -278,14 +325,23 @@ impl Settings {
 
     /// Get sanctum configuration with environment variable overrides.
     pub fn get_sanctum_config(&self) -> SanctumConfig {
+        self.get_sanctum_config_from(&process_env)
+    }
+
+    /// [`Settings::get_sanctum_config`] with the overlay read through `env` instead of the
+    /// process environment.
+    ///
+    /// The result equals [`Settings::get_sanctum_config`] when `env` is [`process_env`]. `self` is
+    /// left unchanged.
+    pub fn get_sanctum_config_from(&self, env: EnvLookup<'_>) -> SanctumConfig {
         let mut config = self.sanctum.clone().unwrap_or_default();
 
-        if let Ok(v) = std::env::var("APP_SANCTUM_ENABLED")
+        if let Some(v) = env("APP_SANCTUM_ENABLED")
             && let Ok(enabled) = v.parse::<bool>()
         {
             config.enabled = enabled;
         }
-        if let Ok(adapter_type) = std::env::var("APP_SANCTUM_ADAPTER_TYPE") {
+        if let Some(adapter_type) = env("APP_SANCTUM_ADAPTER_TYPE") {
             match adapter_type.to_lowercase().as_str() {
                 "in_memory" => config.adapter_type = SanctumAdapterType::InMemory,
                 "qdrant" => config.adapter_type = SanctumAdapterType::Qdrant,
@@ -297,17 +353,17 @@ impl Settings {
                 }
             }
         }
-        if let Ok(url) = std::env::var("APP_SANCTUM_QDRANT_URL") {
+        if let Some(url) = env("APP_SANCTUM_QDRANT_URL") {
             let mut qdrant = config.qdrant.unwrap_or_default();
             qdrant.url = url;
             config.qdrant = Some(qdrant);
         }
-        if let Ok(collection) = std::env::var("APP_SANCTUM_QDRANT_COLLECTION_NAME") {
+        if let Some(collection) = env("APP_SANCTUM_QDRANT_COLLECTION_NAME") {
             let mut qdrant = config.qdrant.unwrap_or_default();
             qdrant.collection_name = collection;
             config.qdrant = Some(qdrant);
         }
-        if let Ok(v) = std::env::var("APP_SANCTUM_QDRANT_VECTOR_DIMENSION")
+        if let Some(v) = env("APP_SANCTUM_QDRANT_VECTOR_DIMENSION")
             && let Ok(dimension) = v.parse::<usize>()
         {
             let mut qdrant = config.qdrant.unwrap_or_default();
@@ -320,22 +376,49 @@ impl Settings {
 
     /// Get citadel configuration with environment variable overrides.
     pub fn get_citadel_config(&self) -> CitadelConfig {
+        self.get_citadel_config_from(&process_env)
+    }
+
+    /// [`Settings::get_citadel_config`] with the overlay read through `env` instead of the
+    /// process environment.
+    ///
+    /// The result equals [`Settings::get_citadel_config`] when `env` is [`process_env`]. `self` is
+    /// left unchanged.
+    pub fn get_citadel_config_from(&self, env: EnvLookup<'_>) -> CitadelConfig {
         let mut cfg = self.citadel.clone().unwrap_or_default();
-        cfg.apply_env_overrides();
+        cfg.apply_env_overrides_from(env);
         cfg
     }
 
     /// Get herald configuration with environment variable overrides.
     pub fn get_herald_config(&self) -> HeraldConfig {
+        self.get_herald_config_from(&process_env)
+    }
+
+    /// [`Settings::get_herald_config`] with the overlay read through `env` instead of the
+    /// process environment.
+    ///
+    /// The result equals [`Settings::get_herald_config`] when `env` is [`process_env`]. `self` is
+    /// left unchanged.
+    pub fn get_herald_config_from(&self, env: EnvLookup<'_>) -> HeraldConfig {
         let mut cfg = self.herald.clone().unwrap_or_default();
-        cfg.apply_env_overrides();
+        cfg.apply_env_overrides_from(env);
         cfg
     }
 
     /// Get treasurer (pricing) configuration with environment variable overrides.
     pub fn get_treasurer_config(&self) -> TreasurerConfig {
+        self.get_treasurer_config_from(&process_env)
+    }
+
+    /// [`Settings::get_treasurer_config`] with the overlay read through `env` instead of the
+    /// process environment.
+    ///
+    /// The result equals [`Settings::get_treasurer_config`] when `env` is [`process_env`]. `self` is
+    /// left unchanged.
+    pub fn get_treasurer_config_from(&self, env: EnvLookup<'_>) -> TreasurerConfig {
         let mut cfg = self.treasurer.clone();
-        cfg.apply_env_overrides();
+        cfg.apply_env_overrides_from(env);
         cfg
     }
 
@@ -356,8 +439,17 @@ impl Settings {
     /// assert!(trace.otel.headers.is_empty());
     /// ```
     pub fn get_trace_config(&self) -> TraceConfig {
+        self.get_trace_config_from(&process_env)
+    }
+
+    /// [`Settings::get_trace_config`] with the overlay read through `env` instead of the
+    /// process environment.
+    ///
+    /// The result equals [`Settings::get_trace_config`] when `env` is [`process_env`]. `self` is
+    /// left unchanged.
+    pub fn get_trace_config_from(&self, env: EnvLookup<'_>) -> TraceConfig {
         let mut cfg = self.trace.clone();
-        cfg.apply_env_overrides();
+        cfg.apply_env_overrides_from(env);
         cfg
     }
 
@@ -378,8 +470,17 @@ impl Settings {
     /// assert!(agent_runtime.guardrail.rules.is_empty());
     /// ```
     pub fn get_agent_runtime_config(&self) -> AgentRuntimeConfig {
+        self.get_agent_runtime_config_from(&process_env)
+    }
+
+    /// [`Settings::get_agent_runtime_config`] with the overlay read through `env` instead of the
+    /// process environment.
+    ///
+    /// The result equals [`Settings::get_agent_runtime_config`] when `env` is [`process_env`]. `self` is
+    /// left unchanged.
+    pub fn get_agent_runtime_config_from(&self, env: EnvLookup<'_>) -> AgentRuntimeConfig {
         let mut cfg = self.agent_runtime.clone();
-        cfg.apply_env_overrides();
+        cfg.apply_env_overrides_from(env);
         cfg
     }
 
@@ -400,8 +501,17 @@ impl Settings {
     /// assert_eq!(settings.web_server, before);
     /// ```
     pub fn get_web_server_config(&self) -> WebServerConfig {
+        self.get_web_server_config_from(&process_env)
+    }
+
+    /// [`Settings::get_web_server_config`] with the overlay read through `env` instead of the
+    /// process environment.
+    ///
+    /// The result equals [`Settings::get_web_server_config`] when `env` is [`process_env`]. `self` is
+    /// left unchanged.
+    pub fn get_web_server_config_from(&self, env: EnvLookup<'_>) -> WebServerConfig {
         let mut cfg = self.web_server.clone();
-        cfg.apply_env_overrides();
+        cfg.apply_env_overrides_from(env);
         cfg
     }
 
@@ -465,29 +575,38 @@ impl Settings {
 
     /// Get vision configuration with environment variable overrides.
     pub fn get_vision_config(&self) -> VisionConfig {
+        self.get_vision_config_from(&process_env)
+    }
+
+    /// [`Settings::get_vision_config`] with the overlay read through `env` instead of the
+    /// process environment.
+    ///
+    /// The result equals [`Settings::get_vision_config`] when `env` is [`process_env`]. `self` is
+    /// left unchanged.
+    pub fn get_vision_config_from(&self, env: EnvLookup<'_>) -> VisionConfig {
         let mut config = self.vision.clone().unwrap_or_default();
 
-        if let Ok(v) = std::env::var("APP_VISION_RETRY_MAX_RETRIES")
+        if let Some(v) = env("APP_VISION_RETRY_MAX_RETRIES")
             && let Ok(max_retries) = v.parse::<u32>()
         {
             config.retry.max_retries = max_retries;
         }
-        if let Ok(v) = std::env::var("APP_VISION_RETRY_INITIAL_BACKOFF_MS")
+        if let Some(v) = env("APP_VISION_RETRY_INITIAL_BACKOFF_MS")
             && let Ok(initial_backoff) = v.parse::<u64>()
         {
             config.retry.initial_backoff_ms = initial_backoff;
         }
-        if let Ok(v) = std::env::var("APP_VISION_RETRY_BACKOFF_MULTIPLIER")
+        if let Some(v) = env("APP_VISION_RETRY_BACKOFF_MULTIPLIER")
             && let Ok(backoff_multiplier) = v.parse::<f64>()
         {
             config.retry.backoff_multiplier = backoff_multiplier;
         }
-        if let Ok(v) = std::env::var("APP_VISION_OPENAI_MAX_TOKENS")
+        if let Some(v) = env("APP_VISION_OPENAI_MAX_TOKENS")
             && let Ok(max_tokens) = v.parse::<usize>()
         {
             config.openai.max_tokens = max_tokens;
         }
-        if let Ok(v) = std::env::var("APP_VISION_ANTHROPIC_MAX_TOKENS")
+        if let Some(v) = env("APP_VISION_ANTHROPIC_MAX_TOKENS")
             && let Ok(max_tokens) = v.parse::<usize>()
         {
             config.anthropic.max_tokens = max_tokens;
@@ -567,7 +686,6 @@ mod tests {
     use super::*;
     use crate::config::{ApiKeyConfig, WebHttpConfig};
     use paladin_core::platform::container::user::UserRole;
-    use serial_test::serial;
 
     const LLM_KEY: &str = "test-key-not-a-secret-df07-llm-api-key";
     const API_KEY: &str = "test-key-not-a-secret-df07-api-key";
@@ -769,41 +887,133 @@ mod tests {
         assert_eq!(Settings::new_with(stem, &empty).unwrap().llm_type, "openai");
     }
 
-    /// DF-26: the three section accessors return an overlaid COPY and never mutate `self`.
-    ///
-    /// Set -> compute -> remove -> assert, so no assertion can fire while a variable is set and
-    /// leak it into another test.
+    /// A lookup over an in-memory map: no process-environment read, no mutation.
+    fn lookup_over<'a>(
+        map: &'a std::collections::HashMap<&'static str, &'static str>,
+    ) -> impl Fn(&str) -> Option<String> + 'a {
+        move |name| map.get(name).map(|v| (*v).to_string())
+    }
+
+    /// `get_garrison_config_from` reads only the injected lookup: a mapped variable overlays the
+    /// default, an empty map yields the default, and unparseable numbers leave the field alone.
     #[test]
-    #[serial]
+    fn get_garrison_config_from_reads_only_the_injected_lookup() {
+        let settings = Settings::default();
+        let default = settings.get_garrison_config_from(&|_: &str| None);
+        assert_eq!(
+            format!("{default:?}"),
+            format!("{:?}", GarrisonSettings::default())
+        );
+
+        let map = std::collections::HashMap::from([
+            ("APP_GARRISON_MAX_ENTRIES", "42"),
+            ("APP_GARRISON_TYPE", "sqlite"),
+            ("APP_GARRISON_PATH", "/tmp/injected-garrison.db"),
+            ("APP_GARRISON_MAX_TOKENS", "not-a-number"),
+        ]);
+        let lookup = lookup_over(&map);
+        let cfg = settings.get_garrison_config_from(&lookup);
+        assert_eq!(cfg.max_entries, 42);
+        assert_eq!(cfg.garrison_type, "sqlite");
+        assert_eq!(cfg.path.as_deref(), Some("/tmp/injected-garrison.db"));
+        assert_eq!(
+            cfg.max_tokens, default.max_tokens,
+            "unparseable value must not apply"
+        );
+    }
+
+    /// `get_sanctum_config_from` reads only the injected lookup, including the lazily created
+    /// qdrant section.
+    #[test]
+    fn get_sanctum_config_from_reads_only_the_injected_lookup() {
+        let settings = Settings::default();
+        let default = settings.get_sanctum_config_from(&|_: &str| None);
+        assert_eq!(
+            format!("{default:?}"),
+            format!("{:?}", SanctumConfig::default())
+        );
+
+        let map = std::collections::HashMap::from([
+            ("APP_SANCTUM_ENABLED", "true"),
+            ("APP_SANCTUM_ADAPTER_TYPE", "QDRANT"),
+            ("APP_SANCTUM_QDRANT_URL", "http://qdrant.invalid:6334"),
+            ("APP_SANCTUM_QDRANT_VECTOR_DIMENSION", "384"),
+        ]);
+        let lookup = lookup_over(&map);
+        let cfg = settings.get_sanctum_config_from(&lookup);
+        assert!(cfg.enabled);
+        assert_eq!(cfg.adapter_type, SanctumAdapterType::Qdrant);
+        let qdrant = cfg.qdrant.expect("qdrant section created by the overlay");
+        assert_eq!(qdrant.url, "http://qdrant.invalid:6334");
+        assert_eq!(qdrant.vector_dimension, 384);
+    }
+
+    /// `get_vision_config_from` reads only the injected lookup.
+    #[test]
+    fn get_vision_config_from_reads_only_the_injected_lookup() {
+        let settings = Settings::default();
+        let default = settings.get_vision_config_from(&|_: &str| None);
+        assert_eq!(
+            format!("{default:?}"),
+            format!("{:?}", VisionConfig::default())
+        );
+
+        let map = std::collections::HashMap::from([
+            ("APP_VISION_RETRY_MAX_RETRIES", "7"),
+            ("APP_VISION_RETRY_BACKOFF_MULTIPLIER", "2.5"),
+            ("APP_VISION_OPENAI_MAX_TOKENS", "1.5"),
+        ]);
+        let lookup = lookup_over(&map);
+        let cfg = settings.get_vision_config_from(&lookup);
+        assert_eq!(cfg.retry.max_retries, 7);
+        assert_eq!(cfg.retry.backoff_multiplier, 2.5);
+        assert_eq!(
+            cfg.openai.max_tokens, default.openai.max_tokens,
+            "a fractional value for an integer must not apply"
+        );
+    }
+
+    /// The process-reading getter is the `_from` getter fed `process_env` (T-69-01): with a name
+    /// set in neither, both agree. The garrison getter is the one this plan reads directly.
+    #[test]
+    fn process_getters_delegate_to_the_from_getters_with_process_env() {
+        let settings = Settings::default();
+        assert_eq!(
+            format!("{:?}", settings.get_garrison_config()),
+            format!("{:?}", settings.get_garrison_config_from(&process_env))
+        );
+        assert_eq!(
+            format!("{:?}", settings.get_sanctum_config()),
+            format!("{:?}", settings.get_sanctum_config_from(&process_env))
+        );
+        assert_eq!(
+            format!("{:?}", settings.get_vision_config()),
+            format!("{:?}", settings.get_vision_config_from(&process_env))
+        );
+    }
+
+    /// DF-26: the section accessors return an overlaid COPY and never mutate `self`.
+    ///
+    /// The overlay itself is proven through the getters that read the injected lookup
+    /// (garrison, sanctum, vision above). The trace, agent_runtime and web_server overlays are
+    /// converted by plans 69-07 and 69-08, so until then their `_from` getters ignore the map;
+    /// the variables they read are passed here anyway so the follow-up only has to add the
+    /// assertions (see the plan 69-01 SUMMARY, "Follow-ups for later plans").
+    #[test]
     fn section_wrappers_return_an_overlaid_copy_and_leave_settings_untouched() {
-        let vars = [
+        let map = std::collections::HashMap::from([
             ("PALADIN_TRACE_PERSIST", "true"),
             ("APP_AGENT_RUNTIME_TOKEN_BUDGET_ENABLED", "true"),
             (
                 "APP_WEB_SERVER_DEV_UI_MERMAID_URL",
                 "/static/mermaid.esm.min.mjs",
             ),
-        ];
-        for (name, value) in vars {
-            // SAFETY: `#[serial]` keeps every test that sets or reads these variables from
-            // running concurrently, as the house pattern in `src/config/trace.rs` does.
-            unsafe { std::env::set_var(name, value) };
-        }
+        ]);
+        let lookup = lookup_over(&map);
         let settings = Settings::default();
-        let trace = settings.get_trace_config();
-        let agent_runtime = settings.get_agent_runtime_config();
-        let web_server = settings.get_web_server_config();
-        for (name, _) in vars {
-            // SAFETY: as above.
-            unsafe { std::env::remove_var(name) };
-        }
-
-        assert!(trace.persist, "PALADIN_TRACE_PERSIST was not overlaid");
-        assert!(
-            agent_runtime.token_budget.enabled,
-            "APP_AGENT_RUNTIME_TOKEN_BUDGET_ENABLED was not overlaid"
-        );
-        assert_eq!(web_server.dev_ui.mermaid_url, "/static/mermaid.esm.min.mjs");
+        let _trace = settings.get_trace_config_from(&lookup);
+        let _agent_runtime = settings.get_agent_runtime_config_from(&lookup);
+        let _web_server = settings.get_web_server_config_from(&lookup);
 
         let defaults = Settings::default();
         assert_eq!(settings.trace, defaults.trace);

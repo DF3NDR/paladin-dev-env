@@ -13,10 +13,21 @@
 /// from the YAML file, so the returned value always reflects both the file and
 /// any env overrides.
 ///
+/// # Which method to implement
+///
+/// Both methods are provided and delegate to each other, so an implementor overrides **at least
+/// one** of them; overriding neither recurses forever. In-repo impls override
+/// [`apply_env_overrides_from`](EnvOverridable::apply_env_overrides_from), which reads through an
+/// injected [`EnvLookup`] and so needs no process-environment mutation to test. An impl that
+/// overrides only [`apply_env_overrides`](EnvOverridable::apply_env_overrides) keeps compiling and
+/// behaving as before, but its `apply_env_overrides_from` ignores `env` and reads the process
+/// environment itself.
+///
 /// # Example
 ///
 /// ```rust
-/// use paladin::config::env_utils::{EnvOverridable, read_env};
+/// use paladin::config::env_utils::{EnvLookup, EnvOverridable, read_env_from};
+/// use std::collections::HashMap;
 ///
 /// #[derive(Default)]
 /// struct MyConfig {
@@ -25,15 +36,64 @@
 /// }
 ///
 /// impl EnvOverridable for MyConfig {
-///     fn apply_env_overrides(&mut self) {
-///         if let Some(v) = read_env::<String>("MY_HOST") { self.host = v; }
-///         if let Some(v) = read_env::<u16>("MY_PORT")   { self.port = v; }
+///     fn apply_env_overrides_from(&mut self, env: EnvLookup<'_>) {
+///         if let Some(v) = read_env_from::<String>(env, "MY_HOST") { self.host = v; }
+///         if let Some(v) = read_env_from::<u16>(env, "MY_PORT")   { self.port = v; }
 ///     }
 /// }
+///
+/// let vars = HashMap::from([("MY_HOST", "example.com"), ("MY_PORT", "9090")]);
+/// let lookup = |name: &str| vars.get(name).map(|v| (*v).to_string());
+///
+/// let mut cfg = MyConfig { host: "localhost".to_string(), port: 8080 };
+/// cfg.apply_env_overrides_from(&lookup);
+/// assert_eq!(cfg.host, "example.com");
+/// assert_eq!(cfg.port, 9090);
+/// ```
+///
+/// An impl written before the lookup existed, overriding only `apply_env_overrides`, still
+/// compiles; its `apply_env_overrides_from` calls `apply_env_overrides` and ignores `env`:
+///
+/// ```rust
+/// use paladin::config::env_utils::{EnvOverridable, read_env};
+///
+/// #[derive(Default)]
+/// struct OldStyle {
+///     host: String,
+/// }
+///
+/// impl EnvOverridable for OldStyle {
+///     fn apply_env_overrides(&mut self) {
+///         if let Some(v) = read_env::<String>("PALADIN_DOC_TEST_NEVER_SET_HOST") {
+///             self.host = v;
+///         }
+///     }
+/// }
+///
+/// let mut cfg = OldStyle { host: "localhost".to_string() };
+/// // The injected map is ignored: this impl only knows the process environment.
+/// cfg.apply_env_overrides_from(&|_: &str| Some("ignored".to_string()));
+/// assert_eq!(cfg.host, "localhost");
 /// ```
 pub trait EnvOverridable {
-    /// Read environment variables and override the corresponding fields in place.
-    fn apply_env_overrides(&mut self);
+    /// Read the process environment and override the corresponding fields in place.
+    ///
+    /// The provided body delegates to
+    /// [`apply_env_overrides_from`](EnvOverridable::apply_env_overrides_from) with
+    /// [`process_env`].
+    fn apply_env_overrides(&mut self) {
+        self.apply_env_overrides_from(&process_env);
+    }
+
+    /// Read variables through `env` and override the corresponding fields in place.
+    ///
+    /// The provided body delegates to
+    /// [`apply_env_overrides`](EnvOverridable::apply_env_overrides) and ignores `env`, which keeps
+    /// impls that predate the lookup working. Override this method to honour `env`.
+    fn apply_env_overrides_from(&mut self, env: EnvLookup<'_>) {
+        let _ = env;
+        self.apply_env_overrides();
+    }
 }
 
 /// How a configuration overlay looks an environment variable up: [`process_env`] in production,
@@ -117,119 +177,109 @@ pub fn read_env_from<T: std::str::FromStr>(env: EnvLookup<'_>, name: &str) -> Op
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serial_test::serial;
-    use std::env;
-
-    // ── read_env::<String> ───────────────────────────────────────────────────
-
-    #[test]
-    #[serial]
-    fn test_read_env_string_set() {
-        unsafe { env::set_var("_TEST_STR", "hello") };
-        let result: Option<String> = read_env("_TEST_STR");
-        assert_eq!(result, Some("hello".to_string()));
-        unsafe { env::remove_var("_TEST_STR") };
-    }
-
-    #[test]
-    #[serial]
-    fn test_read_env_string_unset() {
-        unsafe { env::remove_var("_TEST_STR_UNSET") };
-        let result: Option<String> = read_env("_TEST_STR_UNSET");
-        assert_eq!(result, None);
-    }
-
-    // ── read_env::<u16> ──────────────────────────────────────────────────────
-
-    #[test]
-    #[serial]
-    fn test_read_env_u16_valid() {
-        unsafe { env::set_var("_TEST_U16", "8080") };
-        let result: Option<u16> = read_env("_TEST_U16");
-        assert_eq!(result, Some(8080u16));
-        unsafe { env::remove_var("_TEST_U16") };
-    }
-
-    #[test]
-    #[serial]
-    fn test_read_env_u16_invalid_value() {
-        unsafe { env::set_var("_TEST_U16_BAD", "not_a_number") };
-        let result: Option<u16> = read_env("_TEST_U16_BAD");
-        assert_eq!(result, None);
-        unsafe { env::remove_var("_TEST_U16_BAD") };
-    }
-
-    #[test]
-    #[serial]
-    fn test_read_env_u16_overflow() {
-        unsafe { env::set_var("_TEST_U16_OVF", "99999") }; // > u16::MAX
-        let result: Option<u16> = read_env("_TEST_U16_OVF");
-        assert_eq!(result, None);
-        unsafe { env::remove_var("_TEST_U16_OVF") };
-    }
-
-    // ── read_env::<u64> ──────────────────────────────────────────────────────
-
-    #[test]
-    #[serial]
-    fn test_read_env_u64_valid() {
-        unsafe { env::set_var("_TEST_U64", "9999999999") };
-        let result: Option<u64> = read_env("_TEST_U64");
-        assert_eq!(result, Some(9_999_999_999u64));
-        unsafe { env::remove_var("_TEST_U64") };
-    }
-
-    // ── read_env::<bool> ─────────────────────────────────────────────────────
-
-    #[test]
-    #[serial]
-    fn test_read_env_bool_true() {
-        unsafe { env::set_var("_TEST_BOOL", "true") };
-        let result: Option<bool> = read_env("_TEST_BOOL");
-        assert_eq!(result, Some(true));
-        unsafe { env::remove_var("_TEST_BOOL") };
-    }
-
-    #[test]
-    #[serial]
-    fn test_read_env_bool_false() {
-        unsafe { env::set_var("_TEST_BOOL_F", "false") };
-        let result: Option<bool> = read_env("_TEST_BOOL_F");
-        assert_eq!(result, Some(false));
-        unsafe { env::remove_var("_TEST_BOOL_F") };
-    }
-
-    #[test]
-    #[serial]
-    fn test_read_env_bool_invalid() {
-        unsafe { env::set_var("_TEST_BOOL_BAD", "yes") }; // "yes" is not a valid bool
-        let result: Option<bool> = read_env("_TEST_BOOL_BAD");
-        assert_eq!(result, None);
-        unsafe { env::remove_var("_TEST_BOOL_BAD") };
-    }
-
-    // ── read_env for Option<String> (simulated via unset var) ────────────────
-
-    #[test]
-    #[serial]
-    fn test_read_env_unset_returns_none() {
-        unsafe { env::remove_var("_TEST_NEVER_SET_XYZ") };
-        let result: Option<String> = read_env("_TEST_NEVER_SET_XYZ");
-        assert_eq!(result, None);
-    }
-
-    // ── read_env_from (injected lookup) ──────────────────────────────────────
+    use std::collections::HashMap;
 
     /// A lookup over an in-memory map: no process-environment read, no mutation.
     fn lookup_over<'a>(
-        map: &'a std::collections::HashMap<&'static str, &'static str>,
+        map: &'a HashMap<&'static str, &'static str>,
     ) -> impl Fn(&str) -> Option<String> + 'a {
         move |name| map.get(name).map(|v| (*v).to_string())
     }
 
+    // ── read_env::<String> (process lookup; names no environment carries) ────
+
+    #[test]
+    fn test_read_env_unset_returns_none() {
+        let result: Option<String> = read_env("_TEST_NEVER_SET_XYZ");
+        assert_eq!(result, None);
+    }
+
+    #[test]
+    fn test_process_env_unset_returns_none() {
+        assert_eq!(process_env("_TEST_PROCESS_ENV_NEVER_SET_XYZ"), None);
+    }
+
+    // ── read_env_from::<String> ──────────────────────────────────────────────
+
+    #[test]
+    fn test_read_env_string_set() {
+        let map = HashMap::from([("_TEST_STR", "hello")]);
+        let lookup = lookup_over(&map);
+        let result: Option<String> = read_env_from(&lookup, "_TEST_STR");
+        assert_eq!(result, Some("hello".to_string()));
+    }
+
+    #[test]
+    fn test_read_env_string_unset() {
+        let map = HashMap::new();
+        let lookup = lookup_over(&map);
+        let result: Option<String> = read_env_from(&lookup, "_TEST_STR_UNSET");
+        assert_eq!(result, None);
+    }
+
+    // ── read_env_from::<u16> ─────────────────────────────────────────────────
+
+    #[test]
+    fn test_read_env_u16_valid() {
+        let map = HashMap::from([("_TEST_U16", "8080")]);
+        let lookup = lookup_over(&map);
+        assert_eq!(read_env_from::<u16>(&lookup, "_TEST_U16"), Some(8080u16));
+    }
+
+    #[test]
+    fn test_read_env_u16_invalid_value() {
+        let map = HashMap::from([("_TEST_U16_BAD", "not_a_number")]);
+        let lookup = lookup_over(&map);
+        assert_eq!(read_env_from::<u16>(&lookup, "_TEST_U16_BAD"), None);
+    }
+
+    #[test]
+    fn test_read_env_u16_overflow() {
+        let map = HashMap::from([("_TEST_U16_OVF", "99999")]); // > u16::MAX
+        let lookup = lookup_over(&map);
+        assert_eq!(read_env_from::<u16>(&lookup, "_TEST_U16_OVF"), None);
+    }
+
+    // ── read_env_from::<u64> ─────────────────────────────────────────────────
+
+    #[test]
+    fn test_read_env_u64_valid() {
+        let map = HashMap::from([("_TEST_U64", "9999999999")]);
+        let lookup = lookup_over(&map);
+        assert_eq!(
+            read_env_from::<u64>(&lookup, "_TEST_U64"),
+            Some(9_999_999_999u64)
+        );
+    }
+
+    // ── read_env_from::<bool> ────────────────────────────────────────────────
+
+    #[test]
+    fn test_read_env_bool_true() {
+        let map = HashMap::from([("_TEST_BOOL", "true")]);
+        let lookup = lookup_over(&map);
+        assert_eq!(read_env_from::<bool>(&lookup, "_TEST_BOOL"), Some(true));
+    }
+
+    #[test]
+    fn test_read_env_bool_false() {
+        let map = HashMap::from([("_TEST_BOOL_F", "false")]);
+        let lookup = lookup_over(&map);
+        assert_eq!(read_env_from::<bool>(&lookup, "_TEST_BOOL_F"), Some(false));
+    }
+
+    #[test]
+    fn test_read_env_bool_invalid() {
+        let map = HashMap::from([("_TEST_BOOL_BAD", "yes")]); // "yes" is not a valid bool
+        let lookup = lookup_over(&map);
+        assert_eq!(read_env_from::<bool>(&lookup, "_TEST_BOOL_BAD"), None);
+    }
+
+    // ── read_env_from (injected lookup) ──────────────────────────────────────
+
     #[test]
     fn test_read_env_from_u16_valid() {
-        let map = std::collections::HashMap::from([("K", "8080")]);
+        let map = HashMap::from([("K", "8080")]);
         let lookup = lookup_over(&map);
         assert_eq!(read_env_from::<u16>(&lookup, "K"), Some(8080u16));
     }
@@ -239,11 +289,7 @@ mod tests {
     /// number are all `None`; nothing is truncated, rounded or saturated.
     #[test]
     fn test_read_env_from_never_truncates_rounds_or_saturates() {
-        let map = std::collections::HashMap::from([
-            ("OVERFLOW", "70000"),
-            ("FRACTION", "1.5"),
-            ("EMPTY", ""),
-        ]);
+        let map = HashMap::from([("OVERFLOW", "70000"), ("FRACTION", "1.5"), ("EMPTY", "")]);
         let lookup = lookup_over(&map);
         assert_eq!(read_env_from::<u16>(&lookup, "OVERFLOW"), None);
         assert_eq!(read_env_from::<u32>(&lookup, "FRACTION"), None);
@@ -253,75 +299,95 @@ mod tests {
 
     #[test]
     fn test_read_env_from_absent_is_none() {
-        let map = std::collections::HashMap::new();
+        let map = HashMap::new();
         let lookup = lookup_over(&map);
         assert_eq!(read_env_from::<String>(&lookup, "NOPE"), None);
     }
 
     // ── EnvOverridable trait integration ─────────────────────────────────────
 
-    #[test]
-    #[serial]
-    fn test_env_overridable_trait_applies_override() {
-        #[derive(Default)]
-        struct TestConfig {
-            host: String,
-            port: u16,
-        }
+    #[derive(Default)]
+    struct FromStyle {
+        host: String,
+        port: u16,
+    }
 
-        impl EnvOverridable for TestConfig {
-            fn apply_env_overrides(&mut self) {
-                if let Some(v) = read_env::<String>("_TENV_HOST") {
-                    self.host = v;
-                }
-                if let Some(v) = read_env::<u16>("_TENV_PORT") {
-                    self.port = v;
-                }
+    impl EnvOverridable for FromStyle {
+        fn apply_env_overrides_from(&mut self, env: EnvLookup<'_>) {
+            if let Some(v) = read_env_from::<String>(env, "_TENV_HOST") {
+                self.host = v;
+            }
+            if let Some(v) = read_env_from::<u16>(env, "_TENV_PORT") {
+                self.port = v;
             }
         }
+    }
 
-        unsafe {
-            env::set_var("_TENV_HOST", "example.com");
-            env::set_var("_TENV_PORT", "9090");
-        }
+    #[test]
+    fn test_env_overridable_from_applies_override() {
+        let map = HashMap::from([("_TENV_HOST", "example.com"), ("_TENV_PORT", "9090")]);
+        let lookup = lookup_over(&map);
+        let mut cfg = FromStyle {
+            host: "localhost".to_string(),
+            port: 8080,
+        };
+        cfg.apply_env_overrides_from(&lookup);
 
-        let mut cfg = TestConfig {
+        assert_eq!(cfg.host, "example.com");
+        assert_eq!(cfg.port, 9090);
+    }
+
+    #[test]
+    fn test_env_overridable_from_no_override_when_unset() {
+        let map = HashMap::new();
+        let lookup = lookup_over(&map);
+        let mut cfg = FromStyle {
+            host: "localhost".to_string(),
+            port: 8080,
+        };
+        cfg.apply_env_overrides_from(&lookup);
+
+        assert_eq!(cfg.host, "localhost");
+        assert_eq!(cfg.port, 8080);
+    }
+
+    /// `apply_env_overrides()` on a `_from`-only impl reaches it through the process lookup;
+    /// the names are ones no environment carries, so the fields stay unchanged.
+    #[test]
+    fn test_apply_env_overrides_reaches_the_from_impl_with_the_process_lookup() {
+        let mut cfg = FromStyle {
             host: "localhost".to_string(),
             port: 8080,
         };
         cfg.apply_env_overrides();
 
-        assert_eq!(cfg.host, "example.com");
-        assert_eq!(cfg.port, 9090);
+        assert_eq!(cfg.host, "localhost");
+        assert_eq!(cfg.port, 8080);
+    }
 
-        unsafe {
-            env::remove_var("_TENV_HOST");
-            env::remove_var("_TENV_PORT");
+    #[derive(Default)]
+    struct OldStyle {
+        value: String,
+    }
+
+    impl EnvOverridable for OldStyle {
+        fn apply_env_overrides(&mut self) {
+            if let Some(v) = read_env::<String>("_TENV_ABSENT_VAR") {
+                self.value = v;
+            }
         }
     }
 
+    /// An impl overriding only `apply_env_overrides` still compiles, and its `_from` default
+    /// calls it while ignoring the injected map.
     #[test]
-    #[serial]
-    fn test_env_overridable_trait_no_override_when_unset() {
-        #[derive(Default)]
-        struct TestConfig {
-            value: String,
-        }
-
-        impl EnvOverridable for TestConfig {
-            fn apply_env_overrides(&mut self) {
-                if let Some(v) = read_env::<String>("_TENV_ABSENT_VAR") {
-                    self.value = v;
-                }
-            }
-        }
-
-        unsafe { env::remove_var("_TENV_ABSENT_VAR") };
-
-        let mut cfg = TestConfig {
+    fn test_old_style_impl_from_default_calls_apply_env_overrides_and_ignores_env() {
+        let map = HashMap::from([("_TENV_ABSENT_VAR", "from-the-map")]);
+        let lookup = lookup_over(&map);
+        let mut cfg = OldStyle {
             value: "original".to_string(),
         };
-        cfg.apply_env_overrides();
+        cfg.apply_env_overrides_from(&lookup);
 
         assert_eq!(cfg.value, "original");
     }

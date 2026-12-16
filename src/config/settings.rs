@@ -995,10 +995,10 @@ mod tests {
     /// DF-26: the section accessors return an overlaid COPY and never mutate `self`.
     ///
     /// The overlay itself is proven through the getters that read the injected lookup
-    /// (garrison, sanctum, vision above). The trace, agent_runtime and web_server overlays are
-    /// converted by plans 69-07 and 69-08, so until then their `_from` getters ignore the map;
-    /// the variables they read are passed here anyway so the follow-up only has to add the
-    /// assertions (see the plan 69-01 SUMMARY, "Follow-ups for later plans").
+    /// (garrison, sanctum, vision above; trace and agent_runtime since plan 69-07). The
+    /// web_server overlay is converted by plan 69-08, so until then its `_from` getter ignores the
+    /// map; the variable it reads is passed here anyway so that plan only has to add the
+    /// assertion (see the plan 69-01 SUMMARY, "Follow-ups for later plans").
     #[test]
     fn section_wrappers_return_an_overlaid_copy_and_leave_settings_untouched() {
         let map = std::collections::HashMap::from([
@@ -1011,8 +1011,13 @@ mod tests {
         ]);
         let lookup = lookup_over(&map);
         let settings = Settings::default();
-        let _trace = settings.get_trace_config_from(&lookup);
-        let _agent_runtime = settings.get_agent_runtime_config_from(&lookup);
+        let trace = settings.get_trace_config_from(&lookup);
+        assert!(trace.persist, "PALADIN_TRACE_PERSIST was not overlaid");
+        let agent_runtime = settings.get_agent_runtime_config_from(&lookup);
+        assert!(
+            agent_runtime.token_budget.enabled,
+            "APP_AGENT_RUNTIME_TOKEN_BUDGET_ENABLED was not overlaid"
+        );
         let _web_server = settings.get_web_server_config_from(&lookup);
 
         let defaults = Settings::default();

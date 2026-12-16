@@ -1,7 +1,7 @@
 //! Configuration for the superstep engine's bounded-iteration limits and
 //! Waypoint persistence durability (X-09, CF-FR-13).
 
-use crate::config::env_utils::{EnvOverridable, read_env};
+use crate::config::env_utils::{EnvLookup, EnvOverridable, read_env_from};
 use paladin_battalion::engine::{EngineLimits, WaypointDurability};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -166,17 +166,17 @@ impl EngineConfig {
 }
 
 impl EnvOverridable for EngineConfig {
-    fn apply_env_overrides(&mut self) {
-        if let Some(v) = read_env::<u64>("APP_ENGINE_MAX_SUPERSTEPS") {
+    fn apply_env_overrides_from(&mut self, env: EnvLookup<'_>) {
+        if let Some(v) = read_env_from::<u64>(env, "APP_ENGINE_MAX_SUPERSTEPS") {
             self.max_supersteps = v;
         }
-        if let Some(v) = read_env::<u32>("APP_ENGINE_MAX_NODE_VISITS") {
+        if let Some(v) = read_env_from::<u32>(env, "APP_ENGINE_MAX_NODE_VISITS") {
             self.max_node_visits = v;
         }
-        if let Some(v) = read_env::<u64>("APP_ENGINE_RUN_TIMEOUT_SECS") {
+        if let Some(v) = read_env_from::<u64>(env, "APP_ENGINE_RUN_TIMEOUT_SECS") {
             self.run_timeout_secs = Some(v);
         }
-        if let Some(v) = read_env::<String>("APP_ENGINE_WAYPOINT_DURABILITY") {
+        if let Some(v) = read_env_from::<String>(env, "APP_ENGINE_WAYPOINT_DURABILITY") {
             match v.to_ascii_lowercase().replace('_', "").as_str() {
                 "strict" => self.waypoint_durability = WaypointDurability::Strict,
                 "besteffort" => self.waypoint_durability = WaypointDurability::BestEffort,
@@ -186,13 +186,13 @@ impl EnvOverridable for EngineConfig {
                 _ => {}
             }
         }
-        if let Some(v) = read_env::<u32>("APP_ENGINE_MAX_MUSTER_TASKS") {
+        if let Some(v) = read_env_from::<u32>(env, "APP_ENGINE_MAX_MUSTER_TASKS") {
             self.max_muster_tasks = v;
         }
-        if let Some(v) = read_env::<u64>("APP_ENGINE_SHUTDOWN_GRACE_SECS") {
+        if let Some(v) = read_env_from::<u64>(env, "APP_ENGINE_SHUTDOWN_GRACE_SECS") {
             self.shutdown_grace_secs = v;
         }
-        if let Some(v) = read_env::<bool>("APP_ENGINE_GRACEFUL_SHUTDOWN") {
+        if let Some(v) = read_env_from::<bool>(env, "APP_ENGINE_GRACEFUL_SHUTDOWN") {
             self.graceful_shutdown = v;
         }
     }
@@ -278,8 +278,7 @@ mod waypoint_durability_serde {
 mod tests {
     use super::*;
     use async_trait::async_trait;
-    use serial_test::serial;
-    use std::env;
+    use std::collections::HashMap;
     use std::sync::Arc;
 
     use paladin_battalion::engine::node::{NodeContext, StateNode, StateNodeError};
@@ -293,6 +292,16 @@ mod tests {
     use paladin_core::platform::container::waypoint::{NodeId, ThreadId};
     use paladin_ports::output::paladin_port::{PaladinPort, PaladinResult, PaladinStream};
     use paladin_storage::waypoint::in_memory::InMemoryWaypointStore;
+
+    /// An `EngineConfig` default with `vars` applied through an injected lookup: no
+    /// process-environment read and no mutation (D-09, D-10).
+    fn overlay(vars: &[(&str, &str)]) -> EngineConfig {
+        let map: HashMap<&str, &str> = vars.iter().copied().collect();
+        let lookup = |name: &str| map.get(name).map(|v| (*v).to_string());
+        let mut config = EngineConfig::default();
+        config.apply_env_overrides_from(&lookup);
+        config
+    }
 
     #[test]
     fn default_engine_config_matches_todays_engine_defaults() {
@@ -378,23 +387,16 @@ mod tests {
     }
 
     #[test]
-    #[serial]
     fn engine_config_reads_shutdown_env_overrides() {
         let default = EngineConfig::default();
 
-        unsafe { env::set_var("APP_ENGINE_SHUTDOWN_GRACE_SECS", "45") };
-        let mut config = EngineConfig::default();
-        config.apply_env_overrides();
+        let config = overlay(&[("APP_ENGINE_SHUTDOWN_GRACE_SECS", "45")]);
         assert_eq!(config.shutdown_grace_secs, 45);
         assert_eq!(config.graceful_shutdown, default.graceful_shutdown);
-        unsafe { env::remove_var("APP_ENGINE_SHUTDOWN_GRACE_SECS") };
 
-        unsafe { env::set_var("APP_ENGINE_GRACEFUL_SHUTDOWN", "false") };
-        let mut config = EngineConfig::default();
-        config.apply_env_overrides();
+        let config = overlay(&[("APP_ENGINE_GRACEFUL_SHUTDOWN", "false")]);
         assert!(!config.graceful_shutdown);
         assert_eq!(config.shutdown_grace_secs, default.shutdown_grace_secs);
-        unsafe { env::remove_var("APP_ENGINE_GRACEFUL_SHUTDOWN") };
     }
 
     #[test]
@@ -458,87 +460,74 @@ mod tests {
     }
 
     #[test]
-    #[serial]
     fn env_overrides_apply_for_every_field() {
         let default = EngineConfig::default();
 
-        unsafe { env::set_var("APP_ENGINE_MAX_SUPERSTEPS", "10") };
-        let mut config = EngineConfig::default();
-        config.apply_env_overrides();
+        let config = overlay(&[("APP_ENGINE_MAX_SUPERSTEPS", "10")]);
         assert_eq!(config.max_supersteps, 10);
         assert_eq!(config.max_node_visits, default.max_node_visits);
         assert_eq!(config.run_timeout_secs, default.run_timeout_secs);
         assert_eq!(config.waypoint_durability, default.waypoint_durability);
         assert_eq!(config.max_muster_tasks, default.max_muster_tasks);
-        unsafe { env::remove_var("APP_ENGINE_MAX_SUPERSTEPS") };
 
-        unsafe { env::set_var("APP_ENGINE_MAX_NODE_VISITS", "5") };
-        let mut config = EngineConfig::default();
-        config.apply_env_overrides();
+        let config = overlay(&[("APP_ENGINE_MAX_NODE_VISITS", "5")]);
         assert_eq!(config.max_node_visits, 5);
         assert_eq!(config.max_supersteps, default.max_supersteps);
         assert_eq!(config.run_timeout_secs, default.run_timeout_secs);
         assert_eq!(config.waypoint_durability, default.waypoint_durability);
         assert_eq!(config.max_muster_tasks, default.max_muster_tasks);
-        unsafe { env::remove_var("APP_ENGINE_MAX_NODE_VISITS") };
 
-        unsafe { env::set_var("APP_ENGINE_RUN_TIMEOUT_SECS", "30") };
-        let mut config = EngineConfig::default();
-        config.apply_env_overrides();
+        let config = overlay(&[("APP_ENGINE_RUN_TIMEOUT_SECS", "30")]);
         assert_eq!(config.run_timeout_secs, Some(30));
         assert_eq!(config.max_supersteps, default.max_supersteps);
         assert_eq!(config.max_node_visits, default.max_node_visits);
         assert_eq!(config.waypoint_durability, default.waypoint_durability);
         assert_eq!(config.max_muster_tasks, default.max_muster_tasks);
-        unsafe { env::remove_var("APP_ENGINE_RUN_TIMEOUT_SECS") };
 
-        unsafe { env::set_var("APP_ENGINE_WAYPOINT_DURABILITY", "best_effort") };
-        let mut config = EngineConfig::default();
-        config.apply_env_overrides();
+        let config = overlay(&[("APP_ENGINE_WAYPOINT_DURABILITY", "best_effort")]);
         assert_eq!(config.waypoint_durability, WaypointDurability::BestEffort);
         assert_eq!(config.max_supersteps, default.max_supersteps);
         assert_eq!(config.max_node_visits, default.max_node_visits);
         assert_eq!(config.run_timeout_secs, default.run_timeout_secs);
         assert_eq!(config.max_muster_tasks, default.max_muster_tasks);
-        unsafe { env::remove_var("APP_ENGINE_WAYPOINT_DURABILITY") };
 
-        unsafe { env::set_var("APP_ENGINE_MAX_MUSTER_TASKS", "7") };
-        let mut config = EngineConfig::default();
-        config.apply_env_overrides();
+        let config = overlay(&[("APP_ENGINE_MAX_MUSTER_TASKS", "7")]);
         assert_eq!(config.max_muster_tasks, 7);
         assert_eq!(config.max_supersteps, default.max_supersteps);
         assert_eq!(config.max_node_visits, default.max_node_visits);
         assert_eq!(config.run_timeout_secs, default.run_timeout_secs);
         assert_eq!(config.waypoint_durability, default.waypoint_durability);
-        unsafe { env::remove_var("APP_ENGINE_MAX_MUSTER_TASKS") };
+    }
+
+    /// An empty lookup leaves every field at its default.
+    #[test]
+    fn an_empty_lookup_leaves_every_field_at_its_default() {
+        let config = overlay(&[]);
+        let default = EngineConfig::default();
+        assert_eq!(config.max_supersteps, default.max_supersteps);
+        assert_eq!(config.max_node_visits, default.max_node_visits);
+        assert_eq!(config.run_timeout_secs, default.run_timeout_secs);
+        assert_eq!(config.waypoint_durability, default.waypoint_durability);
+        assert_eq!(config.max_muster_tasks, default.max_muster_tasks);
+        assert_eq!(config.shutdown_grace_secs, default.shutdown_grace_secs);
+        assert_eq!(config.graceful_shutdown, default.graceful_shutdown);
     }
 
     #[test]
-    #[serial]
     fn unparseable_env_value_leaves_the_field_at_its_prior_value() {
-        unsafe {
-            env::set_var("APP_ENGINE_MAX_SUPERSTEPS", "not-a-number");
-            env::set_var("APP_ENGINE_MAX_MUSTER_TASKS", "also-not-a-number");
-            env::set_var("APP_ENGINE_WAYPOINT_DURABILITY", "not-a-durability");
-        }
-
-        let mut config = EngineConfig::default();
-        config.apply_env_overrides();
+        let config = overlay(&[
+            ("APP_ENGINE_MAX_SUPERSTEPS", "not-a-number"),
+            ("APP_ENGINE_MAX_MUSTER_TASKS", "also-not-a-number"),
+            ("APP_ENGINE_WAYPOINT_DURABILITY", "not-a-durability"),
+        ]);
 
         let default = EngineConfig::default();
         assert_eq!(config.max_supersteps, default.max_supersteps);
         assert_eq!(config.max_muster_tasks, default.max_muster_tasks);
         assert_eq!(config.waypoint_durability, default.waypoint_durability);
-
-        unsafe {
-            env::remove_var("APP_ENGINE_MAX_SUPERSTEPS");
-            env::remove_var("APP_ENGINE_MAX_MUSTER_TASKS");
-            env::remove_var("APP_ENGINE_WAYPOINT_DURABILITY");
-        }
     }
 
     #[test]
-    #[serial]
     fn waypoint_durability_parses_both_variants_case_insensitively() {
         for (raw, expected) in [
             ("strict", WaypointDurability::Strict),
@@ -548,11 +537,8 @@ mod tests {
             ("BEST_EFFORT", WaypointDurability::BestEffort),
             ("BestEffort", WaypointDurability::BestEffort),
         ] {
-            unsafe { env::set_var("APP_ENGINE_WAYPOINT_DURABILITY", raw) };
-            let mut config = EngineConfig::default();
-            config.apply_env_overrides();
+            let config = overlay(&[("APP_ENGINE_WAYPOINT_DURABILITY", raw)]);
             assert_eq!(config.waypoint_durability, expected, "input {raw}");
-            unsafe { env::remove_var("APP_ENGINE_WAYPOINT_DURABILITY") };
         }
     }
 
@@ -626,12 +612,8 @@ mod tests {
     }
 
     #[tokio::test]
-    #[serial]
     async fn app_engine_max_muster_tasks_reaches_a_running_engines_limit() {
-        unsafe { env::set_var("APP_ENGINE_MAX_MUSTER_TASKS", "2") };
-
-        let mut config = EngineConfig::default();
-        config.apply_env_overrides();
+        let config = overlay(&[("APP_ENGINE_MAX_MUSTER_TASKS", "2")]);
         assert_eq!(config.max_muster_tasks, 2);
         config.validate().expect("overridden config is valid");
 
@@ -678,7 +660,5 @@ mod tests {
             }
             other => panic!("expected Failed(MusterTaskLimitExceeded), got {other:?}"),
         }
-
-        unsafe { env::remove_var("APP_ENGINE_MAX_MUSTER_TASKS") };
     }
 }

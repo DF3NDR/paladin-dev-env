@@ -3,12 +3,12 @@ gsd_state_version: 1.0
 milestone: v0.12.0
 milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-71) — in progress
 current_phase: 69
-current_phase_name: Credential & Config Hygiene
+current_phase_name: credential-config-hygiene
 status: executing
 stopped_at: Phase 69 context gathered
-last_updated: "2026-12-15T21:36:03.730Z"
-last_activity: 2026-12-15
-last_activity_desc: Phase 68 complete, transitioned to Phase 69
+last_updated: "2026-12-16T02:47:14.987Z"
+last_activity: 2026-12-16
+last_activity_desc: Phase 69 execution started
 progress:
   total_phases: 11
   completed_phases: 10
@@ -25,7 +25,7 @@ See: .planning/PROJECT.md (updated 2026-12-15 after Phase 68)
 **Core value:** A Rust developer can compose and run multi-agent workflows against any supported
 LLM provider through stable port abstractions — without their own domain code depending on a
 provider, transport, or storage implementation.
-**Current focus:** Phase 69 — Credential & Config Hygiene
+**Current focus:** Phase 69 — credential-config-hygiene
 created from the 47 pending todos, PR #68 and `.planning/research/SUMMARY.md`: 13 phases (59-71),
 92/92 requirements mapped. Next: Phase 59 (Owner Decisions & Gate Repair). Owner decisions at
 scoping: MSRV 1.94, base-layer Option C, PR #68 Linux-only with the researched gaps closed.
@@ -53,10 +53,10 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 ## Current Position
 
-Phase: 69 — Credential & Config Hygiene
-Plan: Not started
-Status: Ready to execute
-Last activity: 2026-12-15 — Phase 68 complete, transitioned to Phase 69
+Phase: 69 (credential-config-hygiene) — EXECUTING
+Plan: 1 of 17
+Status: Executing Phase 69
+Last activity: 2026-12-16 — Phase 69 execution started
 
 Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete
 

@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 69
 current_phase_name: credential-config-hygiene
 status: executing
-stopped_at: Completed 69-10-PLAN.md
-last_updated: "2026-12-16T19:32:12.559Z"
+stopped_at: Completed 69-11-PLAN.md
+last_updated: "2026-12-16T19:58:54.854Z"
 last_activity: 2026-12-16
 last_activity_desc: Phase 69 execution started
 progress:
   total_phases: 11
   completed_phases: 10
   total_plans: 126
-  completed_plans: 119
+  completed_plans: 120
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 69 (credential-config-hygiene) — EXECUTING
-Plan: 11 of 17
+Plan: 12 of 17
 Status: Ready to execute
 Last activity: 2026-12-16 — Phase 69 execution started
 
-Progress: [████████████████████] 25/25 plans ([█████████░] 94%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([██████████] 95%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -576,6 +576,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 69 P08 | n/a | 3 tasks | 11 files |
 | Phase 69 P09 | n/a | 3 tasks | 6 files |
 | Phase 69 P10 | n/a | 3 tasks | 6 files |
+| Phase 69 P11 | 45 min | 2 tasks | 1 files |
 
 ## Accumulated Context
 
@@ -770,6 +771,7 @@ kept here:
 - [Phase ?]: [69-08] Added additive validate_from(EnvLookup) on RunStoreConfig, RunQueueConfig, WaypointStoreConfig so the named url_env resolves through the lookup; validate() delegates with process_env
 - [Phase ?]: 69-09: only an explicit notifications opt-in (file enabled: true or APP_NOTIFICATIONS_ENABLED=true, env wins over file) is refused with NotificationSetupError::ChannelAdaptersNotWired; no block or enabled: false boots as today (D-15/D-20)
 - [Phase ?]: 69-10: webhook secret containing ${ refused in AllowanceConfig::resolve on the post-overlay value; empty APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET ignored before assignment
+- [Phase ?]: 69-11: a literal llm.openai key plus an explicit default provider in test Settings builds the real provider port with no process env (RESEARCH A2 settled); EnginePortSource carries an EnvLookup for the url_env store builders, public builders pass process_env
 
 ### Pending Todos
 
@@ -1307,8 +1309,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-16T19:32:12.528Z
-Stopped at: Completed 69-10-PLAN.md
+Last session: 2026-12-16T19:58:54.821Z
+Stopped at: Completed 69-11-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

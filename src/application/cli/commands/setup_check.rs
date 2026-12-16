@@ -10,9 +10,9 @@ use super::provider_probe::{validate_anthropic_key, validate_deepseek_key, valid
 use crate::application::cli::error::{CliError, CliResult};
 use crate::application::cli::formatters::output::OutputFormatter;
 use crate::application::cli::formatters::progress::Spinner;
+use crate::config::env_utils::{EnvLookup, process_env};
 use reqwest::Client;
 use std::collections::HashMap;
-use std::env;
 use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
@@ -159,9 +159,9 @@ fn check_env_file() -> CheckResult {
 }
 
 /// Check OpenAI configuration
-async fn check_openai() -> CheckResult {
-    match env::var("OPENAI_API_KEY") {
-        Ok(api_key) if !api_key.is_empty() => match validate_openai_key(&api_key).await {
+async fn check_openai(env: EnvLookup<'_>) -> CheckResult {
+    match env("OPENAI_API_KEY") {
+        Some(api_key) if !api_key.is_empty() => match validate_openai_key(&api_key).await {
             Ok(_) => CheckResult::new(CheckCategory::Provider, "OpenAI", CheckStatus::Pass),
             Err(e) => CheckResult::new(
                 CheckCategory::Provider,
@@ -178,9 +178,9 @@ async fn check_openai() -> CheckResult {
 }
 
 /// Check Anthropic configuration
-async fn check_anthropic() -> CheckResult {
-    match env::var("ANTHROPIC_API_KEY") {
-        Ok(api_key) if !api_key.is_empty() => match validate_anthropic_key(&api_key).await {
+async fn check_anthropic(env: EnvLookup<'_>) -> CheckResult {
+    match env("ANTHROPIC_API_KEY") {
+        Some(api_key) if !api_key.is_empty() => match validate_anthropic_key(&api_key).await {
             Ok(_) => CheckResult::new(CheckCategory::Provider, "Anthropic", CheckStatus::Pass),
             Err(e) => CheckResult::new(
                 CheckCategory::Provider,
@@ -197,9 +197,9 @@ async fn check_anthropic() -> CheckResult {
 }
 
 /// Check DeepSeek configuration
-async fn check_deepseek() -> CheckResult {
-    match env::var("DEEPSEEK_API_KEY") {
-        Ok(api_key) if !api_key.is_empty() => match validate_deepseek_key(&api_key).await {
+async fn check_deepseek(env: EnvLookup<'_>) -> CheckResult {
+    match env("DEEPSEEK_API_KEY") {
+        Some(api_key) if !api_key.is_empty() => match validate_deepseek_key(&api_key).await {
             Ok(_) => CheckResult::new(CheckCategory::Provider, "DeepSeek", CheckStatus::Pass),
             Err(e) => CheckResult::new(
                 CheckCategory::Provider,
@@ -216,9 +216,9 @@ async fn check_deepseek() -> CheckResult {
 }
 
 /// Check Redis configuration and connectivity
-async fn check_redis() -> CheckResult {
-    match env::var("REDIS_URL") {
-        Ok(redis_url) if !redis_url.is_empty() => {
+async fn check_redis(env: EnvLookup<'_>) -> CheckResult {
+    match env("REDIS_URL") {
+        Some(redis_url) if !redis_url.is_empty() => {
             match check_redis_connectivity(&redis_url).await {
                 Ok(_) => CheckResult::new(CheckCategory::Service, "Redis", CheckStatus::Pass),
                 Err(e) => CheckResult::new(
@@ -237,9 +237,9 @@ async fn check_redis() -> CheckResult {
 }
 
 /// Check Qdrant configuration and connectivity
-async fn check_qdrant() -> CheckResult {
-    match env::var("QDRANT_URL") {
-        Ok(qdrant_url) if !qdrant_url.is_empty() => {
+async fn check_qdrant(env: EnvLookup<'_>) -> CheckResult {
+    match env("QDRANT_URL") {
+        Some(qdrant_url) if !qdrant_url.is_empty() => {
             match check_qdrant_connectivity(&qdrant_url).await {
                 Ok(_) => CheckResult::new(CheckCategory::Service, "Qdrant", CheckStatus::Pass),
                 Err(e) => CheckResult::new(
@@ -276,16 +276,16 @@ pub async fn run_setup_check(verbose: bool) -> Result<i32, CliError> {
 
     // Provider checks (with async validation)
     let spinner = Spinner::new("Checking LLM providers...");
-    results.push(check_openai().await);
-    results.push(check_anthropic().await);
-    results.push(check_deepseek().await);
+    results.push(check_openai(&process_env).await);
+    results.push(check_anthropic(&process_env).await);
+    results.push(check_deepseek(&process_env).await);
     spinner.finish_with_message("LLM provider checks complete");
     println!();
 
     // Service checks
     let spinner = Spinner::new("Checking optional services...");
-    results.push(check_redis().await);
-    results.push(check_qdrant().await);
+    results.push(check_redis(&process_env).await);
+    results.push(check_qdrant(&process_env).await);
     spinner.finish_with_message("Service checks complete");
     println!();
 
@@ -442,12 +442,37 @@ mod tests {
 
     #[tokio::test]
     async fn test_check_openai_no_env() {
-        // Temporarily remove env var
-        unsafe {
-            env::remove_var("OPENAI_API_KEY");
-        }
-        let result = check_openai().await;
+        // An empty lookup stands for "OPENAI_API_KEY is not set": the check
+        // is skipped and nothing touches the process environment (HYG-07).
+        let none = |_: &str| None;
+        let result = check_openai(&none).await;
         assert!(matches!(result.status, CheckStatus::Skip(_)));
+    }
+
+    #[tokio::test]
+    async fn test_check_openai_empty_value_is_skipped() {
+        // A key present but empty counts as not configured, so no network
+        // validation is attempted.
+        let empty = |name: &str| (name == "OPENAI_API_KEY").then(String::new);
+        let result = check_openai(&empty).await;
+        assert!(matches!(result.status, CheckStatus::Skip(_)));
+    }
+
+    #[tokio::test]
+    async fn test_check_provider_and_service_readers_use_the_lookup() {
+        let none = |_: &str| None;
+        for result in [
+            check_anthropic(&none).await,
+            check_deepseek(&none).await,
+            check_redis(&none).await,
+            check_qdrant(&none).await,
+        ] {
+            assert!(
+                matches!(result.status, CheckStatus::Skip(_)),
+                "an unset variable must skip, got {:?}",
+                result.status
+            );
+        }
     }
 
     #[tokio::test]

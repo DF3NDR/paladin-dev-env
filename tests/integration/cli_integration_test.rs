@@ -35,6 +35,16 @@ fn get_cli_binary() -> PathBuf {
 
 /// Helper to run CLI command and return output
 fn run_cli_command(args: &[&str]) -> Result<std::process::Output, std::io::Error> {
+    run_cli_command_without_env(args, &[])
+}
+
+/// Run the CLI with `removed_vars` removed from the CHILD's environment only
+/// (`Command::env_remove`), so a test can prove "this variable is unset"
+/// without ever mutating the shared test process (HYG-07, D-10).
+fn run_cli_command_without_env(
+    args: &[&str],
+    removed_vars: &[&str],
+) -> Result<std::process::Output, std::io::Error> {
     let cli_path = get_cli_binary();
 
     // Build the CLI binary if it doesn't exist
@@ -52,7 +62,12 @@ fn run_cli_command(args: &[&str]) -> Result<std::process::Output, std::io::Error
         }
     }
 
-    Command::new(cli_path).args(args).output()
+    let mut command = Command::new(cli_path);
+    command.args(args);
+    for var in removed_vars {
+        command.env_remove(var);
+    }
+    command.output()
 }
 
 #[test]
@@ -598,36 +613,6 @@ paladins:
     config_path
 }
 
-/// Helper to temporarily set environment variable for test
-struct EnvVarGuard {
-    key: String,
-    old_value: Option<String>,
-}
-
-impl EnvVarGuard {
-    fn new(key: &str, value: &str) -> Self {
-        let old_value = std::env::var(key).ok();
-        unsafe {
-            std::env::set_var(key, value);
-        }
-        Self {
-            key: key.to_string(),
-            old_value,
-        }
-    }
-}
-
-impl Drop for EnvVarGuard {
-    fn drop(&mut self) {
-        unsafe {
-            match &self.old_value {
-                Some(val) => std::env::set_var(&self.key, val),
-                None => std::env::remove_var(&self.key),
-            }
-        }
-    }
-}
-
 // ============================================================================
 // Error Handling Tests (Subtasks 13.9-13.10)
 // ============================================================================
@@ -638,20 +623,19 @@ fn test_missing_api_key_error() {
     let temp_dir = TempDir::new().expect("Failed to create temp dir");
     let config_path = create_test_paladin_config(&temp_dir, "test-agent", "openai");
 
-    // Ensure API key is NOT set
-    let _guard = EnvVarGuard::new("OPENAI_API_KEY", "");
-    unsafe {
-        std::env::remove_var("OPENAI_API_KEY");
-    }
-
-    let output = run_cli_command(&[
-        "agent",
-        "run",
-        "-c",
-        config_path.to_str().unwrap(),
-        "-i",
-        "test input",
-    ])
+    // Ensure API key is NOT set -- on the spawned CLI only, never on the
+    // shared test process.
+    let output = run_cli_command_without_env(
+        &[
+            "agent",
+            "run",
+            "-c",
+            config_path.to_str().unwrap(),
+            "-i",
+            "test input",
+        ],
+        &["OPENAI_API_KEY"],
+    )
     .expect("Failed to run CLI");
 
     // Command should fail with non-zero exit code

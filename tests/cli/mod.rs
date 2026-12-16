@@ -37,6 +37,14 @@ static NO_COLOR_INIT: Once = Once::new();
 /// parallel test threads.
 pub fn ensure_no_color() {
     NO_COLOR_INIT.call_once(|| {
+        // HYG-07 / plan 69-14: this write stays. `OutputFormatter` (emoji
+        // fallback, output.rs) and `TableFormatter` (colour switch, table.rs)
+        // read `NO_COLOR` straight from the process environment, so
+        // `colored::control::set_override(false)` alone is not enough:
+        // deleting the write fails `error_output_test::test_emoji_fallback`
+        // (measured with `env -u NO_COLOR`). It is a once-only, value-constant
+        // write under `Once`, and a 69-16 allowlist candidate.
+        //
         // SAFETY: Called exactly once before any formatter reads this env var.
         // All snapshot tests in this module require colorless output for
         // deterministic comparisons regardless of terminal capabilities.

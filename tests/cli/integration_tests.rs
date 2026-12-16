@@ -4,61 +4,6 @@
 //! configurations and mocked external dependencies.
 
 use paladin::application::cli::commands::features::FeatureCategory;
-use std::env;
-use tempfile::TempDir;
-
-// ============ Test Fixtures ============
-
-#[allow(dead_code)]
-struct TestContext {
-    _temp_dir: TempDir,
-    original_env: Vec<(String, Option<String>)>,
-}
-
-impl TestContext {
-    #[allow(dead_code)]
-    fn new() -> Self {
-        let temp_dir = tempfile::tempdir().expect("Failed to create temp dir");
-
-        // Save original env vars
-        let env_keys = ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY"];
-        let original_env: Vec<_> = env_keys
-            .iter()
-            .map(|k| (k.to_string(), env::var(k).ok()))
-            .collect();
-
-        Self {
-            _temp_dir: temp_dir,
-            original_env,
-        }
-    }
-
-    #[allow(dead_code)]
-    fn set_mock_env_vars(&self) {
-        #[allow(dead_code)]
-        {
-            unsafe {
-                env::set_var("OPENAI_API_KEY", "sk-mock-openai-key-for-testing");
-                env::set_var("ANTHROPIC_API_KEY", "sk-ant-mock-anthropic-key");
-                env::set_var("DEEPSEEK_API_KEY", "sk-mock-deepseek-key");
-            }
-        }
-    }
-}
-
-impl Drop for TestContext {
-    fn drop(&mut self) {
-        // Restore original env vars
-        unsafe {
-            for (key, value) in &self.original_env {
-                match value {
-                    Some(v) => env::set_var(key, v),
-                    None => env::remove_var(key),
-                }
-            }
-        }
-    }
-}
 
 // ============ Basic Integration Tests ============
 

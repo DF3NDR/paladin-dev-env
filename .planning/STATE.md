@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 69
 current_phase_name: credential-config-hygiene
 status: executing
-stopped_at: Completed 69-12-PLAN.md
-last_updated: "2026-12-16T20:26:35.516Z"
+stopped_at: Completed 69-13-PLAN.md
+last_updated: "2026-12-16T20:45:49.426Z"
 last_activity: 2026-12-16
 last_activity_desc: Phase 69 execution started
 progress:
   total_phases: 11
   completed_phases: 10
   total_plans: 126
-  completed_plans: 121
+  completed_plans: 122
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 69 (credential-config-hygiene) — EXECUTING
-Plan: 13 of 17
+Plan: 14 of 17
 Status: Ready to execute
 Last activity: 2026-12-16 — Phase 69 execution started
 
-Progress: [████████████████████] 25/25 plans ([██████████] 96%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([██████████] 97%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -578,6 +578,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 69 P10 | n/a | 3 tasks | 6 files |
 | Phase 69 P11 | 45 min | 2 tasks | 1 files |
 | Phase 69 P12 | ~1h | 4 tasks | 8 files |
+| Phase 69 P13 | n/a | 3 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -775,6 +776,7 @@ kept here:
 - [Phase ?]: 69-11: a literal llm.openai key plus an explicit default provider in test Settings builds the real provider port with no process env (RESEARCH A2 settled); EnginePortSource carries an EnvLookup for the url_env store builders, public builders pass process_env
 - [Phase ?]: 69-12: effective logger filter is process RUST_LOG when set, else the configured level, read at the outermost call; the adapter never writes RUST_LOG (D-10)
 - [Phase ?]: 69-12: LlmProviderFactory gained public create_with_env, list_available_providers_with_env, get_default_provider_with_env; paladin-ai build_chain_with_env/resolve_chain_with_env are pub(crate) (69-07 carried gap closed, route b)
+- [Phase ?]: 69-13: FacadeProvisioner carries a crate-private env lookup (process_env default, cfg(test) with_env); build_cadence_with_env is additive public; CadenceConfig::policy_from is pub(crate)
 
 ### Pending Todos
 
@@ -1312,8 +1314,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-16T20:26:35.468Z
-Stopped at: Completed 69-12-PLAN.md
+Last session: 2026-12-16T20:45:49.379Z
+Stopped at: Completed 69-13-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

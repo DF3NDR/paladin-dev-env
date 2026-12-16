@@ -821,7 +821,7 @@ Plans:
 
 **Wave 3** *(blocked on Wave 2; disjoint files)*
 
-- [ ] 69-13-PLAN.md — `load_settings_with` replaces `OverlayEnvGuard`; `build_cadence_with_env`; e2e, v0.9 boot and settings tests (HYG-07) (wave 3)
+- [x] 69-13-PLAN.md — `load_settings_with` replaces `OverlayEnvGuard`; `build_cadence_with_env`; e2e, v0.9 boot and settings tests (HYG-07) (wave 3)
 - [ ] 69-14-PLAN.md — CLI export `_with_env`; CLI tests scope env to child processes (HYG-07) (wave 3)
 - [ ] 69-15-PLAN.md — `paladin-worker-secrets`, worker Deployment, worker-secrets gate proven red, every shipped config boots clean (HYG-04, D-04..D-08) (wave 3)
 

@@ -58,7 +58,7 @@ use serde::de::{self, Deserializer, Visitor};
 use serde::{Deserialize, Serialize};
 
 use crate::application::services::treasurer::{AllowancePolicy, ScopeAllowance};
-use crate::config::env_utils::{EnvLookup, EnvOverridable, read_env_from};
+use crate::config::env_utils::{EnvLookup, EnvOverridable, process_env, read_env_from};
 use paladin_core::platform::container::cost::{CurrencyCode, PriceRow, PriceTable};
 use paladin_core::platform::container::principal::TenantId;
 use paladin_llm::cadence::CadenceSettings;
@@ -170,6 +170,32 @@ impl CadenceConfig {
     /// is below 1.0, or a `backend.redis.url_env` that is empty or names an unset environment
     /// variable (the same rule as `RunQueueConfig::validate`).
     pub fn validate(&self) -> Result<(), String> {
+        self.validate_from(&process_env)
+    }
+
+    /// [`CadenceConfig::validate`] with the `backend.redis.url_env` variable resolved through
+    /// `env` instead of the process environment (HYG-07).
+    ///
+    /// Only whether the named variable is set is checked; its value is never read into an error.
+    /// Equals [`CadenceConfig::validate`] when `env` is [`process_env`].
+    ///
+    /// # Errors
+    ///
+    /// As [`CadenceConfig::validate`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use paladin::config::treasurer::{CadenceBackend, CadenceConfig};
+    ///
+    /// let config = CadenceConfig {
+    ///     backend: CadenceBackend::Redis { url_env: "CADENCE_REDIS_URL".to_string() },
+    ///     ..CadenceConfig::default()
+    /// };
+    /// assert!(config.validate_from(&|_| None).is_err());
+    /// assert!(config.validate_from(&|_| Some("set".to_string())).is_ok());
+    /// ```
+    pub fn validate_from(&self, env: EnvLookup<'_>) -> Result<(), String> {
         for (key, value) in [
             ("base_backoff_ms", self.base_backoff_ms),
             ("max_backoff_ms", self.max_backoff_ms),
@@ -207,7 +233,7 @@ impl CadenceConfig {
                         .to_string(),
                 );
             }
-            if std::env::var_os(url_env).is_none() {
+            if env(url_env).is_none() {
                 return Err(format!(
                     "treasurer.cadence.backend.redis.url_env names env var '{url_env}', which is \
                      not set"
@@ -972,9 +998,29 @@ impl TreasurerConfig {
     /// See [`TreasurerConfig::price_table`], [`TreasurerConfig::allowance_policy`] and
     /// [`CadenceConfig::validate`].
     pub fn validate(&self) -> Result<(), String> {
+        self.validate_from(&process_env)
+    }
+
+    /// [`TreasurerConfig::validate`] with the cadence `backend.redis.url_env` variable resolved
+    /// through `env` instead of the process environment (HYG-07).
+    ///
+    /// Equals [`TreasurerConfig::validate`] when `env` is [`process_env`].
+    ///
+    /// # Errors
+    ///
+    /// As [`TreasurerConfig::validate`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use paladin::config::treasurer::TreasurerConfig;
+    ///
+    /// assert!(TreasurerConfig::default().validate_from(&|_| None).is_ok());
+    /// ```
+    pub fn validate_from(&self, env: EnvLookup<'_>) -> Result<(), String> {
         self.price_table()?;
         self.allowance_policy().map(|_| ())?;
-        self.cadence.validate()
+        self.cadence.validate_from(env)
     }
 
     fn parse_axis(model: &str, axis: &str, raw: &str) -> Result<i64, String> {
@@ -1025,7 +1071,6 @@ mod tests {
     use super::*;
     use config::{Config, File, FileFormat};
     use serial_test::serial;
-    use std::env;
 
     fn row(prompt: &str, completion: &str) -> PriceRowConfig {
         PriceRowConfig {
@@ -1408,27 +1453,14 @@ mod tests {
     }
 
     #[test]
-    #[serial]
     fn env_override_currency() {
-        unsafe {
-            env::set_var("APP_TREASURER_CURRENCY", "EUR");
-        }
         let mut config = TreasurerConfig::default();
-        config.apply_env_overrides();
+        overlay(&mut config, &[("APP_TREASURER_CURRENCY", "EUR")]);
         assert_eq!(config.currency, "EUR");
-        unsafe {
-            env::remove_var("APP_TREASURER_CURRENCY");
-        }
 
-        unsafe {
-            env::set_var("APP_TREASURER_CURRENCY", "eur");
-        }
         let mut config = TreasurerConfig::default();
-        config.apply_env_overrides();
+        overlay(&mut config, &[("APP_TREASURER_CURRENCY", "eur")]);
         assert!(config.validate().is_err());
-        unsafe {
-            env::remove_var("APP_TREASURER_CURRENCY");
-        }
     }
 
     fn allowance_config(entries: &[(&str, &str, &str)]) -> TreasurerConfig {
@@ -1897,16 +1929,9 @@ mod tests {
     }
 
     #[test]
-    #[serial]
     fn env_override_allowance_warn_at() {
-        unsafe {
-            env::set_var("APP_TREASURER_ALLOWANCE_WARN_AT", "70");
-        }
         let mut config = TreasurerConfig::default();
-        config.apply_env_overrides();
-        unsafe {
-            env::remove_var("APP_TREASURER_ALLOWANCE_WARN_AT");
-        }
+        overlay(&mut config, &[("APP_TREASURER_ALLOWANCE_WARN_AT", "70")]);
         assert_eq!(config.allowance.warn_at, 70);
     }
 
@@ -2161,24 +2186,6 @@ mod tests {
 
     // ── Phase 43 plan 09 (D-10): the `redis` backend and the scalar env overrides ────────────
 
-    const CADENCE_ENV_VARS: [&str; 7] = [
-        "APP_TREASURER_CADENCE_ENABLED",
-        "APP_TREASURER_CADENCE_BASE_BACKOFF_MS",
-        "APP_TREASURER_CADENCE_MAX_BACKOFF_MS",
-        "APP_TREASURER_CADENCE_MAX_WAIT_SECS",
-        "APP_TREASURER_CADENCE_DEGRADED_MULTIPLIER",
-        "APP_TREASURER_CADENCE_FALLBACK_PACE_BUDGET_SECS",
-        "APP_TREASURER_CADENCE_LOCK_TTL_SECS",
-    ];
-
-    fn clear_cadence_env() {
-        for var in CADENCE_ENV_VARS {
-            unsafe {
-                env::remove_var(var);
-            }
-        }
-    }
-
     #[test]
     fn redis_backend_deserializes_from_the_documented_yaml() {
         let wrapper = deserialize_wrapper(
@@ -2227,37 +2234,42 @@ mod tests {
     }
 
     #[test]
-    #[serial]
     fn validate_rejects_an_unset_url_env_naming_the_variable() {
-        let unset_var = "APP_TREASURER_CADENCE_TEST_UNSET_VAR";
-        unsafe {
-            env::remove_var(unset_var);
-        }
+        let absent_name = "APP_TREASURER_CADENCE_TEST_UNSET_VAR";
         let config = CadenceConfig {
             backend: CadenceBackend::Redis {
-                url_env: unset_var.to_string(),
+                url_env: absent_name.to_string(),
             },
             ..CadenceConfig::default()
         };
         let err = config
-            .validate()
+            .validate_from(&|_| None)
             .expect_err("an unset variable is rejected");
         assert!(
             err.contains("treasurer.cadence.backend.redis.url_env"),
             "{err}"
         );
-        assert!(err.contains(unset_var), "{err}");
+        assert!(err.contains(absent_name), "{err}");
 
         // Once the variable is set the config is valid, and the value never appears in an error.
-        unsafe {
-            env::set_var(unset_var, "redis://:hunter2@127.0.0.1:1/0");
-        }
-        assert!(config.validate().is_ok());
-        unsafe {
-            env::remove_var(unset_var);
-        }
-        let err = config.validate().expect_err("unset again");
+        let set = |name: &str| {
+            (name == absent_name).then(|| "redis://:hunter2@127.0.0.1:1/0".to_string())
+        };
+        assert!(config.validate_from(&set).is_ok());
+        let other = |name: &str| (name == "SOME_OTHER_VAR").then(|| "x".to_string());
+        let err = config.validate_from(&other).expect_err("unset again");
         assert!(!err.contains("hunter2"), "{err}");
+
+        // `TreasurerConfig::validate_from` threads the same lookup to the cadence subtree.
+        let treasurer = TreasurerConfig {
+            cadence: config,
+            ..TreasurerConfig::default()
+        };
+        assert!(treasurer.validate_from(&set).is_ok());
+        let err = treasurer
+            .validate_from(&|_| None)
+            .expect_err("an unset variable is rejected through the treasurer");
+        assert!(err.contains(absent_name), "{err}");
     }
 
     #[test]
@@ -2272,21 +2284,20 @@ mod tests {
     }
 
     #[test]
-    #[serial]
     fn each_scalar_env_override_applies() {
-        clear_cadence_env();
-        unsafe {
-            env::set_var("APP_TREASURER_CADENCE_ENABLED", "false");
-            env::set_var("APP_TREASURER_CADENCE_BASE_BACKOFF_MS", "111");
-            env::set_var("APP_TREASURER_CADENCE_MAX_BACKOFF_MS", "2222");
-            env::set_var("APP_TREASURER_CADENCE_MAX_WAIT_SECS", "33");
-            env::set_var("APP_TREASURER_CADENCE_DEGRADED_MULTIPLIER", "3.5");
-            env::set_var("APP_TREASURER_CADENCE_FALLBACK_PACE_BUDGET_SECS", "44");
-            env::set_var("APP_TREASURER_CADENCE_LOCK_TTL_SECS", "55");
-        }
         let mut config = TreasurerConfig::default();
-        config.apply_env_overrides();
-        clear_cadence_env();
+        overlay(
+            &mut config,
+            &[
+                ("APP_TREASURER_CADENCE_ENABLED", "false"),
+                ("APP_TREASURER_CADENCE_BASE_BACKOFF_MS", "111"),
+                ("APP_TREASURER_CADENCE_MAX_BACKOFF_MS", "2222"),
+                ("APP_TREASURER_CADENCE_MAX_WAIT_SECS", "33"),
+                ("APP_TREASURER_CADENCE_DEGRADED_MULTIPLIER", "3.5"),
+                ("APP_TREASURER_CADENCE_FALLBACK_PACE_BUDGET_SECS", "44"),
+                ("APP_TREASURER_CADENCE_LOCK_TTL_SECS", "55"),
+            ],
+        );
 
         assert!(!config.cadence.enabled);
         assert_eq!(config.cadence.base_backoff_ms, 111);
@@ -2298,49 +2309,49 @@ mod tests {
     }
 
     #[test]
-    #[serial]
     fn an_unparseable_override_leaves_the_field() {
-        clear_cadence_env();
-        unsafe {
-            env::set_var("APP_TREASURER_CADENCE_ENABLED", "maybe");
-            env::set_var("APP_TREASURER_CADENCE_BASE_BACKOFF_MS", "fast");
-            env::set_var("APP_TREASURER_CADENCE_MAX_BACKOFF_MS", "-5");
-            env::set_var("APP_TREASURER_CADENCE_MAX_WAIT_SECS", "");
-            env::set_var("APP_TREASURER_CADENCE_DEGRADED_MULTIPLIER", "twice");
-            env::set_var("APP_TREASURER_CADENCE_FALLBACK_PACE_BUDGET_SECS", "1.5");
-            env::set_var("APP_TREASURER_CADENCE_LOCK_TTL_SECS", "0x10");
-        }
         let mut config = TreasurerConfig::default();
-        config.apply_env_overrides();
-        clear_cadence_env();
+        overlay(
+            &mut config,
+            &[
+                ("APP_TREASURER_CADENCE_ENABLED", "maybe"),
+                ("APP_TREASURER_CADENCE_BASE_BACKOFF_MS", "fast"),
+                ("APP_TREASURER_CADENCE_MAX_BACKOFF_MS", "-5"),
+                ("APP_TREASURER_CADENCE_MAX_WAIT_SECS", ""),
+                ("APP_TREASURER_CADENCE_DEGRADED_MULTIPLIER", "twice"),
+                ("APP_TREASURER_CADENCE_FALLBACK_PACE_BUDGET_SECS", "1.5"),
+                ("APP_TREASURER_CADENCE_LOCK_TTL_SECS", "0x10"),
+            ],
+        );
         assert_eq!(config.cadence, CadenceConfig::default());
     }
 
     #[test]
-    #[serial]
     fn backend_has_no_env_override() {
-        clear_cadence_env();
-        for var in [
-            "APP_TREASURER_CADENCE_BACKEND",
-            "APP_TREASURER_CADENCE_URL_ENV",
-            "APP_TREASURER_CADENCE_REDIS_URL_ENV",
-        ] {
-            unsafe {
-                env::set_var(var, "redis");
-            }
-        }
         let mut config = TreasurerConfig::default();
-        config.apply_env_overrides();
-        for var in [
-            "APP_TREASURER_CADENCE_BACKEND",
-            "APP_TREASURER_CADENCE_URL_ENV",
-            "APP_TREASURER_CADENCE_REDIS_URL_ENV",
-        ] {
-            unsafe {
-                env::remove_var(var);
-            }
-        }
+        overlay(
+            &mut config,
+            &[
+                ("APP_TREASURER_CADENCE_BACKEND", "redis"),
+                ("APP_TREASURER_CADENCE_URL_ENV", "redis"),
+                ("APP_TREASURER_CADENCE_REDIS_URL_ENV", "redis"),
+            ],
+        );
         assert_eq!(config.cadence.backend, CadenceBackend::InProcess);
+    }
+
+    /// The overlay reads only the injected lookup: with an empty lookup nothing changes, whatever
+    /// the real process environment holds.
+    #[test]
+    fn an_empty_lookup_changes_nothing() {
+        let mut config = TreasurerConfig::default();
+        config.allowance.webhook = Some(AllowanceWebhookConfig {
+            url: "https://ops.example.com/hook".to_string(),
+            secret: Some("from-yaml".to_string()),
+        });
+        let before = config.clone();
+        overlay(&mut config, &[]);
+        assert_eq!(config, before);
     }
 
     // ---- Phase 66 plan 21 (D-22): an operator's own pro row settles a dated served call ----

@@ -37,7 +37,7 @@ use paladin_ports::output::waypoint_port::WaypointPort;
 
 use super::graph::{build_assistant_repository, load_graph_doc_file, write_output};
 use crate::application::cli::error::CliError;
-use crate::config::env_utils::EnvOverridable;
+use crate::config::env_utils::{EnvLookup, EnvOverridable, process_env};
 use crate::config::run_store::{RunStoreBackend, RunStoreConfig};
 use crate::config::waypoint_store::{WaypointStoreBackend, WaypointStoreConfig};
 
@@ -180,7 +180,49 @@ pub async fn render_run_export(
     run: Option<RunId>,
     graph: Option<PathBuf>,
 ) -> Result<RunExportReport, CliError> {
-    let run_row = resolve_run_row(run.as_ref()).await?;
+    render_run_export_with_env(thread, waypoint, run, graph, &process_env).await
+}
+
+/// [`render_run_export`] reading its store configuration (`APP_RUN_STORE_*`,
+/// `APP_WAYPOINT_STORE_*`) and the Postgres URL variable those name through
+/// `env` instead of the process environment (HYG-07, D-09).
+///
+/// The public [`render_run_export`] delegates here with
+/// [`process_env`](crate::config::env_utils::process_env), so production
+/// behaviour is unchanged; tests pass a map-backed lookup and so never
+/// write the process environment.
+///
+/// # Errors
+///
+/// The same errors as [`render_run_export`]: an unconfigured or unreachable
+/// store, an unknown run or thread, or an unreadable graph document.
+///
+/// # Examples
+///
+/// With an empty lookup no run store is configured, so `--run` fails closed:
+///
+/// ```
+/// # #[tokio::main]
+/// # async fn main() {
+/// use paladin::application::cli::commands::run::render_run_export_with_env;
+/// use paladin_core::platform::container::run::RunId;
+///
+/// let none = |_: &str| None;
+/// let run = RunId::new_v7();
+/// let err = render_run_export_with_env(None, None, Some(run), None, &none)
+///     .await
+///     .unwrap_err();
+/// assert!(err.to_string().contains("no run store is configured"));
+/// # }
+/// ```
+pub async fn render_run_export_with_env(
+    thread: Option<ThreadId>,
+    waypoint: Option<WaypointId>,
+    run: Option<RunId>,
+    graph: Option<PathBuf>,
+    env: EnvLookup<'_>,
+) -> Result<RunExportReport, CliError> {
+    let run_row = resolve_run_row(run.as_ref(), env).await?;
     let thread_id = resolve_thread_id(thread, run_row.as_ref())?;
 
     // D-22 resolution order, buckets 1 and 2: an explicit file first, then
@@ -188,7 +230,7 @@ pub async fn render_run_export(
     // since a real shape (when one exists) is what `ExecutionOverlay::
     // from_waypoints`'s fired-edge derivation validates candidate edges
     // against.
-    let real_doc = resolve_real_graph_document(graph, run_row.as_ref()).await?;
+    let real_doc = resolve_real_graph_document(graph, run_row.as_ref(), env).await?;
     let provisional_shape = real_doc
         .as_ref()
         .map(|(doc, _)| GraphShape::from_doc(doc))
@@ -198,7 +240,7 @@ pub async fn render_run_export(
             entry: Vec::new(),
         });
 
-    let mut overlay = build_overlay(&thread_id, waypoint, &provisional_shape).await?;
+    let mut overlay = build_overlay(&thread_id, waypoint, &provisional_shape, env).await?;
 
     let (shape, resolution) = match real_doc {
         Some((doc, resolution)) => (GraphShape::from_doc(&doc), resolution),
@@ -226,11 +268,11 @@ pub async fn render_run_export(
 /// Load the run row named by `--run`, if any. `Ok(None)` when `--run` was
 /// not given -- an unknown run id is a clear, naming error, never a silent
 /// `None`.
-async fn resolve_run_row(run: Option<&RunId>) -> Result<Option<Run>, CliError> {
+async fn resolve_run_row(run: Option<&RunId>, env: EnvLookup<'_>) -> Result<Option<Run>, CliError> {
     let Some(run_id) = run else {
         return Ok(None);
     };
-    let repository = build_run_repository().await?;
+    let repository = build_run_repository(env).await?;
     let row = repository
         .get(run_id)
         .await
@@ -262,6 +304,7 @@ fn resolve_thread_id(
 async fn resolve_real_graph_document(
     graph: Option<PathBuf>,
     run_row: Option<&Run>,
+    env: EnvLookup<'_>,
 ) -> Result<Option<(WarGraphDoc, GraphResolution)>, CliError> {
     if let Some(path) = graph {
         let doc = load_graph_doc_file(&path).await?;
@@ -278,7 +321,7 @@ async fn resolve_real_graph_document(
             row.run_id, row.assistant.assistant_id
         ))
     })?;
-    let repository = build_assistant_repository().await?;
+    let repository = build_assistant_repository(env).await?;
     let version = repository
         .get_version(&assistant_id, row.assistant.version)
         .await
@@ -324,15 +367,16 @@ async fn build_overlay(
     thread_id: &ThreadId,
     waypoint_cap: Option<WaypointId>,
     shape: &GraphShape,
+    env: EnvLookup<'_>,
 ) -> Result<ExecutionOverlay, CliError> {
-    if let Some(trace_store) = try_build_run_trace_store().await? {
+    if let Some(trace_store) = try_build_run_trace_store(env).await? {
         let records = read_all_trace_records(trace_store.as_ref(), thread_id).await?;
         if !records.is_empty() {
             return Ok(ExecutionOverlay::from_trace_records(&records));
         }
     }
 
-    let waypoint_store = build_waypoint_store().await?;
+    let waypoint_store = build_waypoint_store(env).await?;
     let summaries = waypoint_store
         .history(thread_id, None, None)
         .await
@@ -406,11 +450,13 @@ async fn read_all_trace_records(
 /// backend is configured at all. `Disabled` yields `None` (fall back to
 /// Waypoint history, not an error) -- a genuinely unreachable configured
 /// backend still errors.
-async fn try_build_run_trace_store() -> Result<Option<Arc<dyn RunTracePort>>, CliError> {
+async fn try_build_run_trace_store(
+    env: EnvLookup<'_>,
+) -> Result<Option<Arc<dyn RunTracePort>>, CliError> {
     let mut config = RunStoreConfig::default();
-    config.apply_env_overrides();
+    config.apply_env_overrides_from(env);
     config
-        .validate()
+        .validate_from(env)
         .map_err(|e| CliError::configuration(format!("invalid run store configuration: {e}")))?;
 
     match &config.backend {
@@ -426,14 +472,17 @@ async fn try_build_run_trace_store() -> Result<Option<Arc<dyn RunTracePort>>, Cl
             Ok(Some(Arc::new(store)))
         }
         RunStoreBackend::Postgres { url_env } => {
-            build_postgres_trace_store(url_env).await.map(Some)
+            build_postgres_trace_store(url_env, env).await.map(Some)
         }
     }
 }
 
 #[cfg(feature = "storage-postgres")]
-async fn build_postgres_trace_store(url_env: &str) -> Result<Arc<dyn RunTracePort>, CliError> {
-    let url = std::env::var(url_env).map_err(|_| {
+async fn build_postgres_trace_store(
+    url_env: &str,
+    env: EnvLookup<'_>,
+) -> Result<Arc<dyn RunTracePort>, CliError> {
+    let url = env(url_env).ok_or_else(|| {
         CliError::configuration(format!(
             "run store postgres backend names env var '{url_env}', which is not set"
         ))
@@ -445,7 +494,10 @@ async fn build_postgres_trace_store(url_env: &str) -> Result<Arc<dyn RunTracePor
 }
 
 #[cfg(not(feature = "storage-postgres"))]
-async fn build_postgres_trace_store(url_env: &str) -> Result<Arc<dyn RunTracePort>, CliError> {
+async fn build_postgres_trace_store(
+    url_env: &str,
+    _env: EnvLookup<'_>,
+) -> Result<Arc<dyn RunTracePort>, CliError> {
     Err(CliError::configuration(format!(
         "run_store.backend is configured as 'postgres' (env var '{url_env}') but this binary \
          was built without the 'storage-postgres' feature; rebuild with \
@@ -455,11 +507,11 @@ async fn build_postgres_trace_store(url_env: &str) -> Result<Arc<dyn RunTracePor
 
 /// Build the [`RunRepositoryPort`] the configured `RunStoreConfig` names
 /// (ADR-0023) -- required whenever `--run` is given.
-async fn build_run_repository() -> Result<Arc<dyn RunRepositoryPort>, CliError> {
+async fn build_run_repository(env: EnvLookup<'_>) -> Result<Arc<dyn RunRepositoryPort>, CliError> {
     let mut config = RunStoreConfig::default();
-    config.apply_env_overrides();
+    config.apply_env_overrides_from(env);
     config
-        .validate()
+        .validate_from(env)
         .map_err(|e| CliError::configuration(format!("invalid run store configuration: {e}")))?;
 
     match &config.backend {
@@ -475,15 +527,16 @@ async fn build_run_repository() -> Result<Arc<dyn RunRepositoryPort>, CliError> 
                 })?;
             Ok(Arc::new(store))
         }
-        RunStoreBackend::Postgres { url_env } => build_postgres_run_repository(url_env).await,
+        RunStoreBackend::Postgres { url_env } => build_postgres_run_repository(url_env, env).await,
     }
 }
 
 #[cfg(feature = "storage-postgres")]
 async fn build_postgres_run_repository(
     url_env: &str,
+    env: EnvLookup<'_>,
 ) -> Result<Arc<dyn RunRepositoryPort>, CliError> {
-    let url = std::env::var(url_env).map_err(|_| {
+    let url = env(url_env).ok_or_else(|| {
         CliError::configuration(format!(
             "run store postgres backend names env var '{url_env}', which is not set"
         ))
@@ -497,6 +550,7 @@ async fn build_postgres_run_repository(
 #[cfg(not(feature = "storage-postgres"))]
 async fn build_postgres_run_repository(
     url_env: &str,
+    _env: EnvLookup<'_>,
 ) -> Result<Arc<dyn RunRepositoryPort>, CliError> {
     Err(CliError::configuration(format!(
         "run_store.backend is configured as 'postgres' (env var '{url_env}') but this binary \
@@ -509,10 +563,10 @@ async fn build_postgres_run_repository(
 /// the Waypoint-history fallback source, required whenever no trace rows
 /// exist. `Disabled` is a clear, actionable configuration error: with
 /// neither a trace store nor a waypoint store, there is nothing to export.
-async fn build_waypoint_store() -> Result<Arc<dyn WaypointPort>, CliError> {
+async fn build_waypoint_store(env: EnvLookup<'_>) -> Result<Arc<dyn WaypointPort>, CliError> {
     let mut config = WaypointStoreConfig::default();
-    config.apply_env_overrides();
-    config.validate().map_err(|e| {
+    config.apply_env_overrides_from(env);
+    config.validate_from(env).map_err(|e| {
         CliError::configuration(format!("invalid waypoint store configuration: {e}"))
     })?;
 
@@ -531,13 +585,18 @@ async fn build_waypoint_store() -> Result<Arc<dyn WaypointPort>, CliError> {
                 })?;
             Ok(Arc::new(store))
         }
-        WaypointStoreBackend::Postgres { url_env } => build_postgres_waypoint_store(url_env).await,
+        WaypointStoreBackend::Postgres { url_env } => {
+            build_postgres_waypoint_store(url_env, env).await
+        }
     }
 }
 
 #[cfg(feature = "storage-postgres")]
-async fn build_postgres_waypoint_store(url_env: &str) -> Result<Arc<dyn WaypointPort>, CliError> {
-    let url = std::env::var(url_env).map_err(|_| {
+async fn build_postgres_waypoint_store(
+    url_env: &str,
+    env: EnvLookup<'_>,
+) -> Result<Arc<dyn WaypointPort>, CliError> {
+    let url = env(url_env).ok_or_else(|| {
         CliError::configuration(format!(
             "waypoint store postgres backend names env var '{url_env}', which is not set"
         ))
@@ -549,7 +608,10 @@ async fn build_postgres_waypoint_store(url_env: &str) -> Result<Arc<dyn Waypoint
 }
 
 #[cfg(not(feature = "storage-postgres"))]
-async fn build_postgres_waypoint_store(url_env: &str) -> Result<Arc<dyn WaypointPort>, CliError> {
+async fn build_postgres_waypoint_store(
+    url_env: &str,
+    _env: EnvLookup<'_>,
+) -> Result<Arc<dyn WaypointPort>, CliError> {
     Err(CliError::configuration(format!(
         "waypoint_store.backend is configured as 'postgres' (env var '{url_env}') but this \
          binary was built without the 'storage-postgres' feature; rebuild with \

@@ -3,18 +3,17 @@
 //!
 //! Every test seeds a REAL `SqliteWaypointStore`/`SqliteRunTraceStore`/
 //! `SqliteRunRepository`/`SqliteAssistantRepository` (never a mock) and
-//! points `render_run_export`'s port resolution at it via the SAME
-//! `APP_RUN_STORE_*`/`APP_WAYPOINT_STORE_*` env vars `paladin-server` reads
-//! (ADR-0023). Every test is `#[serial_test::serial(paladin_cli_run_store_env)]`
-//! -- shared with `tests/cli/graph_export_test.rs`, which mutates the
-//! identical process-global env vars -- so no two tests in this test binary
-//! race each other's backend configuration.
+//! points `render_run_export_with_env`'s port resolution at it via the SAME
+//! `APP_RUN_STORE_*`/`APP_WAYPOINT_STORE_*` variables `paladin-server` reads
+//! (ADR-0023). The variables are handed over as a per-test map (HYG-07,
+//! D-10), never written to the process environment, so the tests share no
+//! lock and may run in parallel.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
 use chrono::Utc;
-use paladin::application::cli::commands::run::{GraphResolution, render_run_export};
+use paladin::application::cli::commands::run::{GraphResolution, render_run_export_with_env};
 use paladin_battalion::engine::export::OverlaySource;
 use paladin_core::platform::container::assistant::{
     AssistantDefinition, AssistantId, AssistantKind, NewAssistantVersion,
@@ -99,42 +98,44 @@ fn cleanup_sqlite(path: &std::path::Path) {
     let _ = std::fs::remove_file(format!("{}-shm", path.display()));
 }
 
-/// Shared with `tests/cli/graph_export_test.rs`: both files mutate the SAME
-/// process-global `APP_RUN_STORE_*` env vars.
-fn set_run_store_env(url: &str) {
-    unsafe {
-        std::env::set_var("APP_RUN_STORE_BACKEND", "sqlite");
-        std::env::set_var("APP_RUN_STORE_PATH", url);
-    }
-}
+/// A per-test environment handed to `render_run_export_with_env` by map
+/// (HYG-07, D-10): the same `APP_RUN_STORE_*` / `APP_WAYPOINT_STORE_*`
+/// variables `paladin-server` reads, never written to the process.
+#[derive(Default)]
+struct StoreEnv(HashMap<String, String>);
 
-fn clear_run_store_env() {
-    unsafe {
-        std::env::remove_var("APP_RUN_STORE_BACKEND");
-        std::env::remove_var("APP_RUN_STORE_PATH");
+impl StoreEnv {
+    /// Point the run store (trace rows, run rows, assistants) at `url`.
+    fn set_run_store(&mut self, url: &str) {
+        self.0
+            .insert("APP_RUN_STORE_BACKEND".to_string(), "sqlite".to_string());
+        self.0
+            .insert("APP_RUN_STORE_PATH".to_string(), url.to_string());
     }
-}
 
-fn set_waypoint_store_env(url: &str) {
-    unsafe {
-        std::env::set_var("APP_WAYPOINT_STORE_BACKEND", "sqlite");
-        std::env::set_var("APP_WAYPOINT_STORE_SQLITE_PATH", url);
+    /// Point the waypoint store at `url`.
+    fn set_waypoint_store(&mut self, url: &str) {
+        self.0.insert(
+            "APP_WAYPOINT_STORE_BACKEND".to_string(),
+            "sqlite".to_string(),
+        );
+        self.0.insert(
+            "APP_WAYPOINT_STORE_SQLITE_PATH".to_string(),
+            url.to_string(),
+        );
     }
-}
 
-fn clear_waypoint_store_env() {
-    unsafe {
-        std::env::remove_var("APP_WAYPOINT_STORE_BACKEND");
-        std::env::remove_var("APP_WAYPOINT_STORE_SQLITE_PATH");
+    /// The lookup closure `render_run_export_with_env` takes.
+    fn lookup(&self) -> impl Fn(&str) -> Option<String> + '_ {
+        move |name: &str| self.0.get(name).cloned()
     }
 }
 
 #[tokio::test]
-#[serial_test::serial(paladin_cli_run_store_env)]
 async fn run_export_thread_with_waypoints() {
-    clear_run_store_env();
     let (wp_path, wp_url) = temp_sqlite_url("waypoints-only");
-    set_waypoint_store_env(&wp_url);
+    let mut env = StoreEnv::default();
+    env.set_waypoint_store(&wp_url);
 
     let store = paladin_storage::waypoint::sqlite::SqliteWaypointStore::new(&wp_url)
         .await
@@ -159,7 +160,7 @@ async fn run_export_thread_with_waypoints() {
         .await
         .expect("save waypoint 2");
 
-    let report = render_run_export(Some(thread), None, None, None)
+    let report = render_run_export_with_env(Some(thread), None, None, None, &env.lookup())
         .await
         .expect("render succeeds");
     assert_eq!(report.overlay_source, OverlaySource::Waypoints);
@@ -172,17 +173,16 @@ async fn run_export_thread_with_waypoints() {
     assert!(rendered.contains("start") && rendered.contains("middle"));
     insta::assert_snapshot!("run_export_thread_with_waypoints", rendered);
 
-    clear_waypoint_store_env();
     cleanup_sqlite(&wp_path);
 }
 
 #[tokio::test]
-#[serial_test::serial(paladin_cli_run_store_env)]
 async fn run_export_prefers_trace_rows_when_present() {
     let (run_path, run_url) = temp_sqlite_url("trace");
     let (wp_path, wp_url) = temp_sqlite_url("trace-waypoints");
-    set_run_store_env(&run_url);
-    set_waypoint_store_env(&wp_url);
+    let mut env = StoreEnv::default();
+    env.set_run_store(&run_url);
+    env.set_waypoint_store(&wp_url);
 
     let trace_store = paladin_storage::run_trace::sqlite::SqliteRunTraceStore::new(&run_url)
         .await
@@ -248,7 +248,7 @@ async fn run_export_prefers_trace_rows_when_present() {
         .await
         .expect("append trace records");
 
-    let report = render_run_export(Some(thread), None, None, None)
+    let report = render_run_export_with_env(Some(thread), None, None, None, &env.lookup())
         .await
         .expect("render succeeds");
     assert_eq!(report.overlay_source, OverlaySource::Trace);
@@ -259,20 +259,17 @@ async fn run_export_prefers_trace_rows_when_present() {
     );
     insta::assert_snapshot!("run_export_prefers_trace_rows_when_present", rendered);
 
-    clear_run_store_env();
-    clear_waypoint_store_env();
     cleanup_sqlite(&run_path);
     cleanup_sqlite(&wp_path);
 }
 
 #[tokio::test]
-#[serial_test::serial(paladin_cli_run_store_env)]
 async fn run_export_graph_resolution_order() {
     // Bucket 1: an explicit --graph wins outright.
     {
-        clear_run_store_env();
         let (wp_path, wp_url) = temp_sqlite_url("resolution-explicit");
-        set_waypoint_store_env(&wp_url);
+        let mut env = StoreEnv::default();
+        env.set_waypoint_store(&wp_url);
         let store = paladin_storage::waypoint::sqlite::SqliteWaypointStore::new(&wp_url)
             .await
             .expect("open sqlite waypoint store");
@@ -288,12 +285,12 @@ async fn run_export_graph_resolution_order() {
             .expect("save waypoint");
 
         let path = linear_fixture_path();
-        let report = render_run_export(Some(thread), None, None, Some(path.clone()))
-            .await
-            .expect("render succeeds");
+        let report =
+            render_run_export_with_env(Some(thread), None, None, Some(path.clone()), &env.lookup())
+                .await
+                .expect("render succeeds");
         assert_eq!(report.resolution, GraphResolution::Explicit(path));
 
-        clear_waypoint_store_env();
         cleanup_sqlite(&wp_path);
     }
 
@@ -301,8 +298,9 @@ async fn run_export_graph_resolution_order() {
     {
         let (run_path, run_url) = temp_sqlite_url("resolution-run");
         let (wp_path, wp_url) = temp_sqlite_url("resolution-run-waypoints");
-        set_run_store_env(&run_url);
-        set_waypoint_store_env(&wp_url);
+        let mut env = StoreEnv::default();
+        env.set_run_store(&run_url);
+        env.set_waypoint_store(&wp_url);
 
         let assistant_store =
             paladin_storage::assistant::sqlite::SqliteAssistantRepository::new(&run_url)
@@ -356,7 +354,7 @@ async fn run_export_graph_resolution_order() {
             .await
             .expect("save waypoint");
 
-        let report = render_run_export(None, None, Some(run_id), None)
+        let report = render_run_export_with_env(None, None, Some(run_id), None, &env.lookup())
             .await
             .expect("render succeeds");
         assert_eq!(
@@ -367,17 +365,15 @@ async fn run_export_graph_resolution_order() {
             }
         );
 
-        clear_run_store_env();
-        clear_waypoint_store_env();
         cleanup_sqlite(&run_path);
         cleanup_sqlite(&wp_path);
     }
 
     // Bucket 3: neither resolvable -- observed-only, with the locked title.
     {
-        clear_run_store_env();
         let (wp_path, wp_url) = temp_sqlite_url("resolution-observed");
-        set_waypoint_store_env(&wp_url);
+        let mut env = StoreEnv::default();
+        env.set_waypoint_store(&wp_url);
         let store = paladin_storage::waypoint::sqlite::SqliteWaypointStore::new(&wp_url)
             .await
             .expect("open sqlite waypoint store");
@@ -392,7 +388,7 @@ async fn run_export_graph_resolution_order() {
             .await
             .expect("save waypoint");
 
-        let report = render_run_export(Some(thread), None, None, None)
+        let report = render_run_export_with_env(Some(thread), None, None, None, &env.lookup())
             .await
             .expect("render succeeds");
         assert_eq!(report.resolution, GraphResolution::ObservedOnly);
@@ -404,18 +400,17 @@ async fn run_export_graph_resolution_order() {
             report.diagram
         );
 
-        clear_waypoint_store_env();
         cleanup_sqlite(&wp_path);
     }
 }
 
 #[tokio::test]
-#[serial_test::serial(paladin_cli_run_store_env)]
 async fn run_export_run_flag_resolves_thread_and_graph() {
     let (run_path, run_url) = temp_sqlite_url("run-flag");
     let (wp_path, wp_url) = temp_sqlite_url("run-flag-waypoints");
-    set_run_store_env(&run_url);
-    set_waypoint_store_env(&wp_url);
+    let mut env = StoreEnv::default();
+    env.set_run_store(&run_url);
+    env.set_waypoint_store(&wp_url);
 
     let assistant_store =
         paladin_storage::assistant::sqlite::SqliteAssistantRepository::new(&run_url)
@@ -475,7 +470,7 @@ async fn run_export_run_flag_resolves_thread_and_graph() {
         .await
         .expect("save waypoint");
 
-    let report = render_run_export(None, None, Some(run_id), None)
+    let report = render_run_export_with_env(None, None, Some(run_id), None, &env.lookup())
         .await
         .expect("--run alone must resolve both the thread and the graph");
     assert_eq!(
@@ -493,18 +488,15 @@ async fn run_export_run_flag_resolves_thread_and_graph() {
         report.diagram
     );
 
-    clear_run_store_env();
-    clear_waypoint_store_env();
     cleanup_sqlite(&run_path);
     cleanup_sqlite(&wp_path);
 }
 
 #[tokio::test]
-#[serial_test::serial(paladin_cli_run_store_env)]
 async fn run_export_unknown_thread_is_an_error() {
-    clear_run_store_env();
     let (wp_path, wp_url) = temp_sqlite_url("unknown-thread");
-    set_waypoint_store_env(&wp_url);
+    let mut env = StoreEnv::default();
+    env.set_waypoint_store(&wp_url);
     // Open (and thereby migrate) the store, but seed nothing for this
     // thread -- exactly what an unknown thread id looks like to the store.
     let _store = paladin_storage::waypoint::sqlite::SqliteWaypointStore::new(&wp_url)
@@ -512,7 +504,7 @@ async fn run_export_unknown_thread_is_an_error() {
         .expect("open sqlite waypoint store");
 
     let unknown = ThreadId::new("totally-unknown-thread").expect("valid thread id");
-    let err = render_run_export(Some(unknown.clone()), None, None, None)
+    let err = render_run_export_with_env(Some(unknown.clone()), None, None, None, &env.lookup())
         .await
         .expect_err("an unknown thread must error, never render an empty diagram");
     assert!(
@@ -520,22 +512,20 @@ async fn run_export_unknown_thread_is_an_error() {
         "the error must name the unknown thread: {err}"
     );
 
-    clear_waypoint_store_env();
     cleanup_sqlite(&wp_path);
 }
 
 #[tokio::test]
-#[serial_test::serial(paladin_cli_run_store_env)]
 async fn run_export_thread_with_no_history_is_a_clear_message() {
-    clear_run_store_env();
     let (wp_path, wp_url) = temp_sqlite_url("no-history");
-    set_waypoint_store_env(&wp_url);
+    let mut env = StoreEnv::default();
+    env.set_waypoint_store(&wp_url);
     let _store = paladin_storage::waypoint::sqlite::SqliteWaypointStore::new(&wp_url)
         .await
         .expect("open sqlite waypoint store");
 
     let thread = new_thread("no-history");
-    let err = render_run_export(Some(thread), None, None, None)
+    let err = render_run_export_with_env(Some(thread), None, None, None, &env.lookup())
         .await
         .expect_err("a thread with no Waypoints and no trace must produce a clear message");
     let message = err.to_string();
@@ -544,16 +534,14 @@ async fn run_export_thread_with_no_history_is_a_clear_message() {
         "the message must be clear, not an empty diagram: {message}"
     );
 
-    clear_waypoint_store_env();
     cleanup_sqlite(&wp_path);
 }
 
 #[tokio::test]
-#[serial_test::serial(paladin_cli_run_store_env)]
 async fn run_export_waypoint_flag_limits_history() {
-    clear_run_store_env();
     let (wp_path, wp_url) = temp_sqlite_url("waypoint-cap");
-    set_waypoint_store_env(&wp_url);
+    let mut env = StoreEnv::default();
+    env.set_waypoint_store(&wp_url);
     let store = paladin_storage::waypoint::sqlite::SqliteWaypointStore::new(&wp_url)
         .await
         .expect("open sqlite waypoint store");
@@ -587,9 +575,15 @@ async fn run_export_waypoint_flag_limits_history() {
         .expect("save waypoint 3");
 
     // Capped at waypoint 1: only "start" was visited as of that Waypoint.
-    let capped_report = render_run_export(Some(thread.clone()), Some(cap_id), None, None)
-        .await
-        .expect("render succeeds");
+    let capped_report = render_run_export_with_env(
+        Some(thread.clone()),
+        Some(cap_id),
+        None,
+        None,
+        &env.lookup(),
+    )
+    .await
+    .expect("render succeeds");
     assert!(capped_report.diagram.contains("start"));
     assert!(
         !capped_report.diagram.contains("middle") && !capped_report.diagram.contains("late"),
@@ -598,13 +592,24 @@ async fn run_export_waypoint_flag_limits_history() {
     );
 
     // The whole history (no cap) includes every visit.
-    let full_report = render_run_export(Some(thread), None, None, None)
+    let full_report = render_run_export_with_env(Some(thread), None, None, None, &env.lookup())
         .await
         .expect("render succeeds");
     assert!(full_report.diagram.contains("start"));
     assert!(full_report.diagram.contains("middle"));
     assert!(full_report.diagram.contains("late"));
 
-    clear_waypoint_store_env();
     cleanup_sqlite(&wp_path);
+}
+
+#[tokio::test]
+async fn run_export_run_flag_with_an_empty_env_fails_closed() {
+    let env = StoreEnv::default();
+    let err = render_run_export_with_env(None, None, Some(RunId::new_v7()), None, &env.lookup())
+        .await
+        .expect_err("no run store configured must error, never fall back to the process env");
+    assert!(
+        err.to_string().contains("no run store is configured"),
+        "the error must say the run store is unconfigured: {err}"
+    );
 }

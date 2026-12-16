@@ -22,7 +22,7 @@ use paladin_core::platform::container::assistant::{AssistantId, AssistantKind};
 use paladin_ports::output::assistant_repository_port::AssistantRepositoryPort;
 
 use crate::application::cli::error::CliError;
-use crate::config::env_utils::EnvOverridable;
+use crate::config::env_utils::{EnvLookup, EnvOverridable, process_env};
 use crate::config::run_store::{RunStoreBackend, RunStoreConfig};
 
 /// `--format` values `graph export` accepts, a closed choice via a derived
@@ -88,7 +88,53 @@ pub async fn render_graph_export(
     file: Option<PathBuf>,
     assistant: Option<String>,
 ) -> Result<String, CliError> {
-    let doc = resolve_graph_document(file, assistant).await?;
+    render_graph_export_with_env(format, file, assistant, &process_env).await
+}
+
+/// [`render_graph_export`] resolving `--assistant`'s store from `env`
+/// (`APP_RUN_STORE_*` and the Postgres URL variable it names) instead of the
+/// process environment (HYG-07, D-09).
+///
+/// The public [`render_graph_export`] delegates here with
+/// [`process_env`](crate::config::env_utils::process_env), so production
+/// behaviour is unchanged. A `<FILE>` render never reads `env`.
+///
+/// # Errors
+///
+/// The same errors as [`render_graph_export`]: both or neither of `<FILE>`
+/// and `--assistant`, an unreadable document, or an unconfigured store.
+///
+/// # Examples
+///
+/// With an empty lookup no assistant store is configured, so `--assistant`
+/// fails closed:
+///
+/// ```
+/// # #[tokio::main]
+/// # async fn main() {
+/// use paladin::application::cli::commands::graph::{
+///     ExportFormat, render_graph_export_with_env,
+/// };
+///
+/// let none = |_: &str| None;
+/// let err = render_graph_export_with_env(
+///     ExportFormat::Mermaid,
+///     None,
+///     Some("assistant-1".to_string()),
+///     &none,
+/// )
+/// .await
+/// .unwrap_err();
+/// assert!(err.to_string().contains("no assistant store is configured"));
+/// # }
+/// ```
+pub async fn render_graph_export_with_env(
+    format: ExportFormat,
+    file: Option<PathBuf>,
+    assistant: Option<String>,
+    env: EnvLookup<'_>,
+) -> Result<String, CliError> {
+    let doc = resolve_graph_document(file, assistant, env).await?;
     let shape = GraphShape::from_doc(&doc);
     Ok(match format {
         ExportFormat::Mermaid => to_mermaid(&shape),
@@ -101,6 +147,7 @@ pub async fn render_graph_export(
 async fn resolve_graph_document(
     file: Option<PathBuf>,
     assistant: Option<String>,
+    env: EnvLookup<'_>,
 ) -> Result<WarGraphDoc, CliError> {
     match (file, assistant) {
         (Some(_), Some(_)) => Err(CliError::invalid_argument(
@@ -110,7 +157,7 @@ async fn resolve_graph_document(
             "exactly one of <FILE> or --assistant is required",
         )),
         (Some(path), None) => load_graph_doc_file(&path).await,
-        (None, Some(spec)) => load_graph_doc_from_assistant(&spec).await,
+        (None, Some(spec)) => load_graph_doc_from_assistant(&spec, env).await,
     }
 }
 
@@ -154,7 +201,10 @@ fn parse_graph_doc(path: &Path, contents: &str) -> Result<WarGraphDoc, CliError>
 /// (ADR-0023) and parse its `Workflow` body as a `WarGraphDoc`. An unknown
 /// id, an unknown version, or a non-`Workflow` (`Agent`) assistant each
 /// produce a distinct, naming error.
-async fn load_graph_doc_from_assistant(spec: &str) -> Result<WarGraphDoc, CliError> {
+async fn load_graph_doc_from_assistant(
+    spec: &str,
+    env: EnvLookup<'_>,
+) -> Result<WarGraphDoc, CliError> {
     let (id_str, version) = match spec.split_once('@') {
         Some((id, v)) => (
             id,
@@ -167,7 +217,7 @@ async fn load_graph_doc_from_assistant(spec: &str) -> Result<WarGraphDoc, CliErr
     let assistant_id = AssistantId::new(id_str)
         .map_err(|e| CliError::invalid_argument(format!("invalid assistant id '{id_str}': {e}")))?;
 
-    let repository = build_assistant_repository().await?;
+    let repository = build_assistant_repository(env).await?;
 
     let resolved_version = match version {
         Some(v) => repository
@@ -216,12 +266,13 @@ async fn load_graph_doc_from_assistant(spec: &str) -> Result<WarGraphDoc, CliErr
 /// silent fallback; a configured `Postgres` backend on a binary built
 /// without the `storage-postgres` feature errors naming the missing
 /// feature, mirroring `run_api_wiring.rs`'s identical precedent.
-pub(crate) async fn build_assistant_repository()
--> Result<Arc<dyn AssistantRepositoryPort>, CliError> {
+pub(crate) async fn build_assistant_repository(
+    env: EnvLookup<'_>,
+) -> Result<Arc<dyn AssistantRepositoryPort>, CliError> {
     let mut config = RunStoreConfig::default();
-    config.apply_env_overrides();
+    config.apply_env_overrides_from(env);
     config
-        .validate()
+        .validate_from(env)
         .map_err(|e| CliError::configuration(format!("invalid run store configuration: {e}")))?;
 
     match &config.backend {
@@ -239,15 +290,18 @@ pub(crate) async fn build_assistant_repository()
                 })?;
             Ok(Arc::new(store))
         }
-        RunStoreBackend::Postgres { url_env } => build_postgres_assistant_repository(url_env).await,
+        RunStoreBackend::Postgres { url_env } => {
+            build_postgres_assistant_repository(url_env, env).await
+        }
     }
 }
 
 #[cfg(feature = "storage-postgres")]
 async fn build_postgres_assistant_repository(
     url_env: &str,
+    env: EnvLookup<'_>,
 ) -> Result<Arc<dyn AssistantRepositoryPort>, CliError> {
-    let url = std::env::var(url_env).map_err(|_| {
+    let url = env(url_env).ok_or_else(|| {
         CliError::configuration(format!(
             "run store postgres backend names env var '{url_env}', which is not set"
         ))
@@ -266,6 +320,7 @@ async fn build_postgres_assistant_repository(
 #[cfg(not(feature = "storage-postgres"))]
 async fn build_postgres_assistant_repository(
     url_env: &str,
+    _env: EnvLookup<'_>,
 ) -> Result<Arc<dyn AssistantRepositoryPort>, CliError> {
     Err(CliError::configuration(format!(
         "run_store.backend is configured as 'postgres' (env var '{url_env}') but this binary \

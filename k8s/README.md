@@ -36,12 +36,31 @@ kubectl apply -f k8s/server/secret.yaml -f k8s/server/deployment.yaml -f k8s/ser
   so its pods drive `RunWorkerPool` against the durable run store and queue instead of serving
   API traffic. No separate Service is needed — worker pods only consume work.
 
+Workers use **two Secrets and neither is the API's**. The worker pods never mount
+`paladin-server-secrets` (it holds `http.auth.api_keys`, the admin keys); rotating it never
+restarts or reconfigures a worker, and a leaked worker pod exposes no API key:
+
+- `paladin-worker-secrets` (from [`server/worker-secret.yaml.example`](server/worker-secret.yaml.example))
+  holds the worker's own `config.yml`, which has **no `http.auth` block**, and its own
+  `openai-api-key`.
+- `paladin-secrets` holds the shared `run-db-url` and `redis-url` connection strings.
+
+The Deployment sets `PALADIN_SERVER_ROLE=worker`. With that role the server boots without any
+`http.auth` credentials and answers **401 on every `/v1` route** (`/health` and `/ready` stay
+open for the kubelet's probes); spend allowances are still enforced when a run is admitted.
+Without the variable the role is `api`, which refuses to boot with auth enabled and no keys.
+`scripts/check-worker-secrets.sh` fails the build if the worker manifests ever name the API
+Secret, carry `http.auth`, or lose the role marker.
+
+Apply order: create both Secrets first, then the Deployment (its pods stay `Pending` until the
+Secrets they mount exist):
+
 ```bash
-# The worker Deployment needs a run-db-url and redis-url key on a `paladin-secrets` Secret,
-# in addition to the paladin-server-secrets, which carries the shared config.yml and the provider key:
+cp k8s/server/worker-secret.yaml.example k8s/server/worker-secret.yaml   # paste the worker's own provider key (gitignored)
 kubectl -n paladin create secret generic paladin-secrets \
   --from-literal=run-db-url=postgres://paladin:CHANGE_ME@postgres:5432/paladin_runs \
   --from-literal=redis-url=redis://redis:6379
+kubectl apply -f k8s/server/worker-secret.yaml
 kubectl apply -f k8s/server/worker-deployment.yaml
 ```
 

@@ -814,7 +814,7 @@ Plans:
 
 - [x] 69-07-PLAN.md — Env injection: agent_runtime, trace, engine, node_cache (HYG-07) (wave 2)
 - [x] 69-08-PLAN.md — Env injection: run_store, run_queue, run_worker, waypoint, schedules, webhooks, assistants, run_stream, web_server (HYG-07) (wave 2)
-- [ ] 69-09-PLAN.md — Typed refusal of an explicit notifications opt-in; env injection: notifications, service_runner, file_storage, herald, citadel, queue (HYG-09 D-15/D-20, HYG-07) (wave 2)
+- [x] 69-09-PLAN.md — Typed refusal of an explicit notifications opt-in; env injection: notifications, service_runner, file_storage, herald, citadel, queue (HYG-09 D-15/D-20, HYG-07) (wave 2)
 - [ ] 69-10-PLAN.md — Treasurer webhook secret: `${` refused on the final value, empty env keeps YAML; tests and prose (HYG-02, HYG-03, D-01..D-03) (wave 2)
 - [ ] 69-11-PLAN.md — Env injection: run_api_wiring (A2 spike, lookup-fed store builders) (HYG-07) (wave 2)
 - [ ] 69-12-PLAN.md — No production env write; system log, provider factory listing, eval flag, test bootstrap (HYG-07) (wave 2)

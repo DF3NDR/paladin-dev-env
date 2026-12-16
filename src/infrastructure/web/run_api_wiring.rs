@@ -1789,6 +1789,27 @@ mod tests {
         }
     }
 
+    /// The inert provider key every hermetic wiring test puts in its `Settings`. Construction
+    /// only checks that a key is PRESENT, never that it is valid, so no call is ever made with it.
+    const HERMETIC_PROVIDER_KEY: &str = "sk-test-run-api-wiring-hermetic";
+
+    /// A `Settings` whose `llm.openai` block carries a literal key and whose default provider is
+    /// named explicitly (HYG-07, D-09, D-10). `paladin_port_from_settings_with_cadence` builds
+    /// the run engine's real provider from this block, so no test needs the process's
+    /// `OPENAI_API_KEY`, and naming the default provider keeps the factory from probing the
+    /// process environment for one.
+    fn hermetic_settings() -> Settings {
+        use paladin_llm::config::llm::{LlmConfig, LlmProviderConfig};
+        Settings {
+            llm: Some(LlmConfig {
+                default_provider: Some("openai".to_string()),
+                openai: Some(LlmProviderConfig::new(HERMETIC_PROVIDER_KEY)),
+                ..LlmConfig::default()
+            }),
+            ..Settings::default()
+        }
+    }
+
     fn temp_sqlite_url(label: &str) -> (std::path::PathBuf, String) {
         let path = std::env::temp_dir().join(format!(
             "paladin_run_api_wiring_test_{label}_{}.sqlite",
@@ -1915,17 +1936,12 @@ mod tests {
     }
 
     #[tokio::test]
-    #[serial_test::serial(paladin_run_api_wiring_openai_api_key)]
     async fn sqlite_and_in_memory_wires_three_tasks_and_every_state_field() {
         // `paladin_port_from_settings` resolves a real provider adapter through
         // `LlmProviderFactory` (the SAME default-provider resolution `FacadeProvisioner`
         // uses) -- construction only checks that a key is PRESENT, never that it is valid,
-        // so a dummy value is enough to prove the wiring without a network call.
-        // `#[serial]` avoids racing this env var against any other test in the same binary.
-        unsafe {
-            std::env::set_var("OPENAI_API_KEY", "sk-test-run-api-wiring-hermetic");
-        }
-
+        // so the dummy key in `hermetic_settings()` is enough to prove the wiring without a
+        // network call, and no process environment is read or written.
         let (run_path, run_url) = temp_sqlite_url("run_store");
         let (wp_path, wp_url) = temp_sqlite_url("waypoints");
 
@@ -1945,7 +1961,7 @@ mod tests {
 
         let handles = build_run_api(
             configs,
-            &Settings::default(),
+            &hermetic_settings(),
             ShutdownCoordinator::new(),
             Some(waypoint_store),
             AgentAuthConfig::default(),
@@ -1953,10 +1969,6 @@ mod tests {
         )
         .await
         .expect("sqlite + in_memory wires successfully");
-
-        unsafe {
-            std::env::remove_var("OPENAI_API_KEY");
-        }
 
         assert_eq!(
             handles.tasks.len(),
@@ -1987,12 +1999,7 @@ mod tests {
     /// `sqlite_and_in_memory_wires_three_tasks_and_every_state_field` already exercise for
     /// every OTHER `RunApiState` field, now asserted specifically for `treasury_ledger`.
     #[tokio::test]
-    #[serial_test::serial(paladin_run_api_wiring_openai_api_key)]
     async fn build_run_api_wires_the_treasury_ledger() {
-        unsafe {
-            std::env::set_var("OPENAI_API_KEY", "sk-test-run-api-wiring-hermetic");
-        }
-
         let (run_path, run_url) = temp_sqlite_url("wires_treasury_ledger");
         let (wp_path, wp_url) = temp_sqlite_url("wires_treasury_ledger_waypoints");
 
@@ -2009,7 +2016,7 @@ mod tests {
 
         let handles = build_run_api(
             configs,
-            &Settings::default(),
+            &hermetic_settings(),
             ShutdownCoordinator::new(),
             Some(waypoint_store),
             AgentAuthConfig::default(),
@@ -2017,10 +2024,6 @@ mod tests {
         )
         .await
         .expect("sqlite run store wires successfully");
-
-        unsafe {
-            std::env::remove_var("OPENAI_API_KEY");
-        }
 
         assert!(
             handles.run_state.treasury_ledger.is_some(),
@@ -2084,7 +2087,7 @@ mod tests {
             lifetime: None,
             warn_at: None,
         };
-        let mut settings = Settings::default();
+        let mut settings = hermetic_settings();
         // An agent-kind assistant submitted under a ceiling is admitted with its model (Phase 42
         // D-10), so the default `gpt-4o-mini` agent the wiring tests register must carry a price row
         // or the submission is refused `422 model_unpriced`. Workflow assistants never read it.
@@ -2226,11 +2229,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[serial_test::serial(paladin_run_api_wiring_openai_api_key)]
     async fn build_run_api_accepts_open_access_targets_when_auth_is_disabled() {
-        unsafe {
-            std::env::set_var("OPENAI_API_KEY", "sk-test-run-api-wiring-hermetic");
-        }
         let (run_path, run_url) = temp_sqlite_url("open_access_allowance");
         let (wp_path, wp_url) = temp_sqlite_url("open_access_allowance_wp");
         let settings = allowance_settings(
@@ -2248,9 +2247,6 @@ mod tests {
         )
         .await
         .expect("open-access allowance targets are accepted with auth disabled");
-        unsafe {
-            std::env::remove_var("OPENAI_API_KEY");
-        }
         assert!(handles.treasurer.is_some());
         coordinator.cancel_and_wait(Duration::from_secs(1)).await;
         cleanup(&run_path);
@@ -2258,11 +2254,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[serial_test::serial(paladin_run_api_wiring_openai_api_key)]
     async fn build_run_api_wires_a_treasurer_only_when_allowances_are_configured() {
-        unsafe {
-            std::env::set_var("OPENAI_API_KEY", "sk-test-run-api-wiring-hermetic");
-        }
         let auth = || principal_auth(&[("secret-a", "svc-a", "acme")]);
 
         let (run_path, run_url) = temp_sqlite_url("no_allowance");
@@ -2270,7 +2262,7 @@ mod tests {
         let coordinator = ShutdownCoordinator::new();
         let without = build_run_api(
             sqlite_configs(&run_url),
-            &Settings::default(),
+            &hermetic_settings(),
             coordinator.clone(),
             Some(sqlite_waypoints(&wp_url).await),
             auth(),
@@ -2300,10 +2292,6 @@ mod tests {
         coordinator.cancel_and_wait(Duration::from_secs(1)).await;
         cleanup(&run_path);
         cleanup(&wp_path);
-
-        unsafe {
-            std::env::remove_var("OPENAI_API_KEY");
-        }
     }
 
     // ---- Phase 55 (55-09, FIXES-06, D-07): boot warning for unpriced reachable models ----
@@ -3372,11 +3360,7 @@ mod tests {
     /// AC-14: the shipped wiring with `treasurer.allowance` configured still boots and carries
     /// the Treasurer (the refusal never fires on the production path).
     #[tokio::test]
-    #[serial_test::serial(paladin_run_api_wiring_openai_api_key)]
     async fn shipped_wiring_with_a_treasurer_boots() {
-        unsafe {
-            std::env::set_var("OPENAI_API_KEY", "sk-test-run-api-wiring-hermetic");
-        }
         let (run_path, run_url) = temp_sqlite_url("shipped_treasurer");
         let (wp_path, wp_url) = temp_sqlite_url("shipped_treasurer_wp");
         let coordinator = ShutdownCoordinator::new();
@@ -3394,9 +3378,6 @@ mod tests {
         coordinator.cancel_and_wait(Duration::from_secs(1)).await;
         cleanup(&run_path);
         cleanup(&wp_path);
-        unsafe {
-            std::env::remove_var("OPENAI_API_KEY");
-        }
     }
 
     // ---- Phase 53 (53-06, D-14): the advisory NULL created_by schedule scan ----
@@ -3741,12 +3722,8 @@ mod tests {
     /// unattributed and a half-attributed schedule: boot is `Ok` and the table is byte-identical
     /// before and after (the scan never writes).
     #[tokio::test]
-    #[serial_test::serial(paladin_run_api_wiring_openai_api_key)]
     async fn schedule_scan_boot_over_sqlite_is_ok_and_leaves_the_table_untouched() {
         use sqlx::Row;
-        unsafe {
-            std::env::set_var("OPENAI_API_KEY", "sk-test-run-api-wiring-hermetic");
-        }
         let (run_path, run_url) = temp_sqlite_url("schedule_scan");
         let (wp_path, wp_url) = temp_sqlite_url("schedule_scan_wp");
 
@@ -3810,7 +3787,7 @@ mod tests {
         let coordinator = ShutdownCoordinator::new();
         let handles = build_run_api(
             sqlite_configs(&run_url),
-            &Settings::default(),
+            &hermetic_settings(),
             coordinator.clone(),
             Some(sqlite_waypoints(&wp_url).await),
             principal_auth(&[("secret-a", "svc-a", "acme")]),
@@ -3825,23 +3802,16 @@ mod tests {
         assert_eq!(before, after, "the scan left run_schedules untouched");
         cleanup(&run_path);
         cleanup(&wp_path);
-        unsafe {
-            std::env::remove_var("OPENAI_API_KEY");
-        }
     }
 
     /// D-09 (Phase 42): the Treasurer the agent state admits through carries the operator's
     /// `treasurer.pricing` table, so `admit_for_model` derives a budget for a priced model
     /// and refuses an unpriced one (D-10) instead of silently admitting it.
     #[tokio::test]
-    #[serial_test::serial(paladin_run_api_wiring_openai_api_key)]
     async fn build_run_api_prices_the_treasurer() {
         use paladin_core::platform::container::principal::{RunAttribution, TenantId};
         use paladin_ports::input::allowance_admission_port::AdmissionError;
 
-        unsafe {
-            std::env::set_var("OPENAI_API_KEY", "sk-test-run-api-wiring-hermetic");
-        }
         let (run_path, run_url) = temp_sqlite_url("prices_treasurer");
         let (wp_path, wp_url) = temp_sqlite_url("prices_treasurer_wp");
         let mut settings = allowance_settings(&[("svc-a", "1d", "2.50")], &[]);
@@ -3891,9 +3861,6 @@ mod tests {
         );
 
         coordinator.cancel_and_wait(Duration::from_secs(1)).await;
-        unsafe {
-            std::env::remove_var("OPENAI_API_KEY");
-        }
         cleanup(&run_path);
         cleanup(&wp_path);
     }
@@ -3903,13 +3870,9 @@ mod tests {
     /// model_unpriced` (`details.models` lists it) and nothing is stored; without one the same
     /// definition is created. The unpriced id is claimed by no other test in this binary (D-22).
     #[tokio::test(flavor = "multi_thread")]
-    #[serial_test::serial(paladin_run_api_wiring_openai_api_key)]
     async fn wired_assistant_service_refuses_an_unpriced_workflow_only_under_an_allowance() {
         use paladin_core::platform::container::user::UserRole;
 
-        unsafe {
-            std::env::set_var("OPENAI_API_KEY", "sk-test-run-api-wiring-hermetic");
-        }
         let admin_auth = || AgentAuthConfig {
             enabled: true,
             api_keys: std::collections::HashMap::from([(
@@ -4009,9 +3972,6 @@ mod tests {
             cleanup(&run_path);
             cleanup(&wp_path);
         }
-        unsafe {
-            std::env::remove_var("OPENAI_API_KEY");
-        }
     }
 
     /// D-09: an invalid `treasurer.pricing` row aborts `build_run_api`, naming the offending
@@ -4019,11 +3979,7 @@ mod tests {
     /// Treasurer, so that earlier existing error is the one reported; the Treasurer's own
     /// `price_table()` mapping is the same defensive error for any ordering change.
     #[tokio::test]
-    #[serial_test::serial(paladin_run_api_wiring_openai_api_key)]
     async fn build_run_api_rejects_an_invalid_price_row() {
-        unsafe {
-            std::env::set_var("OPENAI_API_KEY", "sk-test-run-api-wiring-hermetic");
-        }
         let (run_path, run_url) = temp_sqlite_url("bad_price");
         let (wp_path, wp_url) = temp_sqlite_url("bad_price_wp");
         let mut settings = allowance_settings(&[("svc-a", "1d", "2.50")], &[]);
@@ -4050,9 +4006,6 @@ mod tests {
             Ok(_) => panic!("an invalid price row must abort build_run_api"),
             Err(err) => err.to_string(),
         };
-        unsafe {
-            std::env::remove_var("OPENAI_API_KEY");
-        }
         cleanup(&wp_path);
         assert!(
             err.contains("treasurer.pricing.gpt-4o-mini.prompt"),
@@ -4065,7 +4018,6 @@ mod tests {
     /// router, and a key with no entry still submits. A UTC window rollover between seeding
     /// and the POST (Pitfall 10) re-runs the scenario once against the new window.
     #[tokio::test(flavor = "multi_thread")]
-    #[serial_test::serial(paladin_run_api_wiring_openai_api_key)]
     async fn wired_treasurer_refuses_an_exhausted_key_through_the_run_router() {
         use crate::application::services::treasurer::window_for;
         use paladin_core::platform::container::cost::{Cost, CurrencyCode};
@@ -4094,9 +4046,6 @@ mod tests {
             }
         }
 
-        unsafe {
-            std::env::set_var("OPENAI_API_KEY", "sk-test-run-api-wiring-hermetic");
-        }
         let (run_path, run_url) = temp_sqlite_url("wired_treasurer");
         let (wp_path, wp_url) = temp_sqlite_url("wired_treasurer_wp");
 
@@ -4192,9 +4141,6 @@ mod tests {
         );
 
         coordinator.cancel_and_wait(Duration::from_secs(1)).await;
-        unsafe {
-            std::env::remove_var("OPENAI_API_KEY");
-        }
         cleanup(&run_path);
         cleanup(&wp_path);
     }
@@ -4204,7 +4150,6 @@ mod tests {
     /// run, read back through a store opened by `build_treasury_notices` on the same file. A UTC
     /// window rollover between seeding and the POST (Pitfall 10) re-runs the scenario once.
     #[tokio::test(flavor = "multi_thread")]
-    #[serial_test::serial(paladin_run_api_wiring_openai_api_key)]
     async fn wired_treasurer_records_a_warn_notice_for_the_admitted_run() {
         use crate::application::services::treasurer::window_for;
         use paladin_core::platform::container::cost::{Cost, CurrencyCode};
@@ -4233,9 +4178,6 @@ mod tests {
             }
         }
 
-        unsafe {
-            std::env::set_var("OPENAI_API_KEY", "sk-test-run-api-wiring-hermetic");
-        }
         let (run_path, run_url) = temp_sqlite_url("wired_notice");
         let (wp_path, wp_url) = temp_sqlite_url("wired_notice_wp");
 
@@ -4335,9 +4277,6 @@ mod tests {
         );
 
         coordinator.cancel_and_wait(Duration::from_secs(1)).await;
-        unsafe {
-            std::env::remove_var("OPENAI_API_KEY");
-        }
         cleanup(&run_path);
         cleanup(&wp_path);
     }
@@ -4384,11 +4323,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[serial_test::serial(paladin_run_api_wiring_openai_api_key)]
     async fn build_run_api_rejects_a_private_operator_webhook_without_allow_private() {
-        unsafe {
-            std::env::set_var("OPENAI_API_KEY", "sk-test-run-api-wiring-hermetic");
-        }
         let settings = operator_webhook_settings("http://127.0.0.1:9/hook", Some("op-secret-xyz"));
         let (result, coordinator, run_path, wp_path) =
             build_with_webhook_settings("op_hook_private", &settings, false).await;
@@ -4409,38 +4344,24 @@ mod tests {
             "never echoes the secret: {message}"
         );
         coordinator.cancel_and_wait(Duration::from_secs(1)).await;
-        unsafe {
-            std::env::remove_var("OPENAI_API_KEY");
-        }
         cleanup(&run_path);
         cleanup(&wp_path);
     }
 
     #[tokio::test]
-    #[serial_test::serial(paladin_run_api_wiring_openai_api_key)]
     async fn build_run_api_accepts_a_private_operator_webhook_with_allow_private() {
-        unsafe {
-            std::env::set_var("OPENAI_API_KEY", "sk-test-run-api-wiring-hermetic");
-        }
         let settings = operator_webhook_settings("http://127.0.0.1:9/hook", Some("op-secret-xyz"));
         let (result, coordinator, run_path, wp_path) =
             build_with_webhook_settings("op_hook_allowed", &settings, true).await;
         let handles = result.expect("allow_private admits a loopback operator webhook");
         assert!(handles.treasurer.is_some());
         coordinator.cancel_and_wait(Duration::from_secs(1)).await;
-        unsafe {
-            std::env::remove_var("OPENAI_API_KEY");
-        }
         cleanup(&run_path);
         cleanup(&wp_path);
     }
 
     #[tokio::test]
-    #[serial_test::serial(paladin_run_api_wiring_openai_api_key)]
     async fn build_run_api_rejects_the_metadata_address_even_with_allow_private() {
-        unsafe {
-            std::env::set_var("OPENAI_API_KEY", "sk-test-run-api-wiring-hermetic");
-        }
         let settings = operator_webhook_settings("http://169.254.169.254/latest", None);
         let (result, coordinator, run_path, wp_path) =
             build_with_webhook_settings("op_hook_metadata", &settings, true).await;
@@ -4453,19 +4374,12 @@ mod tests {
             "{message}"
         );
         coordinator.cancel_and_wait(Duration::from_secs(1)).await;
-        unsafe {
-            std::env::remove_var("OPENAI_API_KEY");
-        }
         cleanup(&run_path);
         cleanup(&wp_path);
     }
 
     #[tokio::test]
-    #[serial_test::serial(paladin_run_api_wiring_openai_api_key)]
     async fn build_run_api_without_an_operator_webhook_builds_no_target() {
-        unsafe {
-            std::env::set_var("OPENAI_API_KEY", "sk-test-run-api-wiring-hermetic");
-        }
         // An allowance and no webhook: the Treasurer is built without a target and the delivery
         // drain loop still spawns (run webhooks need it). A private default needs no
         // `allow_private` because nothing is checked.
@@ -4479,9 +4393,6 @@ mod tests {
             "the worker pool and the webhook delivery loop both spawn"
         );
         coordinator.cancel_and_wait(Duration::from_secs(1)).await;
-        unsafe {
-            std::env::remove_var("OPENAI_API_KEY");
-        }
         cleanup(&run_path);
         cleanup(&wp_path);
     }
@@ -4493,7 +4404,6 @@ mod tests {
     /// `allowance_warning` POST whose HMAC verifies over the captured raw bytes. A UTC window
     /// rollover between seeding and the POST (Pitfall 10) re-runs the scenario once.
     #[tokio::test(flavor = "multi_thread")]
-    #[serial_test::serial(paladin_run_api_wiring_openai_api_key)]
     async fn build_run_api_wires_the_allowance_warn_path() {
         use crate::application::services::treasurer::window_for;
         use hmac::{Hmac, Mac};
@@ -4553,9 +4463,6 @@ mod tests {
                 .await;
         }
 
-        unsafe {
-            std::env::set_var("OPENAI_API_KEY", "sk-test-run-api-wiring-hermetic");
-        }
         let (run_path, run_url) = temp_sqlite_url("wired_operator");
         let (wp_path, wp_url) = temp_sqlite_url("wired_operator_wp");
 
@@ -4687,9 +4594,6 @@ mod tests {
         );
 
         coordinator.cancel_and_wait(Duration::from_secs(1)).await;
-        unsafe {
-            std::env::remove_var("OPENAI_API_KEY");
-        }
         cleanup(&run_path);
         cleanup(&wp_path);
     }

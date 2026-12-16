@@ -19,5 +19,8 @@
 # its call is gone. A line without three fields is ALLOW_MALFORMED and an empty
 # reason is ALLOW_NO_REASON. Blank lines and lines starting with '#' are ignored.
 #
-# This file ships with the format header only. Plan 69-16 owns the initial,
-# reasoned entries and wires the gate into `make check-gates` and CI.
+# Plan 69-16 populated the two entries below, and wired the gate into
+# `make check-gates` and CI. Each is a call that no injected lookup can reach.
+
+tests/lib.rs|RUST_BACKTRACE|std's panic hook reads RUST_BACKTRACE straight from the process environment, so no injected lookup can reach it (69-12); written once in the test bootstrap under a Once with a constant value
+tests/cli/mod.rs|NO_COLOR|OutputFormatter (src/application/cli/formatters/output.rs) and TableFormatter (table.rs) read NO_COLOR straight from the process, and deleting the write fails error_output_test::test_emoji_fallback (69-14); written once in ensure_no_color under a Once with a constant value

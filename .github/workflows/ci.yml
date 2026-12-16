@@ -205,6 +205,14 @@ jobs:
       - name: Check startup logging renders no configuration (GATE-08)
         run: ./scripts/check-first-log-line.sh
 
+      # Phase 69 HYG-07 / D-10: no test or library code under src/, tests/ or
+      # crates/ may mutate the process environment (set_var / remove_var)
+      # except the reasoned entries in scripts/check-env-mutation.allowlist.
+      # CI runs each gate script itself and does not call `make check-gates`,
+      # so the gate needs its own step.
+      - name: Check tests do not mutate the process environment (HYG-07)
+        run: ./scripts/check-env-mutation.sh
+
       # Phase 59 GATE-08 / DF-18: check-doc-models was a member of
       # `make check-gates` but no CI step ran it, so a deprecated model id in
       # docs, examples/ or the README could not fail a pull request. A gate

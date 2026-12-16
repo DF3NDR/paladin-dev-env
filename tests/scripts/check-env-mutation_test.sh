@@ -10,10 +10,9 @@
 #
 # Failing cases are asserted FIRST ("prove it fails"), then passing cases, then
 # the allowlist cases, and last a checksum assertion that this run mutated
-# nothing. The harness deliberately does NOT run the guard against the real
-# tree: the tree still holds hundreds of process-env mutations until plan
-# 69-16 converts the last of them and wires the gate, so the real tree is red
-# on purpose until then.
+# nothing. After the fixture cases it also runs the guard against the real tree
+# and asserts STATUS: OK (plan 69-16, once the conversion and the allowlist were
+# complete).
 #
 # The fixtures set no real environment variable and hold no credential. The
 # value strings below are inert labels; one case asserts the guard never
@@ -432,6 +431,15 @@ put src/a.rs 'pub fn boot() {
 }'
 plant_allow 'src/a.rs|RUST_BACKTRACE|read by std | and by the panic hook'
 assert_silent "${FX}" "a reason that itself holds a pipe is still one reason" "STATUS: OK"
+
+# --- The real tree is clean (Phase 69, plan 69-16) ---------------------------
+#
+# Plan 69-16 converted the last process-env mutation and populated the reasoned
+# allowlist, so the real tree is asserted green here: a new set_var/remove_var
+# in src/, tests/ or crates/ fails this harness as well as the gate itself.
+
+assert_silent "${WORKSPACE_ROOT}" "the real tree has no process-env mutation outside the allowlist" \
+    "STATUS: OK"
 
 # --- Checksum: this run mutated nothing in the real tree --------------------
 

@@ -64,6 +64,7 @@ use paladin_core::platform::container::paladin::Paladin;
 use paladin_core::platform::container::paladin_error::PaladinError;
 use paladin_core::platform::container::principal::TenantId;
 use paladin_core::platform::container::user::UserRole;
+use paladin_llm::config::llm::{LlmConfig, LlmProviderConfig};
 use paladin_ports::output::paladin_port::{PaladinPort, PaladinResult, PaladinStream};
 use paladin_ports::output::waypoint_port::WaypointPort;
 
@@ -322,10 +323,11 @@ async fn e2e_platform_api_acceptance_1_full_lifecycle() {
 async fn run_lifecycle() {
     // --- Mock the LLM: every `NodeSpec::Paladin` node in `workflow_body()` calls the real
     // `paladin_port_from_settings` provider (D-44's "the run pipeline uses a real port"), so
-    // `OPENAI_BASE_URL` is redirected at a local mockito server rather than the real OpenAI
-    // API -- `OPENAI_API_KEY` only needs to be PRESENT (construction never validates it), the
-    // exact same hermetic pattern `run_api_wiring.rs`'s own
-    // `sqlite_and_in_memory_wires_three_tasks_and_every_state_field` test uses.
+    // the `llm.openai` block's `base_url` is redirected at a local mockito server rather than
+    // the real OpenAI API -- its `api_key` only needs to be PRESENT (construction never
+    // validates it), the exact same hermetic pattern `run_api_wiring.rs`'s own
+    // `sqlite_and_in_memory_wires_three_tasks_and_every_state_field` test uses. Both come from
+    // the test `Settings`, not the process environment (HYG-07, D-09).
     let mut llm_server = mockito::Server::new_async().await;
     llm_server
         .mock("POST", "/chat/completions")
@@ -347,13 +349,18 @@ async fn run_lifecycle() {
         .expect_at_least(1)
         .create_async()
         .await;
-    // SAFETY: this test binary runs this test in isolation (the ONLY `#[tokio::test]` in this
-    // file setting these two variables) -- see the module docs; no concurrent test in this
-    // process observes a different value mid-run.
-    unsafe {
-        std::env::set_var("OPENAI_API_KEY", "sk-e2e-platform-api-test-hermetic");
-        std::env::set_var("OPENAI_BASE_URL", llm_server.url());
-    }
+    let settings = Settings {
+        llm: Some(LlmConfig {
+            // Named explicitly so the factory never probes the process for a default provider.
+            default_provider: Some("openai".to_string()),
+            openai: Some(
+                LlmProviderConfig::new("sk-e2e-platform-api-test-hermetic")
+                    .with_base_url(llm_server.url()),
+            ),
+            ..LlmConfig::default()
+        }),
+        ..Settings::default()
+    };
 
     // --- Mock the webhook receiver (mockito binds 127.0.0.1 -- the one legitimate
     // `allow_private = true` use in this test suite, per this file's own module docs).
@@ -413,7 +420,7 @@ async fn run_lifecycle() {
 
     let handles = build_run_api(
         configs,
-        &Settings::default(),
+        &settings,
         coordinator.clone(),
         Some(Arc::clone(&waypoint_store)),
         auth.clone(),
@@ -680,10 +687,6 @@ async fn run_lifecycle() {
         "the forked run must reach a terminal status: {fork_final}"
     );
 
-    unsafe {
-        std::env::remove_var("OPENAI_API_KEY");
-        std::env::remove_var("OPENAI_BASE_URL");
-    }
     cleanup_sqlite(&run_store_path);
     cleanup_sqlite(&waypoint_path);
 }

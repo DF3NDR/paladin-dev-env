@@ -90,6 +90,7 @@ use paladin_storage::cadence::InMemoryCadence;
 #[cfg(feature = "redis-cadence")]
 use paladin_storage::cadence::{RedisCadence, RedisCadenceConfig, ResilientCadence};
 
+use crate::config::env_utils::{EnvLookup, process_env};
 use crate::config::treasurer::{CadenceBackend, CadenceConfig};
 
 /// Build the shared pacing wiring from `config`.
@@ -126,33 +127,76 @@ use crate::config::treasurer::{CadenceBackend, CadenceConfig};
 /// # Ok::<(), String>(())
 /// ```
 pub fn build_cadence(config: &CadenceConfig) -> Result<Option<CadenceWiring>, String> {
-    config.validate()?;
+    build_cadence_with_env(config, &process_env)
+}
+
+/// [`build_cadence`] with the Redis URL variable resolved through `env` instead of the process
+/// environment (HYG-07, D-09, D-11).
+///
+/// The variable `backend.redis.url_env` names is read only through `env`, both by the up-front
+/// [`CadenceConfig::validate_from`] check and by the Redis builder, so a test or an embedder
+/// supplies the URL by map and never writes a process variable. [`build_cadence`] is this
+/// function over [`process_env`], so production behaviour is unchanged.
+///
+/// # Errors
+///
+/// As [`build_cadence`]: a `String` naming the offending `treasurer.cadence.*` key. A
+/// `backend.redis.url_env` that `env` does not resolve fails closed naming the variable, never
+/// a URL, and a URL the lookup does supply (it may carry a password) never appears in an error.
+///
+/// # Examples
+///
+/// ```
+/// use paladin::config::treasurer::{CadenceBackend, CadenceConfig};
+/// use paladin::infrastructure::cadence::build_cadence_with_env;
+///
+/// // The in-process backend reads no variable at all.
+/// assert!(build_cadence_with_env(&CadenceConfig::default(), &|_| None)?.is_some());
+///
+/// // A Redis backend whose URL variable the lookup does not resolve fails closed, naming it.
+/// let redis = CadenceConfig {
+///     backend: CadenceBackend::Redis { url_env: "CADENCE_REDIS_URL".to_string() },
+///     ..CadenceConfig::default()
+/// };
+/// let err = build_cadence_with_env(&redis, &|_| None).unwrap_err();
+/// assert!(err.contains("CADENCE_REDIS_URL"));
+/// # Ok::<(), String>(())
+/// ```
+pub fn build_cadence_with_env(
+    config: &CadenceConfig,
+    env: EnvLookup<'_>,
+) -> Result<Option<CadenceWiring>, String> {
+    config.validate_from(env)?;
     if !config.enabled {
         return Ok(None);
     }
     match &config.backend {
         CadenceBackend::InProcess => {
-            let port = InMemoryCadence::new(config.policy()?);
+            let port = InMemoryCadence::new(config.policy_from(env)?);
             Ok(Some(CadenceWiring::new(Arc::new(port), config.settings())))
         }
-        CadenceBackend::Redis { url_env } => build_redis_wiring(config, url_env).map(Some),
+        CadenceBackend::Redis { url_env } => build_redis_wiring(config, url_env, env).map(Some),
     }
 }
 
 /// The `redis` backend: `ResilientCadence(RedisCadence, InMemoryCadence x degraded_multiplier)`.
 #[cfg(feature = "redis-cadence")]
-fn build_redis_wiring(config: &CadenceConfig, url_env: &str) -> Result<CadenceWiring, String> {
+fn build_redis_wiring(
+    config: &CadenceConfig,
+    url_env: &str,
+    env: EnvLookup<'_>,
+) -> Result<CadenceWiring, String> {
     // Only the variable NAME is ever put in a message; the value is the URL.
-    let url = std::env::var(url_env).map_err(|_| {
+    let url = env(url_env).ok_or_else(|| {
         format!(
             "treasurer.cadence.backend.redis.url_env names env var '{url_env}', which is not set \
              (or is not valid unicode)"
         )
     })?;
-    let redis = RedisCadence::new(RedisCadenceConfig::new(url), config.policy()?)
+    let redis = RedisCadence::new(RedisCadenceConfig::new(url), config.policy_from(env)?)
         .map_err(|e| format!("treasurer.cadence.backend.redis: {e}"))?;
     let fallback =
-        InMemoryCadence::new(config.policy()?).with_multiplier(config.degraded_multiplier);
+        InMemoryCadence::new(config.policy_from(env)?).with_multiplier(config.degraded_multiplier);
     Ok(CadenceWiring::new(
         Arc::new(ResilientCadence::new(Arc::new(redis), fallback)),
         config.settings(),
@@ -162,7 +206,11 @@ fn build_redis_wiring(config: &CadenceConfig, url_env: &str) -> Result<CadenceWi
 /// The `redis` backend on a binary built without `redis-cadence`: a boot error, never a silent
 /// in-process fallback.
 #[cfg(not(feature = "redis-cadence"))]
-fn build_redis_wiring(_config: &CadenceConfig, _url_env: &str) -> Result<CadenceWiring, String> {
+fn build_redis_wiring(
+    _config: &CadenceConfig,
+    _url_env: &str,
+    _env: EnvLookup<'_>,
+) -> Result<CadenceWiring, String> {
     Err(
         "treasurer.cadence.backend is `redis`, but this binary was built without the \
          `redis-cadence` feature; rebuild with `--features redis-cadence`, or set \
@@ -240,9 +288,15 @@ mod tests {
         Ok(())
     }
 
-    /// Wiring-building tests for `backend: redis`. They use a private variable name so they never
-    /// race the config tests' variables, and a URL on `127.0.0.1:1` (nothing listens there).
+    /// Wiring-building tests for `backend: redis`. The URL reaches the builder through an injected
+    /// lookup (HYG-07), never the process environment, and points at `127.0.0.1:1` (nothing
+    /// listens there).
     const REDIS_URL_VAR: &str = "PALADIN_TEST_CADENCE_BUILD_REDIS_URL";
+
+    /// An environment holding `url` under [`REDIS_URL_VAR`] and nothing else.
+    fn url_env(url: &str) -> impl Fn(&str) -> Option<String> {
+        url_env_named(REDIS_URL_VAR, url)
+    }
 
     fn redis_backend_config() -> CadenceConfig {
         CadenceConfig {
@@ -255,19 +309,13 @@ mod tests {
 
     #[cfg(feature = "redis-cadence")]
     #[tokio::test]
-    #[serial_test::serial]
     async fn build_cadence_redis_backend_builds_without_connecting()
     -> Result<(), Box<dyn std::error::Error>> {
         use std::time::{Duration, Instant};
 
-        unsafe {
-            std::env::set_var(REDIS_URL_VAR, "redis://:hunter2@127.0.0.1:1/0");
-        }
+        let env = url_env("redis://:hunter2@127.0.0.1:1/0");
         let started = Instant::now();
-        let wiring = build_cadence(&redis_backend_config());
-        unsafe {
-            std::env::remove_var(REDIS_URL_VAR);
-        }
+        let wiring = build_cadence_with_env(&redis_backend_config(), &env);
         let wiring = wiring?.expect("redis backend builds a wiring");
         assert!(
             started.elapsed() < Duration::from_secs(1),
@@ -284,15 +332,9 @@ mod tests {
 
     #[cfg(not(feature = "redis-cadence"))]
     #[test]
-    #[serial_test::serial]
     fn build_cadence_redis_backend_without_the_feature_names_the_feature() {
-        unsafe {
-            std::env::set_var(REDIS_URL_VAR, "redis://:hunter2@127.0.0.1:1/0");
-        }
-        let result = build_cadence(&redis_backend_config());
-        unsafe {
-            std::env::remove_var(REDIS_URL_VAR);
-        }
+        let env = url_env("redis://:hunter2@127.0.0.1:1/0");
+        let result = build_cadence_with_env(&redis_backend_config(), &env);
         let err = result.expect_err("never a silent in-process fallback");
         assert!(err.contains("redis-cadence"), "{err}");
         assert!(err.contains("in_process"), "{err}");
@@ -300,17 +342,39 @@ mod tests {
     }
 
     #[test]
-    #[serial_test::serial]
-    fn build_cadence_redis_backend_with_an_unset_variable_names_the_variable() {
-        unsafe {
-            std::env::remove_var(REDIS_URL_VAR);
-        }
-        let err = build_cadence(&redis_backend_config()).expect_err("unset variable");
+    fn build_cadence_redis_backend_with_an_unresolved_variable_names_the_variable() {
+        let err = build_cadence_with_env(&redis_backend_config(), &|_: &str| None)
+            .expect_err("unset variable");
         assert!(err.contains(REDIS_URL_VAR), "{err}");
         assert!(
             err.contains("treasurer.cadence.backend.redis.url_env"),
             "{err}"
         );
+
+        // A lookup that holds only some OTHER variable is just as unset, and still names ours.
+        let other = url_env_named("SOME_OTHER_VAR", "redis://:hunter2@127.0.0.1:1/0");
+        let err = build_cadence_with_env(&redis_backend_config(), &other)
+            .expect_err("the named variable is absent from the lookup");
+        assert!(err.contains(REDIS_URL_VAR), "{err}");
+        assert!(!err.contains("hunter2"), "{err}");
+    }
+
+    /// An environment holding `url` under `name` and nothing else.
+    fn url_env_named(name: &str, url: &str) -> impl Fn(&str) -> Option<String> {
+        let (name, url) = (name.to_string(), url.to_string());
+        move |asked| (asked == name).then(|| url.clone())
+    }
+
+    /// `build_cadence` is `build_cadence_with_env` over the process environment: with the
+    /// process holding no such variable (the name is unique to this test, and nothing in this
+    /// binary writes it), the public builder fails exactly like the injected one with an empty
+    /// lookup.
+    #[test]
+    fn build_cadence_delegates_to_the_process_environment() {
+        let public = build_cadence(&redis_backend_config()).expect_err("unset in the process");
+        let injected = build_cadence_with_env(&redis_backend_config(), &|_: &str| None)
+            .expect_err("unset in the lookup");
+        assert_eq!(public, injected);
     }
 
     /// D-08 / T-43-36: ONE wiring shared by two composed ports (the agent host's and the run
@@ -691,7 +755,6 @@ mod tests {
     /// uses a unique provider name instead of a unique prefix.
     #[cfg(feature = "redis-cadence")]
     #[tokio::test]
-    #[serial_test::serial]
     async fn build_cadence_redis_backend_shares_state_between_two_workers()
     -> Result<(), Box<dyn std::error::Error>> {
         use std::time::Duration;
@@ -703,15 +766,10 @@ mod tests {
             println!("SKIP: redis-test not reachable at {url}");
             return Ok(());
         }
-        unsafe {
-            std::env::set_var(REDIS_URL_VAR, url.as_str());
-        }
+        let env = url_env(url.as_str());
         let config = redis_backend_config();
-        let worker_a = build_cadence(&config);
-        let worker_b = build_cadence(&config);
-        unsafe {
-            std::env::remove_var(REDIS_URL_VAR);
-        }
+        let worker_a = build_cadence_with_env(&config, &env);
+        let worker_b = build_cadence_with_env(&config, &env);
         let worker_a = worker_a?.expect("redis backend builds a wiring");
         let worker_b = worker_b?.expect("redis backend builds a wiring");
 

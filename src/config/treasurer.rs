@@ -249,7 +249,16 @@ impl CadenceConfig {
     ///
     /// A `String` naming the offending key, as [`CadenceConfig::validate`].
     pub fn policy(&self) -> Result<CadencePolicy, String> {
-        self.validate()?;
+        self.policy_from(&process_env)
+    }
+
+    /// [`CadenceConfig::policy`] with the validation's `backend.redis.url_env` check resolved
+    /// through `env` instead of the process environment (HYG-07).
+    ///
+    /// Crate-private: its one caller is `build_cadence_with_env`, whose lookup must reach every
+    /// step that re-validates, or a variable supplied only by the lookup would be refused here.
+    pub(crate) fn policy_from(&self, env: EnvLookup<'_>) -> Result<CadencePolicy, String> {
+        self.validate_from(env)?;
         CadencePolicy::new(
             std::time::Duration::from_millis(self.base_backoff_ms),
             std::time::Duration::from_millis(self.max_backoff_ms),
@@ -2270,6 +2279,25 @@ mod tests {
             .validate_from(&|_| None)
             .expect_err("an unset variable is rejected through the treasurer");
         assert!(err.contains(absent_name), "{err}");
+    }
+
+    /// `policy_from` re-validates through the lookup it is given, not the process: a `url_env`
+    /// variable the lookup holds is enough, and one it lacks is refused naming the variable.
+    #[test]
+    fn policy_from_resolves_the_url_env_through_the_lookup() {
+        let name = "APP_TREASURER_CADENCE_TEST_POLICY_VAR";
+        let config = CadenceConfig {
+            backend: CadenceBackend::Redis {
+                url_env: name.to_string(),
+            },
+            ..CadenceConfig::default()
+        };
+        let set = |asked: &str| (asked == name).then(|| "unused-url".to_string());
+        assert!(config.policy_from(&set).is_ok());
+        let err = config
+            .policy_from(&|_: &str| None)
+            .expect_err("a variable the lookup lacks is refused");
+        assert!(err.contains(name), "{err}");
     }
 
     #[test]

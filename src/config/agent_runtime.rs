@@ -98,7 +98,7 @@ use crate::application::services::paladin::middleware::{
     ModelRetryMiddleware, SummarizationMiddleware, TokenBudget, ToolCallLimit,
     VaultRecallMiddleware,
 };
-use crate::config::env_utils::{EnvLookup, EnvOverridable, read_env_from};
+use crate::config::env_utils::{EnvLookup, EnvOverridable, process_env, read_env_from};
 use crate::config::treasurer::CadenceConfig;
 
 /// The single X-09 config home for every built-in execution middleware
@@ -411,6 +411,20 @@ impl AgentRuntimeConfig {
         &self,
         deps: &AgentRuntimeDeps,
     ) -> Result<Vec<Arc<dyn ExecutionMiddleware>>, AgentRuntimeConfigError> {
+        self.build_chain_with_env(deps, &process_env)
+    }
+
+    /// [`build_chain`](Self::build_chain) over an injected environment lookup.
+    ///
+    /// The provider credentials of a `model_fallback.providers` list are read through `env`
+    /// (via [`ModelFallbackConfig::resolve_chain_with_env`]) instead of the process environment,
+    /// so a test drives the chain from a map. `model_fallback.steps` resolve through the `llm:`
+    /// blocks in `deps` exactly as in `build_chain`. Crate-private: it adds no public API.
+    pub(crate) fn build_chain_with_env(
+        &self,
+        deps: &AgentRuntimeDeps,
+        env: EnvLookup<'_>,
+    ) -> Result<Vec<Arc<dyn ExecutionMiddleware>>, AgentRuntimeConfigError> {
         let mut chain: Vec<Arc<dyn ExecutionMiddleware>> = Vec::new();
         let mut problems: Vec<String> = Vec::new();
 
@@ -526,7 +540,7 @@ impl AgentRuntimeConfig {
             } else {
                 match self
                     .model_fallback
-                    .resolve_chain(&deps.llm_provider_factory)
+                    .resolve_chain_with_env(&deps.llm_provider_factory, env)
                 {
                     Ok(providers) => match fallback_middleware(providers, deps.cadence.as_ref()) {
                         Ok(middleware) => chain.push(Arc::new(middleware)),
@@ -1374,6 +1388,20 @@ impl ModelFallbackConfig {
         &self,
         factory: &LlmProviderFactory,
     ) -> Result<Vec<Arc<dyn LlmPort>>, AgentRuntimeConfigError> {
+        self.resolve_chain_with_env(factory, &process_env)
+    }
+
+    /// [`resolve_chain`](Self::resolve_chain) over an injected environment lookup.
+    ///
+    /// Every provider's credential variable is read through `env` (via
+    /// `LlmProviderFactory::create_with_env`) instead of the process environment, so a test
+    /// builds a credentialed chain from a map without writing the process. Crate-private: it
+    /// adds no public API.
+    pub(crate) fn resolve_chain_with_env(
+        &self,
+        factory: &LlmProviderFactory,
+        env: EnvLookup<'_>,
+    ) -> Result<Vec<Arc<dyn LlmPort>>, AgentRuntimeConfigError> {
         if !self.enabled {
             return Ok(Vec::new());
         }
@@ -1382,7 +1410,7 @@ impl ModelFallbackConfig {
         let mut problems = Vec::new();
 
         for name in &self.providers {
-            match factory.create(name) {
+            match factory.create_with_env(name, env) {
                 Ok(port) => chain.push(port),
                 // Only `UnknownProvider` means "this name has no registry
                 // row" -- which is ambiguous between "never a provider" and
@@ -1614,8 +1642,6 @@ impl EnvOverridable for VaultToolsConfig {
 mod tests {
     use super::*;
     use config::{Config, File, FileFormat};
-    use serial_test::serial;
-    use std::env;
 
     /// A minimal `Settings`-shaped wrapper used to exercise
     /// `agent_runtime`'s deserialization behavior in isolation, without
@@ -2062,11 +2088,9 @@ mod tests {
     /// Opting out through the dependencies reaches `build_chain`: a config-built chain with
     /// `cadence: None` still builds, and so does one with the default wiring.
     ///
-    /// `#[serial]` guards the process environment's provider credential, not an overlay:
-    /// `LlmProviderFactory::create` (in `paladin-llm`) reads `OPENAI_API_KEY` from the process and
-    /// takes no injected lookup, so this test has to set it (see the 69-07 summary).
+    /// The provider credential comes from an injected lookup (`build_chain_with_env`), so the
+    /// test neither reads nor writes the process environment.
     #[test]
-    #[serial]
     fn build_chain_with_model_fallback_builds_paced_and_unpaced() {
         let config = AgentRuntimeConfig {
             model_fallback: ModelFallbackConfig {
@@ -2076,17 +2100,16 @@ mod tests {
             },
             ..AgentRuntimeConfig::default()
         };
-        unsafe {
-            env::set_var("OPENAI_API_KEY", "sk-test-key-for-paced-build-chain");
-        }
-        let paced = config.build_chain(&AgentRuntimeDeps::default());
-        let unpaced = config.build_chain(&AgentRuntimeDeps {
-            cadence: None,
-            ..AgentRuntimeDeps::default()
-        });
-        unsafe {
-            env::remove_var("OPENAI_API_KEY");
-        }
+        let map = HashMap::from([("OPENAI_API_KEY", "test-key")]);
+        let lookup = lookup_over(&map);
+        let paced = config.build_chain_with_env(&AgentRuntimeDeps::default(), &lookup);
+        let unpaced = config.build_chain_with_env(
+            &AgentRuntimeDeps {
+                cadence: None,
+                ..AgentRuntimeDeps::default()
+            },
+            &lookup,
+        );
         for chain in [paced, unpaced] {
             let chain = chain.expect("a resolvable provider builds");
             assert_eq!(chain.len(), 1);
@@ -2100,16 +2123,15 @@ mod tests {
     /// resolves to two ports, in that order. Both are default-compiled
     /// features, so this runs under both the default and `--all-features`
     /// builds; credentials come only from the factory's own env path
-    /// (D-12) -- set here, under `#[serial]`. `#[serial]` guards the process
-    /// environment's provider credentials, not an overlay: the `paladin-llm`
-    /// factory reads them from the process and takes no injected lookup.
+    /// (D-12) -- here an injected lookup over a map, so the process
+    /// environment is neither read nor written.
     #[test]
-    #[serial]
     fn resolve_chain_builds_ports_in_configured_order() {
-        unsafe {
-            env::set_var("OPENAI_API_KEY", "sk-test-key-for-resolve-chain");
-            env::set_var("DEEPSEEK_API_KEY", "sk-test-key-for-resolve-chain");
-        }
+        let map = HashMap::from([
+            ("OPENAI_API_KEY", "test-key"),
+            ("DEEPSEEK_API_KEY", "test-key"),
+        ]);
+        let lookup = lookup_over(&map);
 
         let config = ModelFallbackConfig {
             enabled: true,
@@ -2117,12 +2139,7 @@ mod tests {
             ..ModelFallbackConfig::default()
         };
         let factory = LlmProviderFactory::new();
-        let result = config.resolve_chain(&factory);
-
-        unsafe {
-            env::remove_var("OPENAI_API_KEY");
-            env::remove_var("DEEPSEEK_API_KEY");
-        }
+        let result = config.resolve_chain_with_env(&factory, &lookup);
 
         let chain = result.expect("both providers are compiled and credentialed");
         assert_eq!(chain.len(), 2);
@@ -2226,16 +2243,11 @@ mod tests {
     /// Test 5: resolution reads credentials from the factory's existing
     /// env/config path only -- `ModelFallbackConfig` itself contributes no
     /// credential, and a resolved port still works when the ONLY source of
-    /// its credential is that env var.
-    ///
-    /// `#[serial]` guards the process environment's `OPENAI_API_KEY`: the `paladin-llm` factory
-    /// reads it from the process and takes no injected lookup.
+    /// its credential is that env var (here an injected lookup over a map).
     #[test]
-    #[serial]
     fn config_holds_no_credential() {
-        unsafe {
-            env::set_var("OPENAI_API_KEY", "sk-test-key-for-resolve-chain");
-        }
+        let map = HashMap::from([("OPENAI_API_KEY", "test-key")]);
+        let lookup = lookup_over(&map);
 
         let config = ModelFallbackConfig {
             enabled: true,
@@ -2243,11 +2255,7 @@ mod tests {
             ..ModelFallbackConfig::default()
         };
         let factory = LlmProviderFactory::new();
-        let result = config.resolve_chain(&factory);
-
-        unsafe {
-            env::remove_var("OPENAI_API_KEY");
-        }
+        let result = config.resolve_chain_with_env(&factory, &lookup);
 
         let chain = result.expect("openai resolves once its credential is in the environment");
         assert_eq!(chain.len(), 1);
@@ -2593,12 +2601,9 @@ agent_runtime:
     /// sub-struct (D-36) and is therefore not part of `build_chain`'s own
     /// output -- see `build_chain`'s rustdoc.
     ///
-    /// `#[serial]` (plan 43-06): it sets and removes `OPENAI_API_KEY`, which the other factory
-    /// credential tests in this module also own, so an unserialised run could race them. The
-    /// `paladin-llm` factory reads the key from the process and takes no injected lookup, so this
-    /// is the one process-environment write the 69-07 conversion could not remove.
+    /// The provider credential is an injected lookup (`build_chain_with_env`), so no
+    /// process-environment write (and no `serial` group) is involved.
     #[test]
-    #[serial]
     fn build_chain_uses_the_documented_fixed_order() {
         let config = AgentRuntimeConfig {
             model_call_limit: ModelCallLimitConfig {
@@ -2637,13 +2642,8 @@ agent_runtime:
             ..AgentRuntimeConfig::default()
         };
 
-        unsafe {
-            env::set_var("OPENAI_API_KEY", "sk-test-key-for-build-chain-order");
-        }
-        let chain = config.build_chain(&full_deps());
-        unsafe {
-            env::remove_var("OPENAI_API_KEY");
-        }
+        let map = HashMap::from([("OPENAI_API_KEY", "test-key")]);
+        let chain = config.build_chain_with_env(&full_deps(), &lookup_over(&map));
         let chain = chain.expect("every section here is fully supplied");
 
         let names: Vec<&str> = chain.iter().map(|m| m.name()).collect();

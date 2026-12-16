@@ -3,16 +3,41 @@ use crate::services::content_fetching_service::ContentFetchingService;
 use crate::services::content_list_fetching_service::ContentListFetchingService;
 use paladin_core::platform::container::content::{ContentItem, ContentType, TextContent};
 use paladin_core::platform::container::content_list::ContentList;
+use reqwest::header::HeaderValue;
 use serde::Deserialize;
+use std::fmt;
+use std::time::Duration;
 use url::Url;
 use urlencoding;
 
+/// Fetches a News API article list for a query.
+///
+/// Credential handling (HYG-01):
+/// - the key travels only in a sensitive `X-Api-Key` header, never in the URL;
+/// - the client follows no redirect, because reqwest strips only `Authorization`, `Cookie`,
+///   `Cookie2`, `Proxy-Authorization` and `WWW-Authenticate` on a cross-host redirect and would
+///   forward a custom header to the redirect target;
+/// - no error text carries the key or the request URL, and `Debug` prints `<redacted>`.
 #[doc(hidden)]
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct NewsApiFetcher {
     api_key: String,
-    http_client: reqwest::blocking::Client,
+    base_url: String,
+    /// The no-redirect client, or the (key-free) reason it could not be built. Keeping the
+    /// failure as data lets `new` stay infallible and panic-free; each fetch reports it.
+    http_client: Result<reqwest::blocking::Client, String>,
     content_fetcher: Option<HttpContentFetcher>,
+}
+
+impl fmt::Debug for NewsApiFetcher {
+    /// Manual `Debug`: the API key is never rendered.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NewsApiFetcher")
+            .field("api_key", &"<redacted>")
+            .field("base_url", &self.base_url)
+            .field("content_fetcher", &self.content_fetcher)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -47,13 +72,59 @@ struct NewsSource {
     name: String,
 }
 
+const NEWS_API_BASE_URL: &str = "https://newsapi.org";
+
+/// A server-supplied `status` is embedded in an error only when it is ASCII alphanumeric and at
+/// most 32 bytes. The check covers the whole value before any decision, so nothing is sliced.
+fn is_safe_status(status: &str) -> bool {
+    !status.is_empty() && status.len() <= 32 && status.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
 impl NewsApiFetcher {
+    #[cfg(test)]
+    fn with_base_url(mut self, base_url: impl Into<String>) -> Self {
+        self.base_url = base_url.into().trim_end_matches('/').to_string();
+        self
+    }
+
+    /// Build the one HTTP client every fetch uses: 10 s timeout and `redirect::Policy::none()`.
+    fn build_client() -> Result<reqwest::blocking::Client, String> {
+        reqwest::blocking::Client::builder()
+            .timeout(Duration::from_secs(10))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|e| format!("Failed to create News API HTTP client: {}", e.without_url()))
+    }
+
+    /// Create a fetcher for the given News API key.
     pub fn new(api_key: String) -> Self {
         Self {
             api_key,
-            http_client: reqwest::blocking::Client::new(),
+            base_url: NEWS_API_BASE_URL.to_string(),
+            http_client: Self::build_client(),
             content_fetcher: None,
         }
+    }
+
+    /// Build a GET request to `url` carrying the key in a sensitive `X-Api-Key` header.
+    ///
+    /// Refuses, before any request exists, an empty key, a key that is not a valid HTTP header
+    /// value, and a client that failed to build. No returned message contains the key or a URL.
+    fn authenticated_request(
+        &self,
+        url: &str,
+    ) -> Result<reqwest::blocking::RequestBuilder, String> {
+        let client = self.http_client.as_ref().map_err(Clone::clone)?;
+        if self.api_key.is_empty() {
+            return Err("News API key is empty".to_string());
+        }
+        let mut key = HeaderValue::from_str(&self.api_key)
+            .map_err(|_| "News API key is not a valid HTTP header value".to_string())?;
+        key.set_sensitive(true);
+        Ok(client
+            .get(url)
+            .header("X-Api-Key", key)
+            .header("User-Agent", "paladin-content-fetcher/1.0"))
     }
 
     pub fn with_content_fetcher(mut self, fetcher: HttpContentFetcher) -> Self {
@@ -63,11 +134,11 @@ impl NewsApiFetcher {
 
     fn build_news_api_url(&self, query: &str, page_size: u32, page: u32) -> String {
         format!(
-            "https://newsapi.org/v2/everything?q={}&pageSize={}&page={}&apiKey={}",
+            "{}/v2/everything?q={}&pageSize={}&page={}",
+            self.base_url,
             urlencoding::encode(query),
             page_size,
-            page,
-            self.api_key
+            page
         )
     }
 
@@ -139,25 +210,34 @@ impl ContentListFetchingService for NewsApiFetcher {
         let url = self.build_news_api_url(query, 20, 1);
 
         let response = self
-            .http_client
-            .get(&url)
-            .header("User-Agent", "paladin-content-fetcher/1.0")
+            .authenticated_request(&url)?
             .send()
-            .map_err(|e| format!("Failed to fetch from News API: {}", e))?;
+            // `without_url` strips the request URL, so the error never carries host or query.
+            .map_err(|e| format!("Failed to fetch from News API: {}", e.without_url()))?;
 
-        if !response.status().is_success() {
-            return Err(format!("News API error: HTTP {}", response.status()));
+        let http_status = response.status();
+        if http_status.is_redirection() {
+            // Never followed: the header-bearing client must not reach another host.
+            return Err(format!(
+                "News API responded with a redirect (HTTP {}); redirects are not followed",
+                http_status.as_u16()
+            ));
+        }
+        if !http_status.is_success() {
+            return Err(format!("News API error: HTTP {}", http_status));
         }
 
         let news_response: NewsApiResponse = response
             .json()
-            .map_err(|e| format!("Failed to parse News API response: {}", e))?;
+            .map_err(|e| format!("Failed to parse News API response: {}", e.without_url()))?;
 
         if news_response.status != "ok" {
-            return Err(format!(
-                "News API returned error status: {}",
-                news_response.status
-            ));
+            // The status is server-controlled text: embed it only when it has a safe shape.
+            return Err(if is_safe_status(&news_response.status) {
+                format!("News API returned error status: {}", news_response.status)
+            } else {
+                "News API returned an unexpected status".to_string()
+            });
         }
 
         // Create content list
@@ -296,7 +376,9 @@ mod tests {
         assert!(url.contains("q=rust%20programming"));
         assert!(url.contains("pageSize=10"));
         assert!(url.contains("page=1"));
-        assert!(url.contains("apiKey=test-key"));
+        // HYG-01: the key travels in the `X-Api-Key` header, never in the URL.
+        assert!(!url.contains("test-key"));
+        assert!(!url.to_lowercase().contains("apikey"));
     }
 
     #[test]
@@ -523,5 +605,223 @@ mod tests {
         let debug_str = format!("{:?}", fetcher);
 
         assert!(debug_str.contains("NewsApiFetcher"));
+        assert!(debug_str.contains("<redacted>"));
+        assert!(!debug_str.contains("secret-key"));
+    }
+
+    // ---- HYG-01 behaviour tests -------------------------------------------------------------
+
+    use mockito::Matcher;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    const KEY: &str = "test-key";
+
+    fn fetcher_for(server: &Server) -> NewsApiFetcher {
+        NewsApiFetcher::new(KEY.to_string()).with_base_url(server.url())
+    }
+
+    #[test]
+    fn key_travels_in_x_api_key_header_and_not_in_the_query() {
+        let mut server = Server::new();
+        let mock = server
+            .mock("GET", "/v2/everything")
+            .match_query(Matcher::Regex(r"^q=rust&pageSize=20&page=1$".to_string()))
+            .match_header("x-api-key", KEY)
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body(create_mock_news_response().to_string())
+            .expect(1)
+            .create();
+
+        let list = fetcher_for(&server).fetch_content_list("rust");
+
+        assert!(list.is_ok(), "fetch failed: {:?}", list.err());
+        mock.assert();
+    }
+
+    #[test]
+    fn the_api_key_header_is_marked_sensitive() {
+        let fetcher = NewsApiFetcher::new(KEY.to_string());
+        let request = fetcher
+            .authenticated_request("http://127.0.0.1:9/v2/everything")
+            .expect("request builds")
+            .build()
+            .expect("request builds");
+        let value = request.headers().get("x-api-key").expect("header present");
+        assert!(value.is_sensitive());
+        // A sensitive header value never renders its content.
+        assert!(!format!("{:?}", value).contains(KEY));
+    }
+
+    #[test]
+    fn a_redirect_is_not_followed_and_the_second_host_receives_nothing() {
+        let mut second = Server::new();
+        let second_mock = second
+            .mock("GET", Matcher::Any)
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body(create_mock_news_response().to_string())
+            .expect(0)
+            .create();
+
+        let mut first = Server::new();
+        let first_mock = first
+            .mock("GET", "/v2/everything")
+            .match_query(Matcher::Any)
+            .with_status(302)
+            .with_header("location", &format!("{}/v2/everything", second.url()))
+            .expect(1)
+            .create();
+
+        let result = fetcher_for(&first).fetch_content_list("rust");
+
+        let err = result.expect_err("a 302 must be an error");
+        assert!(!err.contains(KEY));
+        assert!(err.contains("302"), "error should name the status: {err}");
+        first_mock.assert();
+        second_mock.assert();
+    }
+
+    #[test]
+    fn transport_errors_carry_neither_the_key_nor_the_url() {
+        // Bind then drop a listener so the port is closed when the fetch connects.
+        let port = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+            listener.local_addr().expect("addr").port()
+        };
+        let fetcher =
+            NewsApiFetcher::new(KEY.to_string()).with_base_url(format!("http://127.0.0.1:{port}"));
+
+        let err = fetcher.fetch_content_list("rust").expect_err("closed port");
+
+        assert!(!err.contains(KEY), "{err}");
+        assert!(!err.contains(&format!("127.0.0.1:{port}")), "{err}");
+        assert!(!err.contains("http://"), "{err}");
+    }
+
+    #[test]
+    fn a_long_or_control_character_status_is_not_echoed() {
+        for status in [
+            "A".repeat(300),
+            format!("bad{}status\u{1b}[31m", '\n'),
+            "not ok".to_string(),
+        ] {
+            let mut server = Server::new();
+            let _mock = server
+                .mock("GET", "/v2/everything")
+                .match_query(Matcher::Any)
+                .with_status(200)
+                .with_header("content-type", "application/json")
+                .with_body(
+                    serde_json::json!({"status": status, "totalResults": 0, "articles": []})
+                        .to_string(),
+                )
+                .create();
+
+            let err = fetcher_for(&server)
+                .fetch_content_list("rust")
+                .expect_err("non-ok status");
+
+            assert!(err.contains("unexpected status"), "{err}");
+            assert!(!err.contains("AAAA"), "{err}");
+            assert!(!err.contains("bad"), "{err}");
+            assert!(!err.contains("not ok"), "{err}");
+        }
+    }
+
+    #[test]
+    fn a_short_alphanumeric_error_status_is_still_reported() {
+        let mut server = Server::new();
+        let _mock = server
+            .mock("GET", "/v2/everything")
+            .match_query(Matcher::Any)
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body(r#"{"status":"error","totalResults":0,"articles":[]}"#)
+            .create();
+
+        let err = fetcher_for(&server)
+            .fetch_content_list("rust")
+            .expect_err("error status");
+
+        assert!(err.contains("error status: error"), "{err}");
+    }
+
+    #[test]
+    fn an_empty_key_is_refused_before_any_request() {
+        let mut server = Server::new();
+        let mock = server
+            .mock("GET", Matcher::Any)
+            .with_status(200)
+            .expect(0)
+            .create();
+
+        let err = NewsApiFetcher::new(String::new())
+            .with_base_url(server.url())
+            .fetch_content_list("rust")
+            .expect_err("empty key");
+
+        assert!(err.contains("key"), "{err}");
+        assert!(err.contains("empty"), "{err}");
+        mock.assert();
+    }
+
+    #[test]
+    fn a_key_with_invalid_header_bytes_is_refused_before_any_request() {
+        for bad in [
+            "sekrit\nvalue",
+            "sekrit\rvalue",
+            "sekrit\u{1}value",
+            "sekrit\u{7f}value",
+        ] {
+            let mut server = Server::new();
+            let mock = server
+                .mock("GET", Matcher::Any)
+                .with_status(200)
+                .expect(0)
+                .create();
+
+            let err = NewsApiFetcher::new(bad.to_string())
+                .with_base_url(server.url())
+                .fetch_content_list("rust")
+                .expect_err("invalid header bytes");
+
+            assert!(!err.contains("sekrit"), "{err}");
+            assert!(!err.contains(&server.url()), "{err}");
+            mock.assert();
+        }
+    }
+
+    #[test]
+    fn two_clones_fetching_from_two_threads_each_send_one_header() {
+        let mut server = Server::new();
+        let seen = std::sync::Arc::new(AtomicUsize::new(0));
+        let counter = std::sync::Arc::clone(&seen);
+        let mock = server
+            .mock("GET", "/v2/everything")
+            .match_query(Matcher::Any)
+            .match_request(move |req| {
+                counter.fetch_add(1, Ordering::SeqCst);
+                req.header("x-api-key").len() == 1
+            })
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body(create_mock_news_response().to_string())
+            .expect(2)
+            .create();
+
+        let fetcher = fetcher_for(&server);
+        let handles: Vec<_> = (0..2)
+            .map(|_| {
+                let clone = fetcher.clone();
+                std::thread::spawn(move || clone.fetch_content_list("rust"))
+            })
+            .collect();
+        for handle in handles {
+            assert!(handle.join().expect("thread").is_ok());
+        }
+
+        mock.assert();
+        assert!(seen.load(Ordering::SeqCst) >= 2);
     }
 }

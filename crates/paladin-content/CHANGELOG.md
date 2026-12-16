@@ -7,6 +7,15 @@ and this project follows lockstep workspace versioning.
 
 ## [Unreleased]
 
+### Security
+
+- `NewsApiFetcher` sends the News API key in a sensitive `X-Api-Key` header instead of an `apiKey`
+  query parameter, builds its client with a 10 s timeout and `redirect::Policy::none()` (a 3xx is an
+  error and the key is never forwarded to a redirect target), formats transport errors without the
+  request URL, shape-checks the server-supplied `status` before embedding it, refuses an empty key or
+  one that is not a valid header value before any request, and prints `<redacted>` for the key in
+  `Debug`. The type is `#[doc(hidden)]`; no public signature changes (HYG-01).
+
 ### Changed
 
 - `LlmContentAnalysisConfig::default()` sets `llm_config.model` to `gpt-4o-mini` (it was `gpt-3.5-turbo`) (MODEL-01; MIGRATION 12.1 M-B-81).

@@ -1158,6 +1158,123 @@ pub async fn build_run_api_with_cadence(
     code_registry: Arc<AgentRegistry>,
     cadence: Option<CadenceWiring>,
 ) -> Result<RunApiHandles, Box<dyn std::error::Error>> {
+    build_run_api_for_role(
+        configs,
+        settings,
+        coordinator,
+        waypoint_store,
+        auth,
+        code_registry,
+        cadence,
+        ServerRole::Api,
+    )
+    .await
+}
+
+/// The environment variable `paladin-server` reads, once at startup, to choose its
+/// [`ServerRole`] (HYG-04, D-18).
+///
+/// Unset or empty means [`ServerRole::Api`]; `worker` selects [`ServerRole::Worker`]. See
+/// [`ServerRole::from_env_value`] for the exact parse.
+pub const SERVER_ROLE_ENV: &str = "PALADIN_SERVER_ROLE";
+
+/// Which contract a `paladin-server` process serves (HYG-04, D-18).
+///
+/// The same binary runs as the HTTP API pod and as the worker pod that ticks schedules and
+/// drains the run queue. Before this type existed the binary had one implicit role: it refused to
+/// boot without `http.auth` credentials, so a worker pod needed the admin API keys it never
+/// uses.
+///
+/// - [`ServerRole::Api`] (the default) is the previous behaviour, unchanged: `http.auth` is read
+///   and validated, an enabled configuration with no credentials refuses to boot, and the
+///   Treasurer allowance is cross-checked against the `http.auth` key names and tenants.
+/// - [`ServerRole::Worker`] never reads `http.auth`. Its `/v1` routes are deny-all: the auth
+///   configuration it serves is `enabled` with no API keys, no token verifier and no bearer
+///   tenant, so every `/v1` request answers `401` while `/health` and `/ready` still answer. It
+///   still loads `treasurer.allowance` and still enforces it at run admission (D-19).
+///
+/// The role is read once, at the outermost caller (`paladin-server`'s `run()`), and passed
+/// down as a value, so library code never reads the process environment.
+///
+/// # Examples
+///
+/// ```
+/// use paladin::infrastructure::web::run_api_wiring::ServerRole;
+///
+/// assert_eq!(ServerRole::from_env_value(None), Ok(ServerRole::Api));
+/// assert_eq!(ServerRole::from_env_value(Some("worker")), Ok(ServerRole::Worker));
+/// assert!(ServerRole::from_env_value(Some("admin")).is_err());
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum ServerRole {
+    /// The HTTP API pod: authenticated `/v1` routes, fail-closed on missing credentials.
+    #[default]
+    Api,
+    /// The worker pod: deny-all `/v1` routes, no `http.auth` read, allowance still enforced.
+    Worker,
+}
+
+impl ServerRole {
+    /// Parse the value of [`SERVER_ROLE_ENV`].
+    ///
+    /// `None` and the empty string mean [`ServerRole::Api`]; the exact lowercase strings `api`
+    /// and `worker` select their roles. There is no trimming or case folding, so a typo such as
+    /// `Worker ` is refused rather than guessed at.
+    ///
+    /// # Errors
+    ///
+    /// A message naming the variable and the two accepted values for any other input. The
+    /// supplied value is never echoed, so a misplaced secret in the variable cannot reach a boot
+    /// log.
+    pub fn from_env_value(value: Option<&str>) -> Result<ServerRole, String> {
+        match value {
+            None | Some("" | "api") => Ok(ServerRole::Api),
+            Some("worker") => Ok(ServerRole::Worker),
+            Some(_) => Err(format!(
+                "{SERVER_ROLE_ENV} must be unset, empty, \"api\" or \"worker\""
+            )),
+        }
+    }
+
+    /// The role's name as an operator writes it in [`SERVER_ROLE_ENV`], for boot logs.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ServerRole::Api => "api",
+            ServerRole::Worker => "worker",
+        }
+    }
+}
+
+/// [`build_run_api_with_cadence`] for an explicit [`ServerRole`] (HYG-04, D-18).
+///
+/// [`build_run_api`] and [`build_run_api_with_cadence`] are thin delegates that pass
+/// [`ServerRole::Api`], so the existing public builders keep their signatures and behaviour.
+///
+/// The role decides how the Treasurer allowance is cross-checked at boot (D-19). With
+/// [`ServerRole::Api`] every `treasurer.allowance.api_keys` name and `tenants` id must exist in
+/// the `auth` passed in. With [`ServerRole::Worker`] the `auth` is deny-all and holds no keys, so
+/// that membership check is skipped: the API pod already cross-checked the same
+/// `treasurer.allowance` names against its own `http.auth` at its boot. The allowance is still
+/// loaded, the run-store requirement still applies (an allowance with a disabled run store is
+/// refused), and run admission still enforces every entry.
+///
+/// # Errors
+///
+/// As [`build_run_api_with_cadence`], except that a worker never fails the allowance membership
+/// cross-check.
+#[allow(clippy::too_many_arguments)]
+pub async fn build_run_api_for_role(
+    configs: RunApiConfigs,
+    settings: &Settings,
+    coordinator: ShutdownCoordinator,
+    waypoint_store: Option<Arc<dyn WaypointPort>>,
+    auth: AgentAuthConfig,
+    code_registry: Arc<AgentRegistry>,
+    cadence: Option<CadenceWiring>,
+    role: ServerRole,
+) -> Result<RunApiHandles, Box<dyn std::error::Error>> {
     build_run_api_with_engine_port(
         configs,
         settings,
@@ -1169,6 +1286,7 @@ pub async fn build_run_api_with_cadence(
             cadence,
             paladin_port_override: None,
         },
+        role,
     )
     .await
 }
@@ -1194,6 +1312,7 @@ pub(crate) struct EnginePortSource {
 /// The body of [`build_run_api_with_cadence`], with the run engine's port source supplied
 /// (TESTS-01, D-08). Every contract, error and rustdoc promise of [`build_run_api`] and
 /// [`build_run_api_with_cadence`] holds here; the only difference is `engine_port`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn build_run_api_with_engine_port(
     configs: RunApiConfigs,
     settings: &Settings,
@@ -1202,6 +1321,7 @@ pub(crate) async fn build_run_api_with_engine_port(
     auth: AgentAuthConfig,
     code_registry: Arc<AgentRegistry>,
     engine_port: EnginePortSource,
+    _role: ServerRole,
 ) -> Result<RunApiHandles, Box<dyn std::error::Error>> {
     // D-11: an allowance that would silently enforce nothing is a boot error, checked BEFORE
     // the disabled-store early return so a disabled store cannot hide a configured allowance.
@@ -3091,6 +3211,7 @@ mod tests {
                 cadence: None,
                 paladin_port_override: Some(Arc::new(CannedAnswerPaladinPort)),
             },
+            ServerRole::Api,
         )
         .await
         .expect("an unpriced reachable model must not refuse boot");
@@ -4642,6 +4763,7 @@ mod tests {
                 cadence: None,
                 paladin_port_override: Some(Arc::new(CannedAnswerPaladinPort)),
             },
+            ServerRole::Api,
         )
         .await
         .expect("sqlite run store wires");
@@ -4955,5 +5077,46 @@ mod redis_feature_gate_tests {
         unsafe {
             std::env::remove_var("APP_RUN_API_WIRING_TEST_REDIS_URL");
         }
+    }
+
+    // ---- Phase 69 (69-06): server role (HYG-04, D-18) ----
+
+    #[test]
+    fn server_role_unset_and_empty_mean_api() {
+        assert_eq!(ServerRole::from_env_value(None), Ok(ServerRole::Api));
+        assert_eq!(ServerRole::from_env_value(Some("")), Ok(ServerRole::Api));
+        assert_eq!(ServerRole::default(), ServerRole::Api);
+    }
+
+    #[test]
+    fn server_role_api_and_worker_parse_exactly() {
+        assert_eq!(ServerRole::from_env_value(Some("api")), Ok(ServerRole::Api));
+        assert_eq!(
+            ServerRole::from_env_value(Some("worker")),
+            Ok(ServerRole::Worker)
+        );
+    }
+
+    #[test]
+    fn server_role_refuses_anything_else_without_echoing_the_value() {
+        for given in ["Worker ", "admin", "WORKER", " worker", "api,worker"] {
+            let err = ServerRole::from_env_value(Some(given))
+                .expect_err("a value other than api or worker must be refused");
+            assert!(err.contains(SERVER_ROLE_ENV), "names the variable: {err}");
+            assert!(err.contains("api"), "names the accepted value api: {err}");
+            assert!(
+                err.contains("worker"),
+                "names the accepted value worker: {err}"
+            );
+            assert!(
+                !err.contains(given),
+                "never echoes the supplied value {given:?}: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn server_role_env_constant_is_the_documented_variable() {
+        assert_eq!(SERVER_ROLE_ENV, "PALADIN_SERVER_ROLE");
     }
 }

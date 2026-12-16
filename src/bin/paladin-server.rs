@@ -39,7 +39,8 @@ use paladin::infrastructure::cadence::build_cadence;
 use paladin::infrastructure::web::agent_host::{bind_address, build_agent_registry_with_cadence};
 use paladin::infrastructure::web::facade_provisioner::FacadeProvisioner;
 use paladin::infrastructure::web::run_api_wiring::{
-    ErasedWaypointStore, RunApiConfigs, build_run_api_with_cadence, build_treasury_ledger,
+    ErasedWaypointStore, RunApiConfigs, SERVER_ROLE_ENV, ServerRole, build_run_api_for_role,
+    build_treasury_ledger,
 };
 use paladin::infrastructure::web::{
     AgentApiState, AgentAuthConfig, HttpLayersConfig, Principal, RateLimitConfig, ThreadApiState,
@@ -147,6 +148,12 @@ fn load_settings(config_path: &str) -> Result<Settings, Box<dyn std::error::Erro
 
 /// Load config, build the agent host, and serve until a shutdown signal.
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    // HYG-04, D-18: the server role is read ONCE, here at the outermost caller, before any
+    // authentication is built; everything below receives it as a value. An unknown value
+    // refuses boot (the message names the variable and the accepted values, never the value).
+    let role = ServerRole::from_env_value(std::env::var(SERVER_ROLE_ENV).ok().as_deref())?;
+    info!("paladin-server role: {}", role.as_str());
+
     let config_path = config_path();
     info!("Loading configuration from '{config_path}'");
     let settings = load_settings(&config_path)?;
@@ -192,8 +199,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Cross-cutting HTTP layers (health routes are merged inside `agent_router`).
     let http = settings.http.clone().unwrap_or_default();
 
-    // Resolve authentication (fail-closed: enabled + no credentials ⇒ refuse to start).
-    let auth = build_auth_config(&http.auth)?;
+    // Resolve authentication. The API role fails closed (enabled + no credentials ⇒ refuse to
+    // start); the worker role never reads `http.auth` and serves deny-all `/v1` routes (D-18).
+    let auth = auth_for_role(role, &http.auth)?;
 
     // Graceful-shutdown coordinator (HITL-04, D-21/D-22): constructed once per
     // process and handed forward to every component that starts an in-flight
@@ -276,7 +284,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // enabled but this is `None`.
     let waypoint_store = build_waypoint_store(&waypoint_store_config).await?;
 
-    let run_handles = build_run_api_with_cadence(
+    let run_handles = build_run_api_for_role(
         run_configs,
         &settings,
         shutdown_coordinator.clone(),
@@ -284,6 +292,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         auth.clone(),
         Arc::clone(&registry),
         cadence,
+        role,
     )
     .await?;
 
@@ -419,6 +428,37 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     info!("paladin-server shut down cleanly");
     Ok(())
+}
+
+/// Choose the authentication configuration for the server's [`ServerRole`] (HYG-04, D-18).
+///
+/// - [`ServerRole::Api`] is exactly [`build_auth_config`]: `http.auth` is validated, and an
+///   enabled configuration with no credential source refuses to boot.
+/// - [`ServerRole::Worker`] does not read or validate `http.auth` at all (so a worker Secret can
+///   omit the admin API keys) and returns a deny-all [`AgentAuthConfig`]: `enabled: true`, no API
+///   keys, no token verifier, no bearer tenant. The web layer answers `401` to every
+///   authenticated `/v1` request because no credential can match; `/health` and `/ready` are
+///   exempt from authentication and still answer. No path here sets `enabled: false`, so a
+///   worker is never an open API, even when `http.auth.enabled` is `false` in the shared config.
+///
+/// # Errors
+///
+/// For [`ServerRole::Api`], any error from [`build_auth_config`]. The worker path cannot fail.
+fn auth_for_role(
+    role: ServerRole,
+    cfg: &AuthConfig,
+) -> Result<AgentAuthConfig, Box<dyn std::error::Error>> {
+    match role {
+        ServerRole::Worker => Ok(AgentAuthConfig {
+            enabled: true,
+            api_keys: HashMap::new(),
+            token_verifier: None,
+            bearer_tenant: None,
+        }),
+        // `ServerRole` is `#[non_exhaustive]`: a role added later falls into the API contract,
+        // the fail-closed one, until it is given its own arm.
+        _ => build_auth_config(cfg),
+    }
 }
 
 /// Warning emitted, unconditionally, every time `build_auth_config` wires the in-process
@@ -1199,6 +1239,130 @@ mod tests {
             .get("test-key-acme-key")
             .expect("the configured key must map to a principal");
         assert_eq!(principal.tenant_id, TenantId::new("acme").unwrap());
+    }
+
+    // --- Phase 69 (69-06, HYG-04, D-18): the worker role boots deny-all, the API role is unchanged ---
+
+    #[test]
+    fn auth_for_role_worker_builds_deny_all_without_http_auth() {
+        let auth = auth_for_role(ServerRole::Worker, &AuthConfig::default())
+            .expect("a worker boots with no http.auth credentials");
+        assert!(auth.enabled, "the worker never serves /v1 open");
+        assert!(auth.api_keys.is_empty());
+        assert!(auth.token_verifier.is_none());
+        assert!(auth.bearer_tenant.is_none());
+        assert!(!auth.has_credentials(), "deny-all holds no credential");
+    }
+
+    #[test]
+    fn auth_for_role_worker_ignores_http_auth_entirely() {
+        // Even a config the API role would refuse (a placeholder key) never reaches the worker's
+        // auth path: the worker does not read or validate http.auth.
+        let mut key = api_key("ci-runner");
+        key.key = "${PALADIN_API_KEY_CI}".to_string();
+        let cfg = AuthConfig {
+            enabled: false,
+            api_keys: vec![key],
+            bearer_token: BearerTokenAuthConfig {
+                enabled: true,
+                tenant: None,
+            },
+        };
+        let auth = auth_for_role(ServerRole::Worker, &cfg)
+            .expect("the worker does not validate http.auth");
+        assert!(
+            auth.enabled,
+            "http.auth.enabled = false never opens a worker"
+        );
+        assert!(auth.api_keys.is_empty());
+        assert!(auth.token_verifier.is_none());
+    }
+
+    #[test]
+    fn auth_for_role_api_with_no_credentials_still_refuses_boot() {
+        let err = match auth_for_role(ServerRole::Api, &AuthConfig::default()) {
+            Ok(_) => panic!("the API role must still fail closed with no credentials"),
+            Err(e) => e.to_string(),
+        };
+        assert!(
+            err.contains("authentication is enabled but no credentials are configured"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn auth_for_role_api_matches_build_auth_config() {
+        let cfg = AuthConfig {
+            enabled: true,
+            api_keys: vec![api_key("svc")],
+            bearer_token: BearerTokenAuthConfig::default(),
+        };
+        let auth = auth_for_role(ServerRole::Api, &cfg).expect("one key builds");
+        assert!(auth.enabled);
+        assert_eq!(auth.api_keys.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn worker_auth_answers_401_on_every_v1_route_and_keeps_health_open() {
+        use paladin::infrastructure::web::RunApiState;
+
+        let auth =
+            auth_for_role(ServerRole::Worker, &AuthConfig::default()).expect("worker auth builds");
+        let registry = Arc::new(paladin::infrastructure::web::AgentRegistry::new());
+        let agent_state = AgentApiState::new(registry).with_auth(auth.clone());
+        let thread_state = ThreadApiState::new().with_auth(auth.clone());
+        let app = agent_router(agent_state)
+            .merge(thread_router(thread_state))
+            .merge(run_router(RunApiState::new().with_auth(auth)));
+
+        for path in ["/v1/agents", "/v1/threads/any-thread/state", "/v1/runs"] {
+            let response = app
+                .clone()
+                .oneshot(
+                    axum::http::Request::builder()
+                        .uri(path)
+                        .body(axum::body::Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                response.status(),
+                axum::http::StatusCode::UNAUTHORIZED,
+                "{path} must be closed on a worker"
+            );
+        }
+        // A forged credential is no better than none: the worker holds no key to match.
+        let forged = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/v1/agents")
+                    .header("x-api-key", "anything")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(forged.status(), axum::http::StatusCode::UNAUTHORIZED);
+
+        for path in ["/health", "/ready"] {
+            let response = app
+                .clone()
+                .oneshot(
+                    axum::http::Request::builder()
+                        .uri(path)
+                        .body(axum::body::Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                response.status(),
+                axum::http::StatusCode::OK,
+                "{path} stays open on a worker"
+            );
+        }
     }
 
     #[test]

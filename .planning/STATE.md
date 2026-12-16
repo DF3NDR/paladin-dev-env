@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 69
 current_phase_name: credential-config-hygiene
 status: executing
-stopped_at: Completed 69-05-PLAN.md
-last_updated: "2026-12-16T17:46:53.997Z"
+stopped_at: Completed 69-06-PLAN.md
+last_updated: "2026-12-16T17:59:52.560Z"
 last_activity: 2026-12-16
 last_activity_desc: Phase 69 execution started
 progress:
   total_phases: 11
   completed_phases: 10
   total_plans: 126
-  completed_plans: 114
+  completed_plans: 115
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 69 (credential-config-hygiene) — EXECUTING
-Plan: 6 of 17
+Plan: 7 of 17
 Status: Ready to execute
 Last activity: 2026-12-16 — Phase 69 execution started
 
-Progress: [████████████████████] 25/25 plans ([█████████░] 90%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([█████████░] 91%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -571,6 +571,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 69 P03 | n/a | 2 tasks | 5 files |
 | Phase 69 P04 | n/a | 2 tasks | 5 files |
 | Phase 69 P05 | 15min | 2 tasks | 3 files |
+| Phase 69 P06 | 35 min | 2 tasks | 2 files |
 
 ## Accumulated Context
 
@@ -760,6 +761,7 @@ kept here:
 - [Phase ?]: [69-02] check-env-mutation scans src/tests/crates (+benches), excludes examples/, allowlist is per-line per-path with STALE_ALLOW; gate not wired until 69-16
 - [Phase 69]: 69-03: NewsApiFetcher key in sensitive X-Api-Key header on a Policy::none() client; s3_error_code drops non-conforming tokens whole (never truncates); A1 (News API accepts X-Api-Key) unconfirmed
 - [Phase ?]: [69-04] Trigger payload conditions and cooldowns are refused (TriggerCondition::validate); matches_event fails closed, start_processing returns Err, registration names the condition index
+- [Phase 69]: 69-06: worker role is deny-all (enabled true, no keys) selected by PALADIN_SERVER_ROLE=worker; exact match, unset means api — D-18/D-19: worker boots without http.auth, /v1 answers 401, allowance still enforced at admission
 
 ### Pending Todos
 
@@ -1297,8 +1299,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-16T17:46:53.955Z
-Stopped at: Completed 69-05-PLAN.md
+Last session: 2026-12-16T17:59:52.527Z
+Stopped at: Completed 69-06-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

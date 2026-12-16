@@ -358,8 +358,9 @@ treasurer:
   #   and `tenants.open-access`.
   # - Admin keys are bound like any other key.
   # - The webhook `secret` is NOT read from a `<placeholder>` placeholder (this loader does not expand
-  #   them, like `http.auth.api_keys`): set it with APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET. A private-address `url` also
-  #   needs `webhooks.allow_private: true`.
+  #   them, like `http.auth.api_keys`), and a secret containing `${` is refused at boot. Write
+  #   the literal value, or set APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET, which wins over the file
+  #   and is ignored when empty. A private-address `url` also needs `webhooks.allow_private: true`.
   allowance:
     warn_at: 80
     webhook:

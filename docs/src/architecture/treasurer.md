@@ -229,7 +229,11 @@ webhooks, at boot and again at send time, and a private address needs `webhooks.
 true`. DNS rebinding is a documented limitation of that guard: it does not pin the resolved
 address between the check and the connection, so this page does not claim protection against it.
 The webhook signing secret is supplied only through the environment variable
-`APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET`; it never belongs in a configuration file.
+`APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET`; it never belongs in a configuration file. The server
+does not expand a `${VAR}` placeholder in the file, so a secret containing `${` is refused at boot
+(judged after the environment overlay, so a placeholder in the file with a real value in the
+variable still boots). An empty variable is treated as not set: it neither signs with an empty
+key nor erases a secret written in the file.
 
 ## See also
 

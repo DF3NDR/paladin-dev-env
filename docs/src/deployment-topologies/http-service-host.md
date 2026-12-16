@@ -192,8 +192,9 @@ an operator webhook. Roll it out in this order:
    address is always rejected. A rejected target stops `paladin-server` from starting, naming
    `treasurer.allowance.webhook.url`.
 3. **Supply the secret through the environment.** Set `APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET`
-   rather than writing the secret in YAML (a `${VAR}` placeholder is not expanded). It signs the
-   notice with HMAC-SHA256 and is never stored on a delivery row or printed.
+   rather than writing the secret in YAML (a `${VAR}` placeholder is not expanded and is
+   refused at boot, so the server never signs with a placeholder; an empty variable is ignored).
+   It signs the notice with HMAC-SHA256 and is never stored on a delivery row or printed.
 
 ## Fleet-wide pacing with Redis
 

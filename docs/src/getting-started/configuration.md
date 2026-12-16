@@ -513,7 +513,7 @@ rounded or clamped. An environment variable that cannot be parsed (for example
 | row `reasoning` | decimal string, currency units per 1M tokens | omitted: bills at `completion` | same as `prompt` | none |
 | `treasurer.allowance.warn_at` | integer percent | `80` | `0` to `100`; `0` disables warnings; above `100` is rejected, never clamped | `APP_TREASURER_ALLOWANCE_WARN_AT` |
 | `treasurer.allowance.webhook.url` | non-empty `http(s)` URL | none | non-empty; passes the run-webhook address guard at boot (a private address needs `webhooks.allow_private: true`) | none |
-| `treasurer.allowance.webhook.secret` | string, redacted from `Debug`, never serialised | none | never echoed in an error; a `${VAR}` placeholder in YAML is not expanded | `APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET` (applied only when a `webhook` exists) |
+| `treasurer.allowance.webhook.secret` | string, redacted from `Debug`, never serialised | none | never echoed in an error; a `${VAR}` placeholder in YAML is not expanded and is refused at boot | `APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET` (applied only when a `webhook` exists) |
 | `treasurer.allowance.tenants.<id>` | entry | none | key is a valid id; names a tenant that `http.auth` maps to; needs a run store | none (config file only) |
 | `treasurer.allowance.api_keys.<name>` | entry | none | key is a valid name; names a key in `http.auth.api_keys`; needs a run store | none (config file only) |
 | entry `period` (required) | `<integer><m\|h\|d>` | none | `1m` to `366d` (60 to 31,622,400 seconds); `0m` and `367d` are rejected, as is any other unit | none |
@@ -650,9 +650,13 @@ treasurer:
 Decimal strings are exact: up to nine digits after the point, no sign, exponent, separator or
 whitespace, positive, and at most `9223372036.854775807`. `"25.00"` is twenty-five units;
 `"0.000000001"` is one nano-unit. A value that does not fit is a boot error naming its full path,
-never rounded or clamped. A `${VAR}` placeholder in the YAML file is **not** expanded -- the
-`webhook.secret` is supplied with `APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET`. A lifetime-only entry
-is not expressible: every entry carries a window `period` and `amount`.
+never rounded or clamped. A `${VAR}` placeholder in the YAML file is **not** expanded, and a
+`webhook.secret` containing `${` is refused at boot, naming `treasurer.allowance.webhook.secret`
+and never echoing the value. Write the literal secret, or supply it with
+`APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET`, which wins over the file and is ignored when it is
+empty (so an empty variable never erases a secret written in the file). A placeholder in the file
+with the real value in the variable boots, because the check judges the final value. A
+lifetime-only entry is not expressible: every entry carries a window `period` and `amount`.
 
 An entry's `period` is `<integer><m|h|d>` and is accepted from `1m` to `366d` (60 to 31,622,400
 seconds). One step outside either end -- `0m` below, `367d` above -- is a boot error, never

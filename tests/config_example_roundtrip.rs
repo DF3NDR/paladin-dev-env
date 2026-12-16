@@ -40,7 +40,6 @@ use std::path::{Path, PathBuf};
 
 use paladin::config::Settings;
 use serde_json::Value;
-use serial_test::serial;
 
 /// One key path: map keys are one segment each, a sequence element is the segment `[i]`.
 type KeyPath = Vec<String>;
@@ -350,33 +349,26 @@ fn full_fixture_round_trips_through_load_from_file() {
     );
 }
 
-/// Restores the process working directory on every exit path, a panic included.
-struct CwdGuard(PathBuf);
-
-impl Drop for CwdGuard {
-    fn drop(&mut self) {
-        // Best effort in a destructor: nothing useful can be done with a failure here.
-        let _ = std::env::set_current_dir(&self.0);
-    }
-}
-
 #[test]
-#[serial]
-fn full_fixture_round_trips_through_settings_new() {
+fn full_fixture_round_trips_through_settings_new_with() {
     let fixture = full_fixture();
     let input = input_key_paths(&fixture);
 
-    // `Settings::new()` (the `paladin-cli arsenal` path) reads `config.yml` from the current
-    // directory, so give it a temporary directory holding the fixture under that name.
-    let dir = tempfile::tempdir().expect("temp dir");
-    std::fs::copy(&fixture, dir.path().join("config.yml")).expect("copy fixture");
-    let _restore = CwdGuard(std::env::current_dir().expect("current dir"));
-    std::env::set_current_dir(dir.path()).expect("enter temp dir");
-
-    let settings = Settings::new()
-        .unwrap_or_else(|e| panic!("Settings::new rejected config.example.full.yml: {e}"));
+    // `Settings::new_with` takes the config file stem and the `APP_*` variables as arguments
+    // (D-12), so this test reads neither the working directory nor the process environment.
+    // The stem is the absolute fixture path without its extension; the empty map stands in for
+    // an environment holding no `APP_*` variable, whatever the shell running the test holds.
+    let stem = fixture.with_extension("");
+    let stem = stem.to_str().expect("fixture path is UTF-8");
+    let env = config::Map::new();
+    let settings = Settings::new_with(stem, &env)
+        .unwrap_or_else(|e| panic!("Settings::new_with rejected config.example.full.yml: {e}"));
     let output = key_paths(&serde_json::to_value(&settings).expect("Settings serialises"));
-    assert_full_round_trip("config.example.full.yml via Settings::new", &input, &output);
+    assert_full_round_trip(
+        "config.example.full.yml via Settings::new_with",
+        &input,
+        &output,
+    );
 }
 
 #[test]

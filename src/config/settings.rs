@@ -135,14 +135,55 @@ impl std::fmt::Debug for Settings {
 
 impl Settings {
     /// Load settings from config files and `APP_*` environment variables.
+    ///
+    /// Reads `config.*` relative to the process working directory and every `APP_*` variable
+    /// from the process environment; `APP_ENV` layers an optional `config.<APP_ENV>.*` file on
+    /// top. Equivalent to [`Settings::new_with`] with the stem `"config"` and the process
+    /// environment collected into a map.
     pub fn new() -> Result<Self, ConfigError> {
-        let mut builder = Config::builder()
-            .add_source(File::with_name("config").required(true))
-            .add_source(Environment::with_prefix("APP"));
+        let process_vars: config::Map<String, String> = std::env::vars().collect();
+        Self::new_with("config", &process_vars)
+    }
 
-        if let Ok(env) = std::env::var("APP_ENV") {
-            builder =
-                builder.add_source(File::with_name(&format!("config.{}", env)).required(false));
+    /// Load settings from the config file `config_stem` and the `APP_*` variables in `env`.
+    ///
+    /// The injected counterpart of [`Settings::new`]: it reads no process environment and no
+    /// working directory of its own, so a test (or an embedder) fully controls both inputs.
+    ///
+    /// - `config_stem` names the required config file without its extension (`"config"` finds
+    ///   `config.yml`, `config.toml`, ... next to the working directory; an absolute stem such as
+    ///   `/etc/paladin/config` does not depend on it). When `env` holds `APP_ENV`, the optional
+    ///   `<config_stem>.<APP_ENV>.*` file is layered on top.
+    /// - `env` is the full variable map, not a lookup, because the `config` crate must enumerate
+    ///   every `APP_*` name to build nested keys. Only names prefixed `APP_` take part.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`ConfigError`] when the required file is missing or unreadable, or when the
+    /// merged values do not deserialise into [`Settings`].
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use paladin::config::settings::Settings;
+    ///
+    /// // No `APP_*` variable at all, whatever the process environment holds.
+    /// let env = config::Map::new();
+    /// let settings = Settings::new_with("/etc/paladin/config", &env)?;
+    /// # let _ = settings;
+    /// # Ok::<(), config::ConfigError>(())
+    /// ```
+    pub fn new_with(
+        config_stem: &str,
+        env: &config::Map<String, String>,
+    ) -> Result<Self, ConfigError> {
+        let mut builder = Config::builder()
+            .add_source(File::with_name(config_stem).required(true))
+            .add_source(Environment::with_prefix("APP").source(Some(env.clone())));
+
+        if let Some(app_env) = env.get("APP_ENV") {
+            builder = builder
+                .add_source(File::with_name(&format!("{config_stem}.{app_env}")).required(false));
         }
 
         builder.build()?.try_deserialize()
@@ -689,6 +730,43 @@ mod tests {
                 "Settings Debug does not name the serialised field `{key}`"
             );
         }
+    }
+
+    /// Writes a minimal valid config at `<dir>/<stem>.yml` with the given `server.port`.
+    fn write_minimal_config(dir: &std::path::Path, file_name: &str, port: u16) {
+        let yaml = format!(
+            "llm_type: openai\nllm_url: http://localhost\nllm_api_key: \"\"\n\
+             server:\n  host: 127.0.0.1\n  port: {port}\nsources: []\nmax_file_size: 1\n"
+        );
+        std::fs::write(dir.join(file_name), yaml).expect("write config");
+    }
+
+    /// `new_with` reads `APP_*` from the injected map only, and an `APP_ENV` entry in that map
+    /// layers `<stem>.<name>.*` exactly as `Settings::new()` does with the process variable.
+    #[test]
+    fn new_with_layers_app_env_and_app_overrides_from_the_injected_map() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        write_minimal_config(dir.path(), "base.yml", 1111);
+        write_minimal_config(dir.path(), "base.staging.yml", 2222);
+        let stem = dir.path().join("base");
+        let stem = stem.to_str().expect("UTF-8 path");
+
+        let empty = config::Map::new();
+        assert_eq!(Settings::new_with(stem, &empty).unwrap().server.port, 1111);
+
+        let staging = config::Map::from([("APP_ENV".to_string(), "staging".to_string())]);
+        assert_eq!(
+            Settings::new_with(stem, &staging).unwrap().server.port,
+            2222
+        );
+
+        // The prefix has no separator, so a flat top-level key is what an `APP_*` variable reaches.
+        let overridden = config::Map::from([("APP_LLM_TYPE".to_string(), "deepseek".to_string())]);
+        assert_eq!(
+            Settings::new_with(stem, &overridden).unwrap().llm_type,
+            "deepseek"
+        );
+        assert_eq!(Settings::new_with(stem, &empty).unwrap().llm_type, "openai");
     }
 
     /// DF-26: the three section accessors return an overlaid COPY and never mutate `self`.

@@ -805,7 +805,7 @@ Plans:
 
 - [x] 69-01-PLAN.md — Tracer: `EnvLookup`/`read_env_from`, additive `apply_env_overrides_from`, `Settings::new_with` and `get_*_config_from`; round-trip test made env-independent (HYG-07, D-09, D-11, D-12) (wave 1)
 - [x] 69-02-PLAN.md — Env-mutation gate, allowlist and fixture harness proven red; not wired yet (HYG-07, D-10) (wave 1)
-- [ ] 69-03-PLAN.md — News API key in an `X-Api-Key` header on a no-redirect client; `s3_error_code` whole-token check; manual credential review recorded (HYG-01, HYG-05) (wave 1)
+- [x] 69-03-PLAN.md — News API key in an `X-Api-Key` header on a no-redirect client; `s3_error_code` whole-token check; manual credential review recorded (HYG-01, HYG-05) (wave 1)
 - [ ] 69-04-PLAN.md — `TriggerConditionError` and fail-closed trigger refusals at registration, matching and start; docs corrected (HYG-09, D-13, D-14, D-21) (wave 1)
 - [ ] 69-05-PLAN.md — Honest onboarding validation summary; devcontainer `cargo-release` 1.1.7; stale council TODO removed (HYG-06, HYG-08, D-16) (wave 1)
 - [ ] 69-06-PLAN.md — `PALADIN_SERVER_ROLE=worker`: deny-all auth without `http.auth`, allowance still enforced (HYG-04, D-18, D-19) (wave 1)

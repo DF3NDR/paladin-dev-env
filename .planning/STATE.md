@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 69
 current_phase_name: credential-config-hygiene
 status: executing
-stopped_at: Completed 69-01-PLAN.md
-last_updated: "2026-12-16T16:37:09.731Z"
+stopped_at: Completed 69-02-PLAN.md
+last_updated: "2026-12-16T17:05:42.510Z"
 last_activity: 2026-12-16
 last_activity_desc: Phase 69 execution started
 progress:
   total_phases: 11
   completed_phases: 10
   total_plans: 126
-  completed_plans: 110
+  completed_plans: 111
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 69 (credential-config-hygiene) — EXECUTING
-Plan: 2 of 17
+Plan: 3 of 17
 Status: Ready to execute
 Last activity: 2026-12-16 — Phase 69 execution started
 
-Progress: [████████████████████] 25/25 plans ([█████████░] 87%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([█████████░] 88%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -567,6 +567,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 68 P08 | n/a | 2 tasks | 1 files |
 | Phase 68 P09 | 25min | 3 tasks | 8 files |
 | Phase 69 P01 | n/a | 2 tasks | 3 files |
+| Phase 69 P02 | n/a | 2 tasks | 3 files |
 
 ## Accumulated Context
 
@@ -753,6 +754,7 @@ kept here:
 - [Phase 68]: 68-08: local-embedder recipe states the TOCTOU (library hashed by path then loaded by path) and requires a directory writable only by the service account; Sanctum identity enforcement documented as not implemented (D-07)
 - [Phase 68]: 68-09: EMBED-01 closed on re-run evidence (68-EMBED01-EVIDENCE.md), not a rebase; EMBED-02, -04, -05, -10 stay Pending until the human real-weights run is recorded in 68-HUMAN-EVIDENCE.md
 - [Phase ?]: [69-01] EnvLookup is a plain dyn Fn alias; EnvOverridable methods are mutually-delegating provided methods (additive, D-09/D-11); Settings::new_with takes the full config::Map
+- [Phase ?]: [69-02] check-env-mutation scans src/tests/crates (+benches), excludes examples/, allowlist is per-line per-path with STALE_ALLOW; gate not wired until 69-16
 
 ### Pending Todos
 
@@ -1290,8 +1292,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-16T16:37:09.700Z
-Stopped at: Completed 69-01-PLAN.md
+Last session: 2026-12-16T17:05:42.474Z
+Stopped at: Completed 69-02-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

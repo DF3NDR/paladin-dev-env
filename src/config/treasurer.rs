@@ -35,7 +35,9 @@
 //! tenant or have no run store to enforce against (D-11). The webhook `secret` is the one
 //! credential-shaped field in this tree: it is redacted from `Debug`, skipped by `Serialize`,
 //! and supplied through `APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET` (a `${VAR}` placeholder in a
-//! YAML file is not expanded by the loader).
+//! YAML file is not expanded by the loader and is refused at boot: [`AllowanceConfig::resolve`]
+//! rejects any secret containing `${` after the environment overlay, so the supported patterns
+//! are a literal value or that variable; an empty variable is ignored).
 //!
 //! Phase 43 adds the `cadence` subtree (PACE-02, D-08, D-10): rate pacing, **on by default**.
 //! After a provider answers `429`, later calls to that provider and model wait out a gate
@@ -56,7 +58,7 @@ use serde::de::{self, Deserializer, Visitor};
 use serde::{Deserialize, Serialize};
 
 use crate::application::services::treasurer::{AllowancePolicy, ScopeAllowance};
-use crate::config::env_utils::{EnvOverridable, read_env};
+use crate::config::env_utils::{EnvLookup, EnvOverridable, read_env_from};
 use paladin_core::platform::container::cost::{CurrencyCode, PriceRow, PriceTable};
 use paladin_core::platform::container::principal::TenantId;
 use paladin_llm::cadence::CadenceSettings;
@@ -254,26 +256,28 @@ impl CadenceConfig {
 /// | `APP_TREASURER_CADENCE_FALLBACK_PACE_BUDGET_SECS` | `fallback_pace_budget_secs` |
 /// | `APP_TREASURER_CADENCE_LOCK_TTL_SECS` | `lock_ttl_secs` |
 impl EnvOverridable for CadenceConfig {
-    fn apply_env_overrides(&mut self) {
-        if let Some(v) = read_env::<bool>("APP_TREASURER_CADENCE_ENABLED") {
+    fn apply_env_overrides_from(&mut self, env: EnvLookup<'_>) {
+        if let Some(v) = read_env_from::<bool>(env, "APP_TREASURER_CADENCE_ENABLED") {
             self.enabled = v;
         }
-        if let Some(v) = read_env::<u64>("APP_TREASURER_CADENCE_BASE_BACKOFF_MS") {
+        if let Some(v) = read_env_from::<u64>(env, "APP_TREASURER_CADENCE_BASE_BACKOFF_MS") {
             self.base_backoff_ms = v;
         }
-        if let Some(v) = read_env::<u64>("APP_TREASURER_CADENCE_MAX_BACKOFF_MS") {
+        if let Some(v) = read_env_from::<u64>(env, "APP_TREASURER_CADENCE_MAX_BACKOFF_MS") {
             self.max_backoff_ms = v;
         }
-        if let Some(v) = read_env::<u64>("APP_TREASURER_CADENCE_MAX_WAIT_SECS") {
+        if let Some(v) = read_env_from::<u64>(env, "APP_TREASURER_CADENCE_MAX_WAIT_SECS") {
             self.max_wait_secs = v;
         }
-        if let Some(v) = read_env::<f64>("APP_TREASURER_CADENCE_DEGRADED_MULTIPLIER") {
+        if let Some(v) = read_env_from::<f64>(env, "APP_TREASURER_CADENCE_DEGRADED_MULTIPLIER") {
             self.degraded_multiplier = v;
         }
-        if let Some(v) = read_env::<u64>("APP_TREASURER_CADENCE_FALLBACK_PACE_BUDGET_SECS") {
+        if let Some(v) =
+            read_env_from::<u64>(env, "APP_TREASURER_CADENCE_FALLBACK_PACE_BUDGET_SECS")
+        {
             self.fallback_pace_budget_secs = v;
         }
-        if let Some(v) = read_env::<u64>("APP_TREASURER_CADENCE_LOCK_TTL_SECS") {
+        if let Some(v) = read_env_from::<u64>(env, "APP_TREASURER_CADENCE_LOCK_TTL_SECS") {
             self.lock_ttl_secs = v;
         }
     }
@@ -435,7 +439,9 @@ pub struct AllowanceEntryConfig {
 /// The `secret` is credential-shaped: it is never rendered by [`std::fmt::Debug`] (the manual
 /// impl prints `[redacted]`), never serialised outward (`skip_serializing`), and never echoed in
 /// a validation error. A `${VAR}` placeholder in a YAML file is **not** expanded by the config
-/// loader, so supply the secret through `APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET`.
+/// loader and is refused at boot (a secret containing `${` fails
+/// [`AllowanceConfig::resolve`]), so supply the literal value or the secret through
+/// `APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET`, which wins over the file and is ignored when empty.
 ///
 /// # Examples
 ///
@@ -537,7 +543,8 @@ impl AllowanceConfig {
     ///
     /// A `String` naming the full config path and raw value of the first invalid item: a
     /// `warn_at` above 100, an invalid map key, a malformed or zero `amount` or `lifetime`, a
-    /// malformed or out-of-range `period`, or an empty webhook `url`. A webhook secret is never
+    /// malformed or out-of-range `period`, an empty webhook `url`, or a webhook `secret` that
+    /// contains `${` (an unexpanded placeholder, refused at boot). A webhook secret is never
     /// echoed.
     pub fn resolve(&self, currency: &CurrencyCode) -> Result<AllowancePolicy, String> {
         if self.warn_at > 100 {
@@ -547,6 +554,23 @@ impl AllowanceConfig {
             && webhook.url.trim().is_empty()
         {
             return Err("treasurer.allowance.webhook.url must be a non-empty http(s) URL".into());
+        }
+        // FIRST-01/HYG-02, D-02: any `${` marks an unexpanded placeholder -- the server expands
+        // nothing in this secret, so a placeholder would become the literal HMAC key. Judged on
+        // the FINAL value (after the env overlay, D-03) and mirroring `config/agents.rs`; the
+        // message names the key and the variable and never the value.
+        if let Some(webhook) = &self.webhook
+            && webhook
+                .secret
+                .as_deref()
+                .is_some_and(|secret| secret.contains("${"))
+        {
+            return Err(
+                "treasurer.allowance.webhook.secret is an unexpanded '${…}' placeholder -- \
+                 the server does not expand environment variables in it; set the literal \
+                 value or supply APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET"
+                    .into(),
+            );
         }
 
         let mut policy = AllowancePolicy::new(currency.clone(), self.warn_at);
@@ -972,24 +996,27 @@ impl TreasurerConfig {
 }
 
 impl EnvOverridable for TreasurerConfig {
-    fn apply_env_overrides(&mut self) {
-        if let Some(v) = read_env::<String>("APP_TREASURER_CURRENCY") {
+    fn apply_env_overrides_from(&mut self, env: EnvLookup<'_>) {
+        if let Some(v) = read_env_from::<String>(env, "APP_TREASURER_CURRENCY") {
             self.currency = v;
         }
         // `pricing` and the allowance maps are config-file only (see module docs) -- no env var
         // reads into a collection.
-        if let Some(v) = read_env::<u8>("APP_TREASURER_ALLOWANCE_WARN_AT") {
+        if let Some(v) = read_env_from::<u8>(env, "APP_TREASURER_ALLOWANCE_WARN_AT") {
             self.allowance.warn_at = v;
         }
         // A secret without a url delivers nothing, so it is applied only to an existing webhook.
-        // An empty value is treated as absent (41-REVIEW WR-05): `Some("")` would look like a
-        // configured secret while signing with the empty key, so it clears the secret instead.
+        // An empty value is treated as not set (D-01, 41-REVIEW WR-05): it is filtered out BEFORE
+        // the assignment, so it neither stores `Some("")` (a configured-looking secret that signs
+        // with the empty key) nor erases a secret the YAML file supplied (which would silently
+        // downgrade signed delivery to unsigned).
         if let Some(webhook) = self.allowance.webhook.as_mut()
-            && let Some(v) = read_env::<String>("APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET")
+            && let Some(v) = read_env_from::<String>(env, "APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET")
+                .filter(|s| !s.is_empty())
         {
-            webhook.secret = Some(v).filter(|secret| !secret.is_empty());
+            webhook.secret = Some(v);
         }
-        self.cadence.apply_env_overrides();
+        self.cadence.apply_env_overrides_from(env);
     }
 }
 
@@ -1008,6 +1035,16 @@ mod tests {
             cache_write: None,
             reasoning: None,
         }
+    }
+
+    /// Apply `pairs` as the WHOLE environment: nothing is read from, or written to, the process
+    /// environment (HYG-07).
+    fn overlay(config: &mut TreasurerConfig, pairs: &[(&str, &str)]) {
+        let map: std::collections::HashMap<String, String> = pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect();
+        config.apply_env_overrides_from(&|name| map.get(name).cloned());
     }
 
     #[derive(Debug, Deserialize)]
@@ -1766,19 +1803,97 @@ mod tests {
         assert!(!json.contains("s3cr3t-value"), "{json}");
     }
 
+    /// The YAML loader performs no `${VAR}` expansion (C7), so a placeholder arrives literally; it
+    /// is then refused at boot (D-02) unless the env variable supplies a real value (D-03).
     #[test]
     fn yaml_env_placeholder_is_not_expanded() {
-        // C7: the loader performs no ${VAR} expansion, so the placeholder arrives literally.
-        let wrapper = deserialize_wrapper(
-            "treasurer:\n  allowance:\n    webhook:\n      url: \"https://ops.example.com/hook\"\n      secret: \"${ALLOWANCE_WEBHOOK_SECRET}\"\n",
-        );
+        let yaml = "treasurer:\n  allowance:\n    webhook:\n      url: \"https://ops.example.com/hook\"\n      secret: \"${HOOK_KEY_PLACEHOLDER_NAME}\"\n";
+        let wrapper = deserialize_wrapper(yaml);
         let secret = wrapper
             .treasurer
             .allowance
             .webhook
             .and_then(|w| w.secret)
             .expect("secret loads");
-        assert_eq!(secret, "${ALLOWANCE_WEBHOOK_SECRET}");
+        assert_eq!(secret, "${HOOK_KEY_PLACEHOLDER_NAME}");
+
+        // No env override: the literal placeholder survives to validate(), which refuses it
+        // naming the key and the variable, never the value.
+        let mut config = deserialize_wrapper(yaml).treasurer;
+        overlay(&mut config, &[]);
+        let err = config
+            .validate()
+            .expect_err("a placeholder secret is refused");
+        assert!(err.contains("treasurer.allowance.webhook.secret"), "{err}");
+        assert!(
+            err.contains("APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET"),
+            "{err}"
+        );
+        assert!(!err.contains("HOOK_KEY_PLACEHOLDER_NAME"), "{err}");
+
+        // D-03: the placeholder-in-file, secret-in-env pattern boots, judged on the final value.
+        let mut config = deserialize_wrapper(yaml).treasurer;
+        overlay(
+            &mut config,
+            &[("APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET", "real-value")],
+        );
+        assert!(config.validate().is_ok());
+        assert_eq!(
+            config.allowance.webhook.and_then(|w| w.secret).as_deref(),
+            Some("real-value")
+        );
+    }
+
+    /// A webhook config carrying `secret` as the final value, as a YAML-only treasurer.
+    fn config_with_webhook_secret(secret: &str) -> TreasurerConfig {
+        let mut config = TreasurerConfig::default();
+        config.allowance.webhook = Some(AllowanceWebhookConfig {
+            url: "https://ops.example.com/hook".to_string(),
+            secret: Some(secret.to_string()),
+        });
+        config
+    }
+
+    /// D-02 / FA-69-10-a: `${` anywhere refuses (exact, embedded, partial); a lone `$` or `{`
+    /// does not; the refusal never echoes the value.
+    #[test]
+    fn webhook_secret_refuses_a_dollar_brace_anywhere_and_never_echoes_it() {
+        for refused in ["${QXV}", "pre${QXV}post", "ab${QXV", "head${"] {
+            let err = config_with_webhook_secret(refused)
+                .validate()
+                .expect_err("a `${` secret is refused");
+            assert!(err.contains("treasurer.allowance.webhook.secret"), "{err}");
+            assert!(
+                err.contains("APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET"),
+                "{err}"
+            );
+            assert!(!err.contains("QXV"), "{err}");
+            assert!(!err.contains("head"), "{err}");
+            assert!(!err.contains("pre"), "{err}");
+        }
+        for accepted in ["$", "{", "a$b{c", "{$", "pa$ss{w}rd", "s3cret"] {
+            assert!(
+                config_with_webhook_secret(accepted).validate().is_ok(),
+                "{accepted:?} holds no `${{` and must validate"
+            );
+        }
+    }
+
+    /// D-03: a placeholder that ARRIVES from the env variable is refused too, even over a real
+    /// YAML value, and the refusal does not echo it.
+    #[test]
+    fn env_sourced_placeholder_webhook_secret_is_refused() {
+        let mut config = config_with_webhook_secret("real-value");
+        overlay(
+            &mut config,
+            &[("APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET", "pre${QXV}post")],
+        );
+        let err = config
+            .validate()
+            .expect_err("an env placeholder is refused");
+        assert!(err.contains("treasurer.allowance.webhook.secret"), "{err}");
+        assert!(!err.contains("QXV"), "{err}");
+        assert!(!err.contains("real-value"), "{err}");
     }
 
     #[test]
@@ -1796,13 +1911,10 @@ mod tests {
     }
 
     #[test]
-    #[serial]
     fn env_override_allowance_webhook_secret_only_with_a_webhook() {
-        unsafe {
-            env::set_var("APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET", "from-env");
-        }
+        let env = [("APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET", "from-env")];
         let mut without = TreasurerConfig::default();
-        without.apply_env_overrides();
+        overlay(&mut without, &env);
         assert!(without.allowance.webhook.is_none());
 
         let mut with = TreasurerConfig::default();
@@ -1810,46 +1922,51 @@ mod tests {
             url: "https://ops.example.com/hook".to_string(),
             secret: None,
         });
-        with.apply_env_overrides();
-        unsafe {
-            env::remove_var("APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET");
-        }
+        overlay(&mut with, &env);
         assert_eq!(
             with.allowance.webhook.and_then(|w| w.secret).as_deref(),
             Some("from-env")
         );
     }
 
-    /// 41-REVIEW WR-05 (D-14): an empty `APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET` must not
-    /// shadow a configured secret with `Some("")`, which would look configured while signing
-    /// with the empty key. Empty is absent; a non-empty value is unchanged behaviour.
+    /// 41-REVIEW WR-05 (D-14), tightened by D-01 (HYG-03): an empty
+    /// `APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET` is treated as not set. It must neither shadow a
+    /// configured secret with `Some("")` (which would sign with the empty key) nor erase a YAML
+    /// secret (which would silently downgrade signed delivery to unsigned).
     #[test]
-    #[serial]
     fn empty_env_operator_webhook_secret_is_treated_as_absent() {
         let yaml = "treasurer:\n  allowance:\n    webhook:\n      url: \"https://ops.example.com/hook\"\n      secret: \"from-yaml\"\n";
+        let empty = [("APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET", "")];
 
-        unsafe {
-            env::set_var("APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET", "");
-        }
+        // A YAML secret survives an empty env value.
         let mut config = deserialize_wrapper(yaml).treasurer;
-        config.apply_env_overrides();
-        unsafe {
-            env::remove_var("APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET");
-        }
+        overlay(&mut config, &empty);
         assert_eq!(
-            config.allowance.webhook.and_then(|w| w.secret),
-            None,
-            "an empty env value is treated as absent"
+            config.allowance.webhook.and_then(|w| w.secret).as_deref(),
+            Some("from-yaml"),
+            "an empty env value leaves the YAML secret in place"
         );
 
-        unsafe {
-            env::set_var("APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET", "from-env");
-        }
+        // No YAML secret: stays None, never Some("").
+        let mut config = TreasurerConfig::default();
+        config.allowance.webhook = Some(AllowanceWebhookConfig {
+            url: "https://ops.example.com/hook".to_string(),
+            secret: None,
+        });
+        overlay(&mut config, &empty);
+        assert_eq!(config.allowance.webhook.and_then(|w| w.secret), None);
+
+        // No webhook at all: an empty value creates nothing.
+        let mut config = TreasurerConfig::default();
+        overlay(&mut config, &empty);
+        assert!(config.allowance.webhook.is_none());
+
+        // A non-empty env value still overrides the file (unchanged behaviour).
         let mut config = deserialize_wrapper(yaml).treasurer;
-        config.apply_env_overrides();
-        unsafe {
-            env::remove_var("APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET");
-        }
+        overlay(
+            &mut config,
+            &[("APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET", "from-env")],
+        );
         assert_eq!(
             config.allowance.webhook.and_then(|w| w.secret).as_deref(),
             Some("from-env"),

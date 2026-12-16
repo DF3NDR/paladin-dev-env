@@ -1,6 +1,6 @@
 //! Configuration for the Redis queue system.
 
-use crate::config::env_utils::EnvOverridable;
+use crate::config::env_utils::{EnvLookup, EnvOverridable, read_env_from};
 use crate::config::redaction::RedactedSecret;
 use serde::{Deserialize, Serialize};
 
@@ -54,39 +54,29 @@ impl Default for QueueConfig {
 }
 
 impl EnvOverridable for QueueConfig {
-    fn apply_env_overrides(&mut self) {
-        if let Ok(v) = std::env::var("APP_REDIS_HOST") {
+    fn apply_env_overrides_from(&mut self, env: EnvLookup<'_>) {
+        if let Some(v) = env("APP_REDIS_HOST") {
             self.redis_host = v;
         }
-        if let Ok(v) = std::env::var("APP_REDIS_PORT")
-            && let Ok(p) = v.parse::<u16>()
-        {
+        if let Some(p) = read_env_from::<u16>(env, "APP_REDIS_PORT") {
             self.redis_port = p;
         }
-        if let Ok(v) = std::env::var("APP_REDIS_PASSWORD") {
+        if let Some(v) = env("APP_REDIS_PASSWORD") {
             self.redis_password = Some(v);
         }
-        if let Ok(v) = std::env::var("APP_REDIS_DB")
-            && let Ok(d) = v.parse::<u8>()
-        {
+        if let Some(d) = read_env_from::<u8>(env, "APP_REDIS_DB") {
             self.redis_db = d;
         }
-        if let Ok(v) = std::env::var("APP_REDIS_CONNECTION_TIMEOUT")
-            && let Ok(t) = v.parse::<u64>()
-        {
+        if let Some(t) = read_env_from::<u64>(env, "APP_REDIS_CONNECTION_TIMEOUT") {
             self.connection_timeout = Some(t);
         }
-        if let Ok(v) = std::env::var("APP_REDIS_KEY_PREFIX") {
+        if let Some(v) = env("APP_REDIS_KEY_PREFIX") {
             self.key_prefix = Some(v);
         }
-        if let Ok(v) = std::env::var("APP_REDIS_MAX_RETRIES")
-            && let Ok(r) = v.parse::<u32>()
-        {
+        if let Some(r) = read_env_from::<u32>(env, "APP_REDIS_MAX_RETRIES") {
             self.max_retries = Some(r);
         }
-        if let Ok(v) = std::env::var("APP_REDIS_ENABLE_PRIORITY_QUEUES")
-            && let Ok(b) = v.parse::<bool>()
-        {
+        if let Some(b) = read_env_from::<bool>(env, "APP_REDIS_ENABLE_PRIORITY_QUEUES") {
             self.enable_priority_queues = Some(b);
         }
     }
@@ -95,6 +85,82 @@ impl EnvOverridable for QueueConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
+
+    /// Applies the overlay to `config` through a lookup over `vars` only.
+    fn overlay(config: &mut QueueConfig, vars: &[(&str, &str)]) {
+        let map: HashMap<String, String> = vars
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect();
+        config.apply_env_overrides_from(&|name: &str| map.get(name).cloned());
+    }
+
+    #[test]
+    fn every_queue_variable_is_applied_from_the_injected_lookup() {
+        let mut config = QueueConfig::default();
+        overlay(
+            &mut config,
+            &[
+                ("APP_REDIS_HOST", "redis.example.test"),
+                ("APP_REDIS_PORT", "6380"),
+                ("APP_REDIS_PASSWORD", "inert-test-value"),
+                ("APP_REDIS_DB", "2"),
+                ("APP_REDIS_CONNECTION_TIMEOUT", "45"),
+                ("APP_REDIS_KEY_PREFIX", "custom:queue"),
+                ("APP_REDIS_MAX_RETRIES", "5"),
+                ("APP_REDIS_ENABLE_PRIORITY_QUEUES", "false"),
+            ],
+        );
+
+        assert_eq!(config.redis_host, "redis.example.test");
+        assert_eq!(config.redis_port, 6380);
+        assert_eq!(config.redis_password.as_deref(), Some("inert-test-value"));
+        assert_eq!(config.redis_db, 2);
+        assert_eq!(config.connection_timeout, Some(45));
+        assert_eq!(config.key_prefix.as_deref(), Some("custom:queue"));
+        assert_eq!(config.max_retries, Some(5));
+        assert_eq!(config.enable_priority_queues, Some(false));
+    }
+
+    #[test]
+    fn an_empty_lookup_leaves_the_defaults() {
+        let mut config = QueueConfig::default();
+        overlay(&mut config, &[]);
+
+        assert_eq!(config.redis_host, "localhost");
+        assert_eq!(config.redis_port, 6379);
+        assert_eq!(config.redis_password, None);
+        assert_eq!(config.redis_db, 0);
+        assert_eq!(config.key_prefix.as_deref(), Some("paladin:queue"));
+    }
+
+    #[test]
+    fn unparseable_values_are_ignored() {
+        let mut config = QueueConfig::default();
+        overlay(
+            &mut config,
+            &[
+                ("APP_REDIS_PORT", "70000"),
+                ("APP_REDIS_DB", "300"),
+                ("APP_REDIS_ENABLE_PRIORITY_QUEUES", "maybe"),
+            ],
+        );
+
+        assert_eq!(config.redis_port, 6379);
+        assert_eq!(config.redis_db, 0);
+        assert_eq!(config.enable_priority_queues, Some(true));
+    }
+
+    /// A password read from the lookup stays redacted in `Debug` (T-69-24).
+    #[test]
+    fn password_from_the_lookup_stays_redacted_in_debug() {
+        let mut config = QueueConfig::default();
+        overlay(&mut config, &[("APP_REDIS_PASSWORD", "inert-test-value")]);
+
+        assert_eq!(config.redis_password.as_deref(), Some("inert-test-value"));
+        assert!(!format!("{config:?}").contains("inert-test-value"));
+    }
 
     #[test]
     fn test_queue_config_compatibility() {

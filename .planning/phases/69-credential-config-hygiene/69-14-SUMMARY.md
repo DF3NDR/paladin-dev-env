@@ -148,7 +148,7 @@ No other `set_var` / `remove_var` remains in this plan's files.
 
 **2. [Rule 2 - Missing critical] Stale key-shape allowlist entry removed**
 - **Found during:** Task 2 (`scripts/check-key-shapes.sh` failed with `STALE_ALLOW`)
-- **Issue:** deleting the dead `TestContext` removed the only use of the `sk-ant-mock-anthropic-key` literal, so its allowlist entry exempted nothing.
+- **Issue:** deleting the dead `TestContext` removed the only use of the mock Anthropic key literal (an `sk-ant-` shaped test value), so its allowlist entry exempted nothing.
 - **Fix:** deleted that one line from `scripts/check-key-shapes.allowlist` (file added to Task 2's commit).
 - **Commit:** 4bea681b
 

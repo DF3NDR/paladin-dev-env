@@ -3,25 +3,27 @@ status: testing
 phase: 69-credential-config-hygiene
 source: [69-VERIFICATION.md]
 started: 2026-12-16T23:16:40Z
-updated: 2026-12-16T23:16:40Z
+updated: 2026-12-18T02:55:00Z
 ---
 
 ## Current Test
 
-number: 1
-name: Confirm News API accepts the key in the X-Api-Key header (research assumption A1)
+number: 2
+name: Apply the worker manifests to a cluster and inspect the running worker pod
 expected: |
-  Run one real fetch through NewsApiFetcher, or one curl to the /v2/everything endpoint with the
-  X-Api-Key header and no apiKey query parameter, using a real key. Expect HTTP 200 and status ok.
-  An HTTP 401 means the provider rejects the header and HYG-01 must be revisited. The failure is
-  safe: the key is never leaked, the fetch just errors.
+  Create paladin-worker-secrets from k8s/server/worker-secret.yaml.example, run
+  kubectl apply --dry-run=server -f k8s/server/worker-deployment.yaml, apply it, and describe a
+  worker pod. Volumes and env come only from paladin-worker-secrets (config volume,
+  openai-api-key) and the paladin-secrets keys run-db-url and redis-url. Nothing references
+  paladin-server-secrets. The worker answers 401 on /v1/* and 200 on /health and /ready.
 awaiting: user response
 
 ## Tests
 
 ### 1. Confirm News API accepts the key in the X-Api-Key header (research assumption A1)
 expected: One real fetch through NewsApiFetcher, or one curl to /v2/everything with the X-Api-Key header and no apiKey query parameter, using a real key, returns HTTP 200 and status ok. An HTTP 401 means the provider rejects the header and HYG-01 must be revisited.
-result: [pending]
+result: skipped
+reason: "skip, need to get a newsapi.org api key."
 
 ### 2. Apply the worker manifests to a cluster and inspect the running worker pod
 expected: Create paladin-worker-secrets from k8s/server/worker-secret.yaml.example, run kubectl apply --dry-run=server -f k8s/server/worker-deployment.yaml, apply it, and describe a worker pod. Volumes and env come only from paladin-worker-secrets (config volume, openai-api-key) and the paladin-secrets keys run-db-url and redis-url. Nothing references paladin-server-secrets. The worker answers 401 on /v1/* and 200 on /health and /ready.
@@ -40,8 +42,8 @@ result: [pending]
 total: 4
 passed: 0
 issues: 0
-pending: 4
-skipped: 0
+pending: 3
+skipped: 1
 blocked: 0
 
 ## Gaps

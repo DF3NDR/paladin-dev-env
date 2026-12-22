@@ -47,6 +47,9 @@ pub struct Settings {
     pub message_service: Option<MessageServiceSettings>,
     pub queue: Option<QueueConfig>,
     pub file_storage: Option<FileStorageConfig>,
+    /// The `notifications:` block. `None` is the default and is not an opt-in;
+    /// [`Settings::get_notification_config`] resolves it. A block with `enabled: true` is an
+    /// explicit opt-in.
     #[cfg(feature = "notifications")]
     pub notifications: Option<NotificationConfig>,
     pub garrison: Option<GarrisonSettings>,
@@ -658,8 +661,10 @@ impl Default for Settings {
             }),
             queue: Some(QueueConfig::default()),
             file_storage: Some(FileStorageConfig::default()),
+            // A default is not an opt-in (D-22); the getter still resolves to the
+            // default notification config.
             #[cfg(feature = "notifications")]
-            notifications: Some(NotificationConfig::default()),
+            notifications: None,
             garrison: Some(GarrisonSettings::default()),
             sanctum: Some(SanctumConfig::default()),
             rag: Some(RagConfig::default()),

@@ -663,7 +663,8 @@ pub enum NotificationSetupError {
 /// True when `settings.notifications` is `Some` with `enabled: true`, or when the lookup's
 /// `APP_NOTIFICATIONS_ENABLED` parses as a `bool`, in which case that value wins over the file
 /// exactly as the config overlay does. A loaded file with no `notifications:` block gives
-/// `None`, which is not an opt-in; neither is an unparsable env value.
+/// `None`, which is not an opt-in; neither is an unparsable env value. `Settings::default()`
+/// gives `None` too.
 #[cfg(feature = "notifications")]
 fn notifications_opted_in(settings: &Settings, env: EnvLookup<'_>) -> bool {
     let from_file = settings
@@ -1136,6 +1137,60 @@ mod tests {
                     "message names {word}"
                 );
             }
+        }
+
+        // --- Plan 69-19 (D-22): `Settings::default()` is not an opt-in ----------
+        // These build from a plain `Settings::default()`, not `settings_with(..)`,
+        // so that they see what an embedder who asked for nothing gets.
+
+        #[test]
+        fn default_settings_carry_no_block() {
+            assert!(Settings::default().notifications.is_none());
+        }
+
+        #[test]
+        fn default_settings_are_not_an_opt_in() {
+            assert!(!notifications_opted_in(
+                &Settings::default(),
+                &lookup_over(&[])
+            ));
+        }
+
+        #[tokio::test]
+        async fn default_settings_boot_with_a_service() {
+            let result = init(&Settings::default(), &[]).await;
+            assert!(result.is_ok(), "got: {:?}", result.err());
+        }
+
+        #[tokio::test]
+        async fn default_settings_with_env_opt_in_are_refused() {
+            let err = refusal(
+                init(
+                    &Settings::default(),
+                    &[("APP_NOTIFICATIONS_ENABLED", "true")],
+                )
+                .await,
+            );
+            assert!(is_not_wired(err.as_ref()), "got: {err}");
+        }
+
+        #[test]
+        fn default_settings_resolve_to_the_default_notification_config() {
+            let resolved = Settings::default().get_notification_config_from(&lookup_over(&[]));
+            let expected = NotificationConfig::default();
+            assert_eq!(resolved.enabled, expected.enabled);
+            assert_eq!(resolved.max_retries, expected.max_retries);
+            assert_eq!(resolved.email.is_some(), expected.email.is_some());
+            assert_eq!(resolved.system.is_some(), expected.system.is_some());
+            assert_eq!(resolved.retry_delay_seconds, expected.retry_delay_seconds);
+            assert_eq!(
+                resolved.enable_delivery_tracking,
+                expected.enable_delivery_tracking
+            );
+            assert_eq!(
+                resolved.global_rate_limit_per_minute,
+                expected.global_rate_limit_per_minute
+            );
         }
     }
 }

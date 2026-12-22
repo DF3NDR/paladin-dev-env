@@ -836,7 +836,7 @@ Plans:
 **Wave 6-7** *(gap closure after `69-UAT.md`; blocked on Wave 5; 69-19 follows 69-18 because its final gate runs the rustdoc bar 69-18 repairs)*
 
 - [x] 69-18-PLAN.md — Gap closure: rustdoc links that fail the all-features bar, and `shipped_config_boot_test` in the Docker test image's tree shape (G-69-3; HYG-04, HYG-07) (wave 6)
-- [ ] 69-19-PLAN.md — Gap closure: `Settings::default()` carries `notifications: None`, with MIGRATION, CHANGELOG and the closed owner decision FA-69-09-a (G-69-4; HYG-09) (wave 7)
+- [x] 69-19-PLAN.md — Gap closure: `Settings::default()` carries `notifications: None`, with MIGRATION, CHANGELOG and the closed owner decision FA-69-09-a (G-69-4; HYG-09) (wave 7)
 
 **Scope notes**:
 

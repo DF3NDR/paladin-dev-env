@@ -20,6 +20,7 @@ human_verification:
   - test: "Owner decision FA-69-09-a / review WR-02: Settings::default() counts as a notifications opt-in"
     expected: "Decide whether Settings::default() (notifications: Some(default) with enabled: true) should be an explicit opt-in refused under setup_and_run in notifications-feature builds, or whether the default should change (for example notifications: None). The current behaviour is documented in MIGRATION M-B-94 and no shipped config or binary path hits it."
     why_human: "Product/API decision recorded as open by the plan; not a code defect against the roadmap criteria."
+    resolution: "Decided 2026-12-22 as D-22 (Settings::default() now has notifications: None), implemented by 69-19. Only the Settings::default() half of WR-02 closed; the other half, the refusal firing after live services have started, stays open. See the post-verification note."
 ---
 
 # Phase 69: Credential & Config Hygiene Verification Report
@@ -126,3 +127,19 @@ No gaps. All five roadmap criteria and all nine HYG requirements are delivered i
 
 _Verified: 2026-12-16_
 _Verifier: Claude (gsd-verifier)_
+
+---
+
+## Post-verification note (2026-12-22)
+
+Added by plan 69-19, after the verification above. The status, the score and the body above are the
+verifier's and are unchanged.
+
+- **Closed:** the `Settings::default()` half of review WR-02 (owner decision FA-69-09-a) is decided as
+  D-22 and implemented by 69-19. `Settings::default()` now has `notifications: None`, so it is not an
+  opt-in and notification setup does not refuse it.
+- **Still open:** the other half of WR-02. The opt-in refusal still fires after live services have
+  started (the Redis queue and object-store adapters when their features are on, the message service
+  and the event service), and a refused start does not shut them down. It is not planned in this phase.
+- MIGRATION M-B-94 now describes that start-up order; its earlier "before any service is built" wording
+  is gone.

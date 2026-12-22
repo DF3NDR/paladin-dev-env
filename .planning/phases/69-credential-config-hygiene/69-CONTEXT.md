@@ -133,6 +133,12 @@ as first written, these win.
   The doc example at `crates/doc-examples/src/orchestration.rs:196` and
   `docs/src/user-guides/orchestration.md:266-268` are corrected in the same phase.
 
+### UAT owner decision (2026-12-22)
+- **D-22 (closes FA-69-09-a, adds to D-20):** `Settings::default()` carries no notifications block
+  (`notifications: None`), so a programmatic default is not an opt-in. The owner's answer to UAT
+  test 4: "Change the default to `notifications: None`". D-20's sentence "The default is not
+  flipped" is about `NotificationConfig::default().enabled` and still holds. Implemented by 69-19.
+
 ### Claude's Discretion
 - **D-10 scope:** `examples/` (15 `set_var`/`remove_var` calls in 5 files at research time) is
   excluded from the env-mutation gate as an explicit exclusion with the reason in the script

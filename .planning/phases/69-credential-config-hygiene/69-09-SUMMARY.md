@@ -117,7 +117,7 @@ None. T-69-23: an explicit opt-in is refused with a typed error, the implicit de
 ## Follow-ups for later plans
 
 - **69-17 (MIGRATION row and root CHANGELOG, D-17):** a config that sets `notifications.enabled: true` (or `APP_NOTIFICATIONS_ENABLED=true`) in a `notifications`-feature build now fails `run_services` with `ChannelAdaptersNotWired`; the remedy is `notifications.enabled: false` or removing the block. Also the api-surface baseline refresh above.
-- **FA-69-09-a (as flagged in the plan):** `Settings::default()` carries `Some(NotificationConfig::default())` (`enabled: true`), so a programmatic default `Settings` is an explicit opt-in under `setup_and_run` in `notifications`-feature builds and is refused. `test_setup_and_run_with_default_config` accepts either result and passes. If the owner wants programmatic defaults to boot too, `Settings::default().notifications` would become `None` (a public `Default` change) in a follow-up.
+- **FA-69-09-a (as flagged in the plan):** `Settings::default()` carries `Some(NotificationConfig::default())` (`enabled: true`), so a programmatic default `Settings` is an explicit opt-in under `setup_and_run` in `notifications`-feature builds and is refused. `test_setup_and_run_with_default_config` accepts either result and passes. If the owner wants programmatic defaults to boot too, `Settings::default().notifications` would become `None` (a public `Default` change) in a follow-up. Decided 2026-12-22 as D-22, implemented by 69-19.
 - No residual `set_var`/`remove_var` blocked by an out-of-plan API in these files; nothing left `#[serial]`.
 
 ## HYG-09 and HYG-07 contribution

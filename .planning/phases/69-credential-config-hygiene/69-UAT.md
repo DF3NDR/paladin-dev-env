@@ -1,21 +1,14 @@
 ---
-status: testing
+status: partial
 phase: 69-credential-config-hygiene
 source: [69-VERIFICATION.md]
 started: 2026-12-16T23:16:40Z
-updated: 2026-12-22T18:46:12Z
+updated: 2026-12-22T18:51:30Z
 ---
 
 ## Current Test
 
-number: 4
-name: "Owner decision FA-69-09-a (review WR-02): Settings::default() counts as a notifications opt-in"
-expected: |
-  Decide whether Settings::default() (notifications Some(default) with enabled true) should stay
-  an explicit opt-in that setup_and_run refuses in notifications-feature builds, or whether the
-  default should change, for example to notifications None. Current behaviour is documented in
-  MIGRATION M-B-94; no shipped config or binary path hits it.
-awaiting: user response
+[testing paused — 1 items outstanding]
 
 ## Tests
 
@@ -38,14 +31,16 @@ severity: blocker
 
 ### 4. Owner decision FA-69-09-a (review WR-02): Settings::default() counts as a notifications opt-in
 expected: Decide whether Settings::default() (notifications Some(default) with enabled true) should stay an explicit opt-in that setup_and_run refuses in notifications-feature builds, or whether the default should change, for example to notifications None. Current behaviour is documented in MIGRATION M-B-94; no shipped config or binary path hits it.
-result: [pending]
+result: issue
+reported: "Change the default to `notifications: None`"
+severity: major
 
 ## Summary
 
 total: 4
 passed: 0
-issues: 1
-pending: 1
+issues: 2
+pending: 0
 skipped: 1
 blocked: 1
 
@@ -57,5 +52,13 @@ blocked: 1
   reason: "Observed from CI run 50213155349: Code Quality fails at the all-features rustdoc step (redundant explicit link targets in graph.rs:99 and run.rs:191) before the two new steps run; Docker Integration Tests fails because tests/shipped_config_boot_test.rs cannot read k8s/server/secret.yaml.example in the test container"
   severity: blocker
   test: 3
+  artifacts: []  # Filled by diagnosis
+  missing: []    # Filled by diagnosis
+- gap_id: G-69-4
+  truth: "Settings::default() is not a notifications opt-in: it carries notifications None, so a programmatic default Settings boots under setup_and_run in a notifications-feature build (owner decision FA-69-09-a, review WR-02)"
+  status: failed
+  reason: "User reported: Change the default to `notifications: None`"
+  severity: major
+  test: 4
   artifacts: []  # Filled by diagnosis
   missing: []    # Filled by diagnosis

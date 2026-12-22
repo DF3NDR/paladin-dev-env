@@ -71,6 +71,8 @@ created: 2026-12-15
 | 69-18-T2 | 69-18 | 6 | HYG-04 (G-69-3) | T-69-48, T-69-49 | Shipped-config test passes in the Docker image's tree shape and still fails on a checkout missing any shipped file (D-04); the Docker job itself is confirmed only by CI | integration | `cargo test -p paladin-ai --test shipped_config_boot_test --offline`, then the same target in the image-shaped tree from the plan | ✅ (tests added) | ⬜ pending |
 | 69-19-T1 | 69-19 | 7 | HYG-09 (G-69-4) | T-69-50 | `Settings::default()` is not an opt-in; an explicit opt-in is still refused (D-22) | unit | `cargo test -p paladin-ai --offline --features notifications --lib -- config::setup config::notifications config::settings config::user_config` | ✅ (tests added) | ⬜ pending |
 | 69-19-T2/T3 | 69-19 | 7 | HYG-09 (G-69-4) | T-69-51, T-69-52 | MIGRATION and CHANGELOG match the code; records closed; every local gate green on the final tree | gates | `make doc-check && make api-surface && make check-gates && make security` | ✅ | ⬜ pending |
+| 69-20-T1 | 69-20 | 8 | HYG-07 (CR-01) | T-69-53, T-69-54, T-69-55, T-69-56 | A non-Unicode variable never prints its value: one without the `APP_` prefix is ignored, an `APP_*` one is refused by name | CLI subprocess + unit | `cargo test -p paladin-ai --offline --features cli --test cli && cargo test -p paladin-ai --offline --lib config::settings` | ❌ W0 (created here) | ⬜ pending |
+| 69-20-T2 | 69-20 | 8 | HYG-07 (CR-01) | T-69-57 | MIGRATION M-B-97 and CHANGELOG describe the change; credential review recorded; WR-05 kept open; every local gate green | gates | `make doc-check && make api-surface && make check-gates && make security` | ✅ | ⬜ pending |
 
 *Status: ⬜ pending · ✅ green · ❌ red · ⚠️ flaky*
 

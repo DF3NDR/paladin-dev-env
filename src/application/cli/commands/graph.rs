@@ -95,9 +95,8 @@ pub async fn render_graph_export(
 /// (`APP_RUN_STORE_*` and the Postgres URL variable it names) instead of the
 /// process environment (HYG-07, D-09).
 ///
-/// The public [`render_graph_export`] delegates here with
-/// [`process_env`](crate::config::env_utils::process_env), so production
-/// behaviour is unchanged. A `<FILE>` render never reads `env`.
+/// The public [`render_graph_export`] delegates here with [`process_env`], so
+/// production behaviour is unchanged. A `<FILE>` render never reads `env`.
 ///
 /// # Errors
 ///

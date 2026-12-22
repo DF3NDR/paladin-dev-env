@@ -187,10 +187,9 @@ pub async fn render_run_export(
 /// `APP_WAYPOINT_STORE_*`) and the Postgres URL variable those name through
 /// `env` instead of the process environment (HYG-07, D-09).
 ///
-/// The public [`render_run_export`] delegates here with
-/// [`process_env`](crate::config::env_utils::process_env), so production
-/// behaviour is unchanged; tests pass a map-backed lookup and so never
-/// write the process environment.
+/// The public [`render_run_export`] delegates here with [`process_env`], so
+/// production behaviour is unchanged; tests pass a map-backed lookup and so
+/// never write the process environment.
 ///
 /// # Errors
 ///

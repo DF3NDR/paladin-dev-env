@@ -1767,9 +1767,8 @@ pub(crate) async fn build_run_api_with_engine_port(
 ///
 /// [`ServerRole::Api`] returns [`known_allowance_targets`]: every entry must name a key or
 /// tenant `http.auth` knows. [`ServerRole::Worker`] returns the allowance's own tenant ids and
-/// key names, which makes the membership loops of
-/// [`AllowanceConfig::validate_against`](crate::config::treasurer::AllowanceConfig::validate_against)
-/// vacuous while its empty-allowance and disabled-run-store checks still run.
+/// key names, which makes the membership loops of [`AllowanceConfig::validate_against`] vacuous
+/// while its empty-allowance and disabled-run-store checks still run.
 ///
 /// Why: the worker holds no `http.auth` keys (D-05), so there is nothing to cross-check against;
 /// the API pod already cross-checked the same `treasurer.allowance` names against its own

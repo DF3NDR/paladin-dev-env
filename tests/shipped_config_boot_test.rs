@@ -37,11 +37,21 @@
 //! No credential appears in a failure message: only the configuration label and the refusal
 //! text, which never carries a secret value.
 //!
+//! # The Docker test image
+//!
+//! The test stage of `docker/testserver/Dockerfile` copies neither `k8s/` nor `scripts/`
+//! (`.dockerignore` excludes `k8s/` as well), so that image lacks three of the five files: both
+//! `k8s/server/*.example` Secrets and `scripts/sdk-smoke/smoke-config.yml`. Only a tree shaped
+//! like that image (no `docs/`, `notes/`, `k8s/` or `.github/`) may leave those three out, and
+//! each one left out is reported with its full path. A checkout that lost any of the five still
+//! fails, and so does an image-shaped tree that lost a file the image carries. The full table is
+//! enforced by the runs on a checkout (the `coverage` CI job).
+//!
 //! ```bash
 //! cargo test -p paladin-ai --test shipped_config_boot_test
 //! ```
 
-use std::path::PathBuf;
+use std::path::Path;
 
 use paladin::config::Settings;
 use serde_yaml::{Mapping, Value};
@@ -66,55 +76,119 @@ struct Shipped {
     expect: Expect,
 }
 
-fn repo_path(relative: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(relative)
+/// The directories `.dockerignore` keeps out of the Docker test image's build context that this
+/// repository also has: the same rule as `tests/entity_rename_guard.rs`. The test stage of
+/// `docker/testserver/Dockerfile` copies none of them either.
+const DOCKER_EXCLUDED_DIRS: [&str; 4] = ["docs", "notes", "k8s", ".github"];
+
+/// The shipped files the Docker test image does not carry: the test stage of
+/// `docker/testserver/Dockerfile` copies neither `k8s/` nor `scripts/`, and `.dockerignore`
+/// excludes `k8s/`. A file the image does carry never belongs here.
+const NOT_IN_DOCKER_IMAGE: [&str; 3] = [
+    "k8s/server/secret.yaml.example",
+    "k8s/server/worker-secret.yaml.example",
+    "scripts/sdk-smoke/smoke-config.yml",
+];
+
+/// `true` when `root` holds none of [`DOCKER_EXCLUDED_DIRS`]: the shape of the Docker test image
+/// (`docker/testserver/Dockerfile` test stage, `.dockerignore`).
+fn is_docker_build_context(root: &Path) -> bool {
+    DOCKER_EXCLUDED_DIRS
+        .iter()
+        .all(|directory| !root.join(directory).exists())
 }
 
-fn read(relative: &str) -> String {
-    std::fs::read_to_string(repo_path(relative))
-        .unwrap_or_else(|e| panic!("{relative} should be readable: {e}"))
+fn read(root: &Path, relative: &str) -> Result<String, String> {
+    std::fs::read_to_string(root.join(relative))
+        .map_err(|e| format!("{relative} should be readable: {e}"))
 }
 
 /// `stringData["config.yml"]` of a Kubernetes Secret manifest.
-fn secret_config_yml(relative: &str) -> String {
-    let manifest: Value = serde_yaml::from_str(&read(relative))
-        .unwrap_or_else(|e| panic!("{relative} should parse as YAML: {e}"));
+fn secret_config_yml(root: &Path, relative: &str) -> Result<String, String> {
+    let manifest: Value = serde_yaml::from_str(&read(root, relative)?)
+        .map_err(|e| format!("{relative} should parse as YAML: {e}"))?;
     manifest
         .get("stringData")
         .and_then(|data| data.get("config.yml"))
         .and_then(Value::as_str)
-        .unwrap_or_else(|| panic!("{relative} should hold stringData[\"config.yml\"]"))
-        .to_string()
+        .map(str::to_string)
+        .ok_or_else(|| format!("{relative} should hold stringData[\"config.yml\"]"))
 }
 
+/// How one row of the table gets the YAML text of its `config.yml`.
+type Loader = fn(&Path, &str) -> Result<String, String>;
+
+/// The shipped-config table as found under `root`, or why a row cannot be read.
+///
+/// A row is left out, with a notice, only when `root` has the Docker test image's shape, the
+/// file is one of [`NOT_IN_DOCKER_IMAGE`], and it is absent.
+fn shipped_configs_in(root: &Path) -> Result<Vec<Shipped>, String> {
+    let rows: [(&'static str, &str, Loader, Expect); 5] = [
+        (
+            "config.example.yml",
+            "config.example.yml",
+            read,
+            Expect::AuthEnabledNoCredentials,
+        ),
+        (
+            "k8s/server/secret.yaml.example (config.yml)",
+            "k8s/server/secret.yaml.example",
+            secret_config_yml,
+            Expect::EmptyKeysRefused,
+        ),
+        (
+            "k8s/server/worker-secret.yaml.example (config.yml)",
+            "k8s/server/worker-secret.yaml.example",
+            secret_config_yml,
+            Expect::NoHttpBlock,
+        ),
+        (
+            "scripts/sdk-smoke/smoke-config.yml",
+            "scripts/sdk-smoke/smoke-config.yml",
+            read,
+            Expect::Clean,
+        ),
+        (
+            "tests/fixtures/config/config.example.full.yml",
+            "tests/fixtures/config/config.example.full.yml",
+            read,
+            Expect::Clean,
+        ),
+    ];
+
+    let image = is_docker_build_context(root);
+    let mut configs = Vec::with_capacity(rows.len());
+    for (label, relative, loader, expect) in rows {
+        let path = root.join(relative);
+        if image && NOT_IN_DOCKER_IMAGE.contains(&relative) && !path.exists() {
+            eprintln!("not checked in the Docker test image: {}", path.display());
+            continue;
+        }
+        configs.push(Shipped {
+            label,
+            text: loader(root, relative)?,
+            expect,
+        });
+    }
+    Ok(configs)
+}
+
+/// The table of the tree this test binary was built from.
 fn shipped_configs() -> Vec<Shipped> {
-    vec![
-        Shipped {
-            label: "config.example.yml",
-            text: read("config.example.yml"),
-            expect: Expect::AuthEnabledNoCredentials,
-        },
-        Shipped {
-            label: "k8s/server/secret.yaml.example (config.yml)",
-            text: secret_config_yml("k8s/server/secret.yaml.example"),
-            expect: Expect::EmptyKeysRefused,
-        },
-        Shipped {
-            label: "k8s/server/worker-secret.yaml.example (config.yml)",
-            text: secret_config_yml("k8s/server/worker-secret.yaml.example"),
-            expect: Expect::NoHttpBlock,
-        },
-        Shipped {
-            label: "scripts/sdk-smoke/smoke-config.yml",
-            text: read("scripts/sdk-smoke/smoke-config.yml"),
-            expect: Expect::Clean,
-        },
-        Shipped {
-            label: "tests/fixtures/config/config.example.full.yml",
-            text: read("tests/fixtures/config/config.example.full.yml"),
-            expect: Expect::Clean,
-        },
-    ]
+    shipped_configs_in(Path::new(env!("CARGO_MANIFEST_DIR")))
+        .unwrap_or_else(|message| panic!("{message}"))
+}
+
+/// The Secret example that is expected to behave as `expect`. `None` only when this tree has the
+/// Docker test image's shape, which lacks both Secret examples; on a checkout a row missing from
+/// the table panics, so it cannot turn its test into a silent pass.
+fn secret_row(expect: Expect) -> Option<Shipped> {
+    let row = shipped_configs().into_iter().find(|s| s.expect == expect);
+    assert!(
+        row.is_some() || is_docker_build_context(Path::new(env!("CARGO_MANIFEST_DIR"))),
+        "no {expect:?} Secret example is in the table"
+    );
+    row
 }
 
 /// Load `text` through `Settings::load_from_file` from a temp `.yml` file.
@@ -179,10 +253,9 @@ fn clean_configs_validate_in_full() {
 
 #[test]
 fn the_api_secret_example_fails_only_with_its_documented_empty_key_class() {
-    let shipped = shipped_configs()
-        .into_iter()
-        .find(|s| s.expect == Expect::EmptyKeysRefused)
-        .expect("the API Secret example is in the table");
+    let Some(shipped) = secret_row(Expect::EmptyKeysRefused) else {
+        return;
+    };
     let settings = load(shipped.label, &shipped.text);
 
     let auth_error = auth_of(&settings)
@@ -225,10 +298,9 @@ fn config_example_yml_enables_auth_with_no_credentials_and_nothing_else_is_wrong
 
 #[test]
 fn the_worker_secret_example_has_no_http_auth_block_and_validates() {
-    let shipped = shipped_configs()
-        .into_iter()
-        .find(|s| s.expect == Expect::NoHttpBlock)
-        .expect("the worker Secret example is in the table");
+    let Some(shipped) = secret_row(Expect::NoHttpBlock) else {
+        return;
+    };
 
     // Structural check on the raw text: not even `http.auth.enabled: false` is allowed (D-06).
     let raw: Value = serde_yaml::from_str(&shipped.text).expect("the worker config parses");
@@ -317,5 +389,130 @@ fn the_same_planted_copy_is_not_refused_when_the_secret_is_a_literal() {
                 shipped.label
             );
         }
+    }
+}
+
+// ── controls: which tree may leave a shipped file out ────────────────────────
+
+/// The five shipped files, in table order.
+const SHIPPED_FILES: [&str; 5] = [
+    "config.example.yml",
+    "k8s/server/secret.yaml.example",
+    "k8s/server/worker-secret.yaml.example",
+    "scripts/sdk-smoke/smoke-config.yml",
+    "tests/fixtures/config/config.example.full.yml",
+];
+
+/// The two shipped files the Docker test image carries.
+const CARRIED_FILES: [&str; 2] = [
+    "config.example.yml",
+    "tests/fixtures/config/config.example.full.yml",
+];
+
+/// Both a readable config and a Secret manifest with `stringData["config.yml"]`, so a stub tree
+/// needs no file that the Docker test image lacks.
+const STUB: &str = "stringData:\n  config.yml: \"stub: true\"\n";
+
+/// A temp tree holding a stub for each of `files`, plus each of the empty `directories`.
+fn stub_tree(files: &[&str], directories: &[&str]) -> tempfile::TempDir {
+    let tree = tempfile::tempdir().expect("a temp directory");
+    for directory in directories {
+        std::fs::create_dir_all(tree.path().join(directory)).expect("a stub directory");
+    }
+    for file in files {
+        let path = tree.path().join(file);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).expect("a stub parent directory");
+        }
+        std::fs::write(path, STUB).expect("a stub file");
+    }
+    tree
+}
+
+fn labels(configs: &[Shipped]) -> Vec<&'static str> {
+    configs.iter().map(|shipped| shipped.label).collect()
+}
+
+#[test]
+fn a_docker_image_shaped_tree_skips_only_the_files_the_image_lacks() {
+    let tree = stub_tree(&CARRIED_FILES, &[]);
+
+    let configs = shipped_configs_in(tree.path())
+        .unwrap_or_else(|message| panic!("an image-shaped tree is accepted: {message}"));
+
+    assert_eq!(labels(&configs), CARRIED_FILES);
+}
+
+#[test]
+fn a_docker_image_shaped_tree_missing_a_carried_file_is_an_error() {
+    for (present, missing) in [
+        (CARRIED_FILES[0], CARRIED_FILES[1]),
+        (CARRIED_FILES[1], CARRIED_FILES[0]),
+    ] {
+        let tree = stub_tree(&[present], &[]);
+
+        let message = shipped_configs_in(tree.path())
+            .err()
+            .expect("a file the image carries is demanded there");
+
+        assert!(
+            message.starts_with(&format!("{missing} should be readable")),
+            "the error names {missing}: {message}"
+        );
+    }
+}
+
+#[test]
+fn a_checkout_missing_any_shipped_file_is_an_error() {
+    for missing in SHIPPED_FILES {
+        let present: Vec<&str> = SHIPPED_FILES
+            .into_iter()
+            .filter(|file| *file != missing)
+            .collect();
+        let tree = stub_tree(&present, &[".github"]);
+
+        let message = shipped_configs_in(tree.path())
+            .err()
+            .expect("a checkout must hold every shipped file");
+
+        assert!(
+            message.starts_with(&format!("{missing} should be readable")),
+            "the error names {missing}: {message}"
+        );
+    }
+
+    // Any one marker directory makes the tree a checkout.
+    for directory in DOCKER_EXCLUDED_DIRS {
+        let tree = stub_tree(&CARRIED_FILES, &[directory]);
+
+        let message = shipped_configs_in(tree.path())
+            .err()
+            .expect("a tree with a marker directory is not the Docker test image");
+
+        assert!(
+            message.starts_with("k8s/server/secret.yaml.example should be readable"),
+            "with only {directory}/: {message}"
+        );
+    }
+}
+
+#[test]
+fn this_tree_yields_the_whole_table_unless_it_is_the_docker_image() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let configs = shipped_configs();
+
+    if is_docker_build_context(root) {
+        assert_eq!(labels(&configs), CARRIED_FILES);
+    } else {
+        assert_eq!(
+            labels(&configs),
+            [
+                "config.example.yml",
+                "k8s/server/secret.yaml.example (config.yml)",
+                "k8s/server/worker-secret.yaml.example (config.yml)",
+                "scripts/sdk-smoke/smoke-config.yml",
+                "tests/fixtures/config/config.example.full.yml",
+            ]
+        );
     }
 }

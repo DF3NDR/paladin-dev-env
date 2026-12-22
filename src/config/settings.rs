@@ -10,6 +10,7 @@ use crate::config::treasurer::TreasurerConfig;
 use crate::infrastructure::adapters::file_storage::minio::MinioConfig;
 use config::{Config, ConfigError, Environment, File, FileFormat};
 use serde::{Deserialize, Serialize};
+use std::ffi::OsString;
 #[cfg(feature = "s3-storage")]
 use std::time::Duration;
 
@@ -136,16 +137,53 @@ impl std::fmt::Debug for Settings {
     }
 }
 
+/// The variables among `vars` that [`Settings::new`] reads: those named `APP_*`, in any letter case.
+///
+/// A name that is not valid Unicode is skipped, and a variable without the prefix is dropped
+/// with its value unread, the rules the `config` crate applies. An `APP_*` value that is not
+/// valid Unicode is refused, not skipped, so no override is lost in silence. The error is built
+/// from the name alone and leaves the value out, because the value can be a credential.
+fn app_vars_from(
+    vars: impl IntoIterator<Item = (OsString, OsString)>,
+) -> Result<config::Map<String, String>, ConfigError> {
+    let mut app_vars = config::Map::new();
+    for (name, value) in vars {
+        let Ok(name) = name.into_string() else {
+            continue;
+        };
+        if !name.to_ascii_lowercase().starts_with("app_") {
+            continue;
+        }
+        let Ok(value) = value.into_string() else {
+            return Err(ConfigError::Message(format!(
+                "environment variable {name:?} is not valid Unicode"
+            )));
+        };
+        app_vars.insert(name, value);
+    }
+    Ok(app_vars)
+}
+
 impl Settings {
     /// Load settings from config files and `APP_*` environment variables.
     ///
     /// Reads `config.*` relative to the process working directory and every `APP_*` variable
     /// from the process environment; `APP_ENV` layers an optional `config.<APP_ENV>.*` file on
-    /// top. Equivalent to [`Settings::new_with`] with the stem `"config"` and the process
-    /// environment collected into a map.
+    /// top. Equivalent to [`Settings::new_with`] with the stem `"config"` and those variables
+    /// collected into a map.
+    ///
+    /// The `APP_` prefix matches in any letter case. A variable without it is never judged, so a
+    /// value that is not valid Unicode there has no effect. A variable whose name is not valid
+    /// Unicode is skipped.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`ConfigError`] when an `APP_*` variable holds a value that is not valid
+    /// Unicode; the error names the variable and never its value. Otherwise fails as
+    /// [`Settings::new_with`] does.
     pub fn new() -> Result<Self, ConfigError> {
-        let process_vars: config::Map<String, String> = std::env::vars().collect();
-        Self::new_with("config", &process_vars)
+        let app_vars = app_vars_from(std::env::vars_os())?;
+        Self::new_with("config", &app_vars)
     }
 
     /// Load settings from the config file `config_stem` and the `APP_*` variables in `env`.
@@ -890,6 +928,91 @@ mod tests {
             "deepseek"
         );
         assert_eq!(Settings::new_with(stem, &empty).unwrap().llm_type, "openai");
+    }
+
+    /// `head`, then a byte that is not valid UTF-8, then `tail`.
+    #[cfg(unix)]
+    fn non_unicode(head: &str, tail: &str) -> OsString {
+        use std::os::unix::ffi::OsStringExt;
+
+        let mut bytes = head.as_bytes().to_vec();
+        bytes.push(0xFF);
+        bytes.extend_from_slice(tail.as_bytes());
+        OsString::from_vec(bytes)
+    }
+
+    /// CR-01: a non-Unicode `APP_*` value is refused by name, and no part of it is in the error.
+    #[cfg(unix)]
+    #[test]
+    fn app_vars_from_names_a_non_unicode_app_variable_and_never_its_value() {
+        const HEAD: &str = "test-key-not-a-secret-cr01-head";
+        const TAIL: &str = "cr01-tail";
+
+        for name in ["APP_MINIO_SECRET_KEY", "app_minio_secret_key", "App_X"] {
+            let err = app_vars_from([(OsString::from(name), non_unicode(HEAD, TAIL))])
+                .expect_err("a non-Unicode APP_* value must be refused");
+            assert_eq!(
+                err.to_string(),
+                format!("environment variable \"{name}\" is not valid Unicode")
+            );
+            for text in [err.to_string(), format!("{err:?}")] {
+                assert!(text.contains(name), "{name} is not in the error");
+                assert!(!text.contains(HEAD), "value head in the error for {name}");
+                assert!(!text.contains(TAIL), "value tail in the error for {name}");
+            }
+        }
+
+        // A control character in a name must not reach a terminal raw (T-69-56).
+        let name = OsString::from("APP_\u{1b}[2J\nX");
+        let err = app_vars_from([(name, non_unicode(HEAD, TAIL))])
+            .expect_err("a non-Unicode APP_* value must be refused");
+        for text in [err.to_string(), format!("{err:?}")] {
+            assert!(
+                !text.contains('\u{1b}'),
+                "raw escape character in the error"
+            );
+            assert!(!text.contains('\n'), "raw line break in the error");
+            assert!(!text.contains(HEAD), "value head in the error");
+            assert!(!text.contains(TAIL), "value tail in the error");
+        }
+    }
+
+    /// Variables without the `APP_` prefix are dropped unjudged, and a name that is not valid
+    /// Unicode is skipped even when it starts with the prefix.
+    #[cfg(unix)]
+    #[test]
+    fn app_vars_from_ignores_everything_without_the_prefix() {
+        let unprefixed = ["OPENAI_API_KEY", "APP", "APPLE_KEY", "MYAPP_KEY"]
+            .map(|name| (OsString::from(name), non_unicode("bad", "value")));
+        let bad_name = (non_unicode("APP_", ""), OsString::from("value"));
+        let good = (OsString::from("APP_LLM_TYPE"), OsString::from("deepseek"));
+
+        let app_vars = app_vars_from(unprefixed.into_iter().chain([bad_name, good]))
+            .expect("none of the bad variables is judged");
+
+        assert_eq!(
+            app_vars,
+            config::Map::from([("APP_LLM_TYPE".to_string(), "deepseek".to_string())])
+        );
+    }
+
+    /// Unicode values and the names' own letter case reach the map exactly as they went in.
+    #[test]
+    fn app_vars_from_passes_unicode_values_through_unchanged() {
+        let pairs = [
+            ("APP_LLM_URL", ""),
+            ("app_llm_type", "d\u{e9}j\u{e0} vu \u{f1}"),
+            ("APP_ENV", "  staging  "),
+        ];
+
+        let app_vars =
+            app_vars_from(pairs.map(|(name, value)| (OsString::from(name), OsString::from(value))))
+                .expect("every value is Unicode");
+
+        assert_eq!(
+            app_vars,
+            config::Map::from(pairs.map(|(name, value)| (name.to_string(), value.to_string())))
+        );
     }
 
     /// A lookup over an in-memory map: no process-environment read, no mutation.

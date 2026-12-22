@@ -13,6 +13,8 @@ mod helpers;
 // mod garrison_config_test;
 // mod integration_tests;
 
+#[cfg(unix)]
+mod arsenal_list_env_test;
 mod error_handling_test;
 mod eval_run_test;
 mod formation_execution_test;

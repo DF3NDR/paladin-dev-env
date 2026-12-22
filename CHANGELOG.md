@@ -122,6 +122,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A Treasurer webhook secret containing `${` is refused at boot, judged on the final value after the environment overlay, so an unexpanded placeholder can no longer become the literal HMAC key (HYG-02, MIGRATION 12.1 M-B-88).
 - `s3_error_code` in `paladin-storage` returns the server's `<Code>` only when the whole token is a well-formed code of at most 64 bytes and not access-key-id shaped; anything else reads `unknown`, and nothing is cut to a prefix (HYG-05, MIGRATION 12.1 M-B-91).
 - Worker pods no longer mount the secret that holds the admin API keys: they read their own `paladin-worker-secrets` and boot with a deny-all `/v1` (HYG-04, MIGRATION 12.1 M-B-90).
+- When an `APP_*` variable holds a value that is not valid Unicode, `Settings::new()` now names the variable and leaves the value out of the error, where 0.11.1 quoted it. If a 0.11.x log holds that message for a credential, rotate the credential (CR-01, MIGRATION 12.1 M-B-97).
 
 ## [0.11.1] - 2026-11-06
 

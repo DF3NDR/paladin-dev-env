@@ -1,15 +1,12 @@
 ---
 phase: 69-credential-config-hygiene
-reviewed: 2026-12-16T00:00:00Z
+reviewed: 2026-12-22T20:42:01Z
 depth: standard
-files_reviewed: 78
+files_reviewed: 75
 files_reviewed_list:
   - .devcontainer/Dockerfile.dev
   - .github/workflows/ci.yml
-  - .gitignore
-  - CODEQL-DISMISSALS.md
-  - Makefile
-  - config.example.yml
+  - .project/current-exports.txt
   - crates/doc-examples/src/orchestration.rs
   - crates/paladin-battalion/src/council_service.rs
   - crates/paladin-content/CHANGELOG.md
@@ -83,77 +80,108 @@ files_reviewed_list:
   - tests/unit/llm/provider_factory_test.rs
   - tests/unit/settings_config_test.rs
 findings:
-  critical: 0
-  warning: 4
+  critical: 1
+  warning: 7
   info: 6
-  total: 10
+  total: 14
 status: issues_found
 ---
 
 # Phase 69: Code Review Report
 
-**Reviewed:** 2026-12-16
+**Reviewed:** 2026-12-22T20:42:01Z
 **Depth:** standard
-**Files Reviewed:** 78
+**Files Reviewed:** 75
 **Status:** issues_found
 
 ## Summary
 
-The credential-handling work holds up. I traced each of the focus areas and found no BLOCKER.
+This review replaces the 2026-12-16 review. It has one new BLOCKER, `Settings::new()` panicking on a
+non-Unicode environment variable (CR-01). The phase introduced it (plan 69-01) and the earlier review
+missed it.
 
-- **`news_api_fetcher.rs`.** The key goes in a sensitive `X-Api-Key` header. The client uses
-  `redirect::Policy::none()` and a 3xx is returned as an error before the body is read. Transport and
-  parse errors use `without_url()`. The server `status` is shape-checked on the whole value before it
-  is embedded. `Debug` is manual and prints `<redacted>`. Empty keys and keys with invalid header
-  bytes are refused before a request exists.
-- **`minio.rs`.** `s3_error_code` checks the whole token and drops an over-long token whole, so
-  nothing is truncated after the check. The slice in `is_key_id_shaped` is safe because the length
-  and ASCII prefix are tested first.
-- **`treasurer.rs`.** The `${` refusal runs in `AllowanceConfig::resolve` after the env overlay. The
-  message never echoes the value. An empty env override is filtered before assignment, so it no longer
-  erases a YAML secret.
-- **Server role.** `ServerRole::from_env_value` rejects any value other than unset, empty, `api` or
-  `worker`, and does not echo the value. The worker auth is `enabled: true` with no keys and no
-  verifier. The worker allowance membership check is vacuous by design (D-19), but `validate_against`
-  still runs its empty-allowance and disabled-store checks. Tests drive the worker through the
-  production router and show 401 on `/v1/*` and 200 on `/health` and `/ready`. They also show that
-  allowance admission still refuses on a worker.
-- **Config overlays.** Every `impl EnvOverridable` in the tree overrides `apply_env_overrides_from`.
-  No process-env read remains in `src/config/*.rs` apart from the deliberate `process_env` wrappers.
-  The nested `AgentRuntimeConfig` overlays pass `env` down. I found no removed `#[test]` and no
-  file where removed assertions outnumber added ones.
-- **Gates.** `scripts/check-env-mutation.sh` and `scripts/check-worker-secrets.sh` both pass on the
-  tree, and both shell test suites pass (35 and 19 assertions). I also fuzzed the env-mutation
-  lexer with raw strings, char literals, lifetimes and macro bodies. It flags the right lines.
-  `scripts/check-codeql-dismissals.sh` passes, so the re-pointed dismissal line numbers are correct.
+**The gap-closure changes (`1952df6d..HEAD`, plans 69-18 and 69-19) introduce no new defect that I
+found.**
 
-The four warnings are about robustness and failure ordering, not about leaking a secret. The
-infos are gate-coverage gaps and hardening suggestions.
+- The rustdoc link edits in `graph.rs`, `run.rs`, `paladin-server.rs` and `run_api_wiring.rs` are
+  comment-only. Every shortened link target is imported in its module. I did not run `cargo doc`.
+- `Settings::default().notifications = None` matches its tests, `MIGRATION.md` and `CHANGELOG.md`.
+  The MIGRATION description of where the refusal fires matches `run_services`.
+- `tests/shipped_config_boot_test.rs` skips only the three files the Docker test stage does not copy,
+  and only in a tree with none of `docs/`, `notes/`, `k8s/`, `.github/`. This agrees with
+  `docker/testserver/Dockerfile` and `.dockerignore`.
 
-**Skimmed rather than read in full:**
+**Status of the earlier findings**
 
-- `docs/**`, `k8s/README.md` and the four `CHANGELOG.md` files: checked for consistency with the code only.
-- Mechanical `apply_env_overrides_from` conversions in `src/config/{queue,herald,citadel,node_cache,run_queue,run_store,run_stream,run_worker,schedules,assistants,engine,web_server,webhooks,waypoint_*,trace}.rs`: confirmed by grep and by the diff-level assertion and test counts.
-- `src/application/cli/commands/{graph,run,setup_check}.rs`: signature plumbing only.
-- `tests/cli/*`, `tests/integration/{cli_integration,system_log_integration}_test.rs`, `tests/unit/settings_config_test.rs`: only the assertion and test-count heuristic.
-- `run_api_wiring.rs`: the new role code and the plumbing; the roughly 4,000-line test module was only grepped.
+| Earlier | Now | Note |
+|---|---|---|
+| WR-01 orphaned queues and listeners | Stands | Code unchanged. |
+| WR-02 notifications opt-in | Half closed | `Settings::default()` half closed by 69-19. Late refusal still open (WR-02 below). |
+| WR-03 silent fail-closed trigger | Stands | Code unchanged. |
+| WR-04 mutually recursive trait defaults | Stands | Code unchanged; `MIGRATION.md` item 44 now documents it. |
+| IN-01 to IN-05 | Stand | Code unchanged. |
+| IN-06 test reads files outside `include` | Stands, narrower | Only `config.example.yml` now breaks it. |
+
+WR-05, WR-06 and WR-07 are new. WR-06 and WR-07 predate the phase.
+
+**How much was read.** I read in full the gap-closure diff, `shipped_config_boot_test.rs` and the
+production part of `service_runner.rs`. I read phase diffs or targeted sections for the config
+modules, provider factory, onboarding, setup check, cadence, provisioner, log adapter, eval runner,
+k8s, CI and docs changes. I did not re-read `news_api_fetcher.rs`, the shell gates and their test
+suites, the other test files, the crate changelogs, `council_service.rs`, the doc example or the
+allowlists. None of them changed since the earlier review, and I relied on it for them.
+`scripts/check-env-mutation.sh` and `scripts/check-worker-secrets.sh` both exit 0 on the tree. No
+cargo build or test was run.
+
+## Critical Issues
+
+### CR-01: `Settings::new()` panics on any non-Unicode environment variable and prints its value
+
+**File:** `src/config/settings.rs:147`
+**Issue:** `Settings::new()` now collects the whole process environment with
+`std::env::vars().collect()`. `std::env::vars()` panics when any variable name or value is not valid
+Unicode, including variables that have nothing to do with Paladin. The panic message contains the
+raw value. I confirmed this with a small `rustc` probe:
+
+```
+called `Result::unwrap()` on an `Err` value: "fake-secret-value-\xFF"
+```
+
+Before plan 69-01 the code used `Environment::with_prefix("APP")`, which reads `vars_os()`, ignores
+non-`APP_` variables that are not Unicode, and returns a `ConfigError` for a bad `APP_` value. So
+this is a regression: a public library function can now crash, and can write a credential to stderr
+and logs. The trigger is narrow (a non-UTF-8 byte in the environment). The in-repo caller is
+`handle_arsenal_list` in `src/application/cli/commands/arsenal.rs`, plus any embedder.
+`paladin-server` and `paladin` use `load_from_file` and are not affected.
+**Fix:** Read with `vars_os()`, keep only `APP_` names, and report a bad value by name only:
+```rust
+pub fn new() -> Result<Self, ConfigError> {
+    let mut vars = config::Map::new();
+    for (key, value) in std::env::vars_os() {
+        let Ok(key) = key.into_string() else { continue };
+        if !key.to_ascii_lowercase().starts_with("app_") {
+            continue;
+        }
+        let value = value.into_string().map_err(|_| {
+            ConfigError::Message(format!("environment variable {key} is not valid Unicode"))
+        })?;
+        vars.insert(key, value);
+    }
+    Self::new_with("config", &vars)
+}
+```
 
 ## Warnings
 
 ### WR-01: `create_workflow` leaves orphaned queues and listeners when a later listener is refused
 
-**File:** `src/application/services/orchestration/mod.rs:301-336` (refusal added at `:892-901`)
-**Issue:** `create_workflow_listener` can now fail (a payload condition or cooldown). It is called
-inside the registration loop, after the queues have been created (`:304-321`) and after every earlier
-listener has been registered with `listener_service` (`:327-339`). If listener N is refused, `?`
-returns `Err`, but the queues and listeners 0..N-1 stay registered. The workflow itself is never
-stored (`:357`). Those listeners will keep matching events and creating triggers for a workflow id
-that does not exist. Before this phase `create_workflow_listener` always returned `Ok`, so the path
-was dead. The new test `create_workflow_refuses_listener_with_cooldown` uses a single listener and
-does not exercise it.
-**Fix:** Validate every listener before any side effect:
+**File:** `src/application/services/orchestration/mod.rs:305-340` (refusal at `:892-901`)
+**Issue:** Still present. `create_workflow_listener` can now fail, and it is called inside the
+registration loop after the queues are created and after earlier listeners are registered. When
+listener N is refused, `?` returns `Err`, but the queues and listeners 0..N-1 stay. The workflow is
+never stored, so those listeners act for a workflow id that does not exist.
+**Fix:** Validate every listener before the first side effect:
 ```rust
-// at the top of create_workflow, before the queue loop
 for (i, wl) in workflow.listeners.iter().enumerate() {
     for (j, c) in wl.conditions.iter().enumerate() {
         c.validate().map_err(|e| OrchestratorError::ConfigurationError(
@@ -161,148 +189,149 @@ for (i, wl) in workflow.listeners.iter().enumerate() {
     }
 }
 ```
-Keep the check in `create_workflow_listener` as defence in depth. Add a test with two listeners, the
-second invalid, asserting that `listener_service` holds no listener and no queue was created.
+Add a test with two listeners, the second invalid, asserting that nothing was registered.
 
-### WR-02: Notifications opt-in refusal fires after live resources are started, and `Settings::default()` counts as an opt-in
+### WR-02: The notifications opt-in refusal still fires after live services have started
 
-**File:** `src/config/setup/service_runner.rs:170` (call site), `:591-600` and `:665-673` (`notifications_opted_in`)
-**Issue:** There are two related problems.
-1. `run_services` refuses the explicit opt-in only after the Redis queue adapter, the MinIO adapter
-   and the `MessageService` have been constructed and started (`:120-170`). The `?` return then leaves
-   `self.message_service` running with no `shutdown()`. A config mistake that is detectable from
-   `Settings` alone should refuse before any connection is opened.
-2. `Settings::default()` sets `notifications: Some(NotificationConfig::default())` (`settings.rs:662`)
-   and that default has `enabled: true`. `notifications_opted_in` therefore returns true for it. The
-   docs and tests only cover a file with no block (`None`). Any embedder or test that calls
-   `run_services(Arc::new(Settings::default()))` now gets the "not wired" refusal. This contradicts
-   the documented "no block, no opt-in, keeps booting" contract.
-**Fix:** Run the opt-in check at the top of `run_services`, before the first adapter is built:
+**File:** `src/config/setup/service_runner.rs:166-173` (call), `:598-600` (refusal)
+**Issue:** Half of the earlier finding is closed: `Settings::default()` now has
+`notifications: None`, so it is no longer an opt-in. The ordering half is unchanged. `run_services`
+refuses only after it has opened the database, the log adapter, the Redis and MinIO adapters (when
+their features are on), and started the message service and event service. The `?` return calls no
+`shutdown()`, so an embedder that keeps the `ServiceRunner` is left with them running. A Redis or
+MinIO outage is also reported before the configuration mistake. `MIGRATION.md` M-B-94 now describes
+this accurately, which documents it but does not fix it.
+**Fix:** Check at the top of `run_services`, before the first adapter is built:
 ```rust
 #[cfg(feature = "notifications")]
-if notifications_opted_in(&config, &process_env) && config.get_notification_config().enabled {
+if config.get_notification_config().enabled && notifications_opted_in(&config, &process_env) {
     return Err(Box::new(NotificationSetupError::ChannelAdaptersNotWired));
 }
 ```
-For the `Default` case, either document that `Settings::default()` is an opt-in, or make the opt-in
-signal "a block was present in the loaded file" (for example, drop the `Some(..)` from `Default`).
-Add a test for `Settings::default()`.
 
 ### WR-03: A fail-closed trigger drops events with no diagnostic
 
-**File:** `crates/paladin-core/src/platform/container/trigger.rs:289-293` (`matches_event`), `:386-389` (`start_processing`)
-**Issue:** `matches_event` returns `false` silently when `condition.validate()` fails. A trigger
-that was persisted or deserialised before this change, with a `cooldown_seconds` or a payload
-condition, stops firing after the upgrade. Nothing is logged, and no counter or error is raised.
-Previously it fired on every event. The only visible signal is a missing effect. `start_processing`
-does return `Err`, but `matches_event` is the gate that runs first, so that error is rarely reached.
-This is a security-positive refusal (it never matches everything), but it is hard to operate.
-**Fix:** Log once per refusal at `warn!` or `error!` level, carrying the trigger id and the error
-text (the error text never carries a payload value):
+**File:** `crates/paladin-core/src/platform/container/trigger.rs:289-293`
+**Issue:** Still present. `matches_event` returns `false` silently when `condition.validate()` fails.
+A persisted or deserialised trigger with a cooldown or a payload condition fired before the upgrade
+and now never fires, with no log line, counter or error.
+**Fix:** Log the refusal with the trigger id and the error text (which carries no payload value):
 ```rust
 if let Err(e) = self.condition.validate() {
     log::warn!("trigger {} never matches: {e}", self.id);
     return false;
 }
 ```
-Also point the MIGRATION.md M-B-93 note at "persisted or deserialised triggers are affected".
 
-### WR-04: `EnvOverridable` default methods call each other, so an impl that overrides neither overflows the stack
+### WR-04: The two `EnvOverridable` defaults call each other
 
 **File:** `src/config/env_utils.rs:82-96`
-**Issue:** `apply_env_overrides` delegates to `apply_env_overrides_from`, and `apply_env_overrides_from`
-delegates back and ignores `env`. An impl that overrides neither compiles cleanly and recurses until
-the stack overflows. The doc comment warns about this, but the compiler does not enforce it. Separately,
-an old-style impl nested inside a new overlay silently reads the process environment instead of the
-injected lookup. This is the failure mode the phase set out to remove. In-repo, all 33 impls override
-`_from`, so there is no live bug. The `v0_9_config_boot_test` "no-op" proof also passes trivially if a
-struct ignores the lookup: it would simply read the ambient process env.
-**Fix:** Make `apply_env_overrides_from` the one required method (no default), and make
-`apply_env_overrides` the provided method that calls it with `&process_env`. If compatibility with
-old impls must be kept, add a test that fails on a recursive default. In `v0_9_config_boot_test`,
-also assert that `asked` is non-empty, so a struct that ignores the lookup is detected.
+**Issue:** Still present. An impl that overrides neither method compiles and recurses until the
+stack overflows. An old-style impl nested in a new overlay also reads the process environment and
+ignores the injected lookup. All in-repo impls override `apply_env_overrides_from`, so there is no
+live failure. `MIGRATION.md` item 44 documents the trap but the compiler does not enforce it.
+**Fix:** Make `apply_env_overrides_from` the single required method and keep
+`apply_env_overrides` as the provided one. If old impls must keep compiling, add a test that guards
+the recursion case and assert in `v0_9_config_boot_test` that the lookup was actually consulted.
+
+### WR-05: The notification messages recommend settings that do not work
+
+**File:** `src/config/setup/service_runner.rs:622-625` (warning), `:653-657` (error);
+`src/config/notifications.rs:12-27`
+**Issue:** Not reported before. Two cases, both found by reading the code (not run):
+
+1. The `warn!` fires only when no opt-in exists, in practice when there is no `notifications:`
+   block, and says "set notifications.enabled: false to silence this". `NotificationConfig` has no
+   `#[serde(default)]`, so `max_retries`, `retry_delay_seconds` and `enable_delivery_tracking` are
+   required. An operator who adds `notifications: { enabled: false }` gets
+   `missing field` at load and the process does not start. No shipped YAML shows a full block.
+2. When the opt-in comes from `APP_NOTIFICATIONS_ENABLED=true`, the error says "set
+   notifications.enabled: false or remove the notifications block". Neither works, because the
+   variable wins over the file. The operator has to unset it, and the message never names it.
+
+**Fix:** Add `#[serde(default)]` to `NotificationConfig` and a load test for
+`notifications: { enabled: false }`. Note that a block without `enabled` then defaults to `true` and
+is refused; say so in the docs. Name the variable in both messages, for example: "set
+notifications.enabled: false in the config file, and unset APP_NOTIFICATIONS_ENABLED or set it to
+false".
+
+### WR-06: MinIO `max_retries` is filled from `max_idle_conns` (predates the phase)
+
+**File:** `src/config/settings.rs:637`
+**Issue:** `to_minio_config` sets `max_retries: fs_config.max_idle_conns.unwrap_or(3)`. With the
+default `max_idle_conns: Some(10)` the adapter retries up to 10 times, not 3. An operator who
+changes `APP_MINIO_MAX_IDLE_CONNS` changes the retry count, and `0` turns retries off.
+**Fix:** `FileStorageConfig` has no retry field, so use the adapter default:
+```rust
+max_retries: 3, // or add FileStorageConfig::max_retries and map it here
+```
+
+### WR-07: The `paladin` binary installs a logger twice and panics at start (predates the phase)
+
+**File:** `src/infrastructure/adapters/logs/system_log_adapter.rs:216`
+**Issue:** `init_logger` calls `builder.init()`, which panics if a global logger already exists.
+`src/main.rs:48` installs one, then `setup_and_run` reaches `SystemLogAdapter::new`. So the binary
+panics once database initialisation succeeds. The old code also used `init()`, so the phase did not
+cause this, but it rewrote the function. It also means the M-B-94 refusal cannot be reached through
+this binary. Found by reading; the binary was not run. Past this point, a build without the
+`notifications` feature (`cli` does not enable it) would still fail in `init_user_service`
+(`service_runner.rs:547-550`), which requires a notification service. I rate this a warning only
+because it is pre-existing and `paladin-server` is the server entry point; if `paladin` is a
+supported binary, treat it as a blocker.
+**Fix:** Use `try_init` and tolerate an existing logger:
+```rust
+if builder.try_init().is_err() {
+    log::debug!("a logger is already installed; SystemLogAdapter keeps it");
+}
+```
 
 ## Info
 
 ### IN-01: `s3_error_code` shape denylist covers only one credential family
 
-**File:** `crates/paladin-storage/src/minio.rs:160-166`, `:180-190`
-**Issue:** The "do not echo a credential" check rejects only a 20-character token with an AWS
-access-key-id prefix. A MinIO access key is operator-chosen (for example a plain word such as
-`minioadmin`) and passes `is_s3_code_shaped`. So do the other AWS id families and a 40-character
-alphanumeric secret. A server that echoes a credential into `<Code>` would still have it reach errors
-and logs. The risk is low: the access key id is already sent to that server, and the secret key is
-never sent. The stronger control is an allowlist of known S3 error codes with `unknown` as the
-fallback, which avoids guessing credential shapes.
-**Fix:** Match `code` against the fixed set of S3 error code names (`AccessDenied`, `NoSuchKey`,
-`NoSuchBucket`, `SlowDown`, `SignatureDoesNotMatch`, and so on) and keep the shape check as a backstop.
-Also wrap the over-long doc line at `:208`, which is over 100 columns.
+**File:** `crates/paladin-storage/src/minio.rs:158-199`
+**Issue:** Stands. Only a 20-character AWS access-key-id shape is rejected. An operator-chosen MinIO
+access key or a 40-character alphanumeric secret echoed into `<Code>` passes the shape check.
+**Fix:** Allowlist the known S3 error code names, with `unknown` as the fallback.
 
 ### IN-02: `check-env-mutation.sh` has two coverage gaps
 
-**File:** `scripts/check-env-mutation.sh:26-31`, `:216-221`
-**Issue:**
-1. Doc comments (`///`, `//!`) are blanked before matching, so a doctest that calls `set_var` is not
-   flagged. Doctests are compiled and run. Each runs in its own process, so there is no cross-test
-   race, but the "zero process-env mutations" claim is not literally true for doctests. `examples/`
-   is also excluded (documented), and the examples still use `unsafe { env::set_var }`.
-2. The allowlist snippet is matched against the raw source line (`lines[line - 1]`), which includes
-   trailing comments. A new mutation on a line whose comment mentions the snippet (`// NO_COLOR`) is
-   exempted. An allowlist entry also exempts every line in that path that contains the snippet, not
-   one line.
-**Fix:** Match the snippet against the comment-stripped line (`code.split("\n")[line - 1]`). Either
-scan fenced Rust blocks inside doc comments for the identifier, or state the doctest exemption in
-the header.
+**File:** `scripts/check-env-mutation.sh`
+**Issue:** Stands. Doc comments are blanked, so a doctest calling `set_var` is not flagged. The
+allowlist snippet is matched against the raw line, so a trailing comment can exempt a new mutation,
+and one entry exempts every matching line in the file.
+**Fix:** Match against the comment-stripped line, and state the doctest exemption in the header.
 
 ### IN-03: `check-worker-secrets.sh` is a negative check only
 
-**File:** `scripts/check-worker-secrets.sh:131-155`
-**Issue:** The gate fails if the worker Deployment names `paladin-server-secrets`. It does not
-require that the Deployment mounts `paladin-worker-secrets`. A worker that mounted a differently
-named Secret holding the admin keys (a renamed copy of the API Secret) passes. The role marker is
-read only from `containers[].env[]` (not `initContainers`, `envFrom` or a patched overlay). That is
-the stated contract, but the gate gives more assurance than it provides.
-**Fix:** Add a positive rule that the pod's config volume's `secretName` is `paladin-worker-secrets`
-(`WORKER_CONFIG_SECRET_WRONG`), and keep the existing name rule as defence in depth.
+**File:** `scripts/check-worker-secrets.sh`
+**Issue:** Stands. The gate rejects the name `paladin-server-secrets` but does not require the worker
+config volume to be `paladin-worker-secrets`, so a renamed copy of the API Secret passes.
+**Fix:** Add a positive `secretName` rule.
 
-### IN-04: The worker role still serves the unauthenticated OpenAPI/Swagger routes when `http.docs.enabled` is set
+### IN-04: The worker role still serves unauthenticated docs routes when `http.docs.enabled` is set
 
-**File:** `src/bin/paladin-server.rs:362-373`
-**Issue:** The docs router is merged without auth and is gated only by `http.docs.enabled`. The worker
-documentation says "answers 401 on every `/v1` route; `/health` and `/ready` stay open". If an operator
-copies the API `http` block into the worker config, the worker also serves the spec and the UI. The
-shipped worker example has no `http` block, so it is off by default. This is an exposure of the API
-surface, not of a secret.
-**Fix:** Skip `docs_router` when `role == ServerRole::Worker`, or log a warning when docs are enabled
-for a worker.
+**File:** `src/bin/paladin-server.rs:362-374`
+**Issue:** Stands. The docs router is gated only by `http.docs.enabled`, not by the server role.
+**Fix:** Skip it for `ServerRole::Worker`, or warn at boot.
 
-### IN-05: The worker allowance carries no cross-check against the API config
+### IN-05: The worker allowance has no cross-check against the API config
 
-**File:** `src/infrastructure/web/run_api_wiring.rs:1778-1792`; `k8s/server/worker-secret.yaml.example:62-66`
-**Issue:** By design (D-19) the worker skips the name and tenant membership check. The worker example
-ships `treasurer.pricing: {}` and no `allowance`, and asks the operator to copy the API config's
-allowance by hand. The worker enables the schedule tick (`APP_SCHEDULES_ENABLED=true`), and those
-runs are admitted through the worker's own Treasurer. If the worker's config omits the allowance or
-drifts from the API's, scheduled runs are not capped and nothing at boot says so. The tests prove
-enforcement when an allowance is present, not that it is present.
-**Fix:** Log a one-line `info!` at worker boot that states the allowance entry counts. Document
-"the worker's copy must equal the API's" as a deployment check. Where practical, validate the two
-configs in CI.
+**File:** `src/infrastructure/web/run_api_wiring.rs:1779-1791`; `k8s/server/worker-secret.yaml.example`
+**Issue:** Stands. By design (D-19) the worker skips the membership check. A worker config that
+omits the allowance runs scheduled work uncapped, and nothing at boot says so.
+**Fix:** Log the allowance entry counts at worker boot and document that the two copies must match.
 
-### IN-06: `tests/shipped_config_boot_test.rs` reads files outside the crate's package `include` list
+### IN-06: The shipped-config test still cannot run from the published crate
 
-**File:** `tests/shipped_config_boot_test.rs:93-118`; `Cargo.toml:79-88`
-**Issue:** The test reads `config.example.yml`, `k8s/server/*.yaml.example` and
-`scripts/sdk-smoke/smoke-config.yml` via `CARGO_MANIFEST_DIR`. None of these paths is in the `include`
-allowlist (`src/**`, `tests/**`, `examples/**`, `benches/**`). Running `cargo test` against the
-published crate, or a vendored copy, panics on read. `config_example_roundtrip.rs` already has the
-same limitation, so it is a pre-existing pattern that this phase extends. It is not a repo-level
-problem.
-**Fix:** Copy the fixtures into `tests/fixtures/` (as `config.example.full.yml` already is), or gate
-the test with `#[cfg(not(packaged))]`. Otherwise record the limitation in the file header.
+**File:** `tests/shipped_config_boot_test.rs:126-133`; `Cargo.toml:45-53`
+**Issue:** Stands, narrower. A packaged tree now looks like the Docker image, so the `k8s/` and
+`scripts/` files are skipped. `config.example.yml` is still required and is not in `include`, so the
+test panics there.
+**Fix:** Add `config.example.yml` to `include`, or record the limitation in the file header.
 
 ---
 
-_Reviewed: 2026-12-16_
+_Reviewed: 2026-12-22T20:42:01Z_
 _Reviewer: Claude (gsd-code-reviewer)_
 _Depth: standard_

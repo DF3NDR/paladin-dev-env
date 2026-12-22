@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 69
 current_phase_name: credential-config-hygiene
 status: executing
-stopped_at: Completed 69-17-PLAN.md
-last_updated: "2026-12-22T19:53:49.072Z"
+stopped_at: Completed 69-18-PLAN.md
+last_updated: "2026-12-22T20:15:00.703Z"
 last_activity: 2026-12-22
 last_activity_desc: Phase 69 execution started
 progress:
   total_phases: 11
   completed_phases: 10
   total_plans: 128
-  completed_plans: 126
+  completed_plans: 127
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 69 (credential-config-hygiene) — EXECUTING
-Plan: 18 of 19
-Status: Executing Phase 69
+Plan: 19 of 19
+Status: Ready to execute
 Last activity: 2026-12-22 — Phase 69 execution started
 
-Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([██████████] 99%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -583,6 +583,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 69 P15 | n/a | 2 tasks | 9 files |
 | Phase 69 P16 | n/a | 2 tasks | 4 files |
 | Phase 69 P17 | 1h | 2 tasks | 4 files |
+| Phase 69 P18 | 18min | 2 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -785,6 +786,7 @@ kept here:
 - [Phase ?]: 69-16: env-mutation allowlist holds two reasoned entries (RUST_BACKTRACE in tests/lib.rs, NO_COLOR in tests/cli/mod.rs); both Phase 69 gates wired into check-gates and named CI steps
 - [Phase ?]: 69-17: check-semver reports 0 failures at --release-type patch, so the EnvOverridable change is not breaking; no Y row or allowlist entry
 - [Phase ?]: 69-17: 12.8 checklist items for Phase 69 start at 36 because item 35 was already taken
+- [Phase 69]: 69-18: G-69-3(B) fixed test-side; a shipped config may be absent only in the Docker test image's tree shape and only for the three files that image lacks, and CI still has to confirm the Docker job
 
 ### Pending Todos
 
@@ -1322,8 +1324,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-16T22:45:33.420Z
-Stopped at: Completed 69-17-PLAN.md
+Last session: 2026-12-22T20:15:00.663Z
+Stopped at: Completed 69-18-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

@@ -25,3 +25,9 @@ Out-of-scope discoveries logged by executors. Not fixed by the plan that found t
   four files. Suggested fix: add `LlmProviderFactory::create_with_env(name, EnvLookup)` (additive) and thread an
   `EnvLookup` through `resolve_chain`/`build_chain`, then feed these tests a map. The plan's "zero set_var in
   agent_runtime.rs" acceptance is therefore 10, not 0.
+
+## From 69-18
+
+- **Yanked `pin-project-lite` 0.2.17 in `Cargo.lock` (seen 2026-12-22).** `make security` exits 0 but
+  `cargo deny` prints `warning[yanked]` for it (pulled in through `tracing`, among others). Plan 69-18
+  did not touch `Cargo.lock`. Suggested fix: `cargo update -p pin-project-lite` in its own change.

@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 3
+open_count: 4
 waived_count: 52
 fixed_count: 58
-total_count: 113
-last_updated: 2026-12-16T22:45:44.577Z
+total_count: 114
+last_updated: 2026-12-22T20:14:21.543Z
 ---
 
 # Broken Windows Ledger
@@ -128,6 +128,7 @@ last_updated: 2026-12-16T22:45:44.577Z
 | 111 | 68 | unrun-verify | .planning/phases/68-local-embeddings-pr-68/68-HUMAN-RUNBOOK.md |  | EMBED-10 real-weights run, token/vector checks, outbound-connection check and CI coverage figure await a person (68-HUMAN-EVIDENCE.md absent) | open |  | 2026-12-15T02:00:33.096Z |  |
 | 112 | 69 | unrun-verify | .planning/phases/69-credential-config-hygiene/69-VALIDATION.md |  | A1: News API acceptance of the X-Api-Key header not checked against the provider (newsapi.org blocked) | open |  | 2026-12-16T22:45:42.170Z |  |
 | 113 | 69 | unrun-verify | k8s/server/worker-deployment.yaml |  | Worker manifests never rendered or applied to a cluster (no kubectl, helm or kustomize); HYG-04 rests on the structural gate | open |  | 2026-12-16T22:45:44.577Z |  |
+| 114 | 69 | unrun-verify | .github/workflows/ci.yml |  | 69-18 (G-69-3): CI jobs Code Quality and Docker Integration Tests not yet read on a commit containing cc4a8a3f (no Docker daemon in the execution environment); Docker Integration Tests is unconfirmed until that run is green | open |  | 2026-12-22T20:14:21.543Z |  |
 
 ````json
 [
@@ -1485,6 +1486,18 @@ last_updated: 2026-12-16T22:45:44.577Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-16T22:45:44.577Z",
+    "resolved_at": null
+  },
+  {
+    "id": 114,
+    "kind": "unrun-verify",
+    "phase": "69",
+    "file": ".github/workflows/ci.yml",
+    "line": null,
+    "description": "69-18 (G-69-3): CI jobs Code Quality and Docker Integration Tests not yet read on a commit containing cc4a8a3f (no Docker daemon in the execution environment); Docker Integration Tests is unconfirmed until that run is green",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-22T20:14:21.543Z",
     "resolved_at": null
   }
 ]

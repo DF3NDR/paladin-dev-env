@@ -1,9 +1,9 @@
 ---
-status: partial
+status: diagnosed
 phase: 69-credential-config-hygiene
 source: [69-VERIFICATION.md]
 started: 2026-12-16T23:16:40Z
-updated: 2026-12-22T18:51:30Z
+updated: 2026-12-22T19:10:49Z
 ---
 
 ## Current Test
@@ -26,7 +26,7 @@ reason: "We don't have a machine setup to run this."
 ### 3. Let the two new CI steps run (Check env mutation, Check worker secrets)
 expected: Open a pull request or push the branch so .github/workflows/ci.yml runs. Both new steps are green on the real tree.
 result: issue
-reported: "Observed by Claude from CI run 50213155349 (push, commit 5dff849a), not reported by the user: ci.yml failed. The two new steps never ran - Code Quality stopped at 'Check documentation (all features, -D warnings)' with rustdoc::redundant-explicit-links on [`process_env`](crate::config::env_utils::process_env) at src/application/cli/commands/graph.rs:99 and run.rs:191, so steps 9+ were skipped. Docker Integration Tests also failed: all 7 tests in tests/shipped_config_boot_test.rs (added in 69-15) panic with 'k8s/server/secret.yaml.example should be readable: No such file or directory' inside the test container. Both gate scripts exit 0 when run locally. main's last ci.yml run (d7b3bcbb) was green."
+reported: "Observed by Claude from CI run 50213155349 (push, commit 5dff849a), not reported by the user. Corrected after diagnosis: the two new steps DID run and are green (License & Dependency Policy job, steps 17 HYG-07 and 18 HYG-04), so the literal expectation of this test holds. The issue is that ci.yml as a whole is red on the branch from two phase-69 regressions: Code Quality fails at 'Check documentation (all features, -D warnings)', and Docker Integration Tests fails in tests/shipped_config_boot_test.rs. main's last ci.yml run (d7b3bcbb) was green."
 severity: blocker
 
 ### 4. Owner decision FA-69-09-a (review WR-02): Settings::default() counts as a notifications opt-in
@@ -47,18 +47,49 @@ blocked: 1
 ## Gaps
 
 - gap_id: G-69-3
-  truth: "ci.yml runs on the branch and both new steps (Check env mutation, Check worker secrets) are green on the real tree"
+  truth: "ci.yml is green on the branch: the all-features rustdoc check and the Docker integration tests pass, alongside the two new gate steps (which already pass)"
   status: failed
-  reason: "Observed from CI run 50213155349: Code Quality fails at the all-features rustdoc step (redundant explicit link targets in graph.rs:99 and run.rs:191) before the two new steps run; Docker Integration Tests fails because tests/shipped_config_boot_test.rs cannot read k8s/server/secret.yaml.example in the test container"
+  reason: "Observed from CI run 50213155349: the two new gate steps pass, but Code Quality fails at the all-features rustdoc step and Docker Integration Tests fails in tests/shipped_config_boot_test.rs; both regressions come from phase 69"
   severity: blocker
   test: 3
-  artifacts: []  # Filled by diagnosis
-  missing: []    # Filled by diagnosis
+  root_cause: "(A) Two rustdoc defects under RUSTDOCFLAGS=-D warnings cargo doc --workspace --all-features --no-deps: A1 redundant explicit link targets on process_env (plan 69-14); A2 dangling intra-doc links to build_run_api_with_cadence, which 69-06 replaced with build_run_api_for_role (masked behind A1 because the bin doc unit does not run once the lib doc fails). (B) tests/shipped_config_boot_test.rs (plan 69-15) reads five repo files via CARGO_MANIFEST_DIR with a panicking read(); the Docker test image carries only two of them (.dockerignore excludes k8s/, and docker/testserver/Dockerfile copies neither k8s/ nor scripts/), so every test dies building the eager config table."
+  artifacts:
+    - path: "src/application/cli/commands/graph.rs"
+      issue: "line 99: redundant explicit link target on [`process_env`]"
+    - path: "src/application/cli/commands/run.rs"
+      issue: "line 191: redundant explicit link target on [`process_env`]"
+    - path: "src/bin/paladin-server.rs"
+      issue: "lines 633 and 694: intra-doc link to build_run_api_with_cadence, no longer in scope"
+    - path: "src/infrastructure/web/run_api_wiring.rs"
+      issue: "line 1771: same redundant-link shape on a private fn (latent, not failing)"
+    - path: "tests/shipped_config_boot_test.rs"
+      issue: "reads k8s/server/secret.yaml.example, k8s/server/worker-secret.yaml.example and scripts/sdk-smoke/smoke-config.yml, none of which exist in the Docker test image"
+  missing:
+    - "Use the bare [`process_env`] link at graph.rs:99 and run.rs:191 (and run_api_wiring.rs:1771)"
+    - "Point paladin-server.rs:633 and :694 at [`build_run_api_for_role`] or de-link them"
+    - "Verify with make doc-check (same command as the CI step)"
+    - "Make tests/shipped_config_boot_test.rs tolerate the Docker-image tree shape with a printed notice, following tests/entity_rename_guard.rs is_docker_build_context, while a full checkout missing a file still fails; handle the two .find(..).expect(..) Secret-row lookups too"
+    - "Confirm on the next CI run: Code Quality and Docker Integration Tests green (the container has not run 7 later test targets, the doctests or the file-storage contract suite since 69-15)"
+  debug_session: .planning/debug/ci-red-phase69-gates-never-ran.md
 - gap_id: G-69-4
-  truth: "Settings::default() is not a notifications opt-in: it carries notifications None, so a programmatic default Settings boots under setup_and_run in a notifications-feature build (owner decision FA-69-09-a, review WR-02)"
+  truth: "Settings::default() is not a notifications opt-in: it carries notifications None, so a programmatic default Settings is not refused by notification setup in a notifications-feature build (owner decision FA-69-09-a, review WR-02)"
   status: failed
   reason: "User reported: Change the default to `notifications: None`"
   severity: major
   test: 4
-  artifacts: []  # Filled by diagnosis
-  missing: []    # Filled by diagnosis
+  root_cause: "Settings::default() sets notifications: Some(NotificationConfig::default()) (enabled: true), and the 69-09 predicate notifications_opted_in treats a present, enabled block as an explicit opt-in; it cannot tell an operator-written block from the programmatic default, so init_notification_service_with returns ChannelAdaptersNotWired."
+  artifacts:
+    - path: "src/config/settings.rs"
+      issue: "line 662: default is Some(NotificationConfig::default())"
+    - path: "src/config/setup/service_runner.rs"
+      issue: "lines 667-674 notifications_opted_in and 598-600 the refusal; no test names Settings::default() itself"
+    - path: "MIGRATION.md"
+      issue: "M-B-94 (line 56) and 12.8 item 42 (line 211) describe the default as an opt-in and an open owner decision; M-B-94 also says the refusal happens before any service is built, which the code contradicts"
+    - path: "CHANGELOG.md"
+      issue: "line 80 says a programmatic Settings::default() counts as an explicit opt-in"
+  missing:
+    - "Change settings.rs:662 to notifications: None; leave NotificationConfig::default() and the predicate unchanged (D-20 stays; record a new decision id)"
+    - "Add notifications-feature tests that name Settings::default(): notifications is None; notifications_opted_in is false; init_notification_service_with succeeds; with APP_NOTIFICATIONS_ENABLED=true it is still refused"
+    - "Update MIGRATION.md M-B-94 and 12.8 item 42 and CHANGELOG.md line 80, including the note that the raw field is now None for embedders reading it"
+    - "Close out the open-decision records in 69-VERIFICATION.md, 69-09 plan/summary, 69-17 summary and STATE.md"
+  debug_session: .planning/debug/settings-default-notifications-opt-in.md

@@ -67,6 +67,10 @@ created: 2026-12-15
 | 69-15-T2 | 69-15 | 3 | HYG-04, HYG-02 | T-69-40 | Every shipped config boots clean, planted placeholder fires (D-04) | integration | `cargo test -p paladin-ai --test shipped_config_boot_test --offline` | ❌ W0 (created here) | ⬜ pending |
 | 69-16-T1/T2 | 69-16 | 4 | HYG-07, HYG-04 | T-69-42, T-69-44 | Real tree `STATUS: OK`; both gates in `check-gates` and CI | shell gate | `./scripts/check-env-mutation.sh && make check-gates` | ✅ | ⬜ pending |
 | 69-17-T1/T2 | 69-17 | 5 | HYG-01..HYG-09 | T-69-45, T-69-46 | MIGRATION/CHANGELOG rows; API baseline refreshed; full phase gate | gates | `make check-migration-allowlist && make api-surface && make check-gates && make security` | ✅ | ⬜ pending |
+| 69-18-T1 | 69-18 | 6 | HYG-07 (G-69-3) | — | All-features rustdoc passes under `-D warnings`; both causes fixed, the masked one included | doc gate | `make doc-check` | ✅ | ⬜ pending |
+| 69-18-T2 | 69-18 | 6 | HYG-04 (G-69-3) | T-69-48, T-69-49 | Shipped-config test passes in the Docker image's tree shape and still fails on a checkout missing any shipped file (D-04); the Docker job itself is confirmed only by CI | integration | `cargo test -p paladin-ai --test shipped_config_boot_test --offline`, then the same target in the image-shaped tree from the plan | ✅ (tests added) | ⬜ pending |
+| 69-19-T1 | 69-19 | 7 | HYG-09 (G-69-4) | T-69-50 | `Settings::default()` is not an opt-in; an explicit opt-in is still refused (D-22) | unit | `cargo test -p paladin-ai --offline --features notifications --lib -- config::setup config::notifications config::settings config::user_config` | ✅ (tests added) | ⬜ pending |
+| 69-19-T2/T3 | 69-19 | 7 | HYG-09 (G-69-4) | T-69-51, T-69-52 | MIGRATION and CHANGELOG match the code; records closed; every local gate green on the final tree | gates | `make doc-check && make api-surface && make check-gates && make security` | ✅ | ⬜ pending |
 
 *Status: ⬜ pending · ✅ green · ❌ red · ⚠️ flaky*
 

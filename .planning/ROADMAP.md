@@ -798,7 +798,7 @@ Plans:
   4. Tests that mutate the environment cannot race concurrent env readers, the config round-trip test no longer claims an `APP_*` independence it does not have, and `.devcontainer/Dockerfile.dev` pins the same `cargo-release` version the release process uses.
   5. Each feature-stub TODO in `trigger.rs` and `service_runner.rs` is implemented, refused with a typed error, or removed.
 
-**Plans**: 17 plans
+**Plans**: 19 plans (17 executed, 2 gap closure)
 
 Plans:
 **Wave 1** *(disjoint files)*
@@ -832,6 +832,11 @@ Plans:
 **Wave 5**
 
 - [x] 69-17-PLAN.md — MIGRATION and CHANGELOG record, API baseline refresh, A3 settled, full phase gate (HYG-01..HYG-09) (wave 5)
+
+**Wave 6-7** *(gap closure after `69-UAT.md`; blocked on Wave 5; 69-19 follows 69-18 because its final gate runs the rustdoc bar 69-18 repairs)*
+
+- [ ] 69-18-PLAN.md — Gap closure: rustdoc links that fail the all-features bar, and `shipped_config_boot_test` in the Docker test image's tree shape (G-69-3; HYG-04, HYG-07) (wave 6)
+- [ ] 69-19-PLAN.md — Gap closure: `Settings::default()` carries `notifications: None`, with MIGRATION, CHANGELOG and the closed owner decision FA-69-09-a (G-69-4; HYG-09) (wave 7)
 
 **Scope notes**:
 

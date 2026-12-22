@@ -840,7 +840,7 @@ Plans:
 
 **Wave 8** *(gap closure after the 2026-12-22 re-verification; blocked on Wave 7: 69-19 also edits `src/config/settings.rs`)*
 
-- [ ] 69-20-PLAN.md — Gap closure: `Settings::new()` reads only `APP_*` variables and reports a non-Unicode one by name, never by value (CR-01; HYG-07) (wave 8)
+- [x] 69-20-PLAN.md — Gap closure: `Settings::new()` reads only `APP_*` variables and reports a non-Unicode one by name, never by value (CR-01; HYG-07) (wave 8)
 
 **Scope notes**:
 

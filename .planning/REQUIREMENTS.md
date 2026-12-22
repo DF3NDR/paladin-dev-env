@@ -71,7 +71,7 @@ These land before any of them.
 - [ ] **HYG-04**: Worker pods mount only the configuration they use, without admin API keys (54 IN-02)
 - [ ] **HYG-05**: `s3_error_code` sanitises server-controlled text before embedding it (57 IN-04)
 - [ ] **HYG-06**: Onboarding does not report "All API keys validated successfully!" after a failed validation (56 WR-05)
-- [ ] **HYG-07**: Tests that mutate the environment cannot race concurrent env readers (56 WR-06), and the config round-trip test no longer claims an `APP_*` independence it does not have (56 WR-07)
+- [x] **HYG-07**: Tests that mutate the environment cannot race concurrent env readers (56 WR-06), and the config round-trip test no longer claims an `APP_*` independence it does not have (56 WR-07)
 - [ ] **HYG-08**: `.devcontainer/Dockerfile.dev` pins the same `cargo-release` version the release process uses
 - [ ] **HYG-09**: The feature-stub TODOs in `trigger.rs` and `service_runner.rs` are each implemented, refused with a typed error, or removed
 

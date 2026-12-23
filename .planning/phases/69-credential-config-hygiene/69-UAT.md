@@ -3,7 +3,7 @@ status: testing
 phase: 69-credential-config-hygiene
 source: [69-VERIFICATION.md]
 started: 2026-12-16T23:16:40Z
-updated: 2026-12-23T20:45:00Z
+updated: 2026-12-23T21:00:00Z
 ---
 
 ## Current Test
@@ -60,7 +60,9 @@ blocked: 1
 
 - gap_id: G-69-3
   truth: "ci.yml is green on the branch: the all-features rustdoc check and the Docker integration tests pass, alongside the two new gate steps (which already pass)"
-  status: failed
+  status: resolved
+  resolved_by: 69-18-PLAN.md
+  resolved_at: 2026-12-23
   reason: "Observed from CI run 50213155349: the two new gate steps pass, but Code Quality fails at the all-features rustdoc step and Docker Integration Tests fails in tests/shipped_config_boot_test.rs; both regressions come from phase 69"
   severity: blocker
   test: 3
@@ -85,7 +87,9 @@ blocked: 1
   debug_session: .planning/debug/ci-red-phase69-gates-never-ran.md
 - gap_id: G-69-4
   truth: "Settings::default() is not a notifications opt-in: it carries notifications None, so a programmatic default Settings is not refused by notification setup in a notifications-feature build (owner decision FA-69-09-a, review WR-02)"
-  status: failed
+  status: resolved
+  resolved_by: 69-19-PLAN.md
+  resolved_at: 2026-12-23
   reason: "User reported: Change the default to `notifications: None`"
   severity: major
   test: 4

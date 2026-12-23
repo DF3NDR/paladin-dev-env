@@ -1,18 +1,14 @@
 ---
-status: testing
+status: partial
 phase: 69-credential-config-hygiene
 source: [69-VERIFICATION.md]
 started: 2026-12-16T23:16:40Z
-updated: 2026-12-23T21:10:00Z
+updated: 2026-12-23T21:20:00Z
 ---
 
 ## Current Test
 
-number: 6
-name: Review the prohibitions that are judgment-tier or have no wired test
-expected: |
-  69-20: notifications.rs and service_runner.rs unchanged and WR-05 not recorded as fixed. 69-16: tests not deleted or weakened. 69-19: WR-02 not recorded as fully resolved; run_services step order unchanged. 69-18: no change to docker, .dockerignore, workflows or entity_rename_guard. Note also the wording of 69-20 prohibition 1 against WR-08 (see 69-VERIFICATION.md).
-awaiting: user response
+[testing paused — 1 item outstanding]
 
 ## Tests
 
@@ -29,13 +25,17 @@ reason: "We don't have a machine setup to run this."
 
 ### 3. Let the two new CI steps run (Check env mutation, Check worker secrets)
 expected: Open a pull request or push the branch so .github/workflows/ci.yml runs. Both new steps are green on the real tree.
-result: issue
+result: pass
+retest: "Re-checked by Claude after gap closure G-69-3 (plan 69-18): ci.yml run 51440159176 on 51acd93d concluded success. Original finding kept below."
+original_result: issue
 reported: "Observed by Claude from CI run 50213155349 (push, commit 5dff849a), not reported by the user. Corrected after diagnosis: the two new steps DID run and are green (License & Dependency Policy job, steps 17 HYG-07 and 18 HYG-04), so the literal expectation of this test holds. The issue is that ci.yml as a whole is red on the branch from two phase-69 regressions: Code Quality fails at 'Check documentation (all features, -D warnings)', and Docker Integration Tests fails in tests/shipped_config_boot_test.rs. main's last ci.yml run (d7b3bcbb) was green."
 severity: blocker
 
 ### 4. Owner decision FA-69-09-a (review WR-02): Settings::default() counts as a notifications opt-in
 expected: Decide whether Settings::default() (notifications Some(default) with enabled true) should stay an explicit opt-in that setup_and_run refuses in notifications-feature builds, or whether the default should change, for example to notifications None. Current behaviour is documented in MIGRATION M-B-94; no shipped config or binary path hits it.
-result: issue
+result: pass
+retest: "Re-checked by Claude after gap closure G-69-4 (plan 69-19): Settings::default() now sets notifications: None (src/config/settings.rs:705). Original finding kept below."
+original_result: issue
 reported: "Change the default to `notifications: None`"
 severity: major
 
@@ -46,14 +46,14 @@ note: "Owner answered pass: IN-07 accepted as is; override recorded in 69-VERIFI
 
 ### 6. Review the prohibitions that are judgment-tier or have no wired test
 expected: 69-20: notifications.rs and service_runner.rs unchanged and WR-05 not recorded as fixed. 69-16: tests not deleted or weakened. 69-19: WR-02 not recorded as fully resolved; run_services step order unchanged. 69-18: no change to docker, .dockerignore, workflows or entity_rename_guard. Note also the wording of 69-20 prohibition 1 against WR-08 (see 69-VERIFICATION.md).
-result: [pending]
+result: pass
 
 ## Summary
 
 total: 6
-passed: 1
-issues: 2
-pending: 1
+passed: 4
+issues: 0
+pending: 0
 skipped: 1
 blocked: 1
 

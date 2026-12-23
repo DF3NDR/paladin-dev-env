@@ -4,7 +4,12 @@ verified: 2026-12-23T20:37:00Z
 status: human_needed
 score: 8/9 must-haves verified (CR-01 closed; SC1 uncertain on one residual path, owner ruling requested)
 behavior_unverified: 0
-overrides_applied: 0
+overrides_applied: 1
+overrides:
+  - must_have: "News API key is sent in a header and no error text can echo it"
+    reason: "IN-07 accepted: the residual path needs a server at the configured News API base that already holds the key and answers HTTP 200 with the key as status. The original defect (D-52-03-01, key in the URL echoed by reqwest) is fixed."
+    accepted_by: "owner (UAT test 5)"
+    accepted_at: "2026-12-23"
 re_verification:
   previous_status: gaps_found
   previous_score: 8/9

@@ -798,7 +798,7 @@ Plans:
   4. Tests that mutate the environment cannot race concurrent env readers, the config round-trip test no longer claims an `APP_*` independence it does not have, and `.devcontainer/Dockerfile.dev` pins the same `cargo-release` version the release process uses.
   5. Each feature-stub TODO in `trigger.rs` and `service_runner.rs` is implemented, refused with a typed error, or removed.
 
-**Plans**: 20 plans (17 executed, 3 gap closure; 69-20 planned, not yet executed)
+**Plans**: 20 plans (17 executed, 3 gap closure; all executed)
 
 Plans:
 **Wave 1** *(disjoint files)*

@@ -1,14 +1,18 @@
 ---
-status: diagnosed
+status: testing
 phase: 69-credential-config-hygiene
 source: [69-VERIFICATION.md]
 started: 2026-12-16T23:16:40Z
-updated: 2026-12-22T19:10:49Z
+updated: 2026-12-23T20:45:00Z
 ---
 
 ## Current Test
 
-[testing paused — 1 items outstanding]
+number: 5
+name: Rule on IN-07: the News API status shape check admits a key-sized value (HYG-01, SC1)
+expected: |
+  Either accept it (add the override shown in 69-VERIFICATION.md), or fix it: allowlist the known status values, or refuse a status equal to the key, with a mockito test.
+awaiting: user response
 
 ## Tests
 
@@ -35,12 +39,20 @@ result: issue
 reported: "Change the default to `notifications: None`"
 severity: major
 
+### 5. Rule on IN-07: the News API status shape check admits a key-sized value (HYG-01, SC1)
+expected: Either accept it (add the override shown in 69-VERIFICATION.md), or fix it: allowlist the known status values, or refuse a status equal to the key, with a mockito test.
+result: [pending]
+
+### 6. Review the prohibitions that are judgment-tier or have no wired test
+expected: 69-20: notifications.rs and service_runner.rs unchanged and WR-05 not recorded as fixed. 69-16: tests not deleted or weakened. 69-19: WR-02 not recorded as fully resolved; run_services step order unchanged. 69-18: no change to docker, .dockerignore, workflows or entity_rename_guard. Note also the wording of 69-20 prohibition 1 against WR-08 (see 69-VERIFICATION.md).
+result: [pending]
+
 ## Summary
 
-total: 4
+total: 6
 passed: 0
 issues: 2
-pending: 0
+pending: 2
 skipped: 1
 blocked: 1
 

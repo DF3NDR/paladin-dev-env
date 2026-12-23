@@ -1,8 +1,8 @@
 ---
 phase: 69-credential-config-hygiene
-reviewed: 2026-12-22T20:42:01Z
+reviewed: 2026-12-23T20:32:06Z
 depth: standard
-files_reviewed: 75
+files_reviewed: 76
 files_reviewed_list:
   - .devcontainer/Dockerfile.dev
   - .github/workflows/ci.yml
@@ -63,6 +63,7 @@ files_reviewed_list:
   - src/infrastructure/cadence.rs
   - src/infrastructure/web/facade_provisioner.rs
   - src/infrastructure/web/run_api_wiring.rs
+  - tests/cli/arsenal_list_env_test.rs
   - tests/cli/graph_export_test.rs
   - tests/cli/integration_tests.rs
   - tests/cli/mod.rs
@@ -82,100 +83,109 @@ files_reviewed_list:
 findings:
   critical: 1
   warning: 7
-  info: 6
-  total: 14
+  info: 10
+  total: 18
 status: issues_found
 ---
 
 # Phase 69: Code Review Report
 
-**Reviewed:** 2026-12-22T20:42:01Z
+**Reviewed:** 2026-12-23T20:32:06Z
 **Depth:** standard
-**Files Reviewed:** 75
+**Files Reviewed:** 76
 **Status:** issues_found
 
 ## Summary
 
-This review replaces the 2026-12-16 review. It has one new BLOCKER, `Settings::new()` panicking on a
-non-Unicode environment variable (CR-01). The phase introduced it (plan 69-01) and the earlier review
-missed it.
+This review replaces the 2026-12-22 review (written at `95bfd529`).
 
-**The gap-closure changes (`1952df6d..HEAD`, plans 69-18 and 69-19) introduce no new defect that I
-found.**
+**CR-01 is closed.** `Settings::new()` now reads `vars_os()`, keeps only `APP_*` names, and refuses
+a non-Unicode `APP_*` value with an error built from the name alone
+(`src/config/settings.rs:146-187`). The rejected `OsString` is dropped without being formatted. A
+non-`APP_` variable is never judged, and a non-Unicode name is skipped. No panic path remains in
+`new()` or `app_vars_from`. The three unit tests and the three CLI tests pass. By reading, they fail
+against both the old `std::env::vars()` code and the 0.11.1 behaviour that quoted the value; I did
+not run them against mutated code. The CLI tests run only with `--features cli`, which the
+`cli-tests` CI job sets. M-B-97 and the CHANGELOG line match the code.
 
-- The rustdoc link edits in `graph.rs`, `run.rs`, `paladin-server.rs` and `run_api_wiring.rs` are
-  comment-only. Every shortened link target is imported in its module. I did not run `cargo doc`.
-- `Settings::default().notifications = None` matches its tests, `MIGRATION.md` and `CHANGELOG.md`.
-  The MIGRATION description of where the refusal fires matches `run_services`.
-- `tests/shipped_config_boot_test.rs` skips only the three files the Docker test stage does not copy,
-  and only in a tree with none of `docs/`, `notes/`, `k8s/`, `.github/`. This agrees with
-  `docker/testserver/Dockerfile` and `.dockerignore`.
+Two limits on that closure:
+
+- A **Unicode** `APP_*` value can still appear in the error when its name matches a section or
+  numeric key (WR-08, new). This predates the phase and is outside what CR-01 described.
+- The refusal is specific to `Settings::new()`. The `get_*_config()` overlays that `paladin-server`
+  uses still treat a non-Unicode variable as unset, as before.
+
+**WR-07 is raised to BLOCKER.** I ran the `paladin` binary and it panics at start. The shipped root
+`Dockerfile` uses it as `ENTRYPOINT`, which meets the condition the earlier review set for blocker
+severity. It predates the phase and is not a result of plan 69-20.
 
 **Status of the earlier findings**
 
 | Earlier | Now | Note |
 |---|---|---|
-| WR-01 orphaned queues and listeners | Stands | Code unchanged. |
-| WR-02 notifications opt-in | Half closed | `Settings::default()` half closed by 69-19. Late refusal still open (WR-02 below). |
-| WR-03 silent fail-closed trigger | Stands | Code unchanged. |
-| WR-04 mutually recursive trait defaults | Stands | Code unchanged; `MIGRATION.md` item 44 now documents it. |
-| IN-01 to IN-05 | Stand | Code unchanged. |
-| IN-06 test reads files outside `include` | Stands, narrower | Only `config.example.yml` now breaks it. |
+| CR-01 | Closed | Plan 69-20. |
+| WR-01, WR-02, WR-03, WR-04 | Stand | Code unchanged. |
+| WR-05 | Stands | Knowingly open, awaiting an owner decision. |
+| WR-06 | Stands | Line moved to `settings.rs:675`. |
+| WR-07 | Stands, now BLOCKER | Confirmed by running the binary. |
+| IN-01 to IN-06 | Stand | Code unchanged. |
 
-WR-05, WR-06 and WR-07 are new. WR-06 and WR-07 predate the phase.
+WR-08 and IN-07 to IN-10 are new.
 
-**How much was read.** I read in full the gap-closure diff, `shipped_config_boot_test.rs` and the
-production part of `service_runner.rs`. I read phase diffs or targeted sections for the config
-modules, provider factory, onboarding, setup check, cadence, provisioner, log adapter, eval runner,
-k8s, CI and docs changes. I did not re-read `news_api_fetcher.rs`, the shell gates and their test
-suites, the other test files, the crate changelogs, `council_service.rs`, the doc example or the
-allowlists. None of them changed since the earlier review, and I relied on it for them.
-`scripts/check-env-mutation.sh` and `scripts/check-worker-secrets.sh` both exit 0 on the tree. No
-cargo build or test was run.
+**Method and coverage.** I read the phase diff (`45fd5dda^..HEAD`) for the listed files, and
+`settings.rs` and `service_runner.rs` in full. I checked `.project/current-exports.txt` by its
+changed lines only. I did not read the unchanged parts of the other files, apart from targeted
+sections needed for a finding.
+
+Run: the six new tests, `scripts/check-env-mutation.sh` and `scripts/check-worker-secrets.sh` (both
+`STATUS: OK`), their two shell harnesses (35 and 19 assertions, all pass), and probes of
+`paladin-cli` and `paladin`. Not run: the full test suite, clippy, `cargo doc`.
 
 ## Critical Issues
 
-### CR-01: `Settings::new()` panics on any non-Unicode environment variable and prints its value
+### WR-07: The `paladin` binary cannot start (raised to BLOCKER; predates the phase)
 
-**File:** `src/config/settings.rs:147`
-**Issue:** `Settings::new()` now collects the whole process environment with
-`std::env::vars().collect()`. `std::env::vars()` panics when any variable name or value is not valid
-Unicode, including variables that have nothing to do with Paladin. The panic message contains the
-raw value. I confirmed this with a small `rustc` probe:
+**File:** `src/infrastructure/adapters/logs/system_log_adapter.rs:216`; `src/main.rs:48`;
+`src/config/setup/service_runner.rs:210`, `:547-550`; `Dockerfile:39`, `:78`
+**Issue:** `main()` installs `env_logger`. `run_services` then reaches `SystemLogAdapter::new`,
+whose `builder.init()` panics because a logger already exists. Observed with the built binary and a
+`database.db` present:
 
 ```
-called `Result::unwrap()` on an `Err` value: "fake-secret-value-\xFF"
+INFO  paladin::config::setup::service_runner] Database initialized successfully
+panicked at env_logger-0.11.10/src/logger.rs:522:14:
+Builder::init should not be called after logger initialized: SetLoggerError(())
+exit 101
 ```
 
-Before plan 69-01 the code used `Environment::with_prefix("APP")`, which reads `vars_os()`, ignores
-non-`APP_` variables that are not Unicode, and returns a `ConfigError` for a bad `APP_` value. So
-this is a regression: a public library function can now crash, and can write a credential to stderr
-and logs. The trigger is narrow (a non-UTF-8 byte in the environment). The in-repo caller is
-`handle_arsenal_list` in `src/application/cli/commands/arsenal.rs`, plus any embedder.
-`paladin-server` and `paladin` use `load_from_file` and are not affected.
-**Fix:** Read with `vars_os()`, keep only `APP_` names, and report a bad value by name only:
+Two more failures surround it:
+
+- Without an existing `database.db`, it stops earlier with `unable to open database file` (observed),
+  because `sqlite:database.db` does not create the file.
+- By reading, not run: past the panic, a build without the `notifications` feature (`cli` does not
+  enable it, and the Dockerfile builds with `--features cli`) fails in `init_user_service`, which
+  requires a notification service.
+
+The M-B-94 refusal also cannot be reached through this binary. The old code used `env_logger::init()`,
+so the phase did not introduce the panic, although it rewrote the function.
+**Fix:** Tolerate an existing logger, then fix the two follow-on failures and add a start-up test for
+the binary:
 ```rust
-pub fn new() -> Result<Self, ConfigError> {
-    let mut vars = config::Map::new();
-    for (key, value) in std::env::vars_os() {
-        let Ok(key) = key.into_string() else { continue };
-        if !key.to_ascii_lowercase().starts_with("app_") {
-            continue;
-        }
-        let value = value.into_string().map_err(|_| {
-            ConfigError::Message(format!("environment variable {key} is not valid Unicode"))
-        })?;
-        vars.insert(key, value);
-    }
-    Self::new_with("config", &vars)
+// system_log_adapter.rs
+if builder.try_init().is_err() {
+    log::debug!("a logger is already installed; SystemLogAdapter keeps it");
 }
+
+// service_runner.rs
+let db = SqliteStore::new("sqlite:database.db?mode=rwc").await?;
+// and make UserService setup not require a notification service in builds without the feature
 ```
 
 ## Warnings
 
 ### WR-01: `create_workflow` leaves orphaned queues and listeners when a later listener is refused
 
-**File:** `src/application/services/orchestration/mod.rs:305-340` (refusal at `:892-901`)
+**File:** `src/application/services/orchestration/mod.rs:327-338` (refusal at `:895-901`)
 **Issue:** Still present. `create_workflow_listener` can now fail, and it is called inside the
 registration loop after the queues are created and after earlier listeners are registered. When
 listener N is refused, `?` returns `Err`, but the queues and listeners 0..N-1 stay. The workflow is
@@ -191,16 +201,14 @@ for (i, wl) in workflow.listeners.iter().enumerate() {
 ```
 Add a test with two listeners, the second invalid, asserting that nothing was registered.
 
-### WR-02: The notifications opt-in refusal still fires after live services have started
+### WR-02: The notifications opt-in refusal fires after live services have started
 
 **File:** `src/config/setup/service_runner.rs:166-173` (call), `:598-600` (refusal)
-**Issue:** Half of the earlier finding is closed: `Settings::default()` now has
-`notifications: None`, so it is no longer an opt-in. The ordering half is unchanged. `run_services`
-refuses only after it has opened the database, the log adapter, the Redis and MinIO adapters (when
-their features are on), and started the message service and event service. The `?` return calls no
-`shutdown()`, so an embedder that keeps the `ServiceRunner` is left with them running. A Redis or
-MinIO outage is also reported before the configuration mistake. `MIGRATION.md` M-B-94 now describes
-this accurately, which documents it but does not fix it.
+**Issue:** Still present. `run_services` refuses only after it has opened the database, the log
+adapter, the Redis and MinIO adapters (when their features are on), and started the message service
+and event service. The `?` return calls no `shutdown()`, so an embedder that keeps the
+`ServiceRunner` is left with them running. A Redis or MinIO outage is also reported before the
+configuration mistake. `MIGRATION.md` M-B-94 documents the ordering but does not change it.
 **Fix:** Check at the top of `run_services`, before the first adapter is built:
 ```rust
 #[cfg(feature = "notifications")]
@@ -215,7 +223,7 @@ if config.get_notification_config().enabled && notifications_opted_in(&config, &
 **Issue:** Still present. `matches_event` returns `false` silently when `condition.validate()` fails.
 A persisted or deserialised trigger with a cooldown or a payload condition fired before the upgrade
 and now never fires, with no log line, counter or error.
-**Fix:** Log the refusal with the trigger id and the error text (which carries no payload value):
+**Fix:** Log the refusal with the trigger id and the error text, which carries no payload value:
 ```rust
 if let Err(e) = self.condition.validate() {
     log::warn!("trigger {} never matches: {e}", self.id);
@@ -225,39 +233,40 @@ if let Err(e) = self.condition.validate() {
 
 ### WR-04: The two `EnvOverridable` defaults call each other
 
-**File:** `src/config/env_utils.rs:82-96`
+**File:** `src/config/env_utils.rs:90-102`
 **Issue:** Still present. An impl that overrides neither method compiles and recurses until the
 stack overflows. An old-style impl nested in a new overlay also reads the process environment and
 ignores the injected lookup. All in-repo impls override `apply_env_overrides_from`, so there is no
 live failure. `MIGRATION.md` item 44 documents the trap but the compiler does not enforce it.
-**Fix:** Make `apply_env_overrides_from` the single required method and keep
-`apply_env_overrides` as the provided one. If old impls must keep compiling, add a test that guards
-the recursion case and assert in `v0_9_config_boot_test` that the lookup was actually consulted.
+**Fix:** Make `apply_env_overrides_from` the single required method and keep `apply_env_overrides`
+as the provided one. If old impls must keep compiling, add a test that guards the recursion case.
+Also make `tests/integration/v0_9_config_boot_test.rs` assert that the set of names asked equals
+`ALL_PLATFORM_APP_ENV_VARS`. It now checks only that asked names are listed, so a struct that
+ignores the lookup passes.
 
 ### WR-05: The notification messages recommend settings that do not work
 
 **File:** `src/config/setup/service_runner.rs:622-625` (warning), `:653-657` (error);
 `src/config/notifications.rs:12-27`
-**Issue:** Not reported before. Two cases, both found by reading the code (not run):
+**Issue:** Stands as written; knowingly open, awaiting an owner decision. Found by reading (not run):
 
 1. The `warn!` fires only when no opt-in exists, in practice when there is no `notifications:`
    block, and says "set notifications.enabled: false to silence this". `NotificationConfig` has no
    `#[serde(default)]`, so `max_retries`, `retry_delay_seconds` and `enable_delivery_tracking` are
-   required. An operator who adds `notifications: { enabled: false }` gets
-   `missing field` at load and the process does not start. No shipped YAML shows a full block.
+   required. An operator who adds `notifications: { enabled: false }` gets `missing field` at load
+   and the process does not start.
 2. When the opt-in comes from `APP_NOTIFICATIONS_ENABLED=true`, the error says "set
    notifications.enabled: false or remove the notifications block". Neither works, because the
-   variable wins over the file. The operator has to unset it, and the message never names it.
+   variable wins over the file. The message never names the variable.
 
 **Fix:** Add `#[serde(default)]` to `NotificationConfig` and a load test for
-`notifications: { enabled: false }`. Note that a block without `enabled` then defaults to `true` and
-is refused; say so in the docs. Name the variable in both messages, for example: "set
-notifications.enabled: false in the config file, and unset APP_NOTIFICATIONS_ENABLED or set it to
-false".
+`notifications: { enabled: false }`. A block without `enabled` then defaults to `true` and is
+refused, so say that in the docs. Name the variable in both messages: "set notifications.enabled:
+false in the config file, and unset APP_NOTIFICATIONS_ENABLED or set it to false".
 
 ### WR-06: MinIO `max_retries` is filled from `max_idle_conns` (predates the phase)
 
-**File:** `src/config/settings.rs:637`
+**File:** `src/config/settings.rs:675`
 **Issue:** `to_minio_config` sets `max_retries: fs_config.max_idle_conns.unwrap_or(3)`. With the
 default `max_idle_conns: Some(10)` the adapter retries up to 10 times, not 3. An operator who
 changes `APP_MINIO_MAX_IDLE_CONNS` changes the retry count, and `0` turns retries off.
@@ -266,24 +275,44 @@ changes `APP_MINIO_MAX_IDLE_CONNS` changes the retry count, and `0` turns retrie
 max_retries: 3, // or add FileStorageConfig::max_retries and map it here
 ```
 
-### WR-07: The `paladin` binary installs a logger twice and panics at start (predates the phase)
+### WR-08: `Settings::new()` still quotes a Unicode `APP_*` value in a type error (predates the phase)
 
-**File:** `src/infrastructure/adapters/logs/system_log_adapter.rs:216`
-**Issue:** `init_logger` calls `builder.init()`, which panics if a global logger already exists.
-`src/main.rs:48` installs one, then `setup_and_run` reaches `SystemLogAdapter::new`. So the binary
-panics once database initialisation succeeds. The old code also used `init()`, so the phase did not
-cause this, but it rewrote the function. It also means the M-B-94 refusal cannot be reached through
-this binary. Found by reading; the binary was not run. Past this point, a build without the
-`notifications` feature (`cli` does not enable it) would still fail in `init_user_service`
-(`service_runner.rs:547-550`), which requires a notification service. I rate this a warning only
-because it is pre-existing and `paladin-server` is the server entry point; if `paladin` is a
-supported binary, treat it as a blocker.
-**Fix:** Use `try_init` and tolerate an existing logger:
+**File:** `src/config/settings.rs:217-231` (`new_with`), reached from `:184-187`
+**Issue:** New. An `APP_*` variable whose name matches a section, list or numeric field replaces that
+field with a string, and the deserialise error quotes the string. Observed with `paladin-cli
+arsenal list` for `APP_QUEUE`, `APP_LLM`, `APP_SERVER`, `APP_SOURCES`, `APP_MAX_FILE_SIZE` and
+`app_file_storage`:
+
+```
+Failed to load configuration: invalid type: string "fake-not-a-secret-marker",
+expected struct QueueConfig for key `queue`
+```
+
+A connection URL with a password put in `APP_QUEUE`, or a key put in `APP_LLM`, is therefore written
+to stderr and to any log that records the `ConfigError`. It takes a wrongly named variable to
+trigger, which is why this is a warning. 0.11.1 behaved the same way.
+**Fix:** An environment string can never fill a section, so refuse those names before building and
+name only the variable. Check numeric keys the same way:
 ```rust
-if builder.try_init().is_err() {
-    log::debug!("a logger is already installed; SystemLogAdapter keeps it");
+const SECTION_KEYS: &[&str] = &[
+    "server", "sources", "message_service", "queue", "file_storage", "notifications",
+    "garrison", "sanctum", "rag", "memory_extraction", "arsenal", "citadel", "llm", "herald",
+    "vision", "scheduler", "agents", "timeouts", "http", "agent_runtime", "trace",
+    "web_server", "treasurer",
+];
+for (name, value) in env {
+    let lower = name.to_ascii_lowercase();
+    let Some(key) = lower.strip_prefix("app_") else { continue };
+    if SECTION_KEYS.contains(&key)
+        || (key == "max_file_size" && value.parse::<u64>().is_err())
+    {
+        return Err(ConfigError::Message(format!(
+            "environment variable {name:?} cannot set the `{key}` setting"
+        )));
+    }
 }
 ```
+Add a test that plants a marker in `APP_QUEUE` and asserts it is absent from the error.
 
 ## Info
 
@@ -324,14 +353,52 @@ omits the allowance runs scheduled work uncapped, and nothing at boot says so.
 
 ### IN-06: The shipped-config test still cannot run from the published crate
 
-**File:** `tests/shipped_config_boot_test.rs:126-133`; `Cargo.toml:45-53`
-**Issue:** Stands, narrower. A packaged tree now looks like the Docker image, so the `k8s/` and
-`scripts/` files are skipped. `config.example.yml` is still required and is not in `include`, so the
-test panics there.
+**File:** `tests/shipped_config_boot_test.rs:126-133`; `Cargo.toml:84-92`
+**Issue:** Stands. A packaged tree looks like the Docker image, so the `k8s/` and `scripts/` files
+are skipped. `config.example.yml` is still required and is not in `include`, so the test panics
+there.
 **Fix:** Add `config.example.yml` to `include`, or record the limitation in the file header.
+
+### IN-07: The News API `status` shape check admits a key-shaped value
+
+**File:** `crates/paladin-content/src/adapters/input/news_api_fetcher.rs:79-81`
+**Issue:** New. `is_safe_status` accepts up to 32 ASCII alphanumerics. News API keys are commonly 32
+hexadecimal characters, so a server or proxy that echoed the key in `status` would have it embedded
+in the error.
+**Fix:** Allowlist the known values (`ok`, `error`), or lower the bound well below a key length.
+
+### IN-08: Two spellings of one `APP_*` name now resolve at random
+
+**File:** `src/config/settings.rs:146-165`
+**Issue:** New. The prefix matches in any case, and the variables are collected into a hash map. With
+both `APP_MAX_FILE_SIZE=5` and `app_max_file_size=zzz` set, 40 runs gave 17 successful loads and 23
+failures. Collecting into the map dates from plan 69-01.
+**Fix:** Refuse two names that are equal ignoring case, naming both, or sort and document which wins.
+
+### IN-09: The "writes no environment variable" test depends on test order and can print values
+
+**File:** `tests/integration/system_log_integration_test.rs:440-470`
+**Issue:** New. The logger is installed once per process. If another test in the binary installs it
+first, the `before` snapshot is taken after any write, so the test cannot fail. It also uses
+`std::env::vars()`, which panics on a non-Unicode variable and prints its value (the CR-01 pattern).
+The static env-mutation gate still covers the regression.
+**Fix:** Use `vars_os()`, and run the check in its own test binary.
+
+### IN-10: A non-Unicode `PALADIN_SERVER_ROLE` is read as unset
+
+**File:** `src/bin/paladin-server.rs:173`
+**Issue:** New. `std::env::var(SERVER_ROLE_ENV).ok()` turns a non-Unicode value into `None`, which
+selects `api`. The manifest comment says anything other than `api` or `worker` refuses boot.
+**Fix:**
+```rust
+let raw = std::env::var_os(SERVER_ROLE_ENV)
+    .map(|v| v.into_string().map_err(|_| format!("{SERVER_ROLE_ENV} is not valid Unicode")))
+    .transpose()?;
+let role = ServerRole::from_env_value(raw.as_deref())?;
+```
 
 ---
 
-_Reviewed: 2026-12-22T20:42:01Z_
+_Reviewed: 2026-12-23T20:32:06Z_
 _Reviewer: Claude (gsd-code-reviewer)_
 _Depth: standard_

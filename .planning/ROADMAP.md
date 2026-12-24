@@ -874,7 +874,7 @@ Plans:
 
 **Wave 2** *(blocked on Wave 1: 70-02 also edits the CLI test module, CHANGELOG and MIGRATION)*
 
-- [ ] 70-06-PLAN.md — `paladin-cli` rename finished in the binary, its messages, examples and docs, with a guard (DOCS-11, D-10, D-22) (wave 2)
+- [x] 70-06-PLAN.md — `paladin-cli` rename finished in the binary, its messages, examples and docs, with a guard (DOCS-11, D-10, D-22) (wave 2)
 
 **Wave 3** *(blocked on Wave 2: shares the CLI docs pages)*
 

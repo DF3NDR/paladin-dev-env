@@ -49,3 +49,27 @@ it is.
 - **Not verified:** `tests/integration/anthropic_provider_test.rs` names `claude-3-5-sonnet-20241022` and
   `claude-3-haiku-20240307`. `provider_probe.rs` records that a retired claude-3 id was answered 404, so
   these tests may fail against the live API even with a key.
+
+## From plan 70-06
+
+Found while renaming the documented commands. All were invalid before the rename; the file and line list is in
+`70-06-SUMMARY.md`.
+
+- **`battalion run` has no `-i`, and `--type` is required.** The example configs, the `battalion new` template
+  comments (`src/application/cli/templates/battalion_template.rs`) and `examples/README.md` show `-i "<text>"`. The
+  command asks for its input at a prompt.
+- **`muster` prints a follow-up command without `--type`** (`src/application/cli/commands/muster.rs:132`), so the
+  printed line is rejected.
+- **Campaign and Chain of Command do not run from the CLI** (`battalion run` returns "not yet implemented"), while
+  the example configs and `cli-usage.md` show running them.
+- **`maneuver execute` does not exist**, but the `maneuver` help line says `(visualize, validate, execute)`
+  (`src/bin/paladin-cli.rs`) and `commands/maneuver.rs:18` shows it.
+- **`sentinel.md` describes `agent run <name> --image ... --task ...`.** `agent run` takes `--config`, `--input` and
+  `--document`; there is no `--image` or `--task`.
+- **`examples/cli_configs/paladin_with_rag.yaml` does not load**: `agent run -c` reports
+  ``missing field `system_prompt` ``. Its `--interactive` line (97) names no existing flag.
+- **`paladin-cli features` prints links to files that do not exist** (`docs/QUICKSTART.md`, `docs/CLI_USAGE.md` and
+  others, `src/application/cli/commands/features.rs`).
+- **`cli-onboarding.md` shows output `onboarding.rs` does not print** (model lists at line 102 and 118, a response
+  time at 119, "Measures response time" at 130). Outside D-23.
+

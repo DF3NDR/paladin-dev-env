@@ -73,7 +73,7 @@ paladins:
 pass_output_to_next: true
 
 # Example usage:
-# paladin battalion run -c formation.yaml -i "Analyze this text..."
+# paladin-cli battalion run -c formation.yaml -i "Analyze this text..."
 "#,
         name
     )
@@ -137,7 +137,7 @@ paladins:
 #   - "Extract keywords"
 
 # Example usage:
-# paladin battalion run -c phalanx.yaml -i "Process this document..."
+# paladin-cli battalion run -c phalanx.yaml -i "Process this document..."
 "#,
         name
     )
@@ -211,7 +211,7 @@ edges:
 start_node: "intake"
 
 # Example usage:
-# paladin battalion run -c campaign.yaml -i "Process this workflow..."
+# paladin-cli battalion run -c campaign.yaml -i "Process this workflow..."
 "#,
         name
     )
@@ -287,7 +287,7 @@ delegates:
         type: openai
 
 # Example usage:
-# paladin battalion run -c chain-of-command.yaml -i "Create a research report on AI safety"
+# paladin-cli battalion run -c chain-of-command.yaml -i "Create a research report on AI safety"
 "#,
         name
     )
@@ -403,8 +403,8 @@ aggregator:
 # observability_level: "standard"
 
 # Example usage:
-# paladin battalion run -c conclave.yaml -i "Should we migrate our monolith to microservices?"
-# paladin battalion run -c conclave.yaml -i "Evaluate this proposed API design" -o result.json
+# paladin-cli battalion run -c conclave.yaml -i "Should we migrate our monolith to microservices?"
+# paladin-cli battalion run -c conclave.yaml -i "Evaluate this proposed API design" -o result.json
 "#,
         name
     )
@@ -480,9 +480,9 @@ paladins:
 # visualize: "ascii"
 
 # Example usage:
-# paladin battalion run -c maneuver.yaml -t maneuver -i "Analyze this document..."
-# paladin maneuver visualize -c maneuver.yaml --format ascii
-# paladin maneuver validate -c maneuver.yaml
+# paladin-cli battalion run -c maneuver.yaml -t maneuver -i "Analyze this document..."
+# paladin-cli maneuver visualize -c maneuver.yaml --format ascii
+# paladin-cli maneuver validate -c maneuver.yaml
 "#,
         name
     )

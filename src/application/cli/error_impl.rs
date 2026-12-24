@@ -66,7 +66,7 @@ impl CliError {
                      \x1b[33mDetails:\x1b[0m The configuration file '{}' does not exist.\n\n\
                      \x1b[32mSuggestion:\x1b[0m Check the file path and ensure the file exists. \
                      You can create a new configuration with:\n\n\
-                     \x1b[36mExample:\x1b[0m\n  paladin agent new -n my-agent -o config.yaml\n",
+                     \x1b[36mExample:\x1b[0m\n  paladin-cli agent new -n my-agent -o config.yaml\n",
                     path.display()
                 )
             }
@@ -208,7 +208,7 @@ impl CliError {
                      • Check that the server implements the MCP protocol\n\
                      • Test the command manually in a terminal\n\
                      • Review server logs for error messages\n\n\
-                     \x1b[36mExample:\x1b[0m Test MCP server:\n  paladin arsenal test --mcp-stdio \"python3 server.py\"\n",
+                     \x1b[36mExample:\x1b[0m Test MCP server:\n  paladin-cli arsenal test --mcp-stdio \"python3 server.py\"\n",
                     message
                 )
             }
@@ -408,7 +408,7 @@ mod tests {
 
         assert!(formatted.contains("Configuration file not found"));
         assert!(formatted.contains("config.yaml"));
-        assert!(formatted.contains("paladin agent new"));
+        assert!(formatted.contains("paladin-cli agent new"));
     }
 
     #[test]

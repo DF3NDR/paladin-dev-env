@@ -15,6 +15,7 @@ mod helpers;
 
 #[cfg(unix)]
 mod arsenal_list_env_test;
+mod command_name_test;
 mod error_handling_test;
 mod eval_run_test;
 mod formation_execution_test;

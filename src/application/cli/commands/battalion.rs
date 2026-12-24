@@ -10,13 +10,13 @@
 //!
 //! ```bash
 //! # Create a Formation (sequential pipeline)
-//! paladin battalion new my-pipeline --type formation --output pipeline.yaml
+//! paladin-cli battalion new my-pipeline --type formation --output pipeline.yaml
 //!
 //! # Create a Phalanx (parallel execution)
-//! paladin battalion new my-phalanx --type phalanx --output phalanx.yaml
+//! paladin-cli battalion new my-phalanx --type phalanx --output phalanx.yaml
 //!
 //! # Run a Battalion workflow
-//! paladin battalion run --config pipeline.yaml --type formation
+//! paladin-cli battalion run --config pipeline.yaml --type formation
 //! ```
 
 use crate::application::cli::error::CliError;
@@ -90,7 +90,7 @@ pub struct BattalionRunArgs {
     pub verbose: bool,
 }
 
-/// Handle the `paladin battalion new` command
+/// Handle the `paladin-cli battalion new` command
 ///
 /// Creates a new Battalion configuration template file with documented options
 pub fn handle_battalion_new(args: BattalionNewArgs) -> Result<(), CliError> {
@@ -147,7 +147,7 @@ pub fn handle_battalion_new(args: BattalionNewArgs) -> Result<(), CliError> {
     Ok(())
 }
 
-/// Handle the `paladin battalion run` command
+/// Handle the `paladin-cli battalion run` command
 ///
 /// Loads a Battalion configuration and executes it with appropriate orchestration
 pub async fn handle_battalion_run(args: BattalionRunArgs) -> Result<(), CliError> {

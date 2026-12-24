@@ -170,7 +170,8 @@ impl WizardStep for WelcomeStep {
         if continue_prompt {
             Ok(StepResult::Continue)
         } else {
-            formatter.warning("Onboarding cancelled. Run 'paladin onboarding' anytime to restart.");
+            formatter
+                .warning("Onboarding cancelled. Run 'paladin-cli onboarding' anytime to restart.");
             Ok(StepResult::Cancel)
         }
     }
@@ -553,9 +554,9 @@ impl WizardStep for SummaryStep {
         println!();
         formatter.box_message(&[
             "Next Steps:",
-            "1. Run 'paladin setup-check' to verify your configuration",
+            "1. Run 'paladin-cli setup-check' to verify your configuration",
             "2. Try the examples in the examples/ directory",
-            "3. Run 'paladin features' to explore available commands",
+            "3. Run 'paladin-cli features' to explore available commands",
             "4. Read the docs at https://github.com/DF3NDR/paladin",
         ]);
 

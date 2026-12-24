@@ -19,7 +19,7 @@ use std::process;
 use tokio::signal;
 
 #[derive(Parser)]
-#[command(name = "paladin")]
+#[command(name = "paladin-cli")]
 #[command(version, about = "Paladin Multi-Agent Orchestration CLI", long_about = None)]
 struct Cli {
     #[command(subcommand)]

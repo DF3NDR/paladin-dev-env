@@ -4,30 +4,24 @@ Comprehensive environment validation to ensure your Paladin installation is corr
 
 ## Overview
 
-The `paladin-cli setup-check` command validates your entire Paladin environment:
-- System requirements (CLI version, Rust toolchain)
-- Environment configuration (.env file, API keys)
-- LLM provider connectivity (OpenAI, Anthropic, DeepSeek)
-- Optional services (Redis, Qdrant, MinIO)
+`paladin-cli setup-check` runs a fixed set of checks and prints one section for each of the four
+groups, always in this order:
 
-## Quick Start
+1. **System**: the CLI version and the Rust toolchain
+2. **Environment**: whether a `.env` file exists in the working directory
+3. **LLM Provider**: OpenAI, Anthropic and DeepSeek keys
+4. **Service**: Redis and Qdrant URLs
+
+It checks nothing else. In particular, no object store is checked.
+
+## Command and Options
+
+Build the binary with the `cli` feature. It carries `required-features = ["cli"]` and is not
+produced by a default `cargo build`:
 
 ```bash
-# Basic validation
-paladin-cli setup-check
-
-# Detailed output with timing
-paladin-cli setup-check --verbose
-
-# Minimal output (CI-friendly)
-paladin-cli setup-check --quiet
+cargo build --release --features cli --bin paladin-cli
 ```
-
-## Command Options
-
-Build the binary with the `cli` feature before capturing this output yourself:
-`cargo build --release --features cli --bin paladin-cli` (the binary carries
-`required-features = ["cli"]` and is not produced by a default `cargo build`).
 
 ```text
 $ paladin-cli setup-check --help
@@ -41,169 +35,66 @@ Options:
   -h, --help     Print help
 ```
 
-`setup-check` exposes one flag of its own, `--verbose` ("Show detailed diagnostic information");
-`--quiet` is the global flag shared by every subcommand. There is no short alias for either flag,
-and output is always the human-readable format shown below — there is no machine-readable output
-option.
+- `--verbose` adds an "All checks passed" line under each passing row, and a `Skipped:` count to the
+  summary when at least one check was skipped.
+- `--quiet` is the global flag shared by every subcommand. `setup-check` accepts it, but it
+  has no effect on this command: the output is the same with and without it.
 
-## Check Categories
+There is no machine-readable output option.
 
-### 1. System Checks
+## What Is Checked
 
-Validates core system requirements:
+Each row starts with a mark: `✓` passed, `⚠` warning, `✗` failed, `○` skipped because nothing is
+configured. A skipped check is not an error and does not change the exit code.
 
-```
-System:
-  ✓ Paladin CLI: v0.1.0
-  ✓ Rust Toolchain: 1.88.0 (stable)
-```
+### System
 
-**What's checked:**
-- Paladin CLI version (from `Cargo.toml`)
-- Rust compiler version (`rustc --version`)
-- Binary build date and features
+- **Paladin CLI**: prints the version of the binary. It always passes.
+- **Rust Toolchain**: runs `rustc --version` and prints what it returns. The check fails only when
+  `rustc` cannot be started. Its exit status is not examined, so a `rustc` that starts and reports an
+  error shows a passing row with empty parentheses.
 
-**Verbose output:**
-```
-System:
-  ✓ Paladin CLI: v0.1.0
-    Build: 2026-02-09 10:30:00 UTC
-    Features: redis-queue, s3-storage, qdrant-vector
-  ✓ Rust Toolchain: rustc 1.88.0 (6b00bc388 2025-06-23)
-    Host: x86_64-unknown-linux-gnu
-```
+### Environment
 
-### 2. Environment Checks
+The command only tests whether a file named `.env` exists in the working directory. A missing file
+is a warning. The file is not opened, read or validated.
 
-Validates configuration files and environment variables:
+`paladin-cli` does not load `.env`. The provider and service checks below read the process
+environment, so the variables have to be exported before you run the command:
 
-```
-Environment:
-  ✓ .env file: Found (12 variables loaded)
-  ✓ OPENAI_API_KEY: Configured (sk-...xyz)
-  ⚠ ANTHROPIC_API_KEY: Not configured
-  ⚠ DEEPSEEK_API_KEY: Not configured
-```
-
-**What's checked:**
-- `.env` file existence and parsability
-- Required environment variables
-- API key format validation (prefix, length)
-- Configuration completeness
-
-**Status Indicators:**
-- ✓ **Pass**: Configured and valid format
-- ⚠ **Warn**: Not configured (optional)
-- ✗ **Fail**: Configured but invalid format
-
-### 3. Provider Checks
-
-Tests connectivity to configured LLM providers:
-
-```
-Providers:
-  ✓ OpenAI: Connected [342ms]
-    Models: gpt-4o-mini, gpt-5.4-mini, gpt-5.4-nano
-  ✗ Anthropic: Authentication failed
-    Error: Invalid API key format
-  - DeepSeek: Not configured (skipped)
-```
-
-**What's checked:**
-- **OpenAI** (`GET /v1/models`)
-  - Authentication
-  - Available models
-  - Response time
-
-- **Anthropic** (`POST /v1/messages` minimal request)
-  - Authentication
-  - API version compatibility
-  - Response time
-  - The request goes to the Anthropic adapter's default model (the seeded model the CLI was built with). A failure names that model and quotes Anthropic's reply with credentials redacted.
-
-- **DeepSeek** (`GET /models`)
-  - Authentication
-  - Available models
-  - Response time
-
-**Verbose output includes:**
-- Full model lists
-- API endpoint URLs
-- Request/response times
-- Quota/rate limit info (if available)
-
-### 4. Service Checks (Optional)
-
-Tests connectivity to optional external services:
-
-```
-Services (Optional):
-  ✓ Redis: Connected [15ms]
-    Version: 7.0.11
-    Memory: 1.2MB / 512MB used
-  ✓ Qdrant: Connected [28ms]
-    Version: 1.7.4
-    Collections: 2 (paladin_memory, documents)
-  - MinIO: Not configured (skipped)
-```
-
-**What's checked:**
-
-**Redis** (if `REDIS_URL` configured):
-- Connection test
-- PING command
-- Server version
-- Memory usage stats
-
-**Qdrant** (if `QDRANT_URL` configured):
-- Connection test
-- Version check
-- Collection list
-- Health status
-
-**MinIO** (if `MINIO_ENDPOINT` configured):
-- Connection test
-- Bucket list
-- Credentials validation
-
-**Status Indicators:**
-- ✓ **Pass**: Connected and operational
-- ⚠ **Warn**: Connected but issues detected
-- ✗ **Fail**: Cannot connect or authentication failed
-- - **Skip**: Not configured (not an error)
-
-## Exit Codes
-
-The command returns different exit codes based on results:
-
-| Exit Code | Meaning | Description |
-|-----------|---------|-------------|
-| `0` | Success | All checks passed |
-| `1` | Critical Failure | One or more critical checks failed |
-| `2` | Warnings | All critical checks passed, but warnings present |
-
-**Usage in scripts:**
 ```bash
-#!/bin/bash
-
-paladin-cli setup-check --quiet
-status=$?
-
-case $status in
-  0)
-    echo "✓ Environment ready"
-    ./run-deployment.sh
-    ;;
-  1)
-    echo "✗ Critical failures detected"
-    exit 1
-    ;;
-  2)
-    echo "⚠ Warnings present, proceeding anyway"
-    ./run-deployment.sh
-    ;;
-esac
+set -a; . ./.env; set +a
+paladin-cli setup-check
 ```
+
+### LLM Provider
+
+| Row | Variable | Request made when the variable is set |
+|-----|----------|---------------------------------------|
+| OpenAI | `OPENAI_API_KEY` | `GET https://api.openai.com/v1/models` |
+| Anthropic | `ANTHROPIC_API_KEY` | `POST https://api.anthropic.com/v1/messages`, one token |
+| DeepSeek | `DEEPSEEK_API_KEY` | `GET https://api.deepseek.com/v1/models` |
+
+A variable that is unset or empty gives a skipped row that names it, and no request is made.
+Otherwise the check passes on a successful (2xx) reply. The addresses are fixed, each request times
+out after 10 seconds, and redirects are not followed, so a redirect counts as a failure.
+
+The Anthropic request goes to the Anthropic adapter's default model (the seeded model the CLI was
+built with). It asks for at most one output token.
+
+A failed check shows the HTTP status and the provider's reply, with credentials redacted and the
+length bounded. An Anthropic failure with a reply also names the model. When no reply arrives, the
+message is the request error instead.
+
+### Service
+
+- **Redis** (`REDIS_URL`): only the URL scheme is checked. The value must start with `redis://` or
+  `rediss://`. No connection is opened, so a passing row does not mean the server is reachable.
+- **Qdrant** (`QDRANT_URL`): one request, `GET <QDRANT_URL>/collections`, with a timeout of
+  5 seconds. No API key is sent. The check passes on a successful (2xx) reply.
+
+A variable that is unset or empty gives a skipped row that names it. A failure message does not
+show the URL value.
 
 ## Output
 
@@ -256,128 +147,108 @@ Service:
 └────────────────────────────────────────────────────────────────┘
 ```
 
+In a terminal, two progress lines, `LLM provider checks complete` and `Service checks complete`,
+also appear above the first section. They are written to standard error and are not shown when the
+output is redirected. Failure messages (the text under a `✗` row) are written to standard error too.
+
+## Exit Codes
+
+| Exit Code | What sets it |
+|-----------|--------------|
+| `0` | No row failed and there is no warning. Skipped rows do not count. |
+| `1` | At least one row failed: `rustc` could not be started, a provider request failed, or a service check failed. A failure wins over a warning. |
+| `2` | No row failed and there is a warning. The only warning is the missing `.env` file. |
+
+Keys exported in the environment do not avoid the warning: without a `.env` file in the working
+directory the command exits with `2` at best. The command line parser also exits with `2` when an
+option is not recognised.
+
 ## Troubleshooting
 
-### System Checks Fail
+### The command is not found
 
-**Problem:** CLI version check fails
+The binary is `paladin-cli`. After the build above it is at `target/release/paladin-cli`:
 
-```
-System:
-  ✗ Paladin CLI: Version not found
-```
-
-**Solutions:**
-1. **Verify installation:**
-   ```bash
-   which paladin
-   paladin --version
-   ```
-
-2. **Rebuild if needed:**
-   ```bash
-   cargo build --release --features cli --bin paladin-cli
-   ```
-
-3. **Check PATH:**
-   ```bash
-   echo $PATH
-   export PATH="$PATH:/path/to/paladin/target/release"
-   ```
-
-### Provider Checks Fail
-
-**Problem:** OpenAI authentication fails
-
-```
-Providers:
-  ✗ OpenAI: Authentication failed (401)
-    Error: Incorrect API key provided
+```bash
+which paladin-cli
+export PATH="$PATH:/path/to/paladin/target/release"
 ```
 
-**Solutions:**
-1. **Verify API key:**
+### The Rust Toolchain row fails or shows empty parentheses
+
+```bash
+rustc --version
+```
+
+Install a toolchain, or select a default one, until this prints a version.
+
+### A provider row fails
+
+The message under the row carries the HTTP status and the provider's reply, or the request error
+when no reply arrived.
+
+1. Check that the variable is exported in the shell that runs the command, without printing it:
+
    ```bash
-   echo $OPENAI_API_KEY
-   # Should start with sk- and be 51+ characters
+   test -n "$OPENAI_API_KEY" && echo "set" || echo "not set"
    ```
 
-2. **Test directly:**
+2. Repeat the request yourself:
+
    ```bash
    curl https://api.openai.com/v1/models \
      -H "Authorization: Bearer $OPENAI_API_KEY"
    ```
 
-3. **Re-run onboarding:**
-   ```bash
-   paladin-cli onboarding
-   ```
+3. Run `paladin-cli onboarding` to configure the key again, then export the variables as shown under
+   [Environment](#environment).
 
-**Problem:** Connection timeout
+A request waits at most 10 seconds for a reply. The limit is fixed; when a request error names a
+timeout or a connection failure, check the network and any proxy settings in your environment
+(`env | grep -i proxy`).
 
-```
-Providers:
-  ✗ Anthropic: Connection timeout (5000ms)
-```
+### The Redis row fails
 
-**Solutions:**
-1. **Check network connectivity:**
-   ```bash
-   ping api.anthropic.com
-   curl -I https://api.anthropic.com
-   ```
+Only the scheme of the value can make this row fail. For example,
+`REDIS_URL=valkey://example paladin-cli setup-check` prints the row `✗ Redis` and, on standard
+error:
 
-2. **Check proxy settings:**
-   ```bash
-   env | grep -i proxy
-   ```
-
-3. **Increase timeout:**
-   ```bash
-   PALADIN_REQUEST_TIMEOUT=10000 paladin-cli setup-check
-   ```
-
-### Service Checks Fail
-
-**Problem:** Redis connection fails
-
-```
-Services (Optional):
-  ✗ Redis: Connection refused
-    Error: ECONNREFUSED 127.0.0.1:6379
+```text
+✗   Connection failed: Configuration validation failed: Invalid Redis URL format: expected a redis:// or rediss:// URL (value not shown)
 ```
 
-**Solutions:**
-1. **Start Redis:**
-   ```bash
-   # Docker
-   docker run -d -p 6379:6379 redis:7-alpine
+Use a `redis://` or `rediss://` URL. To test the server itself, which this command does not do:
 
-   # System service
-   sudo systemctl start redis
-   ```
+```bash
+redis-cli -u "$REDIS_URL" ping
+```
 
-2. **Check configuration:**
-   ```bash
-   echo $REDIS_URL
-   # Should be: redis://localhost:6379
-   ```
+### The Qdrant row fails
 
-3. **Test connection:**
-   ```bash
-   redis-cli ping
-   # Should return: PONG
-   ```
+The message under the row says whether the request could not be made or which status came back.
+Repeat it yourself:
 
-## Continuous Integration
+```bash
+curl "$QDRANT_URL/collections"
+```
 
-Use in CI/CD pipelines:
+The command sends no API key, so a Qdrant server that requires one fails this check.
+
+## Use in CI
+
+A CI job usually has no `.env` file, so it gets exit code `2` when nothing failed. Treat `1` as the
+failure and let `2` pass.
 
 ```yaml
 # GitHub Actions
 - name: Validate Paladin Environment
   run: |
-    paladin-cli setup-check --quiet
+    status=0
+    paladin-cli setup-check || status=$?
+    case "$status" in
+      0|2) ;;
+      *) exit "$status" ;;
+    esac
   env:
     OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
 ```
@@ -387,11 +258,12 @@ Use in CI/CD pipelines:
 stage('Validate Environment') {
   steps {
     sh '''
-      paladin-cli setup-check --quiet
-      if [ $? -ne 0 ]; then
-        echo "Environment validation failed"
-        exit 1
-      fi
+      status=0
+      paladin-cli setup-check || status=$?
+      case "$status" in
+        0|2) ;;
+        *) exit "$status" ;;
+      esac
     '''
   }
 }
@@ -400,8 +272,8 @@ stage('Validate Environment') {
 ## Related Commands
 
 - **[`paladin-cli onboarding`](cli-onboarding.md)** - Set up environment from scratch
-- **[`paladin features`](cli-usage.md)** - Check available features
-- **[`paladin agent run`](cli-usage.md)** - Run agents after validation
+- **[`paladin-cli features`](cli-usage.md)** - Check available features
+- **[`paladin-cli agent run`](cli-usage.md)** - Run agents after validation
 
 ## See Also
 

@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 70
 current_phase_name: ci-evidence-documentation-currency
 status: executing
-stopped_at: Phase 70 context gathered
-last_updated: "2026-12-24T19:22:20.131Z"
+stopped_at: Completed 70-01-PLAN.md
+last_updated: "2026-12-24T19:33:54.464Z"
 last_activity: 2026-12-24
 last_activity_desc: Phase 70 execution started
 progress:
   total_phases: 12
   completed_phases: 11
   total_plans: 140
-  completed_plans: 129
+  completed_plans: 130
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 70 (ci-evidence-documentation-currency) — EXECUTING
-Plan: 1 of 11
-Status: Executing Phase 70
+Plan: 2 of 11
+Status: Ready to execute
 Last activity: 2026-12-24 — Phase 70 execution started
 
-Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([█████████░] 93%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -587,6 +587,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 69 P18 | 18min | 2 tasks | 5 files |
 | Phase 69 P19 | 19 min | 3 tasks | 9 files |
 | Phase 69 P20 | 100min | 2 tasks | 6 files |
+| Phase 70 P01 | 9min | 2 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -792,6 +793,8 @@ kept here:
 - [Phase 69]: 69-18: G-69-3(B) fixed test-side; a shipped config may be absent only in the Docker test image's tree shape and only for the three files that image lacks, and CI still has to confirm the Docker job
 - [Phase 69]: 69-19: D-22 - Settings::default() carries notifications: None, so a programmatic default is not an opt-in; an explicit opt-in is still refused. The ordering half of WR-02 (refusal after live services start) stays open
 - [Phase 69]: 69-20: CR-01 closed - Settings::new() reads vars_os() and keeps only APP_* names (any case); a non-Unicode APP_* value is refused by name only, never skipped or quoted. WR-05 stays open for an owner decision
+- [Phase 70]: 70-01: CodeQL dismissal rows carry a required anchor; CI fails when line N of path no longer holds it (D-20, D-21)
+- [Phase 70]: 70-01: row 28 re-reviewed 2026-12-24, review_date 2027-06-30; due on main before 2027-01-01 by a maintainer merge
 
 ### Pending Todos
 
@@ -1087,6 +1090,7 @@ close notes this section carried for Phases 38-51 are archived with their phases
 - Pre-existing, environment-specific: infrastructure::web::run_api_wiring::tests::build_run_api_persists_no_run_traces_by_default and build_run_api_persists_run_traces_when_trace_persist_is_set fail in this container (run never reached a terminal status, run_api_wiring.rs:3036; make test reports 1479 passed, 2 failed), identically on base 8b23cb4c5; cause undiagnosed, a later phase should diagnose -- see 54-FIRST-EVIDENCE.md Known residuals
 - Phase 55 carry-forward: 6 crate changelogs still lack an [Unreleased] anchor before the 0.11.1 finalize; WINDOWS row 56 can close on the recorded rustdoc measurement (Phase 57); rows 85-87 await a 56.x phase -- see 55-CORRECTNESS-EVIDENCE.md Carry-forward. **Update 2026-11-05:** row 56 and rows 85-87 closed in Phase 57 (57-02/57-03 fixes, 57-11 seal); the changelog anchors remain Phase 58's
 - Phase 66 seal: make security fails on 5 lettre 0.11.24 advisories (RUSTSEC-2026-0665..0669, published 2026-12-09); needs a lockfile bump to >=0.11.26 (deferred-items.md item 2 of phase 66). **Resolved 2026-12-11:** lettre bumped to 0.11.26 (commit 50f7289); make security passes
+- 70-01 maintainer action before 2027-01-01: merge 185c7444 and 999da4fc to main with this branch, or a main-based PR changing only row 28 review_date and scope (see 70-01-SUMMARY.md)
 
 ### Quick Tasks Completed
 
@@ -1329,9 +1333,9 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-24T17:46:20.057Z
-Stopped at: Phase 70 context gathered
-Resume file: .planning/phases/70-ci-evidence-documentation-currency/70-CONTEXT.md
+Last session: 2026-12-24T19:33:54.437Z
+Stopped at: Completed 70-01-PLAN.md
+Resume file: None
 
 ## Operator Next Steps
 

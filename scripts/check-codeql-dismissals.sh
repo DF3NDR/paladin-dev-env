@@ -25,8 +25,8 @@
 # Six clauses are asserted, all accumulated into one shared failure list
 # before the verdict is decided:
 #
-#   1. Schema. Every entry carries all eleven required fields
-#      (alert_number, rule_id, path, why_present, why_dismissed,
+#   1. Schema. Every entry carries all twelve required fields
+#      (alert_number, rule_id, path, anchor, why_present, why_dismissed,
 #      dismissed_reason, owner, review_date, scope, compensating_control,
 #      revisit_condition), each present and non-empty.
 #   2. Drift. The header's declared dismissal count ("Declared dismissals:
@@ -152,7 +152,7 @@ if declared == 0 and not rows:
     sys.exit(0)
 
 REQUIRED_FIELDS = [
-    "alert_number", "rule_id", "path", "why_present", "why_dismissed",
+    "alert_number", "rule_id", "path", "anchor", "why_present", "why_dismissed",
     "dismissed_reason", "owner", "review_date", "scope",
     "compensating_control", "revisit_condition",
 ]
@@ -164,7 +164,7 @@ if declared != len(rows):
         f"payload holds {len(rows)} entr{'y' if len(rows) == 1 else 'ies'}."
     )
 
-# --- Clause 1: schema. Every entry carries all eleven fields, non-empty. ---
+# --- Clause 1: schema. Every entry carries all twelve fields, non-empty. ---
 for idx, row in enumerate(rows):
     alert_label = row.get("alert_number", f"<row {idx}>")
     missing = [f for f in REQUIRED_FIELDS if str(row.get(f, "")).strip() == ""]

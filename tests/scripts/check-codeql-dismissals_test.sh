@@ -181,6 +181,12 @@ entry="$(grep -v '^owner = ' <<<"${entry}")"
 write_register "${f}" 1 "${entry}"
 assert_fire "${f}" "${FIXTURE_ROOT}" "${CLAUSE_SCHEMA}" "an entry missing the owner field"
 
+# --- 1a. Missing anchor: no `anchor = ` line at all. --------------------------
+f="${SCRATCH}/missing-anchor.md"
+write_register "${f}" 1 "$(one_entry 11 "${REACHABLE_PATH}" "${FUTURE_DATE}" "")"
+assert_fire "${f}" "${FIXTURE_ROOT}" "${CLAUSE_SCHEMA}" "an entry with no anchor field" \
+    "alert_number=11" "anchor"
+
 # --- 2. Past review_date. ---
 f="${SCRATCH}/past-review-date.md"
 write_register "${f}" 1 "$(one_entry 2 "${REACHABLE_PATH}" "${PAST_DATE}" "${ANCHOR}")"

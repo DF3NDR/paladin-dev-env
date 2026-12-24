@@ -1,4 +1,5 @@
 ---
+completed: 2026-12-24
 created: 2026-11-05T00:00:00Z
 title: "Stale CodeQL line anchors in CODEQL-DISMISSALS.md rows 40 and 49 (D-52-03-03)"
 area: security-docs
@@ -31,3 +32,8 @@ Re-check by 2026-11-09 (the maintainer's `DATE`, plan 58-05, `58-CI-EVIDENCE.md`
 
 - Finding: 52 deferred-items.md D-52-03-03; STATE Blockers/Concerns (Phase 52 close)
 - Register row: R-12 in `.planning/phases/58-crate-release/58-AUDIT-DISPOSITIONS.md`
+
+## Resolution
+
+Resolved by Phase 70 plan 70-01 on 2026-12-24 (DOCS-14, D-20, D-21). The drift was wider than this todo recorded: 19 of the 45 rows (alerts 40, 43, 44, 49, 65 to 69, 79 to 81 and 94 to 100) named a line that no longer held the dismissed statement, and all 19 were repointed. Every row now carries an `anchor` copied from its statement (D-21), and `scripts/check-codeql-dismissals.sh` fails CI when line N of a row's `path` does not contain it (`CLAUSE_ANCHOR`, D-20). Row 49 now points at `src/bin/paladin-server.rs:581` and row 40 at `rag_retrieval_service.rs:360`.
+

@@ -882,7 +882,7 @@ Plans:
 
 **Wave 4**
 
-- [ ] 70-08-PLAN.md — The three new guards wired into `check-gates` and the required CI job (DOCS-09, DOCS-10, DOCS-11, D-11) (wave 4)
+- [x] 70-08-PLAN.md — The three new guards wired into `check-gates` and the required CI job (DOCS-09, DOCS-10, DOCS-11, D-11) (wave 4)
 
 **Wave 5** *(disjoint files; 70-10 waits for the maintainer, 70-09 does not)*
 

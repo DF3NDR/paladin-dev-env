@@ -22,7 +22,7 @@
 # it twice in succession, with no change to any input, produces identical
 # output and the same exit code.
 #
-# Five clauses are asserted, all accumulated into one shared failure list
+# Six clauses are asserted, all accumulated into one shared failure list
 # before the verdict is decided:
 #
 #   1. Schema. Every entry carries all eleven required fields
@@ -43,6 +43,16 @@
 #      and why -- a row pointing at nothing is stale bookkeeping, the same
 #      staleness discipline check-advisory-register.sh's Clause 3 applies
 #      against Cargo.lock.
+#   6. Anchor (CLAUSE_ANCHOR). A row's `anchor` is text copied from the dismissed statement
+#      itself, and line N of its `path = "<file>:N"` must contain it, so a row
+#      cannot keep pointing at whatever an unrelated edit moved onto that line.
+#      It also fires when the path names no line, when N is outside the file,
+#      and when the anchor is shorter than 8 characters after trimming. The
+#      failure lists every line that holds the anchor now, so the fix is one
+#      edit. Line numbers quoted in prose fields such as `why_present` are not
+#      parsed: free text has no reliable shape, and `path` plus `anchor` is the
+#      one machine-readable pointer a row carries. A file that does not exist
+#      is clause 5's case and is skipped here.
 #
 # A missing register file is a named non-zero failure, never a silently-empty
 # comparison. An empty register (zero entries) whose declared count is also
@@ -70,7 +80,7 @@ if ! command -v python3 >/dev/null 2>&1; then
     exit 1
 fi
 
-echo "🔍 Checking the CodeQL dismissal register for schema, drift, staleness, uniqueness and reachability ..."
+echo "🔍 Checking the CodeQL dismissal register for schema, drift, staleness, uniqueness, reachability and anchors ..."
 
 REPORT=$(python3 - "${REGISTER}" "${REPO_ROOT}" <<'PY'
 import datetime
@@ -228,6 +238,50 @@ for row in rows:
         "nothing is stale bookkeeping."
     )
 
+# --- Clause 6: anchor. Line N of `path` still holds the dismissed statement. ---
+MIN_ANCHOR_LENGTH = 8
+for row in rows:
+    alert_label = row.get("alert_number", "<unknown>")
+    path_field = str(row.get("path", "")).strip()
+    anchor = str(row.get("anchor", ""))
+    if not path_field or not anchor.strip():
+        continue
+    located = re.match(r"^(.*?):([0-9]+)(?::[0-9]+)?$", path_field)
+    file_part = located.group(1) if located else path_field
+    resolved = os.path.join(repo_root, file_part)
+    if not os.path.isfile(resolved):
+        continue  # a missing file is CLAUSE_REACHABILITY's case
+    entry = f"dismissal entry (alert_number={alert_label!r})"
+    if not located:
+        failures.append(
+            f"CLAUSE_ANCHOR: {entry}'s path {path_field!r} has no line number, so its "
+            "anchor cannot be checked -- write it as <file>:N."
+        )
+        continue
+    if len(anchor.strip()) < MIN_ANCHOR_LENGTH:
+        failures.append(
+            f"CLAUSE_ANCHOR: {entry}'s anchor {anchor!r} is too short to identify a "
+            f"statement -- use at least {MIN_ANCHOR_LENGTH} characters of the dismissed line."
+        )
+        continue
+    line_number = int(located.group(2))
+    with open(resolved, encoding="utf-8") as source:
+        lines = source.read().split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()  # the file's final newline is not an extra line
+    now = [str(i) for i, text in enumerate(lines, 1) if anchor in text]
+    holders = f"lines that hold it now: {', '.join(now) or 'no line'}."
+    if not 1 <= line_number <= len(lines):
+        failures.append(
+            f"CLAUSE_ANCHOR: {entry}: line {line_number} of {file_part} is outside the "
+            f"file, which has {len(lines)} lines; the anchor is {anchor!r}; {holders}"
+        )
+    elif anchor not in lines[line_number - 1]:
+        failures.append(
+            f"CLAUSE_ANCHOR: {entry}: line {line_number} of {file_part} does not contain "
+            f"the anchor {anchor!r}; {holders}"
+        )
+
 if failures:
     print("FAIL")
     for f in failures:
@@ -235,8 +289,8 @@ if failures:
     sys.exit(0)
 
 print("OK")
-print(f"{len(rows)} governed dismissal(s) checked; schema, drift, staleness, uniqueness "
-      "and reachability clauses all pass.")
+print(f"{len(rows)} governed dismissal(s) checked; schema, drift, staleness, uniqueness, "
+      "reachability and anchor clauses all pass.")
 sys.exit(0)
 PY
 )
@@ -265,5 +319,7 @@ else
     echo "  4. CLAUSE_UNIQUENESS: merge or renumber the duplicate alert_number entries."
     echo "  5. CLAUSE_REACHABILITY: if the file was intentionally removed, say so in the"
     echo "     entry's scope field; otherwise correct the path."
+    echo "  6. CLAUSE_ANCHOR: read the line number printed, confirm it is still the"
+    echo "     dismissed statement, then move the row's line number to it."
     exit 1
 fi

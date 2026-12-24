@@ -36,9 +36,11 @@ is a governance failure the guard cannot see, so it is stated as a rule and chec
 reconciliation. Adding a row here with any empty field, a past review date, or a duplicate alert
 number fails CI.
 
-**Phase 52 batch.** The rows added by Phase 52 (alerts 30 through 81, every one of them triaged against the source line on the current tree) share the review date 2027-06-30 so one sweep re-triages them together; the six earlier rows (alerts 28, 40, 45, 46, 47 and 49) keep their own review dates.
+**Phase 52 batch.** The rows added by Phase 52 (alerts 30 through 81, every one of them triaged against the source line on the current tree) share the review date 2027-06-30 so one sweep re-triages them together; the five earlier rows (alerts 40, 45, 46, 47 and 49) keep their own review dates.
 
 **Phase 58 batch.** The eight rows for alerts 93 through 100 (F-58-08: `rust/cleartext-logging` on the operator-webhook warning line and its unit test in `src/infrastructure/web/run_api_wiring.rs`, and on `settings_summary` in `src/main.rs`) were each triaged against the source line on the release-candidate tree and share the Phase 52 review date 2027-06-30, so one sweep re-triages them together. The platform dismissal of these eight alerts is the maintainer's act; the rows are registered ahead of it.
+
+**Phase 70 batch.** Row 28 (alert 28) was re-reviewed on 2026-12-24 against its source, ahead of its former review date 2026-12-31: `src/core/platform/manager/user_service.rs:1582` still passes the literal to `verify_password` inside the `#[cfg(test)] mod tests` block that opens at line 491, so the dismissal stands and the row now shares the review date 2027-06-30.
 
 ## The 45 live dismissals
 
@@ -50,12 +52,13 @@ Declared dismissals: 45
 alert_number = 28
 rule_id = "rust/hard-coded-cryptographic-value"
 path = "src/core/platform/manager/user_service.rs:1582"
+anchor = '.verify_password("any-password", "not-a-valid-phc-hash")'
 why_present = "The rule's heuristic password-parameter sink fires on the literal \"any-password\" passed as the first argument to service.verify_password(\"any-password\", \"not-a-valid-phc-hash\") at user_service.rs:1582, inside #[tokio::test] async fn verify_password_against_a_malformed_hash_returns_a_hash_error(), itself inside the #[cfg(test)] mod tests block opening at line 491."
 why_dismissed = "Direct source inspection confirms this is test-fixture data exercising the malformed-hash error path, not a leaked production credential. The literal carries no cryptographic sensitivity, is never logged, and is not derived from or usable against any real credential store -- it is an arbitrary string chosen only to be a syntactically-valid password argument."
 dismissed_reason = "used in tests"
 owner = "DF3NDR"
-review_date = "2026-12-31"
-scope = "test-only code path -- the #[cfg(test)] mod tests block in crates/paladin-core's user_service.rs; never compiled into a release binary"
+review_date = "2027-06-30"
+scope = "test-only code path -- the #[cfg(test)] mod tests block in the facade file src/core/platform/manager/user_service.rs; never compiled into a release binary"
 compensating_control = "The flagged literal never leaves the #[cfg(test)] compilation unit: it is not read from configuration, not passed to any crypto API outside this test's own assertion, and not reachable from any code path a release build includes."
 revisit_condition = "the rust-queries heuristic changes its password-parameter sink matching such that this test literal stops flagging on its own, or the test is refactored to use a non-literal placeholder value -- whichever comes first"
 

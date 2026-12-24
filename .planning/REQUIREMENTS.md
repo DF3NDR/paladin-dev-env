@@ -138,7 +138,7 @@ These land before any of them.
 - [ ] **DOCS-09**: The testing guide has an `#[ignore]` inventory
 - [ ] **DOCS-10**: Copy-paste Cargo snippets name only features that exist (54 WR-01)
 - [ ] **DOCS-11**: Docs name no environment variable that no code reads, and the `paladin-cli` rename is complete, including the CLI's own messages (56 WR-08)
-- [ ] **DOCS-12**: `paladin-cli setup-check` prints sections in a stable order and shows no bare headings on a keyless run
+- [x] **DOCS-12**: `paladin-cli setup-check` prints sections in a stable order and shows no bare headings on a keyless run
 - [x] **DOCS-13**: Rustdoc and wording defects are fixed: the `EmbeddingPort` literal backslash-n, the split doc comment in `worker.rs`, the stale "latest run" wording
 - [ ] **DOCS-14**: `CODEQL-DISMISSALS.md` line anchors are current, and `.planning/codebase/CONCERNS.md` and `TESTING.md` are refreshed
 - [x] **DOCS-15**: The OpenAI 429 header-name evidence rests on a fetched quote, or is recorded as attestation-only
@@ -285,7 +285,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | DOCS-09 | Phase 70 | Pending |
 | DOCS-10 | Phase 70 | Pending |
 | DOCS-11 | Phase 70 | Pending |
-| DOCS-12 | Phase 70 | Pending |
+| DOCS-12 | Phase 70 | Complete |
 | DOCS-13 | Phase 70 | Complete |
 | DOCS-14 | Phase 70 | Pending |
 | DOCS-15 | Phase 70 | Complete |

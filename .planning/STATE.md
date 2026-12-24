@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 70
 current_phase_name: ci-evidence-documentation-currency
 status: executing
-stopped_at: Completed 70-03-PLAN.md
-last_updated: "2026-12-24T19:45:34.357Z"
+stopped_at: Completed 70-02-PLAN.md
+last_updated: "2026-12-24T20:04:39.396Z"
 last_activity: 2026-12-24
 last_activity_desc: Phase 70 execution started
 progress:
   total_phases: 12
   completed_phases: 11
   total_plans: 140
-  completed_plans: 131
+  completed_plans: 132
 ---
 
 # Project State
@@ -54,7 +54,7 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 70 (ci-evidence-documentation-currency) — EXECUTING
-Plan: 3 of 11
+Plan: 4 of 11
 Status: Ready to execute
 Last activity: 2026-12-24 — Phase 70 execution started
 
@@ -589,6 +589,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 69 P20 | 100min | 2 tasks | 6 files |
 | Phase 70 P01 | 9min | 2 tasks | 4 files |
 | Phase 70 P03 | 12min | 3 tasks | 12 files |
+| Phase 70 P02 | 8min | 2 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -797,6 +798,8 @@ kept here:
 - [Phase 70]: 70-01: CodeQL dismissal rows carry a required anchor; CI fails when line N of path no longer holds it (D-20, D-21)
 - [Phase 70]: 70-01: row 28 re-reviewed 2026-12-24, review_date 2027-06-30; due on main before 2027-01-01 by a maintainer merge
 - [Phase 70]: 70-03: the retry-header rustdoc states three divergences from OpenAI's guide (header precedence, unread x-should-retry, reset-header fallback); no parser line changed (D-24)
+- [Phase 70]: 70-02: docs CI examples for setup-check pass only exit codes 0 and 2; every other code fails the job
+- [Phase 70]: 70-02: DOCS-11 stays open until plans 70-06 to 70-08 finish the paladin-cli rename and its guards
 
 ### Pending Todos
 
@@ -1335,8 +1338,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-24T19:45:34.330Z
-Stopped at: Completed 70-03-PLAN.md
+Last session: 2026-12-24T20:04:39.369Z
+Stopped at: Completed 70-02-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

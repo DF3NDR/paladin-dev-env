@@ -867,7 +867,7 @@ Plans:
 **Wave 1** *(disjoint files)*
 
 - [x] 70-01-PLAN.md — CodeQL dismissal register: anchor clause proven red, 45 rows anchored, 19 stale lines refreshed, row 28 re-reviewed; due on `main` before 2027-01-01 by a maintainer merge, together with this branch's source (DOCS-14, D-20, D-21) (wave 1)
-- [ ] 70-02-PLAN.md — `setup-check` ordered sections and a row per unconfigured variable, snapshot as the docs sample, page rewritten to match the code (DOCS-12, DOCS-11, D-12..D-15, D-23) (wave 1)
+- [x] 70-02-PLAN.md — `setup-check` ordered sections and a row per unconfigured variable, snapshot as the docs sample, page rewritten to match the code (DOCS-12, DOCS-11, D-12..D-15, D-23) (wave 1)
 - [x] 70-03-PLAN.md — Evidence file opened with the fetched OpenAI quote, retry-header rustdoc, the DOCS-13 doc comments, the bare-host runbook (DOCS-15, DOCS-13, CIREL-12, D-16, D-17, D-24) (wave 1)
 - [ ] 70-04-PLAN.md — Feature names in docs snippets and tables checked against `cargo metadata`; crate map corrected (DOCS-10, D-07) (wave 1)
 - [ ] 70-05-PLAN.md — `#[ignore]` inventory in the testing guide with a two-way gate (DOCS-09, D-09) (wave 1)

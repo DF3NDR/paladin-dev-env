@@ -191,14 +191,16 @@ paladin-ai = "0.11.1"   # default features: ["llm-openai", "llm-anthropic", "llm
 tokio = { version = "1", features = ["full"] }
 ```
 
-### Standard — orchestration, multiple LLMs, SQLite storage, vector memory
+### Standard — orchestration, multiple LLMs, vector memory, notifications
+
+The SQLite adapters are always compiled through the umbrella crate, so no feature
+selects them; add `storage-mysql` or `storage-postgres` for the others.
 
 ```toml
 [dependencies]
 paladin-ai = { version = "0.11.1", features = [
     "llm-anthropic",   # add Anthropic alongside the default OpenAI
     "llm-deepseek",    # add DeepSeek
-    "storage-sqlite",  # SQLite SQL repositories
     "qdrant",          # Qdrant-backed Sanctum vector memory
     "notifications",   # email / push / system notifications
 ] }

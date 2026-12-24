@@ -48,26 +48,38 @@ real_sums() {
 }
 BEFORE_SUMS="$(real_sums)"
 
-# make_tree DIR -> a current fixture tree at workspace version 1.2.3.
+# make_tree DIR -> a current fixture tree at workspace version 1.2.3. The
+# manifests form a workspace `cargo metadata --no-deps --offline` can read
+# (members with an edition and a target), because the guard takes the feature
+# names from cargo. Tables that precede [package] in a manifest do so on purpose:
+# a case that appends a line to the manifest must still land in [package].
 make_tree() {
     local d="$1"
     mkdir -p "${d}/crates/paladin-core" "${d}/crates/paladin-llm" "${d}/crates/paladin-web" \
         "${d}/docs/src/api-reference" "${d}/docs/src/user-guides" "${d}/k8s/server"
-    printf '[package]\nname = "paladin-ai"\nversion = "1.2.3"\n\n[workspace.package]\nrust-version = "1.88"\n' \
-        >"${d}/Cargo.toml"
-    printf '[package]\nname = "paladin-ai-core"\nversion.workspace = true\nrust-version.workspace = true\n' \
-        >"${d}/crates/paladin-core/Cargo.toml"
+    printf '%s\n' '[workspace]' 'members = ["crates/*"]' '' '[workspace.package]' 'version = "1.2.3"' \
+        'rust-version = "1.88"' '' '[features]' 'full = []' 'llm-anthropic = []' '' '[package]' \
+        'name = "paladin-ai"' 'version = "1.2.3"' 'edition = "2021"' >"${d}/Cargo.toml"
+    printf '%s\n' '[package]' 'name = "paladin-ai-core"' 'edition = "2021"' 'version.workspace = true' \
+        'rust-version.workspace = true' >"${d}/crates/paladin-core/Cargo.toml"
     # A member with no rust-version at all (crates/doc-examples) is not a site.
     mkdir -p "${d}/crates/doc-examples"
-    printf '[package]\nname = "doc-examples"\nversion = "0.0.0"\n' \
+    printf '%s\n' '[package]' 'name = "doc-examples"' 'edition = "2021"' 'version = "0.0.0"' \
         >"${d}/crates/doc-examples/Cargo.toml"
-    printf '[package]\nname = "paladin-llm"\nversion.workspace = true\n' \
-        >"${d}/crates/paladin-llm/Cargo.toml"
+    printf '%s\n' '[features]' 'openai = []' '' '[package]' 'name = "paladin-llm"' 'edition = "2021"' \
+        'version.workspace = true' >"${d}/crates/paladin-llm/Cargo.toml"
+    printf '%s\n' '[package]' 'name = "paladin-web"' 'edition = "2021"' 'version.workspace = true' \
+        >"${d}/crates/paladin-web/Cargo.toml"
+    local target
+    for target in . crates/paladin-core crates/doc-examples crates/paladin-llm crates/paladin-web; do
+        mkdir -p "${d}/${target}/src"
+        : >"${d}/${target}/src/lib.rs"
+    done
     printf '# paladin-ai\n\n[![MSRV](https://img.shields.io/badge/rust-1.88%%2B-orange.svg)](https://www.rust-lang.org)\n\n```toml\npaladin-ai = "1.2.3"\n```\n\nCurrent version: **1.2.3**.\n' \
         >"${d}/README.md"
     printf '# paladin-llm\n\n```toml\npaladin-llm = "1.2.3"\n```\n' \
         >"${d}/crates/paladin-llm/README.md"
-    printf '# Guide\n\n- Rust 1.88 or later\n\n```toml\npaladin-llm = { version = "1.2.3" }\n```\n' \
+    printf '# Guide\n\n- Rust 1.88 or later\n\n```toml\npaladin-llm = { version = "1.2.3", features = ["openai"] }\n```\n' \
         >"${d}/docs/src/guide.md"
     printf '# Migration guide\n\n```toml\npaladin-ai = "0.4"\n```\n' \
         >"${d}/docs/src/api-reference/migration-guide.md"
@@ -188,6 +200,18 @@ assert_silent() {
         fi
     done
     echo "PASS (silent): ${desc}"
+}
+
+# assert_absent DESC NEEDLE -> the output of the last run_guard does not hold NEEDLE.
+assert_absent() {
+    ASSERTIONS=$((ASSERTIONS + 1))
+    if grep -qF -- "$2" <<<"${LAST_OUTPUT}"; then
+        echo "FAIL: output for '$1' must not contain: $2"
+        echo "${LAST_OUTPUT}" | sed 's/^/  | /'
+        FAILED=$((FAILED + 1))
+        return
+    fi
+    echo "PASS (absent): $1"
 }
 
 # --- Failing cases first (class 1: Cargo pins) ------------------------------
@@ -481,6 +505,86 @@ else
     FAILED=$((FAILED + 1))
 fi
 
+# --- Class 9: Cargo feature names in snippets (Phase 70, DOCS-10, D-07) -----
+# The fixture's paladin-llm declares `openai`; paladin-ai declares `full` and
+# `llm-anthropic`.
+
+fresh feature-unknown
+plant docs/src/guide.md 'paladin-llm = { version = "1.2.3", features = ["nope"] }'
+assert_fire "${FX}" "class 9: a one-line snippet naming a missing feature" \
+    "UNKNOWN_FEATURE: docs/src/guide.md:${PLANT_LINE}: paladin-llm has no feature 'nope'"
+
+fresh feature-multiline
+plant docs/src/guide.md 'paladin-llm = { version = "1.2.3", features = ['
+plant docs/src/guide.md '    "openai",'
+plant docs/src/guide.md '    # "commented-out",'
+plant docs/src/guide.md '    "nope",   # a trailing comment'
+NOPE_LINE="${PLANT_LINE}"
+plant docs/src/guide.md '] }'
+assert_fire "${FX}" "class 9: a multi-line array names the line that holds the bad entry" \
+    "UNKNOWN_FEATURE: docs/src/guide.md:${NOPE_LINE}: paladin-llm has no feature 'nope'"
+assert_absent "class 9: a commented-out array entry is not read" "commented-out"
+
+fresh feature-rename
+plant docs/src/guide.md 'x = { package = "paladin-llm", version = "1.2.3", features = ["nope"] }'
+assert_fire "${FX}" "class 9: a snippet behind a package = rename" \
+    "UNKNOWN_FEATURE: docs/src/guide.md:${PLANT_LINE}: paladin-llm has no feature 'nope'"
+
+fresh feature-rustdoc
+plant docs/src/guide.md '//! paladin-llm = { version = "1.2.3", features = ['
+plant docs/src/guide.md '//!     "nope",'
+NOPE_LINE="${PLANT_LINE}"
+plant docs/src/guide.md '//! ] }'
+assert_fire "${FX}" "class 9: a snippet in //! lines" \
+    "UNKNOWN_FEATURE: docs/src/guide.md:${NOPE_LINE}: paladin-llm has no feature 'nope'"
+
+fresh feature-commented-table
+plant docs/src/guide.md '# paladin-llm = { version = "1.2.3", features = ['
+plant docs/src/guide.md '#     "nope",'
+NOPE_LINE="${PLANT_LINE}"
+plant docs/src/guide.md '# ] }'
+assert_fire "${FX}" "class 9: a commented-out multi-line snippet is still copy-paste material" \
+    "UNKNOWN_FEATURE: docs/src/guide.md:${NOPE_LINE}: paladin-llm has no feature 'nope'"
+
+fresh feature-dependency-table
+plant docs/src/guide.md '[dependencies.paladin-llm]'
+plant docs/src/guide.md 'features = ["nope"]'
+assert_fire "${FX}" "class 9: a [dependencies.<name>] table" \
+    "UNKNOWN_FEATURE: docs/src/guide.md:${PLANT_LINE}: paladin-llm has no feature 'nope'"
+
+fresh feature-exempt-guide
+plant docs/src/api-reference/migration-guide.md 'paladin-ai = { version = "0.4", features = ["nope"] }'
+assert_fire "${FX}" "class 9: the exempt migration guide is not exempt from feature names" \
+    "UNKNOWN_FEATURE: docs/src/api-reference/migration-guide.md:${PLANT_LINE}: paladin-ai has no feature 'nope'"
+assert_absent "class 9: the migration guide stays exempt from the version classes" "found '0.4'"
+
+fresh feature-case
+plant docs/src/guide.md 'paladin-llm = { version = "1.2.3", features = ["Openai"] }'
+assert_fire "${FX}" "class 9: feature names are case-sensitive" \
+    "UNKNOWN_FEATURE: docs/src/guide.md:${PLANT_LINE}: paladin-llm has no feature 'Openai'"
+
+fresh feature-lookalike
+# U+043E (Cyrillic small o) in place of the ASCII o.
+plant docs/src/guide.md $'paladin-llm = { version = "1.2.3", features = ["\xd0\xbepenai"] }'
+assert_fire "${FX}" "class 9: a non-ASCII look-alike letter is reported, never normalised" \
+    "UNKNOWN_FEATURE: docs/src/guide.md:${PLANT_LINE}: paladin-llm has no feature"
+
+fresh feature-none-anywhere
+printf '# Guide\n\n- Rust 1.88 or later\n\n```toml\npaladin-llm = { version = "1.2.3" }\n```\n' >"${FX}/docs/src/guide.md"
+assert_fire "${FX}" "no feature entry anywhere gives CLASS_UNMATCHED for class 9" \
+    "CLASS_UNMATCHED: class 9 (Cargo feature names)"
+
+fresh features-unreadable
+rm "${FX}/src/lib.rs"
+assert_fire "${FX}" "a root manifest cargo cannot read gives FEATURES_UNREADABLE with cargo's message" \
+    "FEATURES_UNREADABLE" "no targets specified"
+
+fresh features-no-packages
+printf '%s\n' '[workspace]' 'members = []' '' '[workspace.package]' 'version = "1.2.3"' \
+    'rust-version = "1.88"' >"${FX}/Cargo.toml"
+assert_fire "${FX}" "an empty package list gives FEATURES_UNREADABLE" \
+    "FEATURES_UNREADABLE" "no packages"
+
 # --- Passing cases ----------------------------------------------------------
 
 fresh current
@@ -580,6 +684,16 @@ plant docs/src/guide.md '    "llm-anthropic",'
 plant docs/src/guide.md '], version = "0.5" }'
 assert_silent "${FX}" "an inline table whose version = follows a multi-line array is not matched" "OK:"
 
+fresh feature-silent
+plant docs/src/guide.md 'tokio = { version = "1", features = ["full"] }'
+plant docs/src/guide.md 'paladin-ai = { version = "1.2.3", features = [] }'
+plant docs/src/guide.md 'paladin-llm = { version = "1.2.3", features = ['
+plant docs/src/guide.md '    # "nope",'
+plant docs/src/guide.md '] }'
+plant docs/src/guide.md 'paladin-llm = { version = "1.2.3", default-features = false }'
+assert_silent "${FX}" "class 9: a non-workspace crate and empty arrays add no finding and no count" \
+    "class 9 Cargo feature names: 1;"
+
 # --- The real tree ----------------------------------------------------------
 
 ASSERTIONS=$((ASSERTIONS + 1))
@@ -593,7 +707,7 @@ elif ! grep -qF 'OK:' <<<"${LAST_OUTPUT}"; then
     echo "FAIL: the real-tree output carries no OK: line"
     echo "${LAST_OUTPUT}" | sed 's/^/  | /'
     FAILED=$((FAILED + 1))
-elif grep -qE 'class [1-9][^;)]*: 0[;)]' <<<"${LAST_OUTPUT}"; then
+elif grep -qE 'class [0-9]+[^;)]*: 0[;)]' <<<"${LAST_OUTPUT}"; then
     echo "FAIL: the real-tree OK line reports a zero count for one of its classes"
     echo "${LAST_OUTPUT}" | sed 's/^/  | /'
     FAILED=$((FAILED + 1))

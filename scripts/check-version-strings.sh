@@ -3,10 +3,12 @@
 #
 # Offline, check-only gate that holds every copyable version string in the
 # user-facing material to the workspace version (Phase 54, FIRST-03,
-# D-06..D-12). A reader who pastes `paladin-ai = "0.5"` from the docs into a
-# fresh crate gets a different crate than the one the docs describe; this gate
-# turns that drift into a red `make check-gates` and a red required CI job
-# instead of a one-off sweep that rots.
+# D-06..D-12), and every Cargo feature named there to the manifests (Phase 70,
+# DOCS-10, D-07). A reader who pastes `paladin-ai = "0.5"` from the docs into a
+# fresh crate gets a different crate than the one the docs describe, and one who
+# pastes a feature that does not exist gets a resolution error; this gate turns
+# that drift into a red `make check-gates` and a red required CI job instead of
+# a one-off sweep that rots.
 #
 # The wanted version is the root Cargo.toml [package].version, read with
 # tomllib (falling back to [workspace.package].version when the package
@@ -73,23 +75,43 @@
 #      `MSRV_BELOW_FLOOR: <path>:<line>: <v> is below rust-version <msrv>`: an
 #      image that cannot build the workspace once the MSRV is raised.
 #
-# Never vacuous: besides MISMATCH and OK there are five named failures.
+# Cargo feature class (Phase 70, DOCS-10, D-07). The feature names of each
+# workspace package are read from
+# `cargo metadata --no-deps --offline --format-version 1` on the root manifest.
+# Names are compared as exact, case-sensitive strings.
+#   9. Cargo feature names: every string of a `features = [...]` array that
+#      belongs to a workspace package, in the scanned files. The package is the
+#      key of the inline table, its `package =` value when renamed, or the
+#      `[dependencies.<name>]` header above the array. The array may span
+#      several lines, carry `#` comments and sit in `//!` / `///` lines or in a
+#      commented-out snippet. Crates outside the workspace (`tokio`) are not
+#      checked, `features = []` adds nothing, and a `features = [...]` written
+#      in prose with no crate to belong to is not read. A name the package does
+#      not declare is `UNKNOWN_FEATURE: <path>:<line>: <crate> has no feature
+#      '<name>'`.
+#
+# Never vacuous: besides MISMATCH and OK there are six named failures.
 # NO_VERSION (the root Cargo.toml carries no version string), MSRV_SOURCE_MISSING
 # (no usable workspace rust-version), STALE_EXEMPTION (an EXEMPT path is not a
 # file), ZERO_FILES (the scan set is empty) and CLASS_UNMATCHED (a class matched
-# nothing anywhere, so a rotted pattern cannot make the gate pass). The status
-# line is the first applicable of them in that order, then MISMATCH, then the
-# first MSRV finding kind, then OK; every finding and every named failure is
-# listed before exit, so nothing is hidden behind the first.
+# nothing anywhere, so a rotted pattern cannot make the gate pass) and
+# FEATURES_UNREADABLE (`cargo` is missing, `cargo metadata` fails or returns no
+# packages; the detail carries cargo's own message, and the feature classes are
+# then not evaluated). The status line is the first applicable of them in that
+# order, then MISMATCH, then the first MSRV finding kind, then UNKNOWN_FEATURE,
+# then OK; every finding and every named failure is listed before exit, so
+# nothing is hidden behind the first.
 #
 # EXEMPT (per file, with one reason each, D-08): the in-script EXEMPT list holds
-# exactly one file, the historical migration guide. A stale pin there passes;
-# identical content in any other scanned file fails.
+# exactly one file, the historical migration guide. It is exempt from the
+# version classes (1 to 8) only: a stale pin there passes, identical content in
+# any other scanned file fails, and a feature name that does not exist fails
+# there like anywhere else.
 #
-# Offline: no network, no cargo; python3 with tomllib only. Check-only: this
-# script never writes to, rewrites or reformats a file it scans, and it has no
-# option parsing and no write mode (D-12). To fix a finding, edit the string to
-# the workspace version yourself.
+# Offline: no network; python3 with tomllib and one local `cargo metadata` call.
+# Check-only: this script never writes to, rewrites or reformats a file it scans,
+# and it has no option parsing and no write mode (D-12). To fix a finding, edit
+# the string yourself.
 #
 # Test-only seam: VERSION_STRINGS_ROOT relocates every input (Cargo.toml, the
 # manifests, the scanned files and the EXEMPT lookup, whose paths are
@@ -97,7 +119,8 @@
 # environment, so the default is the repository root.
 #
 # Usage:  ./scripts/check-version-strings.sh
-# Exit:   0 when every matched string equals the workspace version, 1 otherwise.
+# Exit:   0 when every matched string equals the workspace version and every
+#         named feature exists, 1 otherwise.
 
 set -euo pipefail
 
@@ -111,7 +134,23 @@ fi
 
 echo "🔍 Checking copyable version strings against the workspace version ..."
 
-REPORT=$(python3 - "${ROOT}" <<'PY'
+METADATA_FILE="$(mktemp "${TMPDIR:-/tmp}/check-version-strings-metadata.XXXXXX")"
+CARGO_ERROR_FILE="$(mktemp "${TMPDIR:-/tmp}/check-version-strings-cargo.XXXXXX")"
+trap 'rm -f "${METADATA_FILE}" "${CARGO_ERROR_FILE}"' EXIT
+
+# The feature names of class 9. A failure here is reported by the python body as
+# FEATURES_UNREADABLE, next to every other finding.
+CARGO_STATUS=0
+if command -v cargo >/dev/null 2>&1; then
+    cargo metadata --no-deps --offline --format-version 1 \
+        --manifest-path "${ROOT}/Cargo.toml" \
+        >"${METADATA_FILE}" 2>"${CARGO_ERROR_FILE}" || CARGO_STATUS=$?
+else
+    CARGO_STATUS=127
+    echo "cargo is not on PATH" >"${CARGO_ERROR_FILE}"
+fi
+
+REPORT=$(python3 - "${ROOT}" "${METADATA_FILE}" "${CARGO_ERROR_FILE}" "${CARGO_STATUS}" <<'PY'
 import glob
 import json
 import os
@@ -119,9 +158,9 @@ import re
 import sys
 import tomllib
 
-root = sys.argv[1]
+root, metadata_path, cargo_error_path, cargo_status = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 
-# Files exempt from every class, each with the reason it is exempt (D-08).
+# Files exempt from the version classes, each with the reason it is exempt (D-08).
 # Add an entry only with a reason; review any new entry.
 EXEMPT = {
     "docs/src/api-reference/migration-guide.md":
@@ -139,8 +178,10 @@ CLASS_NAMES = {
     6: "MSRV manifest literals",
     7: "MSRV CI msrv job",
     8: "MSRV toolchain floor",
+    9: "Cargo feature names",
 }
 MSRV_CLASSES = (5, 6, 7, 8)  # not evaluated when the MSRV source is missing
+FEATURE_CLASSES = (9,)  # not evaluated when cargo metadata cannot be read
 
 
 def rel(path):
@@ -487,8 +528,139 @@ if msrv is not None:
         record_floor("rust-toolchain.toml", table_key_line("rust-toolchain.toml", "toolchain",
                                                            "channel"), found)
 
+# --- Class 9: Cargo feature names (DOCS-10, D-07). ---
+features_of = {}  # workspace package name -> the feature names it declares
+features_error = None
+if cargo_status != "0":
+    with open(cargo_error_path, "r", encoding="utf-8", errors="replace") as fh:
+        features_error = f"cargo metadata exited {cargo_status}: {fh.read().strip()}"
+else:
+    try:
+        with open(metadata_path, "r", encoding="utf-8") as fh:
+            packages = json.load(fh)["packages"]
+        features_of = {p["name"]: set(p["features"]) for p in packages}
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        features_error = f"cargo metadata output could not be read: {exc!r}"
+    else:
+        if not features_of:
+            features_error = "cargo metadata returned no packages"
+
+# Doc-comment markers are blanked so a snippet in `//!` lines reads as TOML.
+DOC_MARK_RE = re.compile(r"^\s*//[!/][ \t]?")
+TABLE_RE = re.compile(r'(?<![\w\-])([A-Za-z0-9_][A-Za-z0-9_\-]*)\s*=\s*\{')
+DEP_HEADER_RE = re.compile(
+    r"^\s*(?:#\s*)?\[(?:[^\]\n]*\.)?(?:dev-|build-)?dependencies\.([A-Za-z0-9_\-]+)\]\s*(?:#.*)?$",
+    re.M)
+FEATURES_RE = re.compile(r'(?<![\w\-])features\s*=\s*\[([^\]]*)\]')
+STRING_RE = re.compile(r'"([^"\n]*)"|\'([^\'\n]*)\'')
+feature_findings = []  # (path, line, detail)
+
+
+def toml_body(text, start, commented, table):
+    """The snippet from `start` with its comments blanked, offsets preserved.
+
+    `table` is True when `start` is the `{` of an inline table (read to the
+    matching `}`); otherwise `start` is the line after a dependency table header
+    (read to the next header or blank line). Both stop at a code fence, so an
+    unbalanced brace cannot swallow the rest of a page. In a commented-out
+    snippet the leading `#` of each following line is blanked, not its content.
+    """
+    out = []
+    depth = 0
+    quote = None
+    i = start
+    end = len(text)
+    line_start = not table
+    while i < end:
+        char = text[i]
+        if line_start:
+            line_start = False
+            line_end = text.find("\n", i)
+            line = text[i:end if line_end < 0 else line_end]
+            stripped = line.lstrip()
+            if stripped.startswith(("```", "~~~")):
+                break
+            if commented and stripped.startswith("#"):
+                pad = len(line) - len(stripped) + 1
+                out.append(" " * pad)
+                i += pad
+                stripped = stripped[1:].lstrip()
+                if not table and (not stripped or stripped.startswith("[")):
+                    break
+                continue
+            if not table and (not stripped or stripped.startswith("[")):
+                break
+        if char == "\n":
+            quote = None  # a basic or literal string never spans lines here
+            line_start = True
+        elif quote:
+            if char == quote:
+                quote = None
+        elif char in "\"'":
+            quote = char
+        elif char == "#":
+            line_end = text.find("\n", i)
+            line_end = end if line_end < 0 else line_end
+            out.append(" " * (line_end - i))
+            i = line_end
+            continue
+        elif char in "{[":
+            depth += 1
+        elif char in "}]":
+            depth -= 1
+            if table and depth == 0:
+                out.append(char)
+                break
+        out.append(char)
+        i += 1
+    return "".join(out)
+
+
+def check_features(path, text, crate, body, offset):
+    """Count every feature string of `body` and report those `crate` lacks."""
+    for array in FEATURES_RE.finditer(body):
+        for string in STRING_RE.finditer(array.group(1)):
+            name = string.group(1) if string.group(1) is not None else string.group(2)
+            counts[9] += 1
+            if name not in features_of[crate]:
+                line = text.count("\n", 0, offset + array.start(1) + string.start()) + 1
+                feature_findings.append((
+                    path, line,
+                    f"UNKNOWN_FEATURE: {path}:{line}: {crate} has no feature '{name}'"))
+
+
+# The exempt files are exempt from the version classes only, so they are read here.
+feature_texts = dict(texts)
+for path in sorted(EXEMPT):
+    try:
+        with open(os.path.join(root, path), "r", encoding="utf-8") as fh:
+            feature_texts[path] = fh.read()
+    except (UnicodeDecodeError, OSError):
+        continue  # a missing file is STALE_EXEMPTION
+
+if features_error is None:
+    for path in sorted(feature_texts):
+        text = "\n".join(
+            DOC_MARK_RE.sub("", line) for line in feature_texts[path].splitlines())
+        for match in TABLE_RE.finditer(text):
+            before = text[text.rfind("\n", 0, match.start()) + 1:match.start()]
+            brace = match.end() - 1
+            body = toml_body(text, brace, before.lstrip().startswith("#"), True)
+            package_match = PACKAGE_RE.search(body)
+            crate = package_match.group(1) if package_match else match.group(1)
+            if crate in features_of:
+                check_features(path, text, crate, body, brace)
+        for match in DEP_HEADER_RE.finditer(text):
+            crate = match.group(1)
+            start = text.find("\n", match.end() - 1) + 1
+            if crate in features_of and start > 0:
+                commented = match.group(0).lstrip().startswith("#")
+                check_features(path, text, crate,
+                               toml_body(text, start, commented, False), start)
+
 findings.sort(key=lambda f: (f[0], f[1]))
 msrv_findings.sort(key=lambda f: (f[1], f[2], f[0]))
+feature_findings.sort()
 
 # --- Named failures, in status-line priority order. ---
 named = []  # (token, detail line)
@@ -514,31 +686,42 @@ if not texts:
 for klass in sorted(CLASS_NAMES):
     if klass in MSRV_CLASSES and msrv is None:
         continue  # cannot be evaluated; MSRV_SOURCE_MISSING already names the cause
+    if klass in FEATURE_CLASSES and features_error is not None:
+        continue  # cannot be evaluated; FEATURES_UNREADABLE names the cause
     if counts[klass] == 0:
         named.append(("CLASS_UNMATCHED",
                       f"CLASS_UNMATCHED: class {klass} ({CLASS_NAMES[klass]}) "
                       f"matched nothing in {len(texts)} scanned file(s)"
                       + (ci_note if klass == 7 else "")))
+if features_error is not None:
+    named.append(("FEATURES_UNREADABLE",
+                  "FEATURES_UNREADABLE: the feature names of the workspace crates cannot "
+                  f"be read ({features_error})"))
 
-if named or findings or msrv_findings:
+if named or findings or msrv_findings or feature_findings:
     if named:
         print(named[0][0])
     elif findings:
         print("MISMATCH")
-    else:
+    elif msrv_findings:
         print(msrv_findings[0][0])
+    else:
+        print("UNKNOWN_FEATURE")
     for _, detail in named:
         print(detail)
     for path, lineno, found in findings:
         print(f"{path}:{lineno}: found '{found}', want '{want}'")
     for _, _, _, detail in msrv_findings:
         print(detail)
+    for _, _, detail in feature_findings:
+        print(detail)
     sys.exit(0)
 
 print("OK")
 per_class = "; ".join(f"class {n} {CLASS_NAMES[n]}: {counts[n]}" for n in sorted(CLASS_NAMES))
 print(f"OK: {len(texts)} file(s) scanned, every copyable version string equals "
-      f"'{want}' and every MSRV literal agrees with rust-version '{msrv}' "
+      f"'{want}', every MSRV literal agrees with rust-version '{msrv}' and every "
+      f"named Cargo feature exists "
       f"({per_class}; exempt files: {len(EXEMPT)})")
 sys.exit(0)
 PY
@@ -560,5 +743,7 @@ else
     echo "     edits a file; the checklist above is one file:line per finding."
     echo "  2. Exempt a whole file only by adding it to EXEMPT in this script with a"
     echo "     one-line reason (D-08); do not exempt a file to silence a stale pin."
+    echo "  3. For UNKNOWN_FEATURE, name a feature the crate's Cargo.toml declares."
+    echo "     No file is exempt from this class."
     exit 1
 fi

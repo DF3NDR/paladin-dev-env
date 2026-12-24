@@ -1,0 +1,13 @@
+# check-doc-env.allowlist
+#
+# Exemptions for scripts/check-doc-env.sh (DOCS-11, D-08). One entry per line:
+#
+#   <path>|<NAME>|<reason>
+#
+# <path> is relative to the repository root. An entry exempts <NAME> in <path>
+# only. The reason says why the name is not a Paladin setting (a name the reader
+# chooses in sample code, a variable another tool reads, a name mentioned to say
+# that it does not exist, a Rust constant) and lets a reviewer check that. A
+# Paladin setting that nothing reads is removed from the docs, never listed
+# here. An entry that exempts nothing fails the gate as STALE_ALLOW.
+# Blank lines and lines starting with '#' are ignored.

@@ -1,4 +1,5 @@
 ---
+completed: 2026-12-24
 created: 2026-11-05T00:00:00Z
 title: "An #[ignore] inventory in the testing guide (E8, DOCS-09)"
 area: docs
@@ -31,3 +32,11 @@ Re-check by 2026-11-09 (the maintainer's `DATE`, plan 58-05, `58-CI-EVIDENCE.md`
 
 - Finding: 55 deferred-items.md Deferred by CONTEXT; inventory 01-carried-gaps-inventory.md E8
 - Register row: R-21 in `.planning/phases/58-crate-release/58-AUDIT-DISPOSITIONS.md`
+
+## Resolution
+
+Closed by Phase 70 plan 70-05 (DOCS-09, D-09). `docs/src/contributing/testing-guide.md` has an "Ignored tests"
+section that lists all 105 ignored tests by file and name, what each needs and the command for its group.
+`scripts/check-ignore-inventory.sh` fails when the tables and the sources differ; plan 70-08 wires it into the
+Makefile and CI. Some tests cannot pass by any setup and are marked so there; see the Phase 70
+`deferred-items.md`.

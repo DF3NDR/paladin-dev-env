@@ -8,8 +8,9 @@
 # fixture tree holds crates/, src/, tests/ and a small
 # docs/src/contributing/testing-guide.md.
 #
-# Failing cases are asserted FIRST ("prove it fails"), then passing cases, and
-# last a checksum assertion that this run left the real testing guide untouched.
+# Failing cases are asserted FIRST ("prove it fails"), then passing cases, then
+# the real tree, and last a checksum assertion that this run left the real
+# testing guide untouched.
 #
 # The fixtures are Rust text only: nothing is compiled and no test is run.
 #
@@ -426,6 +427,11 @@ assert_exit "${FX}" "rows and sources in agreement pass with the counts" 0 \
     'OK: 4 ignored test(s) in 3 file(s), 1 macro template(s), 0 findings'
 assert_line_count "${FX}" "a clean run prints one OK line" 'OK:' 1
 assert_line_count "${FX}" "a clean run prints nothing else" '' 1
+
+# --- The real tree and its inventory agree -----------------------------------
+
+assert_exit "${WORKSPACE_ROOT}" "the real testing guide lists exactly the ignored tests" 0 \
+    'OK: ' '0 findings'
 
 # --- Checksum: this run left the real testing guide alone --------------------
 

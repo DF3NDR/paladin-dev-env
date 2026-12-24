@@ -3,11 +3,11 @@
 #
 # Offline, read-only gate that keeps the "Ignored tests" inventory of
 # docs/src/contributing/testing-guide.md in step with the sources (Phase 70,
-# DOCS-09, decision D-09). An `#[ignore]` test never runs by default and never
-# runs in CI, so a green run says nothing about it; the inventory is where a
-# contributor finds which tests those are, what they need and how to run them.
-# This gate compares the two in both directions. It builds nothing and runs no
-# test.
+# DOCS-09, decision D-09). An `#[ignore]` test is skipped by a plain
+# `cargo test` (CI opts in to only some of them), so a green run says nothing
+# about it; the inventory is where a contributor finds which tests those are,
+# what they need and how to run them. This gate compares the two in both
+# directions. It builds nothing and runs no test.
 #
 # It checks completeness, keyed on (file, test name). It cannot tell a wrong
 # "Needs" cell from a right one and only refuses an empty one.

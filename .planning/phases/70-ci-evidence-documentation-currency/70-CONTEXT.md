@@ -99,6 +99,24 @@ planning records. The docs are written against the finished code of Phases 67, 6
   `scripts/check-codeql-dismissals.sh` is extended so an anchor that no longer points at the
   dismissed statement fails CI.
 
+### Plan-phase owner decisions (2026-12-24, after research)
+- **D-21:** All stale `CODEQL-DISMISSALS.md` anchors are refreshed (research found 19 of 45, not
+  only rows 40 and 49). Row 28, whose `review_date` is 2026-12-31, is re-reviewed in the same task
+  and its date moved to 2027-06-30, the batch date the other rows use.
+- **D-22:** The rename covers the binary's reported name as well as the strings. The command name
+  in `src/bin/paladin-cli.rs` becomes `paladin-cli`, so `--version` and the help header say
+  `paladin-cli`; all bare `paladin <subcommand>` strings in the guard's scope are corrected (335
+  at research time); the D-10 guard pins the command name. The output change gets a CHANGELOG
+  entry.
+- **D-23:** `docs/src/appendix/cli-setup-check.md` is rewritten to match the code. Every claim the
+  code does not back is removed (the MinIO check, Redis PING, version and memory, API-key rows under
+  `Environment:`, model lists, timings, and the implication that `paladin-cli` loads `.env`). The
+  behaviour gaps themselves (`.env` not loaded, `--quiet` parsed and ignored) are filed as todos and
+  not fixed in this phase.
+- **D-24:** The Cadence rustdoc states the parser's real header precedence next to the fetched
+  OpenAI quote. The mismatch with the guide (which prefers `retry-after-ms` over `Retry-After`) and
+  the unread `x-should-retry` header are filed as a todo. No parser behaviour changes in this phase.
+
 ### Claude's Discretion
 - DOCS-13: the three rustdoc and wording fixes are mechanical; wording is the planner's and
   executor's call.
@@ -206,6 +224,7 @@ All twelve pending todos tagged `resolves_phase: 70` are folded into scope:
 <deferred>
 ## Deferred Ideas
 
+- Changing the retry-header precedence in the Cadence parser, loading `.env` in `paladin-cli`, and honouring `--quiet` — filed as todos by D-23 and D-24.
 - Refreshing the other five codebase maps (ARCHITECTURE, CONVENTIONS, INTEGRATIONS, STACK,
   STRUCTURE). The drift check reports the whole map stale with no mapping commit on record; run
   `/gsd-map-codebase` outside this phase.

@@ -21,7 +21,13 @@
 //! 2. otherwise `retry-after-ms`;
 //! 3. otherwise the reset of an *exhausted* dimension, tagged
 //!    [`RetryDelaySource::ResetHeader`] so the decorator can bound it (a full-replenishment reset
-//!    over-estimates the provider's real minimum).
+//!    over-estimates the provider's real minimum). When no dimension reports a remaining count at
+//!    all, the smallest reset is used instead.
+//!
+//! OpenAI's rate-limits guide (fetched 2026-12-24, quoted on [`RETRY_AFTER_MS`]) advises otherwise
+//! and this parser does not follow it: the guide prefers `retry-after-ms` over `Retry-After`, says
+//! to stop on `x-should-retry: false` (a header that is not read here), and says not to schedule a
+//! retry from `x-ratelimit-reset-*`, which step 3 does.
 //!
 //! Remaining and reset values are carried for operators and for a future proactive-pacing phase;
 //! they never close the gate on their own (D-04).
@@ -74,58 +80,76 @@ use paladin_ports::output::rate_limit_hints::{
 /// 2026-10-07): "The number of seconds to wait until you can retry the request. Earlier retries
 /// will fail." It is **not** sent with the spend-cap 429, which a retry cannot fix.
 ///
-/// OpenAI: "minimum number of seconds to wait before retrying a temporary rate-limit error, when
-/// present"; it can also arrive on a 503.
+/// OpenAI (<https://developers.openai.com/api/docs/guides/rate-limits>, "Rate limits
+/// in headers", fetched 2026-12-24; evidence:
+/// .planning/phases/70-ci-evidence-documentation-currency/70-CI-EVIDENCE.md): "When to retry,
+/// expressed as a delay in seconds or an HTTP date." The guide adds: "Retry-After may be present on
+/// 429 responses caused by a temporary rate limit and 503 responses caused by temporary model
+/// overload."
 ///
-/// Verified against <https://platform.openai.com/docs/guides/rate-limits> and <https://platform.openai.com/docs/guides/error-codes> on 2026-10-09 (plan 43-12; evidence:
-/// .planning/phases/43-rate-pacing/43-PROVIDER-HEADER-EVIDENCE.md): Anthropic's wording was
-/// fetched verbatim from the Anthropic page; the OpenAI semantics (optional, in seconds) were
-/// confirmed by the operator against the official OpenAI pages.
+/// The Anthropic wording above was verified on 2026-10-09 (plan 43-12; evidence:
+/// .planning/milestones/v0.11.0-phases/43-rate-pacing/43-PROVIDER-HEADER-EVIDENCE.md).
 pub const RETRY_AFTER: &str = "retry-after";
 
 /// An optional millisecond-precision retry delay.
 ///
-/// This is **not** an OpenAI-documented header. It is emitted by Azure OpenAI and read by
-/// `openai-python` ahead of `retry-after`, so it is parsed as an optional extra for the
-/// OpenAI-compatible family (research assumption A3) and used only when `Retry-After` is absent
-/// or unusable.
+/// OpenAI documents it (<https://developers.openai.com/api/docs/guides/rate-limits>,
+/// "Rate limits in headers", fetched 2026-12-24; evidence:
+/// .planning/phases/70-ci-evidence-documentation-currency/70-CI-EVIDENCE.md): "How long to wait
+/// before retrying, in milliseconds." The same guide says which delay to prefer: "For a temporary
+/// failure, prefer a valid retry-after-ms in milliseconds, then Retry-After in seconds or as an
+/// HTTP date. If neither is valid, use bounded exponential backoff with jitter."
 ///
-/// Confirmed by the operator on 2026-10-09 (plan 43-12; evidence:
-/// .planning/phases/43-rate-pacing/43-PROVIDER-HEADER-EVIDENCE.md) as not documented on the
-/// official OpenAI rate-limits guide, so it stays an optional extra, never a required header.
+/// **Paladin's order is the opposite.** [`hints_from_headers`] uses this header only when
+/// `Retry-After` is absent or unusable, so a usable `Retry-After` wins even when this header is
+/// valid too. The difference is recorded as a todo
+/// (.planning/todos/pending/2026-12-24-openai-retry-header-precedence-and-should-retry.md); the
+/// module's "Precedence" section lists the other points where the parser departs from the guide.
 pub const RETRY_AFTER_MS: &str = "retry-after-ms";
 
 /// OpenAI: the maximum number of requests permitted before the limit is exhausted (example `60`).
 ///
-/// Verified against <https://platform.openai.com/docs/guides/rate-limits> ("Rate limits in headers") on 2026-10-09 (plan 43-12; evidence: .planning/phases/43-rate-pacing/43-PROVIDER-HEADER-EVIDENCE.md).
+/// Verified against <https://developers.openai.com/api/docs/guides/rate-limits>
+/// ("Rate limits in headers"), fetched 2026-12-24 (evidence:
+/// .planning/phases/70-ci-evidence-documentation-currency/70-CI-EVIDENCE.md).
 pub const OPENAI_LIMIT_REQUESTS: &str = "x-ratelimit-limit-requests";
 
 /// OpenAI: the maximum number of tokens permitted before the limit is exhausted (example
 /// `150000`).
 ///
-/// Verified against <https://platform.openai.com/docs/guides/rate-limits> ("Rate limits in headers") on 2026-10-09 (plan 43-12; evidence: .planning/phases/43-rate-pacing/43-PROVIDER-HEADER-EVIDENCE.md).
+/// Verified against <https://developers.openai.com/api/docs/guides/rate-limits>
+/// ("Rate limits in headers"), fetched 2026-12-24 (evidence:
+/// .planning/phases/70-ci-evidence-documentation-currency/70-CI-EVIDENCE.md).
 pub const OPENAI_LIMIT_TOKENS: &str = "x-ratelimit-limit-tokens";
 
 /// OpenAI: the number of requests remaining in the window (example `59`). `0` marks the
 /// dimension exhausted.
 ///
-/// Verified against <https://platform.openai.com/docs/guides/rate-limits> ("Rate limits in headers") on 2026-10-09 (plan 43-12; evidence: .planning/phases/43-rate-pacing/43-PROVIDER-HEADER-EVIDENCE.md).
+/// Verified against <https://developers.openai.com/api/docs/guides/rate-limits>
+/// ("Rate limits in headers"), fetched 2026-12-24 (evidence:
+/// .planning/phases/70-ci-evidence-documentation-currency/70-CI-EVIDENCE.md).
 pub const OPENAI_REMAINING_REQUESTS: &str = "x-ratelimit-remaining-requests";
 
 /// OpenAI: the number of tokens remaining in the window (example `149984`).
 ///
-/// Verified against <https://platform.openai.com/docs/guides/rate-limits> ("Rate limits in headers") on 2026-10-09 (plan 43-12; evidence: .planning/phases/43-rate-pacing/43-PROVIDER-HEADER-EVIDENCE.md).
+/// Verified against <https://developers.openai.com/api/docs/guides/rate-limits>
+/// ("Rate limits in headers"), fetched 2026-12-24 (evidence:
+/// .planning/phases/70-ci-evidence-documentation-currency/70-CI-EVIDENCE.md).
 pub const OPENAI_REMAINING_TOKENS: &str = "x-ratelimit-remaining-tokens";
 
 /// OpenAI: the time until the request limit resets, as a Go-style duration string (`1s`, `6m0s`,
 /// `6ms`) -- see [`parse_go_duration`].
 ///
-/// Verified against <https://platform.openai.com/docs/guides/rate-limits> ("Rate limits in headers") on 2026-10-09 (plan 43-12; evidence: .planning/phases/43-rate-pacing/43-PROVIDER-HEADER-EVIDENCE.md).
+/// Verified against <https://developers.openai.com/api/docs/guides/rate-limits>
+/// ("Rate limits in headers"), fetched 2026-12-24 (evidence:
+/// .planning/phases/70-ci-evidence-documentation-currency/70-CI-EVIDENCE.md).
 pub const OPENAI_RESET_REQUESTS: &str = "x-ratelimit-reset-requests";
 
 /// OpenAI: the time until the token limit resets, as a Go-style duration string (example `6m0s`).
 ///
-/// Verified against <https://platform.openai.com/docs/guides/rate-limits> ("Rate limits in headers") on 2026-10-09 (plan 43-12; evidence: .planning/phases/43-rate-pacing/43-PROVIDER-HEADER-EVIDENCE.md).
+/// Verified against <https://developers.openai.com/api/docs/guides/rate-limits>
+/// ("Rate limits in headers"), fetched 2026-12-24 (evidence:
+/// .planning/phases/70-ci-evidence-documentation-currency/70-CI-EVIDENCE.md).
 pub const OPENAI_RESET_TOKENS: &str = "x-ratelimit-reset-tokens";
 
 /// The shared prefix of Anthropic's rate-limit headers:

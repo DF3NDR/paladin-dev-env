@@ -804,7 +804,7 @@ sampling parameters are sent. If you set an effort on one of those models, leave
   `minimal`, `low` and `max` refused by the vendor), and `gpt-5-pro`, which that run did not
   cover, has none, so an explicit effort on it is refused until your own `effort` override declares
   what it takes (see [Unmeasured models and the override](#unmeasured-models-and-the-override)).
-- The `paladin` command-line tool's own agent YAML (`src/application/cli/config/paladin_config.rs`)
+- The `paladin-cli` command-line tool's own agent YAML (`src/application/cli/config/paladin_config.rs`)
   has no effort key, and agents provisioned through the facade's `AgentSpec` carry none.
 - Levels and bounds are not discovered from a vendor's model listing; they come from the dated
   probe or from your override.

@@ -1,6 +1,6 @@
 # Campaign Battalion Configuration Example
 # Directed Acyclic Graph (DAG) workflow with conditional branching
-# For use with: paladin battalion run -c campaign.yaml
+# For use with: paladin-cli battalion run -c campaign.yaml -t campaign
 
 # ============================================================================
 # BATTALION TYPE: CAMPAIGN
@@ -185,10 +185,10 @@ start_node: planner
 # ============================================================================
 
 # Run campaign with input:
-#   paladin battalion run -c campaign.yaml -i "Topic: AI in Healthcare"
+#   paladin-cli battalion run -c campaign.yaml -i "Topic: AI in Healthcare"
 
 # Run with verbose output to see each node execution:
-#   paladin battalion run -c campaign.yaml -i "Topic" --verbose
+#   paladin-cli battalion run -c campaign.yaml -i "Topic" --verbose
 
 # Save detailed results:
-#   paladin battalion run -c campaign.yaml -i "Topic" -o campaign_results.json
+#   paladin-cli battalion run -c campaign.yaml -i "Topic" -o campaign_results.json

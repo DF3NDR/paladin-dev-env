@@ -521,7 +521,7 @@ retry_attempts: 3
 Create a new Conclave configuration:
 
 ```bash
-paladin battalion new my-experts --type conclave --output conclave.yaml
+paladin-cli battalion new --name my-experts --type conclave --output conclave.yaml
 ```
 
 This generates a template with 3 experts (Technical, Business, Security) and an aggregator with helpful comments.
@@ -531,7 +531,7 @@ This generates a template with 3 experts (Technical, Business, Security) and an 
 Execute a Conclave configuration:
 
 ```bash
-paladin battalion run --config conclave.yaml --type conclave
+paladin-cli battalion run --config conclave.yaml --type conclave
 ```
 
 You'll be prompted for input:
@@ -545,7 +545,7 @@ You'll be prompted for input:
 Save structured output:
 
 ```bash
-paladin battalion run -c conclave.yaml -t conclave -o result.json
+paladin-cli battalion run -c conclave.yaml -t conclave -o result.json
 ```
 
 ### Verbose Mode
@@ -553,7 +553,7 @@ paladin battalion run -c conclave.yaml -t conclave -o result.json
 See detailed execution logs:
 
 ```bash
-paladin battalion run -c conclave.yaml -t conclave --verbose
+paladin-cli battalion run -c conclave.yaml -t conclave --verbose
 ```
 
 Output includes:

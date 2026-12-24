@@ -10,10 +10,10 @@
 //!
 //! ```bash
 //! # Create a Formation (sequential pipeline)
-//! paladin-cli battalion new my-pipeline --type formation --output pipeline.yaml
+//! paladin-cli battalion new --name my-pipeline --type formation --output pipeline.yaml
 //!
 //! # Create a Phalanx (parallel execution)
-//! paladin-cli battalion new my-phalanx --type phalanx --output phalanx.yaml
+//! paladin-cli battalion new --name my-phalanx --type phalanx --output phalanx.yaml
 //!
 //! # Run a Battalion workflow
 //! paladin-cli battalion run --config pipeline.yaml --type formation

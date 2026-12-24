@@ -8,7 +8,7 @@
 //!
 //! ```bash
 //! # Create a new agent template
-//! paladin-cli agent new my-assistant --output agent.yaml --provider openai
+//! paladin-cli agent new --name my-assistant --output agent.yaml --provider openai
 //!
 //! # Run an agent from config
 //! paladin-cli agent run --config agent.yaml --input "What is Rust?"

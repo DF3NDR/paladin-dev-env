@@ -92,17 +92,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ```bash
 # Create a Maneuver configuration
-paladin battalion new --name my-workflow --type maneuver -o workflow.yaml
+paladin-cli battalion new --name my-workflow --type maneuver -o workflow.yaml
 
 # Visualize the flow
-paladin maneuver visualize -c workflow.yaml --format ascii
+paladin-cli maneuver visualize -c workflow.yaml --format ascii
 
 # Validate configuration
-paladin maneuver validate -c workflow.yaml --verbose
+paladin-cli maneuver validate -c workflow.yaml --verbose
 
 # Execute the workflow (there is no -i/--input flag on `battalion run` —
 # it prompts "Enter input for maneuver" interactively on stdin)
-paladin battalion run -c workflow.yaml -t maneuver
+paladin-cli battalion run -c workflow.yaml -t maneuver
 ```
 
 ---
@@ -405,7 +405,7 @@ visualize: "ascii"
 ### Create Maneuver Configuration
 
 ```bash
-paladin battalion new --name my-workflow --type maneuver --output workflow.yaml
+paladin-cli battalion new --name my-workflow --type maneuver --output workflow.yaml
 ```
 
 Creates a template YAML file with example flow and agents.
@@ -414,13 +414,13 @@ Creates a template YAML file with example flow and agents.
 
 ```bash
 # ASCII tree visualization
-paladin maneuver visualize -c workflow.yaml --format ascii
+paladin-cli maneuver visualize -c workflow.yaml --format ascii
 
 # Mermaid flowchart (for documentation)
-paladin maneuver visualize -c workflow.yaml --format mermaid
+paladin-cli maneuver visualize -c workflow.yaml --format mermaid
 
 # Save to file
-paladin maneuver visualize -c workflow.yaml --format ascii -o flow.txt
+paladin-cli maneuver visualize -c workflow.yaml --format ascii -o flow.txt
 ```
 
 **Output Example (ASCII)**:
@@ -446,10 +446,10 @@ flowchart LR
 
 ```bash
 # Basic validation
-paladin maneuver validate -c workflow.yaml
+paladin-cli maneuver validate -c workflow.yaml
 
 # Verbose validation with detailed output
-paladin maneuver validate -c workflow.yaml --verbose
+paladin-cli maneuver validate -c workflow.yaml --verbose
 ```
 
 **Validates**:
@@ -463,13 +463,13 @@ paladin maneuver validate -c workflow.yaml --verbose
 ```bash
 # Interactive execution — prompts "Enter input for maneuver" on stdin;
 # `battalion run` has no -i/--input flag
-paladin battalion run -c workflow.yaml -t maneuver
+paladin-cli battalion run -c workflow.yaml -t maneuver
 
 # Save output to file
-paladin battalion run -c workflow.yaml -t maneuver -o result.json
+paladin-cli battalion run -c workflow.yaml -t maneuver -o result.json
 
 # Verbose execution
-paladin battalion run -c workflow.yaml -t maneuver -v
+paladin-cli battalion run -c workflow.yaml -t maneuver -v
 ```
 
 ---
@@ -1045,7 +1045,7 @@ env_logger::init();  // In main()
 #### 2. Visualize Before Executing
 
 ```bash
-paladin maneuver visualize -c config.yaml --format ascii
+paladin-cli maneuver visualize -c config.yaml --format ascii
 ```
 
 Visual inspection often reveals flow logic issues.
@@ -1053,7 +1053,7 @@ Visual inspection often reveals flow logic issues.
 #### 3. Validate Configuration
 
 ```bash
-paladin maneuver validate -c config.yaml --verbose
+paladin-cli maneuver validate -c config.yaml --verbose
 ```
 
 Catches configuration mismatches before execution.

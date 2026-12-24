@@ -4,7 +4,7 @@
 # Multi-agent deliberation with round-robin turn-taking.
 # Perfect for collaborative decision-making and consensus building.
 #
-# For use with: paladin battalion run -c council_basic.yaml -i "Topic to discuss"
+# For use with: paladin-cli battalion run -c council_basic.yaml -i "Topic to discuss"
 #
 # Pattern: Round-robin discussion among 3 experts with max 5 rounds
 # ============================================================================

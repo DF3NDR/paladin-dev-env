@@ -4,7 +4,7 @@
 # Intelligent agent routing based on keyword matching.
 # Perfect for domain-specific task distribution with clear expertise areas.
 #
-# For use with: paladin battalion run -c grove_keyword.yaml -i "Task description"
+# For use with: paladin-cli battalion run -c grove_keyword.yaml -i "Task description"
 #
 # Pattern: Route tasks to specialized agents based on keyword overlap
 # ============================================================================

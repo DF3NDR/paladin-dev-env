@@ -1,6 +1,6 @@
 # Advanced Paladin Configuration Example
 # Demonstrates garrison (memory) and arsenal (tools) integration
-# For use with: paladin agent run -c advanced_paladin.yaml -i "Your query"
+# For use with: paladin-cli agent run -c advanced_paladin.yaml -i "Your query"
 
 # ============================================================================
 # IDENTITY CONFIGURATION
@@ -132,13 +132,13 @@ arsenal:
 # ============================================================================
 
 # Run with input:
-#   paladin agent run -c advanced_paladin.yaml -i "Search for the latest AI news"
+#   paladin-cli agent run -c advanced_paladin.yaml -i "Search for the latest AI news"
 
 # Run with verbose output:
-#   paladin agent run -c advanced_paladin.yaml -i "Query" --verbose
+#   paladin-cli agent run -c advanced_paladin.yaml -i "Query" --verbose
 
 # Save output to file:
-#   paladin agent run -c advanced_paladin.yaml -i "Query" -o result.json
+#   paladin-cli agent run -c advanced_paladin.yaml -i "Query" -o result.json
 
 # Interactive mode (prompt for input):
-#   paladin agent run -c advanced_paladin.yaml
+#   paladin-cli agent run -c advanced_paladin.yaml

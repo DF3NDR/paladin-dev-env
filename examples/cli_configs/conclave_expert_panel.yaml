@@ -164,7 +164,7 @@ observability_level: "standard"
 # Example Usage
 # =============
 # Command line:
-#   paladin battalion run -c conclave_expert_panel.yaml -t conclave
+#   paladin-cli battalion run -c conclave_expert_panel.yaml -t conclave
 #
 # Interactive input will be prompted for the task/question to analyze.
 #

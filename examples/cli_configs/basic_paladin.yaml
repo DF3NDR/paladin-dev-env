@@ -2,7 +2,7 @@
 # BASIC PALADIN CONFIGURATION EXAMPLE
 # ============================================================================
 # This is the simplest possible Paladin configuration for getting started.
-# For use with: paladin agent run -c basic_paladin.yaml -i "Your question"
+# For use with: paladin-cli agent run -c basic_paladin.yaml -i "Your question"
 #
 # Learn more: See docs/CLI_USAGE.md for complete documentation
 # ============================================================================
@@ -121,23 +121,23 @@ provider:
 # ============================================================================
 
 # Run with command-line input:
-#   paladin agent run -c basic_paladin.yaml -i "What is Rust?"
+#   paladin-cli agent run -c basic_paladin.yaml -i "What is Rust?"
 
 # Interactive mode (prompts for input):
-#   paladin agent run -c basic_paladin.yaml
+#   paladin-cli agent run -c basic_paladin.yaml
 
 # With verbose output (see reasoning process):
-#   paladin agent run -c basic_paladin.yaml -i "Query" --verbose
+#   paladin-cli agent run -c basic_paladin.yaml -i "Query" --verbose
 
 # Save output to file:
-#   paladin agent run -c basic_paladin.yaml -i "Query" -o result.json
+#   paladin-cli agent run -c basic_paladin.yaml -i "Query" -o result.json
 
 # ============================================================================
 # NEXT STEPS
 # ============================================================================
 
 # 1. Set your API key: export OPENAI_API_KEY="sk-..."
-# 2. Run: paladin agent run -c basic_paladin.yaml -i "Hello!"
+# 2. Run: paladin-cli agent run -c basic_paladin.yaml -i "Hello!"
 # 3. Experiment with different system prompts
 # 4. Try advanced_paladin.yaml for garrison/arsenal features
 # 5. Explore battalion configs for multi-agent workflows

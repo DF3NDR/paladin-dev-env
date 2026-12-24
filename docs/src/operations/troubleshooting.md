@@ -353,7 +353,7 @@ cargo build --release
 
 **Diagnosis:**
 
-**Corrected 2026-08-24:** there is no `config` subcommand on the shipped `paladin` CLI — the
+**Corrected 2026-08-24:** there is no `config` subcommand on the shipped `paladin-cli` CLI — the
 top-level commands are `agent`, `battalion`, `arsenal`, `maneuver`, `onboarding`,
 `setup-check`, `features`, `muster`, `council`, and others (`src/bin/paladin-cli.rs:32-`); none
 of them validates a YAML file directly.

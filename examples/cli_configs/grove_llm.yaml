@@ -4,7 +4,7 @@
 # Intelligent agent routing using LLM reasoning.
 # Perfect for complex tasks requiring deep understanding and multi-factor analysis.
 #
-# For use with: paladin battalion run -c grove_llm.yaml -i "Task description"
+# For use with: paladin-cli battalion run -c grove_llm.yaml -i "Task description"
 #
 # Pattern: LLM analyzes task and selects best agent with reasoning
 # ============================================================================

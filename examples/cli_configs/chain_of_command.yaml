@@ -1,6 +1,6 @@
 # Chain of Command Battalion Configuration Example
 # Hierarchical delegation with commander and specialized delegates
-# For use with: paladin battalion run -c chain_of_command.yaml
+# For use with: paladin-cli battalion run -c chain_of_command.yaml -t chain-of-command
 
 # ============================================================================
 # BATTALION TYPE: CHAIN OF COMMAND
@@ -187,19 +187,19 @@ delegates:
 # ============================================================================
 
 # Example 1: Full stack feature request
-#   paladin battalion run -c chain_of_command.yaml \
+#   paladin-cli battalion run -c chain_of_command.yaml \
 #     -i "Design and implement a real-time chat feature with message history"
 
 # Example 2: Infrastructure planning
-#   paladin battalion run -c chain_of_command.yaml \
+#   paladin-cli battalion run -c chain_of_command.yaml \
 #     -i "Plan the deployment of a high-traffic web application to AWS"
 
 # Example 3: With verbose output to see delegation process
-#   paladin battalion run -c chain_of_command.yaml \
+#   paladin-cli battalion run -c chain_of_command.yaml \
 #     -i "Optimize performance of a slow API endpoint" --verbose
 
 # Example 4: Save detailed delegation log
-#   paladin battalion run -c chain_of_command.yaml \
+#   paladin-cli battalion run -c chain_of_command.yaml \
 #     -i "Architecture review for microservices migration" \
 #     -o delegation_results.json
 

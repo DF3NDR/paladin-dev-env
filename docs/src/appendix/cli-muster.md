@@ -1,4 +1,4 @@
-# paladin muster - AI-Powered Battalion Generation
+# paladin-cli muster - AI-Powered Battalion Generation
 
 Generate production-ready Battalion configurations from natural language descriptions using LLM intelligence.
 
@@ -33,7 +33,7 @@ The `muster` command leverages LLM intelligence to:
 - Want a ready-to-edit configuration quickly
 
 ❌ **Don't use muster when:**
-- You have existing configurations (use `paladin battalion run` instead)
+- You have existing configurations (use `paladin-cli battalion run` instead)
 - Need precise manual control over every parameter
 - Working with sensitive/proprietary orchestration logic
 
@@ -43,13 +43,13 @@ The `muster` command leverages LLM intelligence to:
 
 ```bash
 # Generate a simple sequential workflow
-paladin muster --task "Create a data analysis pipeline: fetch data, clean it, analyze patterns, generate report"
+paladin-cli muster --task "Create a data analysis pipeline: fetch data, clean it, analyze patterns, generate report"
 
 # Generate a parallel processing workflow
-paladin muster --task "Process customer reviews in parallel: sentiment analysis, topic extraction, summary generation"
+paladin-cli muster --task "Process customer reviews in parallel: sentiment analysis, topic extraction, summary generation"
 
 # Generate and save to a specific path, skipping the interactive review
-paladin muster --task "Code review workflow" --output code_review.yaml --no-review
+paladin-cli muster --task "Code review workflow" --output code_review.yaml --no-review
 ```
 
 ## Command Syntax
@@ -88,7 +88,7 @@ schema validation, or enter a conversational refinement mode.
 ### 1. Analysis Phase
 
 ```bash
-paladin muster --task "Build a content moderation system"
+paladin-cli muster --task "Build a content moderation system"
 ```
 
 ```
@@ -156,7 +156,7 @@ Accept this configuration? [Y/n]:
 The configuration is written to `--output` (or a timestamped default,
 `muster_<battalion_name>_<timestamp>.yaml`, if `--output` is omitted). If `--execute` was given,
 the battalion runs immediately after saving; otherwise the command prints the follow-up
-`paladin battalion run -c <path>` invocation.
+`paladin-cli battalion run -c <path>` invocation.
 
 ## Configuration Options
 
@@ -177,21 +177,21 @@ to force a pattern:
 Describe the dependency shape you want in `--task` to steer the recommendation, for example:
 
 ```bash
-paladin muster --task "Data processing pipeline: extract, then transform, then load"
+paladin-cli muster --task "Data processing pipeline: extract, then transform, then load"
 
-paladin muster --task "Analyze documents from multiple independent perspectives in parallel"
+paladin-cli muster --task "Analyze documents from multiple independent perspectives in parallel"
 
-paladin muster --task "Complex workflow with conditional branches based on review outcome"
+paladin-cli muster --task "Complex workflow with conditional branches based on review outcome"
 ```
 
 ### Provider Selection
 
 ```bash
 # Use a specific provider
-paladin muster --task "Customer support workflow" --provider openai
+paladin-cli muster --task "Customer support workflow" --provider openai
 
 # Use a specific model
-paladin muster --task "Research synthesis" --provider anthropic --model claude-3-opus
+paladin-cli muster --task "Research synthesis" --provider anthropic --model claude-3-opus
 ```
 
 There is no `--temperature` flag on `muster` — generation temperature is not user-configurable
@@ -203,7 +203,7 @@ for this subcommand.
 
 ✅ **Good:**
 ```bash
-paladin muster --task "Create a 3-stage content pipeline:
+paladin-cli muster --task "Create a 3-stage content pipeline:
 1. Extract key information from articles
 2. Summarize findings into bullet points
 3. Generate social media posts from summaries"
@@ -211,13 +211,13 @@ paladin muster --task "Create a 3-stage content pipeline:
 
 ❌ **Avoid:**
 ```bash
-paladin muster --task "do content stuff"
+paladin-cli muster --task "do content stuff"
 ```
 
 ### 2. Specify Requirements
 
 ```bash
-paladin muster --task "
+paladin-cli muster --task "
 Research workflow that:
 - Searches multiple sources in parallel
 - Synthesizes findings sequentially
@@ -232,7 +232,7 @@ The review prompt (skipped with `--no-review`) lets you accept the generated con
 cancel the run before anything is saved:
 
 ```bash
-paladin muster --task "Customer onboarding workflow"
+paladin-cli muster --task "Customer onboarding workflow"
 # Review the printed YAML, then answer the "Accept this configuration?" prompt
 ```
 
@@ -240,17 +240,17 @@ paladin muster --task "Customer onboarding workflow"
 
 ```bash
 # Generate, then review the saved file
-paladin muster --task "Workflow" --output config.yaml
+paladin-cli muster --task "Workflow" --output config.yaml
 
 # Test before relying on it
-paladin battalion run -c config.yaml
+paladin-cli battalion run -c config.yaml -t <type>
 ```
 
 ### 5. Use Version Control
 
 ```bash
 # Save with descriptive names
-paladin muster --task "v2 with retry logic" --output workflow_v2.yaml
+paladin-cli muster --task "v2 with retry logic" --output workflow_v2.yaml
 
 # Track changes
 git add workflow_v2.yaml
@@ -262,7 +262,7 @@ git commit -m "feat: add retry logic to workflow"
 ### Example 1: Data Analysis Pipeline
 
 ```bash
-paladin muster --output data_pipeline.yaml --task "
+paladin-cli muster --output data_pipeline.yaml --task "
 Sequential data analysis:
 1. Fetch data from API
 2. Clean and validate data
@@ -275,7 +275,7 @@ Sequential data analysis:
 ### Example 2: Parallel Content Processing
 
 ```bash
-paladin muster --output content_processor.yaml --task "
+paladin-cli muster --output content_processor.yaml --task "
 Process a blog post in parallel:
 - Generate SEO keywords
 - Create social media summaries
@@ -288,7 +288,7 @@ Process a blog post in parallel:
 ### Example 3: Approval Workflow
 
 ```bash
-paladin muster --output approval_workflow.yaml --task "
+paladin-cli muster --output approval_workflow.yaml --task "
 Document approval workflow with conditional branching:
 1. Initial review checks format and completeness
 2. If incomplete, request revisions
@@ -302,7 +302,7 @@ Document approval workflow with conditional branching:
 ### Example 4: Customer Support Routing
 
 ```bash
-paladin muster --output support_routing.yaml --task "
+paladin-cli muster --output support_routing.yaml --task "
 Hierarchical customer support ticket routing:
 - Manager paladin receives all tickets
 - Routes technical questions to tech support team
@@ -315,7 +315,7 @@ Hierarchical customer support ticket routing:
 ### Example 5: Research & Synthesis
 
 ```bash
-paladin muster --output research_workflow.yaml --task "
+paladin-cli muster --output research_workflow.yaml --task "
 Research workflow:
 1. Parallel search across academic papers, news, and blogs
 2. Collect and filter relevant information
@@ -333,10 +333,10 @@ Research workflow:
 **Solution:**
 ```bash
 # Provide a more detailed description
-paladin muster --task "Detailed workflow with specific steps: ..." --verbose
+paladin-cli muster --task "Detailed workflow with specific steps: ..." --verbose
 
 # Describe the dependency shape you want more explicitly
-paladin muster --task "..."
+paladin-cli muster --task "..."
 ```
 
 #### Issue: Wrong orchestration pattern recommended
@@ -345,7 +345,7 @@ paladin muster --task "..."
 ```bash
 # Describe the dependency shape explicitly — the LLM analysis picks the
 # pattern, there is no flag to force one
-paladin muster --task "Workflow where step B depends on step A, and step C depends on step B"
+paladin-cli muster --task "Workflow where step B depends on step A, and step C depends on step B"
 ```
 
 #### Issue: Configuration doesn't match expectations
@@ -353,14 +353,14 @@ paladin muster --task "Workflow where step B depends on step A, and step C depen
 **Solution:**
 ```bash
 # Use the review step to reject and regenerate
-paladin muster --task "..."
+paladin-cli muster --task "..."
 # Answer "n" at the "Accept this configuration?" prompt, then retry with a clearer task
 
 # Or iterate manually
-paladin muster --output v1.yaml --task "..."
+paladin-cli muster --output v1.yaml --task "..."
 # Edit v1.yaml as needed
-paladin battalion run -c v1.yaml  # Test
-paladin muster --output v2.yaml --task "improved description"
+paladin-cli battalion run -c v1.yaml -t <type>  # Test
+paladin-cli muster --output v2.yaml --task "improved description"
 ```
 
 #### Issue: LLM provider errors
@@ -371,10 +371,10 @@ paladin muster --output v2.yaml --task "improved description"
 paladin-cli setup-check
 
 # Try a different provider
-paladin muster --task "..." --provider deepseek
+paladin-cli muster --task "..." --provider deepseek
 
 # Simplify the task description
-paladin muster --task "simplified version of workflow"
+paladin-cli muster --task "simplified version of workflow"
 ```
 
 ### Getting Help
@@ -387,7 +387,7 @@ paladin-cli muster --help
 paladin-cli setup-check
 
 # Enable verbose output for debugging
-paladin muster --task "..." --verbose
+paladin-cli muster --task "..." --verbose
 ```
 
 ## Advanced Usage
@@ -397,7 +397,7 @@ paladin muster --task "..." --verbose
 While `muster` generates system prompts, you can provide hints in the task description:
 
 ```bash
-paladin muster --task "
+paladin-cli muster --task "
 Code review workflow:
 - Use technical, professional tone
 - Focus on security and performance
@@ -410,7 +410,7 @@ Code review workflow:
 Specify computational constraints in the task description:
 
 ```bash
-paladin muster --task "
+paladin-cli muster --task "
 Fast processing workflow:
 - Each step should complete in under 5 seconds
 - Use lighter models (gpt-4o-mini)
@@ -422,7 +422,7 @@ Fast processing workflow:
 
 ```bash
 # Generate a new component
-paladin muster --output retry_component.yaml --task "Add retry logic component"
+paladin-cli muster --output retry_component.yaml --task "Add retry logic component"
 
 # Manually integrate into existing config
 # Or use as reference for manual updates

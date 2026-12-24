@@ -182,7 +182,7 @@ observability_level: "standard"
 # =============
 #
 # To review code:
-#   paladin battalion run -c conclave_code_review.yaml -t conclave
+#   paladin-cli battalion run -c conclave_code_review.yaml -t conclave
 #
 # Then paste your code or provide a description of the code/PR to review.
 #

@@ -204,13 +204,13 @@ Next Steps:
      $ paladin-cli setup-check
 
   2. Try a sample agent:
-     $ paladin agent run -c examples/basic_paladin.yaml -i "Hello!"
+     $ paladin-cli agent run -c examples/basic_paladin.yaml -i "Hello!"
 
   3. Explore features:
-     $ paladin features
+     $ paladin-cli features
 
   4. Generate a battalion:
-     $ paladin muster --task "Your task description"
+     $ paladin-cli muster --task "Your task description"
 
 Resources:
   • Documentation: docs/CLI_USAGE.md
@@ -308,8 +308,8 @@ paladin-cli onboarding
 3. **Generate manually:**
    ```bash
    # Use agent command to create templates
-   paladin agent new -n basic -o examples/basic_paladin.yaml
-   paladin battalion new -n formation -t formation -o examples/formation.yaml
+   paladin-cli agent new -n basic -o examples/basic_paladin.yaml
+   paladin-cli battalion new -n formation -t formation -o examples/formation.yaml
    ```
 
 ## Advanced Usage
@@ -333,8 +333,8 @@ The wizard takes no arguments and reads no dedicated environment variable of its
 ## Related Commands
 
 - **[`paladin-cli setup-check`](cli-setup-check.md)** - Validate configuration after onboarding
-- **[`paladin features`](cli-usage.md)** - Discover available capabilities
-- **[`paladin agent`](cli-usage.md)** - Run your first agent
+- **[`paladin-cli features`](cli-usage.md)** - Discover available capabilities
+- **[`paladin-cli agent`](cli-usage.md)** - Run your first agent
 
 ## See Also
 

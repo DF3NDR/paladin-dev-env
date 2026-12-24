@@ -1096,13 +1096,13 @@ paladins:
 **Usage:**
 ```bash
 # Run with configuration
-paladin battalion run -c examples/cli_configs/maneuver.yaml -i "Input text"
+paladin-cli battalion run -c examples/cli_configs/maneuver.yaml -i "Input text"
 
 # Visualize flow structure
-paladin maneuver visualize --flow "intake -> (analyzer, classifier) -> reviewer"
+paladin-cli maneuver visualize -c examples/cli_configs/maneuver.yaml
 
 # Validate configuration
-paladin battalion validate -c examples/cli_configs/maneuver.yaml
+paladin-cli maneuver validate -c examples/cli_configs/maneuver.yaml
 ```
 
 ## Output Formatting Examples
@@ -1770,7 +1770,7 @@ cargo build --example observability_otel_export --features "otel"
 Declares two scenarios in Rust against a Paladin built with `MockLlmAdapter` and runs
 them through `ScenarioRunner::run_case`; names `PALADIN_EVAL_LIVE`'s effect via
 `check_live_mode(false)`'s typed `Err(LiveModeError::FlagNotSet)` refusal; and writes a
-real `.eval.yaml` scenario file, prints the equivalent `paladin eval run` CLI command,
+real `.eval.yaml` scenario file, prints the equivalent `paladin-cli eval run` CLI command,
 and drives the same glob through `ScenarioRunner::trials` and `Scenario::from_path` +
 `run_case` in-process. Fully offline -- needs no `required-features` (`paladin-eval` is
 an unconditional dev-dependency).
@@ -1783,7 +1783,7 @@ cargo run --example eval_scenarios_demo
 - `Scenario` / `Case` / `ScenarioRunner::run_case`
 - `PALADIN_EVAL_LIVE` live-mode toggle (`check_live_mode`)
 - `.eval.yaml` glob discovery (`ScenarioRunner::trials`)
-- The CLI `paladin eval run "<glob>"` equivalent
+- The CLI `paladin-cli eval run "<glob>"` equivalent
 
 ## Configuration Examples
 

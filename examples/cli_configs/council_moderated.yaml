@@ -4,7 +4,7 @@
 # Multi-agent deliberation with moderator-directed discussion flow.
 # Perfect for complex decisions requiring expert guidance and structured debate.
 #
-# For use with: paladin battalion run -c council_moderated.yaml -i "Topic to discuss"
+# For use with: paladin-cli battalion run -c council_moderated.yaml -i "Topic to discuss"
 #
 # Pattern: Moderator directs discussion among experts, decides when to terminate
 # ============================================================================

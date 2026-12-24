@@ -4,7 +4,7 @@
 # This configuration demonstrates how to equip your Paladin with external
 # tools using the Arsenal system via MCP (Model Context Protocol) servers.
 #
-# For use with: paladin agent run -c paladin_with_arsenal.yaml -i "Your question"
+# For use with: paladin-cli agent run -c paladin_with_arsenal.yaml -i "Your question"
 #
 # Learn more:
 # - Arsenal documentation: docs/ARSENAL.md
@@ -144,16 +144,16 @@ arsenal:
 # ============================================================================
 
 # Basic usage with web search:
-#   paladin agent run -c paladin_with_arsenal.yaml -i "What's the current weather in Tokyo?"
+#   paladin-cli agent run -c paladin_with_arsenal.yaml -i "What's the current weather in Tokyo?"
 
 # File operations (if filesystem tool enabled):
-#   paladin agent run -c paladin_with_arsenal.yaml -i "Read the contents of README.md"
+#   paladin-cli agent run -c paladin_with_arsenal.yaml -i "Read the contents of README.md"
 
 # GitHub operations (if github tool enabled):
-#   paladin agent run -c paladin_with_arsenal.yaml -i "List issues in DF3NDR/paladin-dev-env"
+#   paladin-cli agent run -c paladin_with_arsenal.yaml -i "List issues in DF3NDR/paladin-dev-env"
 
 # Verbose mode (see tool invocations):
-#   paladin agent run -c paladin_with_arsenal.yaml -i "Query" --verbose
+#   paladin-cli agent run -c paladin_with_arsenal.yaml -i "Query" --verbose
 
 # ============================================================================
 # ARSENAL BEHAVIOR NOTES

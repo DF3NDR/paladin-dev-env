@@ -78,14 +78,13 @@ output:
   include_sources: true  # Include retrieved document sources
   citation_style: apa    # Citation format
 
-# Example document ingestion (run separately):
-# paladin ingest -c examples/cli_configs/paladin_with_rag.yaml \
-#   --documents ./docs/ \
-#   --recursive \
-#   --file-types "md,txt,pdf"
+# Document ingestion:
+# The CLI has no ingestion command. Documents are loaded through the library;
+# examples/sanctum_rag_retrieval.rs shows content being stored in a Sanctum and
+# then retrieved.
 
 # Usage:
-# paladin run -c examples/cli_configs/paladin_with_rag.yaml \
+# paladin-cli agent run -c examples/cli_configs/paladin_with_rag.yaml \
 #   -i "What are the best practices for implementing hexagonal architecture in Rust?"
 #
 # The assistant will:
@@ -95,7 +94,7 @@ output:
 # 4. Cite the sources used
 
 # Advanced usage with conversation:
-# paladin run -c examples/cli_configs/paladin_with_rag.yaml --interactive
+# paladin-cli run -c examples/cli_configs/paladin_with_rag.yaml --interactive
 # > What are the main components of Paladin?
 # > Can you elaborate on the Battalion orchestration patterns?
 # > How does the Garrison memory system work?

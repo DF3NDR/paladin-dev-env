@@ -4,7 +4,7 @@
 # Intelligent agent routing based on semantic embeddings.
 # Perfect for contextual task routing with nuanced understanding.
 #
-# For use with: paladin battalion run -c grove_semantic.yaml -i "Task description"
+# For use with: paladin-cli battalion run -c grove_semantic.yaml -i "Task description"
 #
 # Pattern: Route tasks using embedding similarity (requires embedding service)
 # ============================================================================

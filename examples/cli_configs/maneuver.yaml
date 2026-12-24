@@ -4,7 +4,7 @@
 # Flow DSL orchestration: Define workflows with string-based syntax.
 # Combines sequential (->) and parallel (,) execution in one expression.
 #
-# For use with: paladin battalion run -c maneuver.yaml -i "Input text"
+# For use with: paladin-cli battalion run -c maneuver.yaml -i "Input text"
 #
 # Flow: "intake -> (analyzer, classifier) -> reviewer -> formatter"
 #
@@ -327,13 +327,13 @@ paladins:
 # ============================================================================
 
 # 1. Run with default input:
-#    paladin battalion run -c maneuver.yaml -i "Analyze this document..."
+#    paladin-cli battalion run -c maneuver.yaml -i "Analyze this document..."
 
 # 2. Visualize the flow structure:
-#    paladin maneuver visualize --flow "intake -> (analyzer, classifier) -> reviewer -> formatter"
+#    paladin-cli maneuver visualize -c maneuver.yaml
 
 # 3. Validate configuration:
-#    paladin battalion validate -c maneuver.yaml
+#    paladin-cli maneuver validate -c maneuver.yaml
 
 # 4. Run with different error strategy:
 #    Edit config.error_strategy to ContinueParallel or IgnoreErrors

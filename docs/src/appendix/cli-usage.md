@@ -10,14 +10,14 @@ Complete guide to using the Paladin command-line interface for running AI agents
 - [Getting Started](#getting-started)
   - [paladin-cli onboarding](#paladin-cli-onboarding)
   - [paladin-cli setup-check](#paladin-cli-setup-check)
-  - [paladin features](#paladin-features)
+  - [paladin-cli features](#paladin-cli-features)
 - [Commands Reference](#commands-reference)
-  - [paladin agent](#paladin-agent)
-  - [paladin battalion](#paladin-battalion)
-  - [paladin muster](#paladin-muster)
-  - [paladin council](#paladin-council)
-  - [paladin maneuver](#paladin-maneuver)
-  - [paladin arsenal](#paladin-arsenal)
+  - [paladin-cli agent](#paladin-cli-agent)
+  - [paladin-cli battalion](#paladin-cli-battalion)
+  - [paladin-cli muster](#paladin-cli-muster)
+  - [paladin-cli council](#paladin-cli-council)
+  - [paladin-cli maneuver](#paladin-cli-maneuver)
+  - [paladin-cli arsenal](#paladin-cli-arsenal)
 - [Configuration Files](#configuration-files)
 - [Examples](#examples)
 - [Troubleshooting](#troubleshooting)
@@ -34,13 +34,13 @@ paladin-cli onboarding
 paladin-cli setup-check
 
 # 3. Discover available features
-paladin features
+paladin-cli features
 
 # 4. Generate a battalion configuration using AI
-paladin muster --task "Analyze market trends and generate a report"
+paladin-cli muster --task "Analyze market trends and generate a report"
 
 # 5. Start a quick group discussion
-paladin council --topic "Best practices for AI agent design"
+paladin-cli council --topic "Best practices for AI agent design"
 ```
 
 ## Quick Start (Manual Setup)
@@ -50,13 +50,13 @@ paladin council --topic "Best practices for AI agent design"
 export OPENAI_API_KEY="sk-..."
 
 # 2. Generate a Paladin template
-paladin agent new -n my-agent -o my-agent.yaml
+paladin-cli agent new -n my-agent -o my-agent.yaml
 
 # 3. Edit the template (customize system_prompt, etc.)
 vim my-agent.yaml
 
 # 4. Run your Paladin
-paladin agent run -c my-agent.yaml -i "Hello, Paladin!"
+paladin-cli agent run -c my-agent.yaml -i "Hello, Paladin!"
 ```
 
 ## Installation
@@ -71,7 +71,7 @@ cargo build --release --features cli --bin paladin-cli
 # Binary will be at: target/release/paladin-cli
 
 # Add to PATH (optional)
-sudo ln -s $(pwd)/target/release/paladin-cli /usr/local/bin/paladin
+sudo ln -s $(pwd)/target/release/paladin-cli /usr/local/bin/paladin-cli
 ```
 
 ### Command Overview
@@ -96,6 +96,7 @@ Commands:
   eval         Evaluation harness operations (run scripted scenarios)
   graph        Graph document operations (export to Mermaid/DOT)
   run          Run/thread execution overlay operations (export to Mermaid)
+  treasury     Treasurer spend ledger operations (view settled spend)
   council      Run a council discussion
   help         Print this message or the help of the given subcommand(s)
 
@@ -192,25 +193,22 @@ paladin-cli setup-check [OPTIONS]
 ```
 
 **Options:**
-- `--verbose` - Show detailed version strings and response times
-- `--quiet` - Minimal output, only show failures
+- `--verbose` - Add detail under passing rows, and a skipped count to the summary
+- `--quiet` - The global flag; `setup-check` accepts it, but it has no effect on this command
 
 **What it checks:**
 1. **System**: Paladin CLI version, Rust toolchain version
-2. **Environment**: .env file existence, API key configuration
-3. **Providers**: OpenAI, Anthropic, DeepSeek connectivity
-4. **Services** (optional): Redis, Qdrant availability
+2. **Environment**: whether a `.env` file exists in the working directory (the file is not read)
+3. **LLM Provider**: OpenAI, Anthropic and DeepSeek connectivity, when the key is exported
+4. **Service**: the `REDIS_URL` scheme and Qdrant reachability, when the URL is exported
 
 **Examples:**
 ```bash
 # Basic check with summary
 paladin-cli setup-check
 
-# Detailed check with timing information
+# More detail
 paladin-cli setup-check --verbose
-
-# Quiet mode (CI-friendly)
-paladin-cli setup-check --quiet
 ```
 
 **Exit codes:**
@@ -218,48 +216,19 @@ paladin-cli setup-check --quiet
 - `1` - Critical failures detected
 - `2` - Warnings present (non-critical)
 
-**Sample output:**
-```
-=== Paladin Setup Check ===
-
-System:
-  ✓ Paladin CLI: v0.1.0
-  ✓ Rust Toolchain: 1.88.0
-
-Environment:
-  ✓ .env file: Found
-  ⚠ OPENAI_API_KEY: Configured but not validated
-
-Providers:
-  ✓ OpenAI: Connected (gpt-4o-mini, gpt-5.4-mini) [342ms]
-  ✗ Anthropic: API key not configured
-  ⚠ DeepSeek: Connection timeout
-
-Services (Optional):
-  ✓ Redis: Connected
-  - Qdrant: Not configured
-
-=== Summary ===
-✓ 5 passed
-⚠ 2 warnings
-✗ 1 failed
-
-Next Steps:
-  • Configure ANTHROPIC_API_KEY in .env
-  • Check DeepSeek API endpoint connectivity
-```
+For what each row means and what the output looks like, see the guide below.
 
 **See also:** [Setup Check Guide](cli-setup-check.md)
 
 ---
 
-### paladin features
+### paladin-cli features
 
 Discover available Paladin features and capabilities.
 
 **Syntax:**
 ```bash
-paladin features [OPTIONS]
+paladin-cli features [OPTIONS]
 ```
 
 **Options:**
@@ -271,16 +240,16 @@ paladin features [OPTIONS]
 **Examples:**
 ```bash
 # List all features
-paladin features
+paladin-cli features
 
 # Show only battalion patterns
-paladin features --category battalion
+paladin-cli features --category battalion
 
 # Show orchestration patterns
-paladin features --category orchestration
+paladin-cli features --category orchestration
 
 # JSON output for scripting
-paladin features --format json
+paladin-cli features --format json
 ```
 
 **Sample output:**
@@ -318,17 +287,17 @@ Memory:
 
 ## Commands Reference
 
-### paladin agent
+### paladin-cli agent
 
 Manage and run individual Paladin agents.
 
-#### `paladin agent new`
+#### `paladin-cli agent new`
 
 Generate a new Paladin configuration template.
 
 **Syntax:**
 ```bash
-paladin agent new -n <name> -o <output> [-p <provider>]
+paladin-cli agent new -n <name> -o <output> [-p <provider>]
 ```
 
 **Options:**
@@ -340,22 +309,22 @@ paladin agent new -n <name> -o <output> [-p <provider>]
 **Examples:**
 ```bash
 # Basic template with OpenAI
-paladin agent new -n MyAgent -o agent.yaml
+paladin-cli agent new -n MyAgent -o agent.yaml
 
 # DeepSeek template
-paladin agent new -n DeepAgent -o deepseek-agent.yaml -p deepseek
+paladin-cli agent new -n DeepAgent -o deepseek-agent.yaml -p deepseek
 
 # Anthropic template
-paladin agent new -n ClaudeAgent -o claude-agent.yaml -p anthropic
+paladin-cli agent new -n ClaudeAgent -o claude-agent.yaml -p anthropic
 ```
 
-#### `paladin agent run`
+#### `paladin-cli agent run`
 
 Execute a Paladin from a configuration file.
 
 **Syntax:**
 ```bash
-paladin agent run -c <config> [-i <input>] [-o <output>] [-v]
+paladin-cli agent run -c <config> [-i <input>] [-o <output>] [-v]
 ```
 
 **Options:**
@@ -367,31 +336,31 @@ paladin agent run -c <config> [-i <input>] [-o <output>] [-v]
 **Examples:**
 ```bash
 # Run with command-line input
-paladin agent run -c agent.yaml -i "What is Rust?"
+paladin-cli agent run -c agent.yaml -i "What is Rust?"
 
 # Interactive mode (prompts for input)
-paladin agent run -c agent.yaml
+paladin-cli agent run -c agent.yaml
 
 # With verbose output
-paladin agent run -c agent.yaml -i "Query" --verbose
+paladin-cli agent run -c agent.yaml -i "Query" --verbose
 
 # Save results to file
-paladin agent run -c agent.yaml -i "Query" -o result.json
+paladin-cli agent run -c agent.yaml -i "Query" -o result.json
 ```
 
 ---
 
-### paladin battalion
+### paladin-cli battalion
 
 Manage and run multi-agent battalions.
 
-#### `paladin battalion new`
+#### `paladin-cli battalion new`
 
 Generate a new Battalion configuration template.
 
 **Syntax:**
 ```bash
-paladin battalion new -n <name> -t <type> -o <output>
+paladin-cli battalion new -n <name> -t <type> -o <output>
 ```
 
 **Options:**
@@ -406,25 +375,25 @@ paladin battalion new -n <name> -t <type> -o <output>
 **Examples:**
 ```bash
 # Formation (sequential)
-paladin battalion new -n MyFormation -t formation -o formation.yaml
+paladin-cli battalion new -n MyFormation -t formation -o formation.yaml
 
 # Phalanx (parallel)
-paladin battalion new -n MyPhalanx -t phalanx -o phalanx.yaml
+paladin-cli battalion new -n MyPhalanx -t phalanx -o phalanx.yaml
 
 # Campaign (DAG)
-paladin battalion new -n MyCampaign -t campaign -o campaign.yaml
+paladin-cli battalion new -n MyCampaign -t campaign -o campaign.yaml
 
 # Chain of Command (hierarchical)
-paladin battalion new -n MyTeam -t chain-of-command -o team.yaml
+paladin-cli battalion new -n MyTeam -t chain-of-command -o team.yaml
 ```
 
-#### `paladin battalion run`
+#### `paladin-cli battalion run`
 
 Execute a Battalion from a configuration file.
 
 **Syntax:**
 ```bash
-paladin battalion run -c <config> -t <type> [-o <output>] [-v]
+paladin-cli battalion run -c <config> -t <type> [-o <output>] [-v]
 ```
 
 **Options:**
@@ -436,24 +405,24 @@ paladin battalion run -c <config> -t <type> [-o <output>] [-v]
 **Examples:**
 ```bash
 # Run formation
-paladin battalion run -c formation.yaml -t formation
+paladin-cli battalion run -c formation.yaml -t formation
 
 # Run phalanx with verbose output
-paladin battalion run -c phalanx.yaml -t phalanx --verbose
+paladin-cli battalion run -c phalanx.yaml -t phalanx --verbose
 
 # Run campaign and save results
-paladin battalion run -c campaign.yaml -t campaign -o results.json
+paladin-cli battalion run -c campaign.yaml -t campaign -o results.json
 ```
 
 ---
 
-### paladin muster
+### paladin-cli muster
 
 Generate battalion configurations using AI-powered task analysis.
 
 **Syntax:**
 ```bash
-paladin muster [OPTIONS]
+paladin-cli muster [OPTIONS]
 ```
 
 **Options:**
@@ -476,19 +445,19 @@ paladin muster [OPTIONS]
 **Examples:**
 ```bash
 # Interactive mode (wizard)
-paladin muster
+paladin-cli muster
 
 # With task description
-paladin muster --task "Analyze market trends and generate investment report"
+paladin-cli muster --task "Analyze market trends and generate investment report"
 
 # Custom output path
-paladin muster --task "Code review workflow" -o code-review.yaml
+paladin-cli muster --task "Code review workflow" -o code-review.yaml
 
 # Non-interactive mode (for scripting)
-paladin muster --task "Data pipeline" --no-review -o pipeline.yaml
+paladin-cli muster --task "Data pipeline" --no-review -o pipeline.yaml
 
 # Use specific provider and model
-paladin muster --task "Research summary" --provider anthropic --model claude-3-opus
+paladin-cli muster --task "Research summary" --provider anthropic --model claude-3-opus
 ```
 
 **Task Examples:**
@@ -517,13 +486,13 @@ If LLM is unavailable, muster uses template-based fallback with keyword matching
 
 ---
 
-### paladin council
+### paladin-cli council
 
 Start a quick multi-agent discussion on a topic.
 
 **Syntax:**
 ```bash
-paladin council [OPTIONS]
+paladin-cli council [OPTIONS]
 ```
 
 **Options:**
@@ -545,22 +514,22 @@ paladin council [OPTIONS]
 **Examples:**
 ```bash
 # Interactive mode (wizard)
-paladin council
+paladin-cli council
 
 # With topic
-paladin council --topic "Best practices for microservices architecture"
+paladin-cli council --topic "Best practices for microservices architecture"
 
 # Custom participant count
-paladin council --topic "AI ethics" --participants 5
+paladin-cli council --topic "AI ethics" --participants 5
 
 # Custom roles
-paladin council --topic "Product roadmap" --roles "PM,Engineer,Designer,Customer"
+paladin-cli council --topic "Product roadmap" --roles "PM,Engineer,Designer,Customer"
 
 # Save transcript
-paladin council --topic "Security review" --save security-discussion.md
+paladin-cli council --topic "Security review" --save security-discussion.md
 
 # Full configuration
-paladin council \
+paladin-cli council \
   --topic "System design review" \
   --participants 4 \
   --max-rounds 3 \
@@ -648,17 +617,17 @@ monolith and extract microservices only when clear boundaries emerge.
 
 ---
 
-### paladin maneuver
+### paladin-cli maneuver
 
 Visualize and validate Flow DSL orchestration patterns.
 
-#### `paladin maneuver visualize`
+#### `paladin-cli maneuver visualize`
 
 Generate visual representation of a Maneuver flow expression.
 
 **Syntax:**
 ```bash
-paladin maneuver visualize -c <config> [-f <format>] [-o <output>]
+paladin-cli maneuver visualize -c <config> [-f <format>] [-o <output>]
 ```
 
 **Options:**
@@ -671,7 +640,7 @@ paladin maneuver visualize -c <config> [-f <format>] [-o <output>]
 **Examples:**
 ```bash
 # ASCII tree visualization (terminal-friendly)
-paladin maneuver visualize -c workflow.yaml
+paladin-cli maneuver visualize -c workflow.yaml
 
 # Output example:
 # └─> intake
@@ -682,19 +651,19 @@ paladin maneuver visualize -c workflow.yaml
 #     └─> synthesis
 
 # Mermaid flowchart (for documentation)
-paladin maneuver visualize -c workflow.yaml --format mermaid
+paladin-cli maneuver visualize -c workflow.yaml --format mermaid
 
 # Save to file
-paladin maneuver visualize -c workflow.yaml -f ascii -o flow.txt
+paladin-cli maneuver visualize -c workflow.yaml -f ascii -o flow.txt
 ```
 
-#### `paladin maneuver validate`
+#### `paladin-cli maneuver validate`
 
 Validate a Maneuver configuration for syntax and structure errors.
 
 **Syntax:**
 ```bash
-paladin maneuver validate -c <config> [-v]
+paladin-cli maneuver validate -c <config> [-v]
 ```
 
 **Options:**
@@ -710,10 +679,10 @@ paladin maneuver validate -c <config> [-v]
 **Examples:**
 ```bash
 # Basic validation
-paladin maneuver validate -c workflow.yaml
+paladin-cli maneuver validate -c workflow.yaml
 
 # Verbose validation with detailed output
-paladin maneuver validate -c workflow.yaml --verbose
+paladin-cli maneuver validate -c workflow.yaml --verbose
 ```
 
 **Output (Success):**
@@ -736,22 +705,22 @@ paladin maneuver validate -c workflow.yaml --verbose
 
 ---
 
-### paladin arsenal
+### paladin-cli arsenal
 
 Manage and test external tools (MCP servers).
 
-#### `paladin arsenal list`
+#### `paladin-cli arsenal list`
 
 List all configured MCP servers and their tools.
 
 **Syntax:**
 ```bash
-paladin arsenal list
+paladin-cli arsenal list
 ```
 
 **Example:**
 ```bash
-paladin arsenal list
+paladin-cli arsenal list
 
 # Output:
 # Tool Name       | Description          | Type   | Status
@@ -760,14 +729,14 @@ paladin arsenal list
 # filesystem      | File operations      | stdio  | ✓ Connected
 ```
 
-#### `paladin arsenal test`
+#### `paladin-cli arsenal test`
 
 Test connection to an MCP server.
 
 **Syntax:**
 ```bash
-paladin arsenal test --mcp-stdio <command>
-paladin arsenal test --mcp-streamable-http <url> [--mcp-auth-token-env <ENV_VAR_NAME>]
+paladin-cli arsenal test --mcp-stdio <command>
+paladin-cli arsenal test --mcp-streamable-http <url> [--mcp-auth-token-env <ENV_VAR_NAME>]
 ```
 
 **Options:**
@@ -782,18 +751,18 @@ paladin arsenal test --mcp-streamable-http <url> [--mcp-auth-token-env <ENV_VAR_
 **Examples:**
 ```bash
 # Test STDIO server
-paladin arsenal test --mcp-stdio "uvx mcp-web-search"
+paladin-cli arsenal test --mcp-stdio "uvx mcp-web-search"
 
 # Test an unauthenticated Streamable-HTTP server
-paladin arsenal test --mcp-streamable-http "http://localhost:3000/mcp"
+paladin-cli arsenal test --mcp-streamable-http "http://localhost:3000/mcp"
 
 # Test an authenticated Streamable-HTTP server (token sourced from the named env var)
 export ETHERSCAN_API_KEY="..."
-paladin arsenal test --mcp-streamable-http "https://mcp.etherscan.io/mcp" \
+paladin-cli arsenal test --mcp-streamable-http "https://mcp.etherscan.io/mcp" \
     --mcp-auth-token-env ETHERSCAN_API_KEY
 
 # With full command and args
-paladin arsenal test --mcp-stdio "npx -y @modelcontextprotocol/server-filesystem /tmp"
+paladin-cli arsenal test --mcp-stdio "npx -y @modelcontextprotocol/server-filesystem /tmp"
 ```
 
 ---
@@ -904,19 +873,19 @@ EOF
 
 # 2. Run
 export OPENAI_API_KEY="sk-..."
-paladin agent run -c qa-agent.yaml -i "What is Rust?"
+paladin-cli agent run -c qa-agent.yaml -i "What is Rust?"
 ```
 
 ### Example 2: Multi-Stage Analysis
 
 ```bash
 # 1. Generate formation template
-paladin battalion new -n Analysis -t formation -o analysis.yaml
+paladin-cli battalion new -n Analysis -t formation -o analysis.yaml
 
 # 2. Edit to add analyzer → summarizer → validator stages
 
 # 3. Run
-paladin battalion run -c analysis.yaml -t formation
+paladin-cli battalion run -c analysis.yaml -t formation
 ```
 
 ### Example 3: Agent with Web Search
@@ -942,7 +911,7 @@ arsenal:
 EOF
 
 # 3. Run
-paladin agent run -c web-agent.yaml -i "Latest AI news"
+paladin-cli agent run -c web-agent.yaml -i "Latest AI news"
 ```
 
 ---
@@ -989,7 +958,7 @@ export ANTHROPIC_API_KEY="sk-..."
 **Solution:**
 - Valid providers: `openai`, `deepseek`, `anthropic`
 - Check spelling in config file
-- Use `paladin agent new -p <provider>` to generate correct template
+- Use `paladin-cli agent new -p <provider>` to generate correct template
 
 #### Error: "MCP server connection failed"
 
@@ -1092,7 +1061,7 @@ Create your own tools:
 
 For real-time output (coming soon):
 ```bash
-paladin agent run -c config.yaml -i "Query" --stream
+paladin-cli agent run -c config.yaml -i "Query" --stream
 ```
 
 ---

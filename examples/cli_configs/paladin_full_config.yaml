@@ -7,7 +7,7 @@
 # - Garrison (memory system)
 # - Arsenal (external tools via MCP)
 #
-# For use with: paladin agent run -c paladin_full_config.yaml -i "Your question"
+# For use with: paladin-cli agent run -c paladin_full_config.yaml -i "Your question"
 #
 # Learn more:
 # - Full documentation: docs/QUICKSTART.md
@@ -181,19 +181,19 @@ arsenal:
 # ============================================================================
 
 # Basic query with memory and tools:
-#   paladin agent run -c paladin_full_config.yaml -i "What did we discuss last time?"
+#   paladin-cli agent run -c paladin_full_config.yaml -i "What did we discuss last time?"
 
 # Current information lookup:
-#   paladin agent run -c paladin_full_config.yaml -i "What are the latest Rust features?"
+#   paladin-cli agent run -c paladin_full_config.yaml -i "What are the latest Rust features?"
 
 # Multi-step reasoning with tools:
-#   paladin agent run -c paladin_full_config.yaml -i "Compare Go and Rust for web services"
+#   paladin-cli agent run -c paladin_full_config.yaml -i "Compare Go and Rust for web services"
 
 # Verbose mode (see all operations):
-#   paladin agent run -c paladin_full_config.yaml -i "Query" --verbose
+#   paladin-cli agent run -c paladin_full_config.yaml -i "Query" --verbose
 
 # Save output to file:
-#   paladin agent run -c paladin_full_config.yaml -i "Query" -o result.json
+#   paladin-cli agent run -c paladin_full_config.yaml -i "Query" -o result.json
 
 # ============================================================================
 # WORKFLOW EXAMPLE
@@ -335,7 +335,7 @@ arsenal:
 
 # 1. Set environment variables (OPENAI_API_KEY)
 # 2. Install MCP servers you want to use
-# 3. Run with: paladin agent run -c paladin_full_config.yaml -i "Hello!"
+# 3. Run with: paladin-cli agent run -c paladin_full_config.yaml -i "Hello!"
 # 4. Test memory: Ask something, then ask about it later
 # 5. Test tools: Ask for current information requiring web search
 # 6. Monitor with --verbose to understand behavior

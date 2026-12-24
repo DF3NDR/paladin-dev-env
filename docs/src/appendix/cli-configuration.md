@@ -535,7 +535,7 @@ Still having issues? Check:
 
 1. **Logs**: Run with `-v` flag for verbose output
    ```bash
-   paladin agent run -c config.yaml -i "test" -v
+   paladin-cli agent run -c config.yaml -i "test" -v
    ```
 
 2. **Test Configuration**: Use `paladin-cli setup-check` to verify environment

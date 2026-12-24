@@ -6,8 +6,8 @@
 # built under one `mktemp -d` scratch directory removed on exit, and the guard is
 # pointed at a fixture through the test-only CLI_NAME_ROOT seam.
 #
-# Failing cases are asserted FIRST ("prove it fails"), then the silent cases, and
-# last a checksum assertion that this run changed no tracked file.
+# Failing cases are asserted FIRST ("prove it fails"), then the silent cases, the
+# real tree, and last a checksum assertion that this run changed no tracked file.
 #
 # Usage:  ./tests/scripts/check-cli-name_test.sh
 #         Or via `make test-shell-guards`.
@@ -259,6 +259,11 @@ put CHANGELOG.md 'paladin agent run'
 put MIGRATION.md 'paladin agent run'
 put tests/cli/x.rs '// paladin agent run'
 assert_exit "release history and tests/ are out of scope" 0 "OK:"
+
+# --- The real tree ----------------------------------------------------------
+
+FX="${WORKSPACE_ROOT}"
+assert_exit "the real tree is clean" 0 "OK:" "13 subcommands" "command name paladin-cli"
 
 # --- Usage ------------------------------------------------------------------
 

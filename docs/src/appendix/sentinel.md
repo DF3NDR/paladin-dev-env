@@ -431,13 +431,13 @@ let chunks = adapter.chunk(&document, config).await;
 Analyze a single image:
 
 ```bash
-paladin agent run vision_analyzer --image photo.jpg --task "Describe this image"
+paladin-cli agent run vision_analyzer --image photo.jpg --task "Describe this image"
 ```
 
 Multiple images:
 
 ```bash
-paladin agent run comparator \
+paladin-cli agent run comparator \
   --image before.jpg \
   --image after.jpg \
   --task "Compare these images"
@@ -448,7 +448,7 @@ paladin agent run comparator \
 Process a PDF document:
 
 ```bash
-paladin agent run document_analyzer \
+paladin-cli agent run document_analyzer \
   --document report.pdf \
   --task "Summarize this document"
 ```
@@ -456,7 +456,7 @@ paladin agent run document_analyzer \
 ### Combined Vision and Document
 
 ```bash
-paladin agent run multimodal_agent \
+paladin-cli agent run multimodal_agent \
   --image chart.png \
   --document report.pdf \
   --task "Explain the chart in context of the report"
@@ -465,7 +465,7 @@ paladin agent run multimodal_agent \
 ### Using Configuration Files
 
 ```bash
-paladin agent run vision_agent --config vision_config.yaml
+paladin-cli agent run vision_agent --config vision_config.yaml
 ```
 
 ## YAML Configuration

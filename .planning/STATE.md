@@ -3,12 +3,12 @@ gsd_state_version: 1.0
 milestone: v0.12.0
 milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-71) — in progress
 current_phase: 70
-current_phase_name: CI Evidence & Documentation Currency
+current_phase_name: ci-evidence-documentation-currency
 status: executing
 stopped_at: Phase 70 context gathered
-last_updated: "2026-12-24T18:35:12.309Z"
+last_updated: "2026-12-24T19:22:20.131Z"
 last_activity: 2026-12-24
-last_activity_desc: Phase 69 complete, transitioned to Phase 70
+last_activity_desc: Phase 70 execution started
 progress:
   total_phases: 12
   completed_phases: 11
@@ -25,7 +25,7 @@ See: .planning/PROJECT.md (updated 2026-12-15 after Phase 68)
 **Core value:** A Rust developer can compose and run multi-agent workflows against any supported
 LLM provider through stable port abstractions — without their own domain code depending on a
 provider, transport, or storage implementation.
-**Current focus:** Phase 69 — credential-config-hygiene
+**Current focus:** Phase 70 — ci-evidence-documentation-currency
 created from the 47 pending todos, PR #68 and `.planning/research/SUMMARY.md`: 13 phases (59-71),
 92/92 requirements mapped. Next: Phase 59 (Owner Decisions & Gate Repair). Owner decisions at
 scoping: MSRV 1.94, base-layer Option C, PR #68 Linux-only with the researched gaps closed.
@@ -53,10 +53,10 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 ## Current Position
 
-Phase: 70 — CI Evidence & Documentation Currency
-Plan: Not started
-Status: Ready to execute
-Last activity: 2026-12-24 — Phase 69 complete, transitioned to Phase 70
+Phase: 70 (ci-evidence-documentation-currency) — EXECUTING
+Plan: 1 of 11
+Status: Executing Phase 70
+Last activity: 2026-12-24 — Phase 70 execution started
 
 Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete
 

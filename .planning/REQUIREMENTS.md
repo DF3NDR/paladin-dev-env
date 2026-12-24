@@ -136,7 +136,7 @@ These land before any of them.
 - [ ] **CIREL-11**: The Codecov upload either authenticates and fails the job on error or is removed, and no longer sweeps non-coverage JSON files (R-72)
 - [ ] **CIREL-12**: The bare-host coverage path (`make services-up`, password-protected Redis) is walked and recorded
 - [ ] **DOCS-09**: The testing guide has an `#[ignore]` inventory
-- [ ] **DOCS-10**: Copy-paste Cargo snippets name only features that exist (54 WR-01)
+- [x] **DOCS-10**: Copy-paste Cargo snippets name only features that exist (54 WR-01)
 - [ ] **DOCS-11**: Docs name no environment variable that no code reads, and the `paladin-cli` rename is complete, including the CLI's own messages (56 WR-08)
 - [x] **DOCS-12**: `paladin-cli setup-check` prints sections in a stable order and shows no bare headings on a keyless run
 - [x] **DOCS-13**: Rustdoc and wording defects are fixed: the `EmbeddingPort` literal backslash-n, the split doc comment in `worker.rs`, the stale "latest run" wording
@@ -283,7 +283,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | CIREL-11 | Phase 70 | Pending |
 | CIREL-12 | Phase 70 | Pending |
 | DOCS-09 | Phase 70 | Pending |
-| DOCS-10 | Phase 70 | Pending |
+| DOCS-10 | Phase 70 | Complete |
 | DOCS-11 | Phase 70 | Pending |
 | DOCS-12 | Phase 70 | Complete |
 | DOCS-13 | Phase 70 | Complete |

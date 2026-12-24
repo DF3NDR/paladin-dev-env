@@ -73,3 +73,13 @@ Found while renaming the documented commands. All were invalid before the rename
 - **`cli-onboarding.md` shows output `onboarding.rs` does not print** (model lists at line 102 and 118, a response
   time at 119, "Measures response time" at 130). Outside D-23.
 
+
+## Found during plan 70-07 (not fixed)
+
+- **`cli-configuration.md`'s agent YAML examples do not match the agent schema.** They use `llm: {provider, model,
+  temperature}`, `garrison.path`, `garrison.max_entries` and `scheduler:`; `PaladinYamlConfig` requires top-level
+  `model` and `provider: {type}` and reads garrison settings under `garrison.config`. Plan 70-07 removed only the
+  `${...}` values and the environment-variable claims.
+- **Paladin cannot authenticate to Qdrant.** `QdrantSanctumAdapter::new` builds the client with no API key and no
+  configuration key or variable supplies one, so an authenticated cluster (Qdrant Cloud included) rejects it. Plan
+  70-07 says so in `sanctum-deployment.md`; adding the key is a feature.

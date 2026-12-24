@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 70
 current_phase_name: ci-evidence-documentation-currency
 status: executing
-stopped_at: Completed 70-06-PLAN.md
-last_updated: "2026-12-24T21:05:50.830Z"
+stopped_at: Completed 70-07-PLAN.md
+last_updated: "2026-12-24T21:48:03.930Z"
 last_activity: 2026-12-24
 last_activity_desc: Phase 70 execution started
 progress:
   total_phases: 12
   completed_phases: 11
   total_plans: 140
-  completed_plans: 135
+  completed_plans: 136
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 70 (ci-evidence-documentation-currency) — EXECUTING
-Plan: 7 of 11
+Plan: 8 of 11
 Status: Ready to execute
 Last activity: 2026-12-24 — Phase 70 execution started
 
-Progress: [████████████████████] 25/25 plans ([██████████] 96%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([██████████] 97%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -593,6 +593,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 70 P04 | 7min | 2 tasks | 4 files |
 | Phase 70 P05 | 17min | 2 tasks | 4 files |
 | Phase 70 P06 | 9min | 3 tasks | 51 files |
+| Phase 70 P07 | 15min | 2 tasks | 12 files |
 
 ## Accumulated Context
 
@@ -809,6 +810,8 @@ kept here:
 - [Phase 70]: [70-05] check-ignore-inventory.sh fails closed (UNATTACHED_IGNORE, AMBIGUOUS_TEST, UNREADABLE_FILE, empty scans); 70-08 wires it into Make and CI
 - [Phase 70]: 70-06: check-cli-name.sh fails ZERO_FILES when docs/src, examples or src/application/cli yields no file
 - [Phase 70]: 70-06: pre-existing invalid documented commands were fixed only where --help gives the form; battalion run -i lines are listed in deferred-items
+- [Phase 70]: 70-07: a documented environment variable needs a reader in the code or a reasoned allowlist line (scripts/check-doc-env.sh); autonomous features are documented as agent YAML, CLI flags or PaladinBuilder settings, not config.yml
+- [Phase 70]: 70-07: QDRANT_API_KEY removed from the docs, not allowlisted, because Paladin's Qdrant adapter sends no API key; adding one is a feature, logged in deferred-items.md
 
 ### Pending Todos
 
@@ -1347,8 +1350,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-24T21:05:50.797Z
-Stopped at: Completed 70-06-PLAN.md
+Last session: 2026-12-24T21:48:03.900Z
+Stopped at: Completed 70-07-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

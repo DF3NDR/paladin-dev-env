@@ -878,7 +878,7 @@ Plans:
 
 **Wave 3** *(blocked on Wave 2: shares the CLI docs pages)*
 
-- [ ] 70-07-PLAN.md — Environment-name guard with a reasoned allowlist; unread variables removed from the docs (DOCS-11, D-08) (wave 3)
+- [x] 70-07-PLAN.md — Environment-name guard with a reasoned allowlist; unread variables removed from the docs (DOCS-11, D-08) (wave 3)
 
 **Wave 4**
 

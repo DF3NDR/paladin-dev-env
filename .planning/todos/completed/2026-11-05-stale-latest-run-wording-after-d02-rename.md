@@ -1,4 +1,5 @@
 ---
+completed: 2026-12-24
 created: 2026-11-05T00:00:00Z
 title: "57-REVIEW IN-02: stale 'latest run' wording left behind by the D-02 rename"
 area: docs
@@ -32,3 +33,7 @@ Re-check by 2026-11-09 (the maintainer's `DATE`, plan 58-05, `58-CI-EVIDENCE.md`
 
 - Finding: 57-REVIEW.md:162 (IN-02)
 - Register row: R-05 in `.planning/phases/58-crate-release/58-AUDIT-DISPOSITIONS.md`
+
+## Resolution
+
+Resolved by Phase 70 plan 70-03 (DOCS-13) on 2026-12-24: the `principal.rs` module doc says a thread belongs to the tenant of its owner run, its earliest attributed run. The test `permits_thread_admits_all_and_only_the_latest_runs_tenant` and the note above it keep their wording on purpose.

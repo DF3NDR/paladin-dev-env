@@ -1,4 +1,5 @@
 ---
+completed: 2026-12-24
 created: 2026-11-05T00:00:00Z
 title: "EmbeddingPort rustdoc is one physical line with literal backslash-n text"
 area: docs
@@ -31,3 +32,7 @@ Re-check by 2026-11-09 (the maintainer's `DATE`, plan 58-05, `58-CI-EVIDENCE.md`
 
 - Finding: 55 deferred-items.md (55-08)
 - Register row: R-14 in `.planning/phases/58-crate-release/58-AUDIT-DISPOSITIONS.md`
+
+## Resolution
+
+Resolved by Phase 70 plan 70-03 (DOCS-13) on 2026-12-24: the one-line doc comment on `EmbeddingPort` is re-flowed into real lines (literal backslash-n and escaped quotes removed). The identical defect on the `SanctumPort` trait in `sanctum_port.rs`, found at plan time, is repaired the same way. `cargo test -p paladin-ports --doc` went from 242 passed and 94 ignored to 248 passed and 97 ignored, 0 failed; no example needed a change.

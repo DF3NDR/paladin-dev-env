@@ -1,4 +1,5 @@
 ---
+completed: 2026-12-24
 created: 2026-11-05T00:00:00Z
 title: "57-REVIEW IN-01: a doc comment is split across the wrong item in worker.rs"
 area: docs
@@ -32,3 +33,7 @@ Re-check by 2026-11-09 (the maintainer's `DATE`, plan 58-05, `58-CI-EVIDENCE.md`
 
 - Finding: 57-REVIEW.md:150 (IN-01)
 - Register row: R-04 in `.planning/phases/58-crate-release/58-AUDIT-DISPOSITIONS.md`
+
+## Resolution
+
+Resolved by Phase 70 plan 70-03 (DOCS-13) on 2026-12-24: the `graph_fingerprint` line now heads the doc block of `AGENT_RUN_FINGERPRINT`, and the block of `RUN_ERROR_CHAR_BUDGET` starts at its own description.

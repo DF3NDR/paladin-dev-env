@@ -439,7 +439,204 @@ impl Embedding {
     }
 }
 
-/// Port trait for generating vector embeddings from text.\n///\n/// This trait provides a standardized interface for embedding providers,\n/// allowing the system to plug in different embedding services (OpenAI, Cohere,\n/// local models, etc.) without changing core business logic.\n///\n/// # Capabilities\n///\n/// - **Single Embedding**: Convert one text string to vector with [`embed_text`](Self::embed_text)\n/// - **Batch Embedding**: Process multiple texts efficiently with [`embed_batch`](Self::embed_batch)\n/// - **Model Info**: Query dimension and model name with [`dimension`](Self::dimension) / [`model_name`](Self::model_name)\n///\n/// # Thread Safety\n///\n/// All implementations must be `Send + Sync` to support concurrent async operations.\n/// Multiple Paladin agents may request embeddings simultaneously.\n///\n/// # Implementation Requirements\n///\n/// Implementations should:\n/// 1. Return normalized vectors if using dot product similarity (optional for cosine similarity)\n/// 2. Handle rate limiting with appropriate backoff\n/// 3. Support text chunking for inputs exceeding token limits\n/// 4. Reuse HTTP connections for efficiency (connection pooling)\n/// 5. Cache embeddings for frequently embedded content (optional but recommended)\n///\n/// # Examples\n///\n/// ## Embedding for Semantic Search\n///\n/// ```rust,no_run\n/// use paladin_ports::output::embedding_port::EmbeddingPort;\n/// use paladin_ports::output::sanctum_port::{SanctumPort, SanctumQuery};\n///\n/// async fn semantic_search(\n///     embedder: &dyn EmbeddingPort,\n///     sanctum: &dyn SanctumPort,\n///     query: &str,\n/// ) -> Result<(), Box<dyn std::error::Error>> {\n///     // Embed the query\n///     let embedding = embedder.embed_text(query).await?;\n///     \n///     // Search vector database\n///     let search_query = SanctumQuery::new(embedding.vector, 5);\n///     let results = sanctum.search(search_query).await?;\n///     \n///     println!(\"Found {} similar documents\", results.len());\n///     Ok(())\n/// }\n/// ```\n///\n/// ## Batch Processing for Performance\n///\n/// ```rust,no_run\n/// use paladin_ports::output::embedding_port::EmbeddingPort;\n///\n/// async fn process_documents(\n///     embedder: &dyn EmbeddingPort,\n///     documents: Vec<String>,\n/// ) -> Result<Vec<Vec<f32>>, Box<dyn std::error::Error>> {\n///     // Process in batches of 100 for optimal performance\n///     let batch_size = 100;\n///     let mut all_embeddings = Vec::new();\n///     \n///     for chunk in documents.chunks(batch_size) {\n///         let refs: Vec<&str> = chunk.iter().map(|s| s.as_str()).collect();\n///         let embeddings = embedder.embed_batch(&refs).await?;\n///         all_embeddings.extend(embeddings.into_iter().map(|e| e.vector));\n///     }\n///     \n///     println!(\"Processed {} documents\", all_embeddings.len());\n///     Ok(all_embeddings)\n/// }\n/// ```\n///\n/// ## Custom Implementation Example\n///\n/// ```rust\n/// use paladin_ports::output::embedding_port::{EmbeddingPort, Embedding, EmbeddingError};\n/// use async_trait::async_trait;\n///\n/// struct MockEmbedder {\n///     dimension: usize,\n/// }\n///\n/// #[async_trait]\n/// impl EmbeddingPort for MockEmbedder {\n///     async fn embed_text(&self, text: &str) -> Result<Embedding, EmbeddingError> {\n///         if text.is_empty() {\n///             return Err(EmbeddingError::InvalidInput(\"Empty text\".to_string()));\n///         }\n///         \n///         // Generate deterministic mock vector\n///         let hash = text.len() as f32;\n///         let vector = vec![hash / 100.0; self.dimension];\n///         \n///         Ok(Embedding::new(vector, \"mock-model\", self.dimension).with_token_count(text.split_whitespace().count() as u32))\n///     }\n///     \n///     async fn embed_batch(&self, texts: &[&str]) -> Result<Vec<Embedding>, EmbeddingError> {\n///         let mut embeddings = Vec::new();\n///         for text in texts {\n///             embeddings.push(self.embed_text(text).await?);\n///         }\n///         Ok(embeddings)\n///     }\n///     \n///     fn dimension(&self) -> usize {\n///         self.dimension\n///     }\n///     \n///     fn model_name(&self) -> &str {\n///         \"mock-model\"\n///     }\n/// }\n/// ```\n///\n/// # Implementation Notes\n///\n/// ## Provider Selection\n///\n/// Choose based on requirements:\n/// - **OpenAI text-embedding-3-small**: Best cost/performance (1536 dim, $0.02/1M tokens)\n/// - **OpenAI text-embedding-3-large**: Highest quality (3072 dim, $0.13/1M tokens)\n/// - **Cohere embed-english-v3.0**: Good for English (1024 dim)\n/// - **Local Sentence Transformers**: Free, private, offline (384-768 dim)\n///\n/// ## Performance Optimization\n///\n/// ```rust,ignore\n/// // Good: Batch embedding (10-100x faster)\n/// let texts = vec![\"text1\", \"text2\", \"text3\"];\n/// let embeddings = embedder.embed_batch(&texts).await?;\n///\n/// // Avoid: Individual calls in loop\n/// for text in texts {\n///     let embedding = embedder.embed_text(text).await?; // Slow!\n/// }\n///\n/// // Good: Chunk long documents\n/// fn chunk_text(text: &str, max_tokens: usize) -> Vec<String> {\n///     text.split_whitespace()\n///         .collect::<Vec<_>>()\n///         .chunks(max_tokens)\n///         .map(|chunk| chunk.join(\" \"))\n///         .collect()\n/// }\n///\n/// // Good: Cache frequently embedded content\n/// use std::collections::HashMap;\n/// let mut cache: HashMap<String, Embedding> = HashMap::new();\n/// if let Some(cached) = cache.get(text) {\n///     return Ok(cached.clone());\n/// }\n/// ```\n///\n/// ## Error Handling Best Practices\n///\n/// 1. **Rate Limits**: Implement exponential backoff (1s, 2s, 4s, 8s)\n/// 2. **Network Errors**: Retry up to 3 times with 500ms delay\n/// 3. **Invalid Input**: Validate before calling (empty check, length check)\n/// 4. **Provider Errors**: Log and alert (indicates configuration issue)\n///\n/// ## Token Limits by Provider\n///\n/// - OpenAI text-embedding-3-small: 8,191 tokens\n/// - OpenAI text-embedding-3-large: 8,191 tokens\n/// - Cohere embed-english-v3.0: 512 tokens\n/// - Local models: Varies (typically 256-512)\n///\n/// ## Cost Estimation\n///\n/// ```rust,ignore\n/// // OpenAI pricing (as of 2024)\n/// fn estimate_cost(token_count: u32, model: &str) -> f64 {\n///     let cost_per_1m = match model {\n///         \"text-embedding-3-small\" => 0.02,\n///         \"text-embedding-3-large\" => 0.13,\n///         _ => 0.0,\n///     };\n///     (token_count as f64 / 1_000_000.0) * cost_per_1m\n/// }\n/// ```\n///\n/// # Common Pitfalls\n///\n/// - Not using batch API for multiple texts (10-100x slower)\n/// - Mixing embeddings from different models (invalid similarity)\n/// - Not handling rate limits (requests fail unnecessarily)\n/// - Embedding without input validation (wasted API calls)\n/// - Not caching embeddings (repeated costs)\n///\n/// # See Also\n///\n/// - [`Embedding`] - Vector embedding data structure\n/// - [`EmbeddingError`] - Error types and recovery strategies\n/// - [`SanctumPort`](crate::output::sanctum_port::SanctumPort) - Vector storage (uses embeddings)\n/// - [`LongTermGarrisonPort`](crate::output::garrison_port::LongTermGarrisonPort) - Memory with embeddings
+/// Port trait for generating vector embeddings from text.
+///
+/// This trait provides a standardized interface for embedding providers,
+/// allowing the system to plug in different embedding services (OpenAI, Cohere,
+/// local models, etc.) without changing core business logic.
+///
+/// # Capabilities
+///
+/// - **Single Embedding**: Convert one text string to vector with [`embed_text`](Self::embed_text)
+/// - **Batch Embedding**: Process multiple texts efficiently with [`embed_batch`](Self::embed_batch)
+/// - **Model Info**: Query dimension and model name with [`dimension`](Self::dimension) / [`model_name`](Self::model_name)
+///
+/// # Thread Safety
+///
+/// All implementations must be `Send + Sync` to support concurrent async operations.
+/// Multiple Paladin agents may request embeddings simultaneously.
+///
+/// # Implementation Requirements
+///
+/// Implementations should:
+/// 1. Return normalized vectors if using dot product similarity (optional for cosine similarity)
+/// 2. Handle rate limiting with appropriate backoff
+/// 3. Support text chunking for inputs exceeding token limits
+/// 4. Reuse HTTP connections for efficiency (connection pooling)
+/// 5. Cache embeddings for frequently embedded content (optional but recommended)
+///
+/// # Examples
+///
+/// ## Embedding for Semantic Search
+///
+/// ```rust,no_run
+/// use paladin_ports::output::embedding_port::EmbeddingPort;
+/// use paladin_ports::output::sanctum_port::{SanctumPort, SanctumQuery};
+///
+/// async fn semantic_search(
+///     embedder: &dyn EmbeddingPort,
+///     sanctum: &dyn SanctumPort,
+///     query: &str,
+/// ) -> Result<(), Box<dyn std::error::Error>> {
+///     // Embed the query
+///     let embedding = embedder.embed_text(query).await?;
+///
+///     // Search vector database
+///     let search_query = SanctumQuery::new(embedding.vector, 5);
+///     let results = sanctum.search(search_query).await?;
+///
+///     println!("Found {} similar documents", results.len());
+///     Ok(())
+/// }
+/// ```
+///
+/// ## Batch Processing for Performance
+///
+/// ```rust,no_run
+/// use paladin_ports::output::embedding_port::EmbeddingPort;
+///
+/// async fn process_documents(
+///     embedder: &dyn EmbeddingPort,
+///     documents: Vec<String>,
+/// ) -> Result<Vec<Vec<f32>>, Box<dyn std::error::Error>> {
+///     // Process in batches of 100 for optimal performance
+///     let batch_size = 100;
+///     let mut all_embeddings = Vec::new();
+///
+///     for chunk in documents.chunks(batch_size) {
+///         let refs: Vec<&str> = chunk.iter().map(|s| s.as_str()).collect();
+///         let embeddings = embedder.embed_batch(&refs).await?;
+///         all_embeddings.extend(embeddings.into_iter().map(|e| e.vector));
+///     }
+///
+///     println!("Processed {} documents", all_embeddings.len());
+///     Ok(all_embeddings)
+/// }
+/// ```
+///
+/// ## Custom Implementation Example
+///
+/// ```rust
+/// use paladin_ports::output::embedding_port::{EmbeddingPort, Embedding, EmbeddingError};
+/// use async_trait::async_trait;
+///
+/// struct MockEmbedder {
+///     dimension: usize,
+/// }
+///
+/// #[async_trait]
+/// impl EmbeddingPort for MockEmbedder {
+///     async fn embed_text(&self, text: &str) -> Result<Embedding, EmbeddingError> {
+///         if text.is_empty() {
+///             return Err(EmbeddingError::InvalidInput("Empty text".to_string()));
+///         }
+///
+///         // Generate deterministic mock vector
+///         let hash = text.len() as f32;
+///         let vector = vec![hash / 100.0; self.dimension];
+///
+///         Ok(Embedding::new(vector, "mock-model", self.dimension).with_token_count(text.split_whitespace().count() as u32))
+///     }
+///
+///     async fn embed_batch(&self, texts: &[&str]) -> Result<Vec<Embedding>, EmbeddingError> {
+///         let mut embeddings = Vec::new();
+///         for text in texts {
+///             embeddings.push(self.embed_text(text).await?);
+///         }
+///         Ok(embeddings)
+///     }
+///
+///     fn dimension(&self) -> usize {
+///         self.dimension
+///     }
+///
+///     fn model_name(&self) -> &str {
+///         "mock-model"
+///     }
+/// }
+/// ```
+///
+/// # Implementation Notes
+///
+/// ## Provider Selection
+///
+/// Choose based on requirements:
+/// - **OpenAI text-embedding-3-small**: Best cost/performance (1536 dim, $0.02/1M tokens)
+/// - **OpenAI text-embedding-3-large**: Highest quality (3072 dim, $0.13/1M tokens)
+/// - **Cohere embed-english-v3.0**: Good for English (1024 dim)
+/// - **Local Sentence Transformers**: Free, private, offline (384-768 dim)
+///
+/// ## Performance Optimization
+///
+/// ```rust,ignore
+/// // Good: Batch embedding (10-100x faster)
+/// let texts = vec!["text1", "text2", "text3"];
+/// let embeddings = embedder.embed_batch(&texts).await?;
+///
+/// // Avoid: Individual calls in loop
+/// for text in texts {
+///     let embedding = embedder.embed_text(text).await?; // Slow!
+/// }
+///
+/// // Good: Chunk long documents
+/// fn chunk_text(text: &str, max_tokens: usize) -> Vec<String> {
+///     text.split_whitespace()
+///         .collect::<Vec<_>>()
+///         .chunks(max_tokens)
+///         .map(|chunk| chunk.join(" "))
+///         .collect()
+/// }
+///
+/// // Good: Cache frequently embedded content
+/// use std::collections::HashMap;
+/// let mut cache: HashMap<String, Embedding> = HashMap::new();
+/// if let Some(cached) = cache.get(text) {
+///     return Ok(cached.clone());
+/// }
+/// ```
+///
+/// ## Error Handling Best Practices
+///
+/// 1. **Rate Limits**: Implement exponential backoff (1s, 2s, 4s, 8s)
+/// 2. **Network Errors**: Retry up to 3 times with 500ms delay
+/// 3. **Invalid Input**: Validate before calling (empty check, length check)
+/// 4. **Provider Errors**: Log and alert (indicates configuration issue)
+///
+/// ## Token Limits by Provider
+///
+/// - OpenAI text-embedding-3-small: 8,191 tokens
+/// - OpenAI text-embedding-3-large: 8,191 tokens
+/// - Cohere embed-english-v3.0: 512 tokens
+/// - Local models: Varies (typically 256-512)
+///
+/// ## Cost Estimation
+///
+/// ```rust,ignore
+/// // OpenAI pricing (as of 2024)
+/// fn estimate_cost(token_count: u32, model: &str) -> f64 {
+///     let cost_per_1m = match model {
+///         "text-embedding-3-small" => 0.02,
+///         "text-embedding-3-large" => 0.13,
+///         _ => 0.0,
+///     };
+///     (token_count as f64 / 1_000_000.0) * cost_per_1m
+/// }
+/// ```
+///
+/// # Common Pitfalls
+///
+/// - Not using batch API for multiple texts (10-100x slower)
+/// - Mixing embeddings from different models (invalid similarity)
+/// - Not handling rate limits (requests fail unnecessarily)
+/// - Embedding without input validation (wasted API calls)
+/// - Not caching embeddings (repeated costs)
+///
+/// # See Also
+///
+/// - [`Embedding`] - Vector embedding data structure
+/// - [`EmbeddingError`] - Error types and recovery strategies
+/// - [`SanctumPort`](crate::output::sanctum_port::SanctumPort) - Vector storage (uses embeddings)
+/// - [`LongTermGarrisonPort`](crate::output::garrison_port::LongTermGarrisonPort) - Memory with embeddings
 #[async_trait::async_trait]
 pub trait EmbeddingPort: Send + Sync {
     /// Generate an embedding for a single text string

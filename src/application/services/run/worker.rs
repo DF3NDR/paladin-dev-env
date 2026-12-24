@@ -150,7 +150,6 @@ fn run_model_label(graph: &WarGraph) -> String {
     }
 }
 
-/// The `graph_fingerprint` an agent run's `TraceEvent::RunStarted` carries.
 /// Character budget for a failed run's persisted `error` (and the matching
 /// failed-persist `warn!` line). A run's error is user-facing through
 /// `GET /v1/runs/{id}`, so it gets more room than the 256-character webhook
@@ -170,6 +169,8 @@ pub(super) fn bounded_run_error(text: &str) -> String {
     paladin_llm::redaction::bounded_excerpt(&redacted, RUN_ERROR_CHAR_BUDGET)
 }
 
+/// The `graph_fingerprint` an agent run's `TraceEvent::RunStarted` carries.
+///
 /// A legacy `Runnable::Agent` run has no `WarGraph`, hence no fingerprint;
 /// this sentinel stands in. Every sink accepts any string here -- the
 /// bus sink maps `RunStarted` to no wire event at all (D-24), and the

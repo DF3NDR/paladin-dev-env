@@ -1,14 +1,14 @@
 ---
-status: partial
+status: complete
 phase: 69-credential-config-hygiene
 source: [69-VERIFICATION.md]
 started: 2026-12-16T23:16:40Z
-updated: 2026-12-23T22:00:00Z
+updated: 2026-12-24T15:00:00Z
 ---
 
 ## Current Test
 
-[testing paused — 1 item outstanding]
+[testing complete]
 
 ## Tests
 
@@ -19,9 +19,9 @@ evidence: "Run by the owner on 2026-12-23: curl to https://newsapi.org/v2/everyt
 
 ### 2. Apply the worker manifests to a cluster and inspect the running worker pod
 expected: Create paladin-worker-secrets from k8s/server/worker-secret.yaml.example, run kubectl apply --dry-run=server -f k8s/server/worker-deployment.yaml, apply it, and describe a worker pod. Volumes and env come only from paladin-worker-secrets (config volume, openai-api-key) and the paladin-secrets keys run-db-url and redis-url. Nothing references paladin-server-secrets. The worker answers 401 on /v1/* and 200 on /health and /ready.
-result: blocked
-blocked_by: other
-reason: "We don't have a machine setup to run this."
+result: pass
+evidence: "Run by the owner on 2026-12-24 on a kind cluster (kind v0.20.0, node v1.27.3): server dry-run and apply of k8s/server/worker-deployment.yaml succeeded; the worker pods reference only paladin-secrets (run-db-url, redis-url) and paladin-worker-secrets (openai-api-key, config volume), nothing names paladin-server-secrets; /health 200, /ready 200, /v1/agents 401. Previously blocked for lack of a cluster."
+deviations: "Two changes were needed to get the worker to boot, both outside what this test checks and both predating phase 69: (1) the image was built with --features web-server,storage-postgres,redis-queue, because Dockerfile.server builds web-server only and the manifest sets a postgres run store and a redis queue; (2) APP_WAYPOINT_STORE_BACKEND=postgres and APP_WAYPOINT_STORE_POSTGRES_URL_ENV=PALADIN_RUN_DB_URL were added with kubectl set env, because the manifest sets a run store but no waypoint store. Neither adds a Secret reference. Both refusals failed closed with a clear message. Recorded as a follow-up todo."
 
 ### 3. Let the two new CI steps run (Check env mutation, Check worker secrets)
 expected: Open a pull request or push the branch so .github/workflows/ci.yml runs. Both new steps are green on the real tree.
@@ -51,11 +51,11 @@ result: pass
 ## Summary
 
 total: 6
-passed: 5
+passed: 6
 issues: 0
 pending: 0
 skipped: 0
-blocked: 1
+blocked: 0
 
 ## Gaps
 

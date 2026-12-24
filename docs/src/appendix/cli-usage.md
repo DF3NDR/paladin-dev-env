@@ -1041,14 +1041,13 @@ paladins:
   - file: ./agents/summarizer.yaml
 ```
 
-### Environment Variable Substitution
+### Environment Variables
 
-Use environment variables in configs:
-
-```yaml
-provider:
-  api_key_env: "${CUSTOM_API_KEY_VAR}"
-```
+`paladin-cli` does not expand environment variables in agent or battalion YAML files, and no
+`provider` key names one: the API key is read from the provider's own variable
+(`OPENAI_API_KEY`, `DEEPSEEK_API_KEY` or `ANTHROPIC_API_KEY`). The one key that takes a
+variable's name is `arsenal.mcp_servers[].auth_token_env`. See
+[Environment Variables in YAML](cli-configuration.md#environment-variables-in-yaml).
 
 ### Custom MCP Servers
 

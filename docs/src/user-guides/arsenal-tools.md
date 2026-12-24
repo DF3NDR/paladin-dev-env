@@ -45,17 +45,24 @@ via newline-delimited JSON on stdin/stdout.
 
 ```yaml
 arsenal:
+  default_timeout_seconds: 30
+  max_concurrent_tools: 5
   mcp_servers:
     - name: web_search
-      type: stdio
+      server_type: stdio
       command: uvx
       args: ["mcp-server-brave-search"]
-      env:
-        BRAVE_API_KEY: "${BRAVE_API_KEY}"
     - name: filesystem
-      type: stdio
+      server_type: stdio
       command: npx
       args: ["-y", "@modelcontextprotocol/server-filesystem", "/workspace"]
+```
+
+There is no key that sets variables for a server. A stdio server inherits the environment of the
+Paladin process, so export what the server reads before you start Paladin:
+
+```bash
+export BRAVE_API_KEY="..."   # read by the Brave search server, not by Paladin
 ```
 
 ### 2. Build a Paladin with the Arsenal
@@ -92,9 +99,11 @@ plain-HTTP-POST adapter):
 
 ```yaml
 arsenal:
+  default_timeout_seconds: 30
+  max_concurrent_tools: 5
   mcp_servers:
     - name: my_api_server
-      type: streamable_http
+      server_type: streamable_http
       endpoint: "http://localhost:8080/mcp"
       # NAMES the env var holding the bearer token -- never a literal secret
       # in this file. Omit entirely for an unauthenticated server.
@@ -120,9 +129,11 @@ let tools = client.discover_tools().await?;
 
 ```yaml
 arsenal:
+  default_timeout_seconds: <seconds>  # Required: per-tool execution timeout
+  max_concurrent_tools: <count>       # Required: parallel tool invocations
   mcp_servers:
     - name: <identifier>              # Unique name used in logs and errors
-      type: stdio | streamable_http   # Transport type ("sse" is retired --
+      server_type: stdio | streamable_http  # Transport type ("sse" is retired --
                                        # fails loud with a migration message)
       # STDIO fields:
       command: <executable>           # e.g. python3, npx, uvx

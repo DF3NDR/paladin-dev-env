@@ -15,18 +15,20 @@
 //!
 //! provider:
 //!   type: "openai"
-//!   api_key: "${OPENAI_API_KEY}"
+//!   # No key goes here: the API key is read from the provider's variable
+//!   # (OPENAI_API_KEY), and this file is not expanded from the environment.
 //!
 //! # Optional memory
 //! garrison:
 //!   type: "sqlite"
-//!   path: "./memory.db"
+//!   config:
+//!     path: "./memory.db"
 //!
 //! # Optional tools
 //! arsenal:
 //!   mcp_servers:
 //!     - name: "web_search"
-//!       server_type: "stdio"
+//!       type: "stdio"
 //!       command: "uvx"
 //!       args: ["mcp-web-search"]
 //!

@@ -1,8 +1,14 @@
 # Configuration
 
-Paladin is configured via a YAML file (`config.yml` by default) and environment
-variables. Environment variables take precedence over file values and use the
-`APP_` prefix format shown throughout this guide.
+Paladin is configured via a YAML file (`config.yml` by default), an optional
+`config.<APP_ENV>.yml` file layered on top of it, and environment variables. A variable that is
+read takes precedence over the value in `config.yml`.
+
+Not every key has a variable. An `APP_*` name is read in two cases only: the four top-level keys
+`APP_LLM_TYPE`, `APP_LLM_URL`, `APP_LLM_API_KEY` and `APP_MAX_FILE_SIZE`, and the variables a
+section reads itself, which this guide lists with that section. There is no general
+`APP_<SECTION>_<KEY>` mapping: any other name is ignored without a warning, so set those keys in
+the file.
 
 ## Loading Configuration
 
@@ -124,7 +130,9 @@ llm:
 | `GEMINI_API_KEY` | Gemini |
 | `ZAI_API_KEY` | Z.ai (Zhipu AI, GLM) — also the target of the `${ZAI_API_KEY}` placeholder in `llm.zai.api_key`, see [Z.ai](#zai) |
 | `OPENAI_COMPATIBLE_API_KEY` | Generic OpenAI-compatible provider — **not** the same variable as `OPENAI_API_KEY`, a different credential for a different provider; the two names are one word apart, read both character-by-character before exporting either |
-| `APP_LLM_DEFAULT_PROVIDER` | Override default provider at runtime |
+
+The provider itself is chosen by `llm.default_provider` in `config.yml`, or in the
+`config.<APP_ENV>.yml` file layered on it. No environment variable overrides that key.
 
 > **Security:** Never put API keys in `config.yml`. Use environment variables or
 > a secrets manager (AWS Secrets Manager, HashiCorp Vault, Kubernetes Secrets).
@@ -202,9 +210,9 @@ that merely contains `${` is never rewritten. A placeholder whose variable is un
 startup error that names the variable; the placeholder text itself is never sent to the vendor as
 the key. Leave `api_key` out (or empty) to read `ZAI_API_KEY` directly.
 
-With the block or the variables in place, `default_provider: "zai"` (or
-`APP_LLM_DEFAULT_PROVIDER=zai`) selects z.ai, and an agent or a `model_fallback` hop can name
-`zai`. `default_provider: "zai"` validates in every build like any other provider name; a build
+With the block or the variables in place, `default_provider: "zai"` (in `config.yml`, or in the
+`config.<APP_ENV>.yml` file layered on it) selects z.ai, and an agent or a `model_fallback` hop can
+name `zai`. `default_provider: "zai"` validates in every build like any other provider name; a build
 without the `llm-zai` feature reports the missing provider when the adapter is constructed.
 
 **Billing follows the key type.** Z.ai documents a second endpoint for its GLM Coding Plan
@@ -429,7 +437,9 @@ arsenal:
 | `mcp_servers[].endpoint` | string | - | URL (streamable_http only) |
 | `mcp_servers[].auth_token_env` | string | - | Env var NAME holding the bearer token (streamable_http only, optional) |
 
-**Env vars:** `APP_ARSENAL_DEFAULT_TIMEOUT_SECONDS`, `APP_ARSENAL_MAX_CONCURRENT_TOOLS`
+These keys have no environment variables: set them in `config.yml` (or in the
+`config.<APP_ENV>.yml` file layered on it). The one variable involved is the token variable a server
+names with `auth_token_env`.
 
 See [Arsenal & Tools](../user-guides/arsenal-tools.md) for full integration guide.
 
@@ -843,8 +853,9 @@ The spend-governance cap is a distinct key, `treasurer.allowance` (operator-curr
 
 ## Autonomous Features
 
-All autonomous features are opt-in (disabled by default). Uncomment sections in
-`config.yml` to enable:
+All autonomous features are opt-in (disabled by default). They belong to one agent, so they are
+not part of `config.yml`, and they have no environment variables. Set them in the `autonomous:`
+block of the agent's YAML file, which `paladin-cli agent run` reads:
 
 ```yaml
 autonomous:
@@ -863,21 +874,26 @@ autonomous:
 
   handoffs:
     enabled: false          # Delegate to specialist Paladins
-    strategy: "automatic"   # automatic | explicit | {threshold: 0.8}
+    strategy: Automatic     # Automatic | Explicit | !Threshold {confidence: 80}  (0-100)
     max_depth: 5
+    retry:
+      max_retries: 3
+      initial_backoff_ms: 1000
+      backoff_multiplier: 2.0
 ```
 
-**Env vars:** `APP_AUTONOMOUS_PLANNING_ENABLED`, `APP_AUTONOMOUS_PLANNING_MAX_SUBTASKS`,
-`APP_AUTONOMOUS_PROMPT_GENERATION_ENABLED`, `APP_AUTONOMOUS_DYNAMIC_TEMPERATURE_ENABLED`,
-`APP_AUTONOMOUS_HANDOFFS_ENABLED`, `APP_AUTONOMOUS_HANDOFFS_STRATEGY`
+The `--auto-plan`, `--auto-prompt`, `--dynamic-temp` and `--enable-handoffs` flags of
+`paladin-cli agent run` switch a feature on without editing the file. In code, use the
+`PaladinBuilder` methods `enable_autonomous_planning`, `enable_autonomous_prompts`,
+`enable_dynamic_temperature` and `handoff_config`.
 
 ## Multi-Environment Pattern
 
 Keep a `config.yml` for defaults and override per environment:
 
 ```bash
-# Development
-export APP_LLM_DEFAULT_PROVIDER=openai
+# Development (config.development.yml is where llm.default_provider is set for this environment)
+export APP_ENV=development
 export APP_GARRISON_TYPE=in_memory
 
 # Staging

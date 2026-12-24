@@ -256,7 +256,7 @@ arsenal:
       args:
         - "/usr/local/lib/mcp-server-filesystem"
         - "--root"
-        - "${WORKSPACE_DIR}"
+        - "/home/user/workspace"
 
     - name: "git"
       type: "stdio"
@@ -264,13 +264,12 @@ arsenal:
       args:
         - "/usr/local/lib/mcp-server-git"
 
+    # The server reads BRAVE_API_KEY from the environment it inherits.
     - name: "web_search"
       type: "stdio"
       command: "uvx"
       args:
         - "mcp-web-search"
-        - "--brave-api-key"
-        - "${BRAVE_API_KEY}"
 ```
 
 ### Example 3: Full-Featured Configuration
@@ -310,15 +309,15 @@ arsenal:
       args:
         - "mcp-web-search"
 
+    # The server reads SLACK_BOT_TOKEN from the environment it inherits, so
+    # the token stays out of this file.
     - name: "slack"
       type: "stdio"
       command: "node"
       args:
         - "/opt/mcp-server-slack"
         - "--workspace"
-        - "${SLACK_WORKSPACE_ID}"
-        - "--token"
-        - "${SLACK_BOT_TOKEN}"
+        - "T0000000"
 
     - name: "api_tools"
       type: "streamable_http"
@@ -348,40 +347,46 @@ export ANTHROPIC_API_KEY="..."
 
 ### Tool Authentication
 
+A tool server started with `type: "stdio"` inherits the environment of `paladin-cli`. Export the
+variables the server itself reads in the shell before you run the command; Paladin does not read
+them. A remote server's token is different: `auth_token_env` names the variable Paladin reads it
+from (`COMPANY_API_TOKEN` in Example 3).
+
 ```bash
 # Brave Search
 export BRAVE_API_KEY="..."
 
 # Slack
 export SLACK_BOT_TOKEN="xoxb-..."
-export SLACK_WORKSPACE_ID="T..."
 
 # Custom APIs
 export COMPANY_API_TOKEN="..."
 ```
 
-### File Paths
+### Environment Variables in YAML
 
-```bash
-# Use environment variables in configuration
-export WORKSPACE_DIR="/home/user/workspace"
-export GARRISON_DB_PATH="/var/lib/paladin/memory"
-```
+`paladin-cli` does not expand environment variables in agent or battalion YAML files: a value
+such as `"${HOME}/data"` is used as that literal text. Write literal paths and values. A variable
+reaches the command in three ways:
 
-### Using Environment Variables in YAML
+- a key ending in `_env` takes a variable's **name**, and Paladin reads that variable
+  (`arsenal.mcp_servers[].auth_token_env`);
+- the LLM API key is read from the provider's own variable (see
+  [LLM Provider Keys](#llm-provider-keys)); no key in the YAML holds it;
+- a stdio tool server inherits the environment, so it reads its own variables.
 
 ```yaml
 garrison:
-  path: "${GARRISON_DB_PATH}/agent.db"
+  type: "sqlite"
+  path: "/var/lib/paladin/memory/agent.db"
 
 arsenal:
   mcp_servers:
     - name: "api"
       type: "streamable_http"
-      endpoint: "${API_SERVER_URL}"
-      # auth_token_env is the NAME of an env var, not a "${...}"-interpolated
-      # literal -- the bearer token is resolved from the API_TOKEN env var
-      # host-side at connect time, never written back to this file.
+      endpoint: "https://api.example.com/mcp"
+      # The NAME of a variable, not its value. The bearer token is read from
+      # API_TOKEN at connect time and is never written back to this file.
       auth_token_env: "API_TOKEN"
 ```
 
@@ -507,16 +512,16 @@ arsenal:
 
 #### Environment Variable Not Resolved
 
-**Symptom:** Configuration contains literal `"${VAR_NAME}"`
+**Symptom:** A value written as `"${...}"` in an agent or battalion YAML file is used as that
+literal text.
 
 **Solutions:**
-- Export environment variable before running: `export VAR_NAME=value`
-- Check variable name matches exactly (case-sensitive)
-- Use quotes in YAML: `api_key: "${OPENAI_API_KEY}"`
-- Verify environment variable is set: `echo $VAR_NAME`
-- Note: `arsenal.mcp_servers[].auth_token_env` is a different pattern -- it takes the env
-  var's NAME as a plain string (e.g. `auth_token_env: "OPENAI_API_KEY"`), not a
-  `"${VAR_NAME}"`-interpolated value
+- Replace it with the literal value: these files are not expanded (see
+  [Environment Variables in YAML](#environment-variables-in-yaml))
+- For a remote server's token, give `arsenal.mcp_servers[].auth_token_env` the variable's name as
+  a plain string (for example `auth_token_env: "API_TOKEN"`) and export that variable
+- For a stdio server, export the variables the server reads before running `paladin-cli`
+- For the LLM API key, export the provider's variable (for example `OPENAI_API_KEY`)
 
 ### Common Error Messages
 

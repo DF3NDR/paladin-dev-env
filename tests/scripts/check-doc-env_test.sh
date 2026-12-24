@@ -8,8 +8,8 @@
 # holds README.md, docs/src, src/ (with a small src/config/settings.rs),
 # crates/, a Makefile, a workflow and an allowlist.
 #
-# Failing cases are asserted FIRST ("prove it fails"), then passing cases, and
-# last a checksum assertion that this run left the real README.md, guard and
+# Failing cases are asserted FIRST ("prove it fails"), then passing cases, then
+# the real tree, and last a checksum assertion that this run left the real README.md, guard and
 # allowlist untouched.
 #
 # The fixtures are text only: nothing is compiled and nothing is executed.
@@ -378,6 +378,8 @@ put "${ALLOW_REL}" 'docs/src/page.md|MY_TOKEN|reader-chosen name in sample code'
 assert_silent "${FX}" "a matching entry silences the name in that file"
 
 # --- The real tree ----------------------------------------------------------
+
+assert_silent "${WORKSPACE_ROOT}" "the real tree and its allowlist pass"
 
 ASSERTIONS=$((ASSERTIONS + 1))
 AFTER_SUM="$(cksum "${REAL_FILES[@]}")"

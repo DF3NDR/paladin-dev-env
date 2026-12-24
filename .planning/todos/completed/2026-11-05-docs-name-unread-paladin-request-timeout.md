@@ -32,3 +32,12 @@ Re-check by 2026-11-09 (the maintainer's `DATE`, plan 58-05, `58-CI-EVIDENCE.md`
 
 - Finding: 56-REVIEW.md:99 (WR-08)
 - Register row: R-52 in `.planning/phases/58-crate-release/58-AUDIT-DISPOSITIONS.md`
+
+## Resolution
+
+Resolved by Phase 70 on 2026-12-24. Plan 70-02 (DOCS-11, D-14) deleted the
+`PALADIN_REQUEST_TIMEOUT=10000` step from `docs/src/appendix/cli-setup-check.md`; the variable was
+not implemented. Plan 70-06 (DOCS-11, D-10) finished the `paladin-cli` rename and added
+`scripts/check-cli-name.sh`. Plan 70-07 (DOCS-11, D-08) removed the other variables the docs named
+and nothing reads, and added `scripts/check-doc-env.sh`, which fails on the next one (wired into
+the Makefile and CI by plan 70-08).

@@ -11,3 +11,40 @@
 # Paladin setting that nothing reads is removed from the docs, never listed
 # here. An entry that exempts nothing fails the gate as STALE_ALLOW.
 # Blank lines and lines starting with '#' are ignored.
+
+# Placeholders for "any variable name" in the `${VAR}` syntax.
+docs/src/api-reference/upgrading.md|VAR|placeholder in the ${VAR} syntax for any variable name, not a variable
+docs/src/architecture/treasurer.md|VAR|placeholder in the ${VAR} syntax; the text says it is not expanded
+docs/src/deployment-topologies/http-service-host.md|VAR|placeholder in the ${VAR} syntax; the text says it is not expanded
+docs/src/getting-started/configuration.md|VAR|placeholder in the ${VAR} syntax; the text says it is not expanded
+docs/src/user-guides/switching-providers.md|VAR|heading for the ${NAME} placeholder syntax of llm.<provider>.api_key
+
+# Names the reader chooses in sample code.
+docs/src/appendix/cli-configuration.md|COMPANY_API_TOKEN|reader-chosen name handed to auth_token_env in the example
+docs/src/user-guides/arsenal-tools.md|MY_API_SERVER_TOKEN|reader-chosen name handed to auth_token_env and env::var in the example
+docs/src/contributing/architecture-decisions.md|CUSTOM_API_KEY|reader-chosen name of the hypothetical custom provider a contributor writes
+docs/src/contributing/contributing-providers.md|MYPROVIDER_API_KEY|read by the sample provider the contributor writes (MyProvider)
+docs/src/contributing/contributing-providers.md|MYPROVIDER_BASE_URL|read by the sample provider the contributor writes (MyProvider)
+docs/src/contributing/contributing-providers.md|MYPROVIDER_MODEL|read by the sample provider the contributor writes (MyProvider)
+docs/src/user-guides/paladin-configuration.md|PALADIN_MODEL|read by the reader's own code in the snippet (std::env::var there)
+docs/src/user-guides/paladin-configuration.md|PALADIN_TEMPERATURE|read by the reader's own code in the snippet (std::env::var there)
+
+# Variables another tool reads.
+docs/src/appendix/cli-configuration.md|BRAVE_API_KEY|read by the Brave search tool server, which inherits the environment
+docs/src/user-guides/arsenal-tools.md|BRAVE_API_KEY|read by the Brave search tool server, which inherits the environment
+docs/src/appendix/cli-configuration.md|SLACK_BOT_TOKEN|read by the Slack tool server, which inherits the environment
+docs/src/appendix/doc-coverage-report.md|RUSTDOCFLAGS|read by cargo doc (rustdoc flags)
+docs/src/appendix/release-automation.md|CARGO_REGISTRY_TOKEN|read by cargo publish; the page records that the repository secret is gone
+docs/src/appendix/sanctum-deployment.md|QDRANT__SERVICE__HTTP_PORT|read by the Qdrant server
+docs/src/appendix/sanctum-deployment.md|QDRANT__SERVICE__GRPC_PORT|read by the Qdrant server
+docs/src/appendix/sanctum-deployment.md|QDRANT__LOG_LEVEL|read by the Qdrant server
+docs/src/operations/monitoring.md|GF_SECURITY_ADMIN_PASSWORD|read by the Grafana container
+docs/src/operations/troubleshooting.md|GITHUB_USER|shell value passed to kubectl for a registry login
+
+# Mentioned to say it does not exist, or is not used.
+docs/src/appendix/security-scanning.md|SNYK_TOKEN|mentioned to say the Snyk secret is not used
+docs/src/deployment/cicd.md|SNYK_TOKEN|mentioned to say the workflow that held it never existed
+docs/src/operations/logging.md|RUST_LOG_FORMAT|mentioned to say it was fabricated and removed
+
+# A Rust constant, not an environment variable.
+docs/src/user-guides/switching-providers.md|ANTHROPIC_DEFAULT_BASE_URL|Rust constant naming the vendor's default endpoint

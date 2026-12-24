@@ -422,11 +422,9 @@ sanctum:
     vector_dimension: 1536
 ```
 
-Set API key via environment:
-
-```bash
-export QDRANT_API_KEY=your_api_key_here
-```
+Paladin's Qdrant adapter sends no API key, and no configuration key or environment variable
+supplies one. A cluster that requires authentication, which a Qdrant Cloud cluster normally does,
+rejects Paladin's requests.
 
 ### GCP (GKE + Qdrant)
 
@@ -553,11 +551,9 @@ let collection_config = CreateCollection {
 
 **Authentication**:
 
-```yaml
-# qdrant-config.yaml
-service:
-  api_key: ${QDRANT_API_KEY}  # Use environment variable
-```
+Paladin's Qdrant adapter sends no API key, so do not turn on Qdrant's API key for a server that
+Paladin connects to directly: every request would be rejected. Limit who can reach the server at
+the network level instead.
 
 **Network Policies (Kubernetes)**:
 

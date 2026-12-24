@@ -12,7 +12,6 @@ use crate::application::cli::formatters::output::OutputFormatter;
 use crate::application::cli::formatters::progress::Spinner;
 use crate::config::env_utils::{EnvLookup, process_env};
 use reqwest::Client;
-use std::collections::HashMap;
 use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
@@ -27,13 +26,21 @@ enum CheckStatus {
 }
 
 /// Category of check being performed
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CheckCategory {
     System,
     Environment,
     Provider,
     Service,
 }
+
+/// The order the sections print in (D-12): the order of the enum's variants.
+const CATEGORY_ORDER: [CheckCategory; 4] = [
+    CheckCategory::System,
+    CheckCategory::Environment,
+    CheckCategory::Provider,
+    CheckCategory::Service,
+];
 
 impl CheckCategory {
     fn label(&self) -> &str {
@@ -153,7 +160,7 @@ fn check_env_file() -> CheckResult {
         CheckResult::new(
             CheckCategory::Environment,
             ".env file",
-            CheckStatus::Warn("Not found - run 'paladin onboarding' to create".into()),
+            CheckStatus::Warn("Not found - run 'paladin-cli onboarding' to create".into()),
         )
     }
 }
@@ -289,44 +296,34 @@ pub async fn run_setup_check(verbose: bool) -> Result<i32, CliError> {
     spinner.finish_with_message("Service checks complete");
     println!();
 
-    // Group results by category
-    let mut categorized: HashMap<String, Vec<&CheckResult>> = HashMap::new();
-    for result in &results {
-        categorized
-            .entry(result.category.label().to_string())
-            .or_default()
-            .push(result);
-    }
-
-    // Display results by category
+    // Display results by category, in a fixed order
     let mut has_failures = false;
     let mut has_warnings = false;
 
-    for (category, checks) in &categorized {
-        println!("{}:", category);
-        for check in checks {
+    for category in CATEGORY_ORDER {
+        println!("{}:", category.label());
+        for check in results.iter().filter(|r| r.category == category) {
             match &check.status {
                 CheckStatus::Pass => {
-                    println!("  ✓ {} ", check.name);
+                    println!("  ✓ {}", check.name);
                     if verbose {
                         formatter.info("  All checks passed");
                     }
                 }
                 CheckStatus::Warn(msg) => {
                     has_warnings = true;
-                    println!("  ⚠ {} ", check.name);
+                    println!("  ⚠ {}", check.name);
                     formatter.warning(&format!("  {}", msg));
                 }
                 CheckStatus::Fail(msg) => {
                     has_failures = true;
-                    println!("  ✗ {} ", check.name);
+                    println!("  ✗ {}", check.name);
                     formatter.error(&format!("  {}", msg));
                 }
                 CheckStatus::Skip(msg) => {
-                    if verbose {
-                        println!("  ○ {} ", check.name);
-                        formatter.info(&format!("  {}", msg));
-                    }
+                    // Printed without `--verbose` too, so that no heading is bare (D-13).
+                    println!("  ○ {}", check.name);
+                    formatter.info(&format!("  {}", msg));
                 }
             }
         }
@@ -380,9 +377,9 @@ pub async fn run_setup_check(verbose: bool) -> Result<i32, CliError> {
     if exit_code > 0 {
         formatter.box_message(&[
             "Next Steps:",
-            "1. Run 'paladin onboarding' to configure missing providers",
+            "1. Run 'paladin-cli onboarding' to configure missing providers",
             "2. Verify environment variables in your .env file",
-            "3. Run 'paladin setup-check' again to verify",
+            "3. Run 'paladin-cli setup-check' again to verify",
         ]);
     }
 

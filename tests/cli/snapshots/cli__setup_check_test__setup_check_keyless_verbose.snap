@@ -1,0 +1,49 @@
+---
+source: tests/cli/setup_check_test.rs
+expression: normalise(&stdout)
+---
+┌═══════════════════════┐
+│ Paladin Setup Check │
+└═══════════════════════┘
+
+
+
+System:
+  ✓ Paladin CLI v[VERSION]
+ℹ   All checks passed
+  ✓ Rust Toolchain ([RUSTC VERSION])
+ℹ   All checks passed
+
+Environment:
+  ⚠ .env file
+⚠   Not found - run 'paladin-cli onboarding' to create
+
+LLM Provider:
+  ○ OpenAI
+ℹ   OPENAI_API_KEY not configured
+  ○ Anthropic
+ℹ   ANTHROPIC_API_KEY not configured
+  ○ DeepSeek
+ℹ   DEEPSEEK_API_KEY not configured
+
+Service:
+  ○ Redis
+ℹ   REDIS_URL not configured
+  ○ Qdrant
+ℹ   QDRANT_URL not configured
+
+┌═══════════┐
+│ Summary │
+└═══════════┘
+  Passed: 2
+  Warnings: 1
+  Skipped: 5
+
+⚠ Setup check completed with warnings
+
+┌────────────────────────────────────────────────────────────────┐
+│ Next Steps:                                                    │
+│ 1. Run 'paladin-cli onboarding' to configure missing providers │
+│ 2. Verify environment variables in your .env file              │
+│ 3. Run 'paladin-cli setup-check' again to verify               │
+└────────────────────────────────────────────────────────────────┘

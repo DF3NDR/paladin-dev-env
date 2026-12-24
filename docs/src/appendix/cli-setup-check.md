@@ -205,85 +205,55 @@ case $status in
 esac
 ```
 
-## Output Formats
+## Output
 
-### Standard Format (Human-Readable)
+A run with none of the five variables set, in a directory with no `.env` file, prints the text
+below and exits with code 2. `[VERSION]` and `[RUSTC VERSION]` stand for your own CLI version and
+`rustc --version` text.
 
-Default terminal-friendly output with colors and Unicode symbols:
+```text
+┌═══════════════════════┐
+│ Paladin Setup Check │
+└═══════════════════════┘
 
-```
-=== Paladin Setup Check ===
 
-System:
-  ✓ Paladin CLI: v0.1.0
-  ✓ Rust Toolchain: 1.88.0
-
-Environment:
-  ✓ .env file: Found
-  ✓ OPENAI_API_KEY: Configured
-
-Providers:
-  ✓ OpenAI: Connected [342ms]
-
-Services (Optional):
-  ✓ Redis: Connected [15ms]
-  - Qdrant: Not configured
-
-=== Summary ===
-✓ 5 passed
-⚠ 1 warning
-✗ 0 failed
-
-All critical checks passed!
-```
-
-### Verbose Format
-
-Includes additional diagnostic information:
-
-```bash
-paladin-cli setup-check --verbose
-```
-
-```
-=== Paladin Setup Check (Verbose) ===
 
 System:
-  ✓ Paladin CLI
-    Version: v0.1.0
-    Build Date: 2026-02-09 10:30:00 UTC
-    Git Commit: abc123f
-    Features: redis-queue, s3-storage, qdrant-vector
-
-  ✓ Rust Toolchain
-    Version: rustc 1.88.0 (6b00bc388 2025-06-23)
-    Host: x86_64-unknown-linux-gnu
-    LLVM: 17.0.6
+  ✓ Paladin CLI v[VERSION]
+  ✓ Rust Toolchain ([RUSTC VERSION])
 
 Environment:
-  ✓ .env file
-    Path: /home/user/project/.env
-    Size: 438 bytes
-    Variables: 12
-    Last Modified: 2026-02-09 09:15:23
+  ⚠ .env file
+⚠   Not found - run 'paladin-cli onboarding' to create
 
-  ✓ OPENAI_API_KEY
-    Format: Valid (sk-...xyz)
-    Length: 51 characters
-    Status: Configured
+LLM Provider:
+  ○ OpenAI
+ℹ   OPENAI_API_KEY not configured
+  ○ Anthropic
+ℹ   ANTHROPIC_API_KEY not configured
+  ○ DeepSeek
+ℹ   DEEPSEEK_API_KEY not configured
 
-Providers:
-  ✓ OpenAI
-    Endpoint: https://api.openai.com/v1
-    Status: Connected
-    Response Time: 342ms
-    Models: 8 available
-      - gpt-4o-mini
-      - gpt-5.4-mini
-      - gpt-5.4-nano
-    Organization: org-...
+Service:
+  ○ Redis
+ℹ   REDIS_URL not configured
+  ○ Qdrant
+ℹ   QDRANT_URL not configured
 
-[... continues ...]
+┌═══════════┐
+│ Summary │
+└═══════════┘
+  Passed: 2
+  Warnings: 1
+
+⚠ Setup check completed with warnings
+
+┌────────────────────────────────────────────────────────────────┐
+│ Next Steps:                                                    │
+│ 1. Run 'paladin-cli onboarding' to configure missing providers │
+│ 2. Verify environment variables in your .env file              │
+│ 3. Run 'paladin-cli setup-check' again to verify               │
+└────────────────────────────────────────────────────────────────┘
 ```
 
 ## Troubleshooting

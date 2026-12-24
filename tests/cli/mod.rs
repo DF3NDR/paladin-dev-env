@@ -22,6 +22,7 @@ mod graph_export_test;
 mod paladin_execution_test;
 mod phalanx_execution_test;
 mod run_export_test;
+mod setup_check_test;
 mod tool_integration_test;
 
 // CLI output snapshot tests (Task 4.0 - Epic 24)

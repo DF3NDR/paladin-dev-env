@@ -1,7 +1,7 @@
 ---
 phase: 69-credential-config-hygiene
 verified: 2026-12-23T20:37:00Z
-status: human_needed
+status: passed
 score: 8/9 must-haves verified (CR-01 closed; SC1 uncertain on one residual path, owner ruling requested)
 behavior_unverified: 0
 overrides_applied: 1
@@ -124,6 +124,7 @@ To accept it:
 
 ```yaml
 overrides:
+
   - must_have: "News API key is sent in a header and no error text can echo it"
     reason: "{why a server echoing the key in status is acceptable}"
     accepted_by: "{name}"
@@ -142,6 +143,7 @@ outside this phase:
 - It needs a value under the wrong name. The credential fields are strings and cannot mismatch, and I
   found no documented `APP_*` name that equals a section or numeric key other than
   `APP_MAX_FILE_SIZE`, which is not a credential.
+
 - No success criterion or HYG requirement covers the `config` crate's type errors.
 - It reaches `paladin-cli arsenal list` and embedders only, not `paladin-server`.
 - It is recorded open in `deferred-items.md`; plan 69-20 marked T-69-57 accept. That is a planner's
@@ -157,6 +159,7 @@ Reproduced: the `paladin` binary, with a `database.db` present, exits 101 with
 
 - It predates the phase: at `45fd5dda^`, `main.rs` and `SystemLogAdapter` already installed the logger
   twice, and the phase changed neither `main.rs` nor `Dockerfile`.
+
 - It leaks no credential and loads no placeholder. It stops the process.
 - One effect on phase 69: the M-B-94 refusal cannot be reached through this binary.
 

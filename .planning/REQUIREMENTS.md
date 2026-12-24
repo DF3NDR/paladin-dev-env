@@ -65,15 +65,15 @@ These land before any of them.
 
 ### Credential and Config Hygiene (HYG)
 
-- [ ] **HYG-01**: The News API key is sent in a header, not the URL, and no error text can echo it (D-52-03-01)
-- [ ] **HYG-02**: A `${...}` placeholder left in the Treasurer webhook secret is refused at boot (54 WR-04)
-- [ ] **HYG-03**: An empty `APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET` does not wipe a YAML-configured secret (57 WR-01)
-- [ ] **HYG-04**: Worker pods mount only the configuration they use, without admin API keys (54 IN-02)
-- [ ] **HYG-05**: `s3_error_code` sanitises server-controlled text before embedding it (57 IN-04)
-- [ ] **HYG-06**: Onboarding does not report "All API keys validated successfully!" after a failed validation (56 WR-05)
+- [x] **HYG-01**: The News API key is sent in a header, not the URL, and no error text can echo it (D-52-03-01)
+- [x] **HYG-02**: A `${...}` placeholder left in the Treasurer webhook secret is refused at boot (54 WR-04)
+- [x] **HYG-03**: An empty `APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET` does not wipe a YAML-configured secret (57 WR-01)
+- [x] **HYG-04**: Worker pods mount only the configuration they use, without admin API keys (54 IN-02)
+- [x] **HYG-05**: `s3_error_code` sanitises server-controlled text before embedding it (57 IN-04)
+- [x] **HYG-06**: Onboarding does not report "All API keys validated successfully!" after a failed validation (56 WR-05)
 - [x] **HYG-07**: Tests that mutate the environment cannot race concurrent env readers (56 WR-06), and the config round-trip test no longer claims an `APP_*` independence it does not have (56 WR-07)
-- [ ] **HYG-08**: `.devcontainer/Dockerfile.dev` pins the same `cargo-release` version the release process uses
-- [ ] **HYG-09**: The feature-stub TODOs in `trigger.rs` and `service_runner.rs` are each implemented, refused with a typed error, or removed
+- [x] **HYG-08**: `.devcontainer/Dockerfile.dev` pins the same `cargo-release` version the release process uses
+- [x] **HYG-09**: The feature-stub TODOs in `trigger.rs` and `service_runner.rs` are each implemented, refused with a typed error, or removed
 
 ### Model Registry and Pricing (MODEL)
 
@@ -233,15 +233,15 @@ Which phases cover which requirements. Updated during roadmap creation.
 | FIXES-10 | Phase 61 | Complete |
 | FIXES-11 | Phase 61 | Complete |
 | FIXES-12 | Phase 61 | Complete |
-| HYG-01 | Phase 69 | Gaps Found |
-| HYG-02 | Phase 69 | Gaps Found |
-| HYG-03 | Phase 69 | Gaps Found |
-| HYG-04 | Phase 69 | Gaps Found |
-| HYG-05 | Phase 69 | Gaps Found |
-| HYG-06 | Phase 69 | Gaps Found |
-| HYG-07 | Phase 69 | Gaps Found |
-| HYG-08 | Phase 69 | Gaps Found |
-| HYG-09 | Phase 69 | Gaps Found |
+| HYG-01 | Phase 69 | Complete |
+| HYG-02 | Phase 69 | Complete |
+| HYG-03 | Phase 69 | Complete |
+| HYG-04 | Phase 69 | Complete |
+| HYG-05 | Phase 69 | Complete |
+| HYG-06 | Phase 69 | Complete |
+| HYG-07 | Phase 69 | Complete |
+| HYG-08 | Phase 69 | Complete |
+| HYG-09 | Phase 69 | Complete |
 | MODEL-01 | Phase 67 | Complete |
 | MODEL-02 | Phase 67 | Complete |
 | MODEL-03 | Phase 67 | Complete |

@@ -206,7 +206,7 @@ check-workflow-triggers: ## Verify every workflow's trigger surface matches the 
 	@./scripts/check-workflow-triggers.sh
 
 .PHONY: check-codeql-dismissals
-check-codeql-dismissals: ## Verify CODEQL-DISMISSALS.md is schema-complete, non-drifted, non-stale and self-consistent
+check-codeql-dismissals: ## Verify CODEQL-DISMISSALS.md is schema-complete, non-drifted, non-stale and self-consistent, with line anchors that still match (DOCS-14)
 	@./scripts/check-codeql-dismissals.sh
 
 .PHONY: check-migration-allowlist
@@ -222,7 +222,7 @@ check-dependency-allowlist: ## Verify paladin-core / paladin-ports [dependencies
 	@./scripts/check-dependency-allowlist.sh
 
 .PHONY: check-version-strings
-check-version-strings: ## Verify every copyable version string (README, docs/src, k8s/, openapi.json) equals the workspace version (FIRST-03)
+check-version-strings: ## Verify every copyable version string (README, docs/src, k8s/, openapi.json) equals the workspace version (FIRST-03) and every Cargo feature named there exists (DOCS-10)
 	@./scripts/check-version-strings.sh
 
 .PHONY: check-doc-models
@@ -244,6 +244,18 @@ check-env-mutation: ## Fail on any process-env mutation in src/tests/crates outs
 .PHONY: check-worker-secrets
 check-worker-secrets: ## Fail if worker pods can mount paladin-server-secrets or admin API keys (HYG-04)
 	@./scripts/check-worker-secrets.sh
+
+.PHONY: check-ignore-inventory
+check-ignore-inventory: ## Verify the testing guide's ignored-test inventory matches the #[ignore] tests in the sources (DOCS-09)
+	@./scripts/check-ignore-inventory.sh
+
+.PHONY: check-cli-name
+check-cli-name: ## Fail when docs, examples or the CLI itself name the command paladin instead of paladin-cli (DOCS-11)
+	@./scripts/check-cli-name.sh
+
+.PHONY: check-doc-env
+check-doc-env: ## Fail when README.md or docs/src name an environment variable that nothing reads (DOCS-11)
+	@./scripts/check-doc-env.sh
 
 .PHONY: check-no-stub-panics
 check-no-stub-panics: ## Fail on a todo!/unimplemented! reachable outside #[cfg(test)] in a published crate (FIXES-01)
@@ -298,7 +310,7 @@ check-semver: ## Run cargo-semver-checks for every publishable crate against the
 	@./scripts/check-semver.sh
 
 .PHONY: check-gates
-check-gates: check-changelogs check-crate-names check-advisory-register check-workflow-suppressions check-workflow-triggers check-codeql-dismissals check-migration-allowlist check-publish-order check-dependency-allowlist check-version-strings check-no-stub-panics check-doc-models check-key-shapes check-first-log-line check-env-mutation check-worker-secrets ## Run all offline release-gate guards
+check-gates: check-changelogs check-crate-names check-advisory-register check-workflow-suppressions check-workflow-triggers check-codeql-dismissals check-migration-allowlist check-publish-order check-dependency-allowlist check-version-strings check-no-stub-panics check-doc-models check-key-shapes check-first-log-line check-env-mutation check-worker-secrets check-ignore-inventory check-cli-name check-doc-env ## Run all offline release-gate guards
 
 .PHONY: test-shell-guards
 # Loops over every tests/scripts/*_test.sh rather than a hardcoded list, so
@@ -326,7 +338,7 @@ test-ci: ## Run tests in CI mode
 	@./scripts/run_integration_tests.sh -m ci
 
 .PHONY: test-cli
-test-cli: ## Run CLI snapshot tests (86 snapshots, requires --features cli)
+test-cli: ## Run CLI snapshot tests (requires --features cli)
 	@echo "$(CYAN)Running CLI snapshot tests...$(NC)"
 	@$(CARGO) test -p paladin-ai --features cli --test cli
 

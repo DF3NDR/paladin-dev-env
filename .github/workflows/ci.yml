@@ -155,6 +155,8 @@ jobs:
       # only the register's own internal consistency and staleness -- it
       # is not itself a claim that codeql.yml is a required check (it is
       # advisory-only per 18-CODEQL-EVIDENCE.md's Verdict).
+      # Phase 70 DOCS-14: it also fails when a row's `anchor` text is no longer
+      # on the line its `path` names.
       - name: Check CodeQL dismissal register
         run: ./scripts/check-codeql-dismissals.sh
 
@@ -178,6 +180,8 @@ jobs:
       # README files, docs/src, k8s/ and openapi.json to the workspace version.
       # CI runs each gate script itself and does not call `make check-gates`,
       # so the gate needs its own step.
+      # Phase 70 DOCS-10: it also fails on a Cargo feature name the docs give
+      # that `cargo metadata` does not report (the toolchain installed above).
       - name: Check user-facing version strings (FIRST-03)
         run: ./scripts/check-version-strings.sh
 
@@ -227,6 +231,32 @@ jobs:
       # that never runs on a PR cannot fail one.
       - name: Check docs carry no deprecated model ids (DF-18)
         run: ./scripts/check-doc-models.sh
+
+      # Phase 70 DOCS-09 / D-09: the "Ignored tests" inventory of the testing
+      # guide must list every #[ignore] test under crates/, src/ and tests/,
+      # and no other. A plain `cargo test` skips these tests, so the inventory
+      # is where a contributor learns which they are and what they need. CI
+      # runs each gate script itself and does not call `make check-gates`, so
+      # the gate needs its own step.
+      - name: Check ignored-test inventory (DOCS-09)
+        run: ./scripts/check-ignore-inventory.sh
+
+      # Phase 70 DOCS-11 / D-10: docs, examples, k8s/ and the CLI's own strings
+      # must call the command-line tool paladin-cli; `paladin` is the daemon
+      # binary, so a copied `paladin agent run` runs something else. CI runs
+      # each gate script itself and does not call `make check-gates`, so the
+      # gate needs its own step.
+      - name: Check docs and CLI name paladin-cli (DOCS-11)
+        run: ./scripts/check-cli-name.sh
+
+      # Phase 70 DOCS-11 / D-08: README.md and docs/src may name only
+      # environment variables that some code reads, or that
+      # scripts/check-doc-env.allowlist excuses with a reason. An operator who
+      # exports an unread name gets the old behaviour and no warning. CI runs
+      # each gate script itself and does not call `make check-gates`, so the
+      # gate needs its own step.
+      - name: Check docs name only environment variables the code reads (DOCS-11)
+        run: ./scripts/check-doc-env.sh
 
       # Phase 52 D-06 / CIREL-03: scripts/check-migration-allowlist.sh is the
       # single implementation of the semver-allowlist set-equality gate (the

@@ -82,6 +82,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An empty `APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET` is ignored instead of replacing a YAML-configured secret, which supersedes the empty-is-absent entry of 0.11.1 (HYG-03, MIGRATION 12.1 M-B-89).
 - The system log adapter builds its logger from the filter it computes (process `RUST_LOG`, else the configured level) and no longer writes `RUST_LOG` into the process environment, the last write outside tests. The effective filter is unchanged (HYG-07, MIGRATION 12.1 M-B-95). A Redis cadence `url_env` holding a non-Unicode value now counts as unset at boot (MIGRATION 12.1 M-B-96).
 - Tests no longer write the process environment (Phase 69; HYG-07): 33 `EnvOverridable` impls read an injected lookup, `OverlayEnvGuard` and the shared serial env groups are gone, and the config round-trip test loads through `Settings::new_with` with an empty map, so an ambient `APP_*` variable cannot change it. Two once-only constant writes (`RUST_BACKTRACE`, `NO_COLOR`) stay in test bootstrap under reasoned allowlist entries.
+- `paladin-cli --version` now prints `paladin-cli <version>` where it printed `paladin <version>`, and every CLI message, generated template comment, example and documentation page names the installed command, `paladin-cli`; `paladin` is the daemon binary. A script that compares the whole version line must be updated (DOCS-11, MIGRATION 12.1 M-B-99).
 
 ### Removed
 

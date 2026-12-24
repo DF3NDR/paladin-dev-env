@@ -1,4 +1,5 @@
 ---
+completed: 2026-12-24
 created: 2026-11-02T00:00:00Z
 title: paladin-cli setup-check section order is unstable, keyless runs show bare headings, and the CLI's own messages name `paladin`
 area: cli
@@ -48,3 +49,11 @@ from a real run.
 ## Update 2026-11-05 (Phase 58 pre-tag audit, R-63)
 
 Acknowledged and kept open by the Phase 58 pre-tag audit (`58-AUDIT-DISPOSITIONS.md` R-63). Owner: repo maintainer. Re-check by 2026-11-09, the maintainer's `DATE` recorded in `58-CI-EVIDENCE.md` `## Maintainer decisions (58-05)`.
+
+## Resolution
+
+Resolved by Phase 70 on 2026-12-24. Plan 70-02 (DOCS-12, DF-16) fixed the section order, added a row
+for every unconfigured provider and service, and rewrote `docs/src/appendix/cli-setup-check.md` from
+the source with its sample pinned to the binary's output. Plan 70-06 (DOCS-11, DF-17) finished the
+name: the binary reports itself as `paladin-cli`, its messages, the examples and the docs use that
+name, and `scripts/check-cli-name.sh` fails on a bare `paladin <subcommand>`.

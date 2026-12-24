@@ -75,7 +75,7 @@
 #      `MSRV_BELOW_FLOOR: <path>:<line>: <v> is below rust-version <msrv>`: an
 #      image that cannot build the workspace once the MSRV is raised.
 #
-# Cargo feature class (Phase 70, DOCS-10, D-07). The feature names of each
+# Cargo feature classes (Phase 70, DOCS-10, D-07). The feature names of each
 # workspace package are read from
 # `cargo metadata --no-deps --offline --format-version 1` on the root manifest.
 # Names are compared as exact, case-sensitive strings.
@@ -89,6 +89,13 @@
 #      in prose with no crate to belong to is not read. A name the package does
 #      not declare is `UNKNOWN_FEATURE: <path>:<line>: <crate> has no feature
 #      '<name>'`.
+#  10. Feature-flag table rows: in every scanned `*.md` file, each backticked
+#      token in the first column of a table whose first header cell is
+#      `Feature flag` or `Flag`. When the nearest preceding heading names a
+#      workspace crate in backticks the token must be a feature of that crate,
+#      otherwise of any workspace crate. A token starting with `-` (a
+#      command-line flag), a cell with no backticks and a table inside a code
+#      fence are not read.
 #
 # Never vacuous: besides MISMATCH and OK there are six named failures.
 # NO_VERSION (the root Cargo.toml carries no version string), MSRV_SOURCE_MISSING
@@ -105,8 +112,8 @@
 # EXEMPT (per file, with one reason each, D-08): the in-script EXEMPT list holds
 # exactly one file, the historical migration guide. It is exempt from the
 # version classes (1 to 8) only: a stale pin there passes, identical content in
-# any other scanned file fails, and a feature name that does not exist fails
-# there like anywhere else.
+# any other scanned file fails, and a feature name that does not exist (9, 10)
+# fails there like anywhere else.
 #
 # Offline: no network; python3 with tomllib and one local `cargo metadata` call.
 # Check-only: this script never writes to, rewrites or reformats a file it scans,
@@ -179,9 +186,10 @@ CLASS_NAMES = {
     7: "MSRV CI msrv job",
     8: "MSRV toolchain floor",
     9: "Cargo feature names",
+    10: "Feature-flag table rows",
 }
 MSRV_CLASSES = (5, 6, 7, 8)  # not evaluated when the MSRV source is missing
-FEATURE_CLASSES = (9,)  # not evaluated when cargo metadata cannot be read
+FEATURE_CLASSES = (9, 10)  # not evaluated when cargo metadata cannot be read
 
 
 def rel(path):
@@ -657,6 +665,64 @@ if features_error is None:
                 commented = match.group(0).lstrip().startswith("#")
                 check_features(path, text, crate,
                                toml_body(text, start, commented, False), start)
+
+# --- Class 10: feature-flag table rows. ---
+HEADING_RE = re.compile(r"^ {0,3}#{1,6}\s+(.*)$")
+FENCE_RE = re.compile(r"^\s*(```|~~~)")
+SEPARATOR_RE = re.compile(r"^\s*\|\s*:?-+:?\s*\|")
+BACKTICK_RE = re.compile(r"`([^`]+)`")
+
+
+def first_cell(row):
+    """The first cell of a `| a | b |` table row."""
+    return re.split(r"(?<!\\)\|", row.strip()[1:])[0].strip()
+
+
+def check_tables(path, lines):
+    """Check the first column of every `Feature flag` / `Flag` table of one page."""
+    every_feature = set().union(*features_of.values())
+    fence = None  # the marker of the code fence we are inside
+    heading = ""
+    in_table = False
+    for index, line in enumerate(lines):
+        marker = FENCE_RE.match(line)
+        if fence is not None:
+            if marker and marker.group(1) == fence:
+                fence = None
+            continue
+        if marker:
+            fence, in_table = marker.group(1), False
+            continue
+        if not line.strip().startswith("|"):
+            in_table = False
+            title = HEADING_RE.match(line)
+            if title:
+                heading = title.group(1)
+            continue
+        if not in_table:
+            is_header = index + 1 < len(lines) and SEPARATOR_RE.match(lines[index + 1])
+            in_table = bool(is_header) and first_cell(line).strip("*`") in ("Feature flag", "Flag")
+            continue
+        if SEPARATOR_RE.match(line):
+            continue
+        crates = [t for t in BACKTICK_RE.findall(heading) if t in features_of]
+        allowed = set().union(*(features_of[c] for c in crates)) if crates else every_feature
+        for token in BACKTICK_RE.findall(first_cell(line)):
+            if token.startswith("-"):
+                continue
+            counts[10] += 1
+            if token not in allowed:
+                subject = (f"{', '.join(crates)} has no feature" if crates
+                           else "no workspace crate has a feature")
+                feature_findings.append((
+                    path, index + 1,
+                    f"UNKNOWN_FEATURE: {path}:{index + 1}: {subject} '{token}'"))
+
+
+if features_error is None:
+    for path in sorted(feature_texts):
+        if path.endswith(".md"):
+            check_tables(path, feature_texts[path].splitlines())
 
 findings.sort(key=lambda f: (f[0], f[1]))
 msrv_findings.sort(key=lambda f: (f[1], f[2], f[0]))

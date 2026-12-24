@@ -79,7 +79,7 @@ make_tree() {
         >"${d}/README.md"
     printf '# paladin-llm\n\n```toml\npaladin-llm = "1.2.3"\n```\n' \
         >"${d}/crates/paladin-llm/README.md"
-    printf '# Guide\n\n- Rust 1.88 or later\n\n```toml\npaladin-llm = { version = "1.2.3", features = ["openai"] }\n```\n' \
+    printf '# Guide\n\n- Rust 1.88 or later\n\n| Flag | Enables |\n|------|---------|\n| `openai` | x |\n\n```toml\npaladin-llm = { version = "1.2.3", features = ["openai"] }\n```\n' \
         >"${d}/docs/src/guide.md"
     printf '# Migration guide\n\n```toml\npaladin-ai = "0.4"\n```\n' \
         >"${d}/docs/src/api-reference/migration-guide.md"
@@ -585,6 +585,39 @@ printf '%s\n' '[workspace]' 'members = []' '' '[workspace.package]' 'version = "
 assert_fire "${FX}" "an empty package list gives FEATURES_UNREADABLE" \
     "FEATURES_UNREADABLE" "no packages"
 
+# --- Class 10: feature-flag table rows (Phase 70, DOCS-10) -------------------
+
+# plant_table FILE HEADING HEADER_CELL FIRST_CELL -> appends a one-row table under
+# HEADING and sets $PLANT_LINE to the line of that row.
+plant_table() {
+    plant "$1" ''
+    plant "$1" "$2"
+    plant "$1" ''
+    plant "$1" "| $3 | Enables |"
+    plant "$1" '|------|---------|'
+    plant "$1" "| $4 | x |"
+}
+
+fresh table-unknown
+plant_table docs/src/guide.md '## Flags' 'Feature flag' '`nope`'
+assert_fire "${FX}" "class 10: a 'Feature flag' table row naming no feature" \
+    "UNKNOWN_FEATURE: docs/src/guide.md:${PLANT_LINE}: no workspace crate has a feature 'nope'"
+
+fresh table-crate-heading
+plant_table crates/paladin-llm/README.md '## The `paladin-llm` flags' 'Flag' '`full` *(default)*'
+assert_fire "${FX}" "class 10: a heading naming a crate narrows a 'Flag' table to that crate" \
+    "UNKNOWN_FEATURE: crates/paladin-llm/README.md:${PLANT_LINE}: paladin-llm has no feature 'full'"
+
+fresh table-exempt-guide
+plant_table docs/src/api-reference/migration-guide.md '## Flags' 'Flag' '`nope`'
+assert_fire "${FX}" "class 10: the exempt migration guide is not exempt from feature names" \
+    "UNKNOWN_FEATURE: docs/src/api-reference/migration-guide.md:${PLANT_LINE}: " "feature 'nope'"
+
+fresh table-none-anywhere
+replace_in docs/src/guide.md '| Flag | Enables |' '| Name | Enables |'
+assert_fire "${FX}" "no feature-flag table anywhere gives CLASS_UNMATCHED for class 10" \
+    "CLASS_UNMATCHED: class 10 (Feature-flag table rows)"
+
 # --- Passing cases ----------------------------------------------------------
 
 fresh current
@@ -693,6 +726,19 @@ plant docs/src/guide.md '] }'
 plant docs/src/guide.md 'paladin-llm = { version = "1.2.3", default-features = false }'
 assert_silent "${FX}" "class 9: a non-workspace crate and empty arrays add no finding and no count" \
     "class 9 Cargo feature names: 1;"
+
+fresh table-silent
+plant_table docs/src/guide.md '## Any crate' 'Flag' '`full` / `openai`'
+plant_table docs/src/guide.md '## `paladin-llm`' 'Feature flag' '`openai`'
+plant_table docs/src/guide.md '## Command line' 'Flag' '`--nope`'
+plant_table docs/src/guide.md '## Words' 'Flag' 'nope'
+plant_table docs/src/guide.md '## Not a feature table' 'Variable' '`nope`'
+plant docs/src/guide.md ''
+plant docs/src/guide.md '```markdown'
+plant_table docs/src/guide.md '## Inside a fence' 'Flag' '`nope`'
+plant docs/src/guide.md '```'
+assert_silent "${FX}" "class 10: command-line flags, plain cells, other tables and fenced tables are silent" \
+    "class 10 Feature-flag table rows: 4;"
 
 # --- The real tree ----------------------------------------------------------
 

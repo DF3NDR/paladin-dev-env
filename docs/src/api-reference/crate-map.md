@@ -82,31 +82,32 @@ graph TD
     root --> batt
     root --> llm
     root --> mem
-    root -.->|feature| stor
+    root --> stor
     root -.->|feature| cont
     root -.->|feature| notif
     root -.->|feature| web
 ```
 
 Solid edges are unconditional dependencies; dashed edges are feature-gated. From
-the umbrella crate, `paladin-storage`, `paladin-content`, `paladin-notifications`,
-and `paladin-web` are **optional** dependencies enabled by feature flags
-(`storage*`, `content-processing`, `notifications`, `web-server`).
+the umbrella crate, `paladin-content`, `paladin-notifications`, and `paladin-web`
+are **optional** dependencies enabled by feature flags (`content-processing`,
+`notifications`, `web-server`). `paladin-storage` is always compiled with its
+SQLite adapters; `storage-mysql`, `storage-postgres`, `redis-queue` and
+`s3-storage` add its other adapters.
 
 ## Feature-Flag Reference
 
 ### Root umbrella crate — `paladin-ai`
 
-`default = ["llm-openai"]`.
+`default = ["llm-openai", "llm-anthropic", "llm-deepseek"]`.
 
 | Feature flag | Enables | External / crate dependency gated |
 |---|---|---|
 | `llm-openai` *(default)* | OpenAI LLM provider | — |
-| `llm-anthropic` | Anthropic LLM provider | — |
-| `llm-deepseek` | DeepSeek LLM provider | — |
-| `llm-all` | All three LLM providers | — |
+| `llm-anthropic` *(default)* | Anthropic LLM provider | — |
+| `llm-deepseek` *(default)* | DeepSeek LLM provider | — |
+| `llm-all` | All ten provider adapters: OpenAI, Anthropic, DeepSeek, Kimi, Qwen, Grok, Ollama, Gemini, OpenAI-compatible and Z.ai ([Feature Flags](feature-flags.md#llm-provider-flags)) | — |
 | `vision` | Vision / multimodal extensions | — |
-| `ml` | ML analysis subsystem | — |
 | `redis-queue` | Redis-backed job queue | `redis` |
 | `s3-storage` | MinIO / S3 file storage | `rust-s3` |
 | `qdrant` | Qdrant vector store (Sanctum) | `qdrant-client`, `paladin-memory/qdrant` |
@@ -114,9 +115,9 @@ and `paladin-web` are **optional** dependencies enabled by feature flags
 | `content-processing` | Content pipeline (scraping, RSS, news, tokenization, LLM analysis) | `paladin-content` (+ `web-scraping`, `rss`, `news-api`, `tiktoken`, `llm`), `paladin-memory/content-processing` |
 | `web-server` | HTTP server layer | `paladin-web` |
 | `notifications` | Email / push / system notifications | `paladin-notifications` (+ `email`, `push`, `system`) |
-| `storage-sqlite` | SQLite SQL repositories | `paladin-storage/sqlite` |
 | `storage-mysql` | MySQL SQL repositories | `paladin-storage/mysql` |
-| `storage` | Both SQLite and MySQL repositories | `storage-sqlite` + `storage-mysql` |
+| `storage-postgres` | PostgreSQL adapters | `paladin-storage/postgres` |
+| `storage` | Both MySQL and PostgreSQL adapters (SQLite is always compiled) | `storage-mysql` + `storage-postgres` |
 | `cli` | CLI binary & test tooling | `clap`, `dialoguer`, `indicatif`, `console`, `serde_yaml` |
 | `full` | All optional features above | — |
 | `integration-tests` | Enables integration-test gating | — |
@@ -129,12 +130,20 @@ and `paladin-web` are **optional** dependencies enabled by feature flags
 
 | Feature flag | Enables | External dependency gated |
 |---|---|---|
-| `openai` *(default)* | `OpenAIAdapter`, embeddings adapter | `reqwest`, `rand` |
+| `openai` *(default)* | `OpenAIAdapter`, embeddings adapter | `reqwest` |
 | `mock` *(default)* | `MockLlmAdapter`, `MultiStepMockLlmPort` | — |
-| `anthropic` | `AnthropicAdapter` | `reqwest`, `rand` |
-| `deepseek` | `DeepSeekAdapter` | `reqwest`, `rand` |
+| `anthropic` | `AnthropicAdapter` | `reqwest` |
+| `deepseek` | `DeepSeekAdapter` | `reqwest` |
+| `kimi` | `KimiAdapter` | `reqwest` |
+| `qwen` | `QwenAdapter` | `reqwest` |
+| `zai` | `ZaiAdapter` | `reqwest` |
+| `grok` | `GrokAdapter` | `reqwest` |
+| `ollama` | `OllamaAdapter` | `reqwest` |
+| `openai-compatible` | `OpenAiCompatibleAdapter` | `reqwest` |
+| `gemini` | `GeminiAdapter` | `reqwest` |
 | `vision` | Vision / multimodal support | `base64` (implies `openai`) |
 | `openai-embeddings` | Embedding API | implies `openai` |
+| `local-embeddings` | `LocalEmbeddingAdapter`, the offline embedder (Linux x86_64 only) | `fastembed`, `ort`, `sha2` |
 
 ### `paladin-memory`
 
@@ -148,16 +157,25 @@ and `paladin-web` are **optional** dependencies enabled by feature flags
 
 ### `paladin-storage`
 
+No default features; the umbrella crate always enables `sqlite`.
+
 | Feature flag | Enables | External dependency gated |
 |---|---|---|
 | `sqlite` | SQLite repository adapters | `sqlx` (workspace `sqlite-bundled` + `sqlite-unlock-notify`), `libsqlite3-sys` >= 0.39.0 (security floor) |
 | `mysql` | MySQL repository adapters | `sqlx` (`sqlx/mysql`, no `mysql-rsa`; TLS required for `caching_sha2_password` accounts), `libsqlite3-sys` >= 0.39.0 |
+| `postgres` | PostgreSQL adapters (waypoints, runs, run schedules, run traces, assistants, treasury ledger, webhook deliveries) | `sqlx` (`sqlx/postgres`), `libsqlite3-sys` >= 0.39.0 |
+| `s3` | MinIO / S3 file-storage adapter | `rust-s3` |
+| `redis-queue` | Redis queue adapter | `redis` |
+| `redis-cache` | Redis-backed `NodeCachePort` adapter | `redis` |
+| `redis-cadence` | Redis-backed `CadencePort` adapter (fleet-wide rate pacing) | `redis` |
+| `scheduler` | `SchedulerPort` adapter over `tokio-cron-scheduler` | `tokio-cron-scheduler` |
 
 ### `paladin-content`
 
+PDF extraction is always compiled; it has no feature flag.
+
 | Feature flag | Enables | External dependency gated |
 |---|---|---|
-| `pdf` | PDF extraction helpers | — (`pdf-extract` is always present) |
 | `web-scraping` | *Reserved* — pulls in `scraper`; **no adapter implemented yet** | `scraper` |
 | `rss` | *Reserved* — pulls in `rss`; **no adapter implemented yet** | `rss` |
 | `news-api` | News API fetcher (`NewsApiFetcher`) | — |
@@ -172,8 +190,17 @@ and `paladin-web` are **optional** dependencies enabled by feature flags
 | `push` | Push notification adapter | — |
 | `system` | System notification adapter | — |
 
-> `paladin-ai-core`, `paladin-ports`, `paladin-battalion`, and `paladin-web`
-> expose **no feature flags** — they are always compiled in full.
+### `paladin-web`
+
+`default = []`.
+
+| Feature flag | Enables | External dependency gated |
+|---|---|---|
+| `dev-ui` | Admin-only run-inspector page, `GET /v1/dev-ui/threads/{id}` | — |
+
+> `paladin-ai-core`, `paladin-ports` and `paladin-battalion` expose **no feature
+> flags** — they are always compiled in full. `paladin-herald` has `table` and
+> `color`, and `paladin-eval` has `live`.
 
 ## Consumer Profiles
 
@@ -199,8 +226,8 @@ selects them; add `storage-mysql` or `storage-postgres` for the others.
 ```toml
 [dependencies]
 paladin-ai = { version = "0.11.1", features = [
-    "llm-anthropic",   # add Anthropic alongside the default OpenAI
-    "llm-deepseek",    # add DeepSeek
+    "llm-anthropic",   # on by default, named so the choice is explicit
+    "llm-deepseek",    # on by default, named so the choice is explicit
     "qdrant",          # Qdrant-backed Sanctum vector memory
     "notifications",   # email / push / system notifications
 ] }
@@ -216,7 +243,7 @@ tokio = { version = "1", features = ["full"] }
 ```
 
 The `full` feature pulls in all LLM providers, the content-processing pipeline,
-the web server, notifications, both SQL backends, vision, Redis queue, S3
+the web server, notifications, the MySQL and PostgreSQL adapters, vision, Redis queue, S3
 storage, OpenAI embeddings, Qdrant, and the CLI.
 
 ### Granular — depend on member crates directly

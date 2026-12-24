@@ -1,4 +1,5 @@
 ---
+completed: 2026-12-24
 created: 2026-11-05T00:00:00Z
 title: "54 WR-01: copy-paste Cargo snippets name features that do not exist"
 area: docs
@@ -33,3 +34,10 @@ Re-check by 2026-11-09 (the maintainer's `DATE`, plan 58-05, `58-CI-EVIDENCE.md`
 
 - Finding: 54-REVIEW.md:109 (WR-01); STATE Blockers/Concerns (Phase 54 close)
 - Register row: R-26 in `.planning/phases/58-crate-release/58-AUDIT-DISPOSITIONS.md`
+
+## Resolution
+
+Closed by Phase 70 plan 70-04 (DOCS-10, D-07). `docs/src/api-reference/crate-map.md` no longer names `storage-sqlite`,
+`ml` or a `pdf` feature, and its feature tables match the manifests. `scripts/check-version-strings.sh`, a step of the
+required CI job, now checks every `features = [...]` entry (class 9) and every `Feature flag` / `Flag` table row
+(class 10) against `cargo metadata`.

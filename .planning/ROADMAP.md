@@ -861,7 +861,38 @@ Plans:
   3. The docs name no environment variable that no code reads, the `paladin-cli` rename is complete including the CLI's own messages, and `paladin-cli setup-check` prints its sections in a stable order with no bare headings on a keyless run.
   4. The `EmbeddingPort` literal backslash-n, the split doc comment in `worker.rs` and the stale "latest run" wording are fixed, `CODEQL-DISMISSALS.md` line anchors are current, `.planning/codebase/CONCERNS.md` and `TESTING.md` are refreshed, and the OpenAI 429 header-name evidence rests on a fetched quote or is recorded as attestation-only.
 
-**Plans**: TBD
+**Plans**: 11 plans
+
+Plans:
+**Wave 1** *(disjoint files)*
+
+- [ ] 70-01-PLAN.md — CodeQL dismissal register: anchor clause proven red, 45 rows anchored, 19 stale lines refreshed, row 28 re-reviewed; due on `main` before 2027-01-01 by a maintainer merge, together with this branch's source (DOCS-14, D-20, D-21) (wave 1)
+- [ ] 70-02-PLAN.md — `setup-check` ordered sections and a row per unconfigured variable, snapshot as the docs sample, page rewritten to match the code (DOCS-12, DOCS-11, D-12..D-15, D-23) (wave 1)
+- [ ] 70-03-PLAN.md — Evidence file opened with the fetched OpenAI quote, retry-header rustdoc, the DOCS-13 doc comments, the bare-host runbook (DOCS-15, DOCS-13, CIREL-12, D-16, D-17, D-24) (wave 1)
+- [ ] 70-04-PLAN.md — Feature names in docs snippets and tables checked against `cargo metadata`; crate map corrected (DOCS-10, D-07) (wave 1)
+- [ ] 70-05-PLAN.md — `#[ignore]` inventory in the testing guide with a two-way gate (DOCS-09, D-09) (wave 1)
+
+**Wave 2** *(blocked on Wave 1: 70-02 also edits the CLI test module, CHANGELOG and MIGRATION)*
+
+- [ ] 70-06-PLAN.md — `paladin-cli` rename finished in the binary, its messages, examples and docs, with a guard (DOCS-11, D-10, D-22) (wave 2)
+
+**Wave 3** *(blocked on Wave 2: shares the CLI docs pages)*
+
+- [ ] 70-07-PLAN.md — Environment-name guard with a reasoned allowlist; unread variables removed from the docs (DOCS-11, D-08) (wave 3)
+
+**Wave 4**
+
+- [ ] 70-08-PLAN.md — The three new guards wired into `check-gates` and the required CI job (DOCS-09, DOCS-10, DOCS-11, D-11) (wave 4)
+
+**Wave 5** *(disjoint files; 70-10 waits for the maintainer, 70-09 does not)*
+
+- [ ] 70-09-PLAN.md — `CONCERNS.md` and `TESTING.md` re-mapped, full local gate and credential review (DOCS-14, D-19) (wave 5)
+- [ ] 70-10-PLAN.md — Codecov upload authenticated, single-file, failing on error, skipped on forks; one green run recorded (CIREL-11, D-01..D-06; checkpoint: `CODECOV_TOKEN`) (wave 5)
+
+**Wave 6** *(blocked on Wave 5: shares the testing guide and the evidence file)*
+
+- [ ] 70-11-PLAN.md — Bare-host coverage walk recorded and the guide corrected (CIREL-12, D-17, D-18; checkpoint: maintainer's walk) (wave 6)
+
 **Scope notes**:
 
 - **Human gates:** CIREL-11 needs the maintainer's decision (a `CODECOV_TOKEN` and `fail_ci_if_error`, or dropping the step), and CIREL-12 needs a bare host with Docker; they are checkpoints, not agent-run steps, and the documentation items do not wait on them.

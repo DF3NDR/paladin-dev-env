@@ -41,18 +41,31 @@ created: 2026-12-24
 
 | Task ID | Plan | Wave | Requirement | Threat Ref | Secure Behavior | Test Type | Automated Command | File Exists | Status |
 |---------|------|------|-------------|------------|-----------------|-----------|-------------------|-------------|--------|
-| TBD | TBD | TBD | CIREL-11 | TBD | Upload step carries token, `fail_ci_if_error: true`, `disable_search: true` and a fork guard; the token is never echoed | static | `grep -n 'disable_search: true\|fail_ci_if_error: true' .github/workflows/ci.yml` | ✅ | ⬜ pending |
-| TBD | TBD | TBD | CIREL-11 | — | Authenticated upload succeeds on a real run | manual | CI run id recorded in `70-CI-EVIDENCE.md` | manual | ⬜ pending |
-| TBD | TBD | TBD | CIREL-12 | — | Bare-host walk recorded | manual | runbook; result in `70-CI-EVIDENCE.md` | manual | ⬜ pending |
-| TBD | TBD | TBD | DOCS-09 | — | Inventory table matches the `#[ignore]` sites | harness + gate | `./tests/scripts/check-ignore-inventory_test.sh && ./scripts/check-ignore-inventory.sh` | ❌ W0 | ⬜ pending |
-| TBD | TBD | TBD | DOCS-10 | — | A nonexistent feature in a docs snippet fails | harness + gate | `./tests/scripts/check-version-strings_test.sh && ./scripts/check-version-strings.sh` | ✅ (extend) | ⬜ pending |
-| TBD | TBD | TBD | DOCS-11 | — | An env var no code reads fails | harness + gate | `./tests/scripts/check-doc-env_test.sh && ./scripts/check-doc-env.sh` | ❌ W0 | ⬜ pending |
-| TBD | TBD | TBD | DOCS-11 | — | A bare `paladin <subcommand>` fails | harness + gate | `./tests/scripts/check-cli-name_test.sh && ./scripts/check-cli-name.sh` | ❌ W0 | ⬜ pending |
-| TBD | TBD | TBD | DOCS-12 | — | Fixed section order, no bare heading, exit 2 on a keyless run | snapshot | `cargo test -p paladin-ai --features cli --test cli setup_check` | ❌ W0 | ⬜ pending |
-| TBD | TBD | TBD | DOCS-13 | — | Rustdoc renders and its examples compile | doctest | `cargo test -p paladin-ports --doc && make doc-check` | ✅ | ⬜ pending |
-| TBD | TBD | TBD | DOCS-14 | — | Every dismissal anchor points at its statement | harness + gate | `./tests/scripts/check-codeql-dismissals_test.sh && ./scripts/check-codeql-dismissals.sh` | ✅ (extend) | ⬜ pending |
-| TBD | TBD | TBD | DOCS-14 | — | CONCERNS.md and TESTING.md refreshed, no other map changed | static | `grep -n 'Analysis Date' .planning/codebase/CONCERNS.md .planning/codebase/TESTING.md` | ✅ | ⬜ pending |
-| TBD | TBD | TBD | DOCS-15 | — | Attestation replaced by quote, URL and fetch date | static | `! grep -n 'Confirmed by the operator' crates/paladin-llm/src/rate_limit_headers.rs` | ✅ | ⬜ pending |
+| 70-01-T1 | 70-01 | 1 | DOCS-14 | T-70-01, T-70-02 | A drifted, missing or too-short anchor fires `CLAUSE_ANCHOR`; row 28 re-reviewed before its date moves (D-20, D-21) | harness + gate | `./tests/scripts/check-codeql-dismissals_test.sh && make check-codeql-dismissals` | ✅ (extend) | ⬜ pending |
+| 70-01-T2 | 70-01 | 1 | DOCS-14 | T-70-02 | 45 anchored rows on current lines; earliest review date 2027-03-31 (D-21) | harness + gate | `make check-codeql-dismissals && grep -c '^anchor = ' CODEQL-DISMISSALS.md` | ✅ (extend) | ⬜ pending |
+| 70-02-T1 | 70-02 | 1 | DOCS-12, DOCS-11 | T-70-04, T-70-05 | Fixed section order, one row per unset variable, exit 2/0/1 unchanged, no value echoed, docs sample equals the snapshot (D-12, D-13, D-15) | snapshot (child process) | `cargo test -p paladin-ai --features cli --test cli setup_check` | ❌ W0 (created here) | ⬜ pending |
+| 70-02-T2 | 70-02 | 1 | DOCS-11, DOCS-12 | T-70-06 | Page states only what the code does; two behaviour gaps filed as todos (D-14, D-23) | docs parity + static | `cargo test -p paladin-ai --features cli --test cli setup_check && ./scripts/check-doc-models.sh && ./scripts/check-migration-allowlist.sh && make api-surface` | ✅ | ⬜ pending |
+| 70-03-T1 | 70-03 | 1 | DOCS-15 | T-70-07, T-70-08, T-70-09 | Attestation replaced by quote, URL and fetch time; parser divergence stated; comment-only diff (D-16, D-24) | static + unit + doctest | `! grep -n 'Confirmed by the operator' crates/paladin-llm/src/rate_limit_headers.rs && cargo test -p paladin-llm --lib rate_limit_headers` | ✅ | ⬜ pending |
+| 70-03-T2 | 70-03 | 1 | DOCS-13 | — | Rustdoc renders and its examples compile; doc lines sit on the right item | doctest | `cargo test -p paladin-ports --doc && make doc-check` | ✅ | ⬜ pending |
+| 70-03-T3 | 70-03 | 1 | CIREL-12 (runbook; settled by 70-11) | T-70-08 | Runbook has a command and a record line per step, no password value (D-17) | static | `./scripts/check-key-shapes.sh` plus the greps in the plan | ❌ W0 (created here) | ⬜ pending |
+| 70-04-T1 | 70-04 | 1 | DOCS-10 | T-70-10, T-70-11 | A nonexistent feature in a docs snippet fires `UNKNOWN_FEATURE`; empty scan is a named failure (D-07) | harness + gate | `./tests/scripts/check-version-strings_test.sh && ./scripts/check-version-strings.sh` | ✅ (extend) | ⬜ pending |
+| 70-04-T2 | 70-04 | 1 | DOCS-10 | T-70-11 | Feature-flag tables name only real features | harness + gate | `./tests/scripts/check-version-strings_test.sh && ./scripts/check-version-strings.sh` | ✅ (extend) | ⬜ pending |
+| 70-05-T1 | 70-05 | 1 | DOCS-09 | T-70-12 | Missing, stale, duplicate and empty-need rows fire; empty scans fail (D-09) | harness | `./tests/scripts/check-ignore-inventory_test.sh` | ❌ W0 (created here) | ⬜ pending |
+| 70-05-T2 | 70-05 | 1 | DOCS-09 | T-70-12, T-70-13 | Inventory table matches the `#[ignore]` sites; each group command lists its rows | harness + gate | `./tests/scripts/check-ignore-inventory_test.sh && ./scripts/check-ignore-inventory.sh` | ❌ W0 (created here) | ⬜ pending |
+| 70-06-T1 | 70-06 | 2 | DOCS-11 | T-70-14 | `--version`, help and messages say `paladin-cli`; bare form and wrong command name fire (D-10, D-22) | harness + child process | `./tests/scripts/check-cli-name_test.sh && cargo test -p paladin-ai --features cli --test cli` | ❌ W0 (created here) | ⬜ pending |
+| 70-06-T2 | 70-06 | 2 | DOCS-11 | T-70-14, T-70-15 | No bare `paladin <subcommand>` in docs, examples or CLI strings; no prose names the CLI by the daemon's name; anchors resolve | harness + gate + static | `./tests/scripts/check-cli-name_test.sh && ./scripts/check-cli-name.sh` plus the prose searches in the plan | ❌ W0 (created here) | ⬜ pending |
+| 70-06-T3 | 70-06 | 2 | DOCS-11 | — | Output change in CHANGELOG and MIGRATION; public API unchanged | static | `./scripts/check-migration-allowlist.sh && ./scripts/check-changelogs.sh && make api-surface` | ✅ | ⬜ pending |
+| 70-07-T1 | 70-07 | 3 | DOCS-11 | T-70-16, T-70-17 | An env var no code reads fires; no value in output; stale or unreasoned allowlist entry fires (D-08) | harness | `./tests/scripts/check-doc-env_test.sh` | ❌ W0 (created here) | ⬜ pending |
+| 70-07-T2 | 70-07 | 3 | DOCS-11 | T-70-17, T-70-18 | No docs page names an unread Paladin variable | harness + gate | `./tests/scripts/check-doc-env_test.sh && ./scripts/check-doc-env.sh` | ❌ W0 (created here) | ⬜ pending |
+| 70-08-T1 | 70-08 | 4 | DOCS-09, DOCS-10, DOCS-11 | T-70-19, T-70-20 | Three guards in `check-gates` and in the required CI job, unconditional (D-11) | static + gate | `make check-gates && make test-shell-guards` | ✅ | ⬜ pending |
+| 70-08-T2 | 70-08 | 4 | DOCS-10, DOCS-11 | — | CI guide and CHANGELOG name the checks | gate | `make check-gates && ./scripts/check-changelogs.sh` | ✅ | ⬜ pending |
+| 70-09-T1 | 70-09 | 5 | DOCS-14 | T-70-21, T-70-22 | CONCERNS.md and TESTING.md refreshed and stamped, no other map changed (D-19) | static | `grep -n 'Analysis Date\|last_mapped_commit' .planning/codebase/CONCERNS.md .planning/codebase/TESTING.md` plus the path check in the plan | ✅ | ⬜ pending |
+| 70-09-T2 | 70-09 | 5 | DOCS-14 (phase gate) | — | Full local gate and manual credential review recorded | full suite | `make check-gates && make test-shell-guards && make test-cli && cargo test --workspace && make doc-check && make api-surface && make security` | ✅ | ⬜ pending |
+| 70-10-T1 | 70-10 | 5 | CIREL-11 | T-70-24 | Maintainer adds the secret before the change is committed; the token never enters the session (D-05) | manual | checkpoint: maintainer confirmation | manual | ⬜ pending |
+| 70-10-T2 | 70-10 | 5 | CIREL-11 | T-70-23, T-70-26 | Step carries token, `fail_ci_if_error: true`, `disable_search: true` and a fork guard; statuses stay informational (D-02..D-06) | static (parsed YAML) | the `python3 -I` assertions in the plan, `make check-gates` | ✅ | ⬜ pending |
+| 70-10-T3 | 70-10 | 5 | CIREL-11 | T-70-24, T-70-25 | Authenticated upload succeeds on a real run, one file sent | manual + static | CI run id recorded in `70-CI-EVIDENCE.md`; `./scripts/check-key-shapes.sh` | manual | ⬜ pending |
+| 70-11-T1 | 70-11 | 6 | CIREL-12 | T-70-28 | Bare-host walk done by the maintainer (D-17) | manual | checkpoint: result block from the runbook | manual | ⬜ pending |
+| 70-11-T2 | 70-11 | 6 | CIREL-12 | T-70-27, T-70-28 | Walk recorded; guide and messages match it; coverage script behaviour unchanged (D-18) | static + gate | `make check-gates && make test-shell-guards` plus the evidence greps in the plan | ✅ | ⬜ pending |
 
 *Status: ⬜ pending · ✅ green · ❌ red · ⚠️ flaky*
 
@@ -72,6 +85,7 @@ created: 2026-12-24
 
 | Behavior | Requirement | Why Manual | Test Instructions |
 |----------|-------------|------------|-------------------|
+| Row 28's new review date is on `main` before 2027-01-01 | DOCS-14 | Merging to `main` is the maintainer's action | Follow the first section of `70-01-SUMMARY.md`; then `git fetch origin main && git show origin/main:CODEQL-DISMISSALS.md \| grep '^review_date' \| sort \| head -1` shows no date in 2026 |
 | Authenticated Codecov upload goes green | CIREL-11 | Needs the `CODECOV_TOKEN` repository secret, which only the maintainer can add | Add the secret, let CI run on the branch, record the run id and the upload log line in `70-CI-EVIDENCE.md` |
 | Bare-host coverage path | CIREL-12 | Needs a Docker-capable bare host; the executor's container has no Docker daemon | Follow the runbook: `make services-up`, then `make coverage`; record host, commands, figure, date and any trap |
 

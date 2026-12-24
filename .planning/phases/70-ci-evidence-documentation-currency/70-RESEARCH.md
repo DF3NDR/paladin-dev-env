@@ -482,14 +482,20 @@ if m and os.path.isfile(os.path.join(repo_root, m[1])):
 | A3 | GitHub MCP `get_job_logs` can read the upload log line | Pattern 1 | Maintainer pastes the line instead |
 | A4 | A CHANGELOG entry (and possibly a MIGRATION register row, as M-B-48 did) is wanted for the output change | Open Questions | Release-note gap |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **May row 28's review date be extended, and to what?** Recommend 2027-06-30 (the batch date), confirmed by the maintainer inside the plan.
+   - RESOLVED: D-21. The maintainer set 2027-06-30; plan 70-01 re-reads the statement and moves the date in the same task.
 2. **Retry precedence and `x-should-retry`.** Recommend: document in rustdoc, file a todo, no behaviour change here.
+   - RESOLVED: D-24. The rustdoc states the parser's real precedence next to the quote and a todo is filed; no parser change (plan 70-03).
 3. **`paladin-cli` does not load `.env`** (`dotenv` is called only in `src/main.rs` and `paladin-server.rs`) [VERIFIED: grep], yet its Next Steps and docs tell users to check `.env`. Also `--quiet` is parsed and ignored (`let _quiet = cli.quiet;`). Recommend: correct the claims on `cli-setup-check.md` during the D-15 rewrite; file todos for the behaviour.
+   - RESOLVED: D-23. The page says `.env` is not loaded and `--quiet` has no effect; both gaps are filed as todos and not fixed (plan 70-02).
 4. **Other false claims on `cli-setup-check.md`** (MinIO check, Redis PING/version/memory, API-key rows under `Environment:`, model lists, timings). The code does none of these. Recommend rewriting those blocks in the same plan.
+   - RESOLVED: D-23. The whole page is rewritten to match the code (plan 70-02).
 5. **CLI `${VAR}` placeholders.** `cli-configuration.md` says `"${VAR}"` values are substituted; no expansion code was found in `src/application/cli` [MEDIUM]. Out of DOCS-11's wording; file a todo or correct the text.
+   - RESOLVED: plan 70-07, Task 2. The text is corrected in `cli-configuration.md` and `cli-usage.md`: CLI YAML is not expanded. No todo is needed.
 6. **Some renamed examples are invalid anyway** (`paladin run -c`, `paladin agent run <name> --image`, `battalion validate`). The rename guard does not check syntax. Recommend: note in the SUMMARY, fix only the trivially fixable.
+   - RESOLVED: plan 70-06, Task 2. Each such command is listed in the SUMMARY and corrected only where `--help` makes the right form plain.
 
 ## Environment Availability
 

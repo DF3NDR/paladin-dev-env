@@ -4,15 +4,15 @@ milestone: v0.12.0
 milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-71) — in progress
 current_phase: 70
 current_phase_name: CI Evidence & Documentation Currency
-status: planning
+status: executing
 stopped_at: Phase 70 context gathered
-last_updated: "2026-12-24T17:46:20.099Z"
+last_updated: "2026-12-24T18:35:12.309Z"
 last_activity: 2026-12-24
 last_activity_desc: Phase 69 complete, transitioned to Phase 70
 progress:
   total_phases: 12
   completed_phases: 11
-  total_plans: 129
+  total_plans: 140
   completed_plans: 129
 ---
 
@@ -55,7 +55,7 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 Phase: 70 — CI Evidence & Documentation Currency
 Plan: Not started
-Status: Ready to plan
+Status: Ready to execute
 Last activity: 2026-12-24 — Phase 69 complete, transitioned to Phase 70
 
 Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete

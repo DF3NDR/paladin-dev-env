@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 70
 current_phase_name: ci-evidence-documentation-currency
 status: executing
-stopped_at: Completed 70-09-PLAN.md
-last_updated: "2026-12-26T18:03:29.249Z"
+stopped_at: Completed 70-10-PLAN.md
+last_updated: "2026-12-26T18:51:46.632Z"
 last_activity: 2026-12-24
 last_activity_desc: Phase 70 execution started
 progress:
   total_phases: 12
   completed_phases: 11
   total_plans: 140
-  completed_plans: 138
+  completed_plans: 139
 ---
 
 # Project State
@@ -54,7 +54,7 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 70 (ci-evidence-documentation-currency) — EXECUTING
-Plan: 10 of 11
+Plan: 11 of 11
 Status: Ready to execute
 Last activity: 2026-12-24 — Phase 70 execution started
 
@@ -596,6 +596,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 70 P07 | 15min | 2 tasks | 12 files |
 | Phase 70 P08 | 11min | 2 tasks | 4 files |
 | Phase 70 P09 | 25min (continuation session) | 2 tasks | 5 files |
+| Phase 70 P10 | 36min | 3 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -816,6 +817,7 @@ kept here:
 - [Phase 70]: 70-07: QDRANT_API_KEY removed from the docs, not allowlisted, because Paladin's Qdrant adapter sends no API key; adding one is a feature, logged in deferred-items.md
 - [Phase 70]: 70-08: the ignored-test, CLI-name and environment-name guards run unconditionally in the required cargo-deny job and in make check-gates; 70-10 may edit only the Codecov step
 - [Phase 70]: 70-09: CONCERNS.md and TESTING.md re-mapped at 948302af by gsd-codebase-mapper (spawned by the orchestrator), corrected against the tree; the local phase gate passed on e88440f2 before 70-10's ci.yml change
+- [Phase 70]: CIREL-11: the Codecov upload stays, authenticated with CODECOV_TOKEN, failing the required Coverage job on error; fork and Dependabot runs skip it; Codecov statuses stay informational and the 82% floor alone gates coverage
 
 ### Pending Todos
 
@@ -1354,8 +1356,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-26T18:03:29.214Z
-Stopped at: Completed 70-09-PLAN.md
+Last session: 2026-12-26T18:51:46.600Z
+Stopped at: Completed 70-10-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

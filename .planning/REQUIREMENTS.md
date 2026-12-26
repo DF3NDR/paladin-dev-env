@@ -133,7 +133,7 @@ These land before any of them.
 
 ### CI and Docs (CIREL, DOCS)
 
-- [ ] **CIREL-11**: The Codecov upload either authenticates and fails the job on error or is removed, and no longer sweeps non-coverage JSON files (R-72)
+- [x] **CIREL-11**: The Codecov upload either authenticates and fails the job on error or is removed, and no longer sweeps non-coverage JSON files (R-72)
 - [ ] **CIREL-12**: The bare-host coverage path (`make services-up`, password-protected Redis) is walked and recorded
 - [x] **DOCS-09**: The testing guide has an `#[ignore]` inventory
 - [x] **DOCS-10**: Copy-paste Cargo snippets name only features that exist (54 WR-01)
@@ -280,7 +280,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | EMBED-08 | Phase 68 | Complete |
 | EMBED-09 | Phase 68 | Complete |
 | EMBED-10 | Phase 68 | Complete |
-| CIREL-11 | Phase 70 | Pending |
+| CIREL-11 | Phase 70 | Complete |
 | CIREL-12 | Phase 70 | Pending |
 | DOCS-09 | Phase 70 | Complete |
 | DOCS-10 | Phase 70 | Complete |

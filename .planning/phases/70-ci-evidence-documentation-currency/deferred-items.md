@@ -83,3 +83,12 @@ Found while renaming the documented commands. All were invalid before the rename
 - **Paladin cannot authenticate to Qdrant.** `QdrantSanctumAdapter::new` builds the client with no API key and no
   configuration key or variable supplies one, so an authenticated cluster (Qdrant Cloud included) rejects it. Plan
   70-07 says so in `sanctum-deployment.md`; adding the key is a feature.
+
+## From plan 70-09
+
+Seen in the phase gate; no manifest, lockfile or exception file changed in this phase.
+
+- **`cargo audit` reports `pin-project-lite` 0.2.17 as yanked** (an allowed warning, `make security` exits 0).
+- **Six `deny.toml` ignore entries match nothing** (`advisory-not-detected`): `RUSTSEC-2024-0436`,
+  `RUSTSEC-2024-0449`, `RUSTSEC-2025-0057`, `RUSTSEC-2025-0119`, `RUSTSEC-2025-0134` and `RUSTSEC-2026-0249`.
+  Whether the crates are gone or only outside cargo-deny's feature graph was not checked.

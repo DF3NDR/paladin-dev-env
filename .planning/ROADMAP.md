@@ -886,7 +886,7 @@ Plans:
 
 **Wave 5** *(disjoint files; 70-10 waits for the maintainer, 70-09 does not)*
 
-- [ ] 70-09-PLAN.md — `CONCERNS.md` and `TESTING.md` re-mapped, full local gate and credential review (DOCS-14, D-19) (wave 5)
+- [x] 70-09-PLAN.md — `CONCERNS.md` and `TESTING.md` re-mapped, full local gate and credential review (DOCS-14, D-19) (wave 5)
 - [ ] 70-10-PLAN.md — Codecov upload authenticated, single-file, failing on error, skipped on forks; one green run recorded (CIREL-11, D-01..D-06; checkpoint: `CODECOV_TOKEN`) (wave 5)
 
 **Wave 6** *(blocked on Wave 5: shares the testing guide and the evidence file)*

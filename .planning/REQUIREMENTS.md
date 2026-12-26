@@ -133,15 +133,15 @@ These land before any of them.
 
 ### CI and Docs (CIREL, DOCS)
 
-- [x] **CIREL-11**: The Codecov upload either authenticates and fails the job on error or is removed, and no longer sweeps non-coverage JSON files (R-72)
-- [x] **CIREL-12**: The bare-host coverage path (`make services-up`, password-protected Redis) is walked and recorded
-- [x] **DOCS-09**: The testing guide has an `#[ignore]` inventory
-- [x] **DOCS-10**: Copy-paste Cargo snippets name only features that exist (54 WR-01)
-- [x] **DOCS-11**: Docs name no environment variable that no code reads, and the `paladin-cli` rename is complete, including the CLI's own messages (56 WR-08)
-- [x] **DOCS-12**: `paladin-cli setup-check` prints sections in a stable order and shows no bare headings on a keyless run
-- [x] **DOCS-13**: Rustdoc and wording defects are fixed: the `EmbeddingPort` literal backslash-n, the split doc comment in `worker.rs`, the stale "latest run" wording
-- [x] **DOCS-14**: `CODEQL-DISMISSALS.md` line anchors are current, and `.planning/codebase/CONCERNS.md` and `TESTING.md` are refreshed
-- [x] **DOCS-15**: The OpenAI 429 header-name evidence rests on a fetched quote, or is recorded as attestation-only
+- [ ] **CIREL-11**: The Codecov upload either authenticates and fails the job on error or is removed, and no longer sweeps non-coverage JSON files (R-72)
+- [ ] **CIREL-12**: The bare-host coverage path (`make services-up`, password-protected Redis) is walked and recorded
+- [ ] **DOCS-09**: The testing guide has an `#[ignore]` inventory
+- [ ] **DOCS-10**: Copy-paste Cargo snippets name only features that exist (54 WR-01)
+- [ ] **DOCS-11**: Docs name no environment variable that no code reads, and the `paladin-cli` rename is complete, including the CLI's own messages (56 WR-08)
+- [ ] **DOCS-12**: `paladin-cli setup-check` prints sections in a stable order and shows no bare headings on a keyless run
+- [ ] **DOCS-13**: Rustdoc and wording defects are fixed: the `EmbeddingPort` literal backslash-n, the split doc comment in `worker.rs`, the stale "latest run" wording
+- [ ] **DOCS-14**: `CODEQL-DISMISSALS.md` line anchors are current, and `.planning/codebase/CONCERNS.md` and `TESTING.md` are refreshed
+- [ ] **DOCS-15**: The OpenAI 429 header-name evidence rests on a fetched quote, or is recorded as attestation-only
 
 ### Release (SHIP)
 
@@ -280,15 +280,15 @@ Which phases cover which requirements. Updated during roadmap creation.
 | EMBED-08 | Phase 68 | Complete |
 | EMBED-09 | Phase 68 | Complete |
 | EMBED-10 | Phase 68 | Complete |
-| CIREL-11 | Phase 70 | Complete |
-| CIREL-12 | Phase 70 | Complete |
-| DOCS-09 | Phase 70 | Complete |
-| DOCS-10 | Phase 70 | Complete |
-| DOCS-11 | Phase 70 | Complete |
-| DOCS-12 | Phase 70 | Complete |
-| DOCS-13 | Phase 70 | Complete |
-| DOCS-14 | Phase 70 | Complete |
-| DOCS-15 | Phase 70 | Complete |
+| CIREL-11 | Phase 70 | Gaps Found |
+| CIREL-12 | Phase 70 | Gaps Found |
+| DOCS-09 | Phase 70 | Gaps Found |
+| DOCS-10 | Phase 70 | Gaps Found |
+| DOCS-11 | Phase 70 | Gaps Found |
+| DOCS-12 | Phase 70 | Gaps Found |
+| DOCS-13 | Phase 70 | Gaps Found |
+| DOCS-14 | Phase 70 | Gaps Found |
+| DOCS-15 | Phase 70 | Gaps Found |
 | SHIP-11 | Phase 71 | Pending |
 | SHIP-12 | Phase 71 | Pending |
 | SHIP-13 | Phase 71 | Pending |

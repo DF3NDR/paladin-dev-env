@@ -891,7 +891,7 @@ Plans:
 
 **Wave 6** *(blocked on Wave 5: shares the testing guide and the evidence file)*
 
-- [ ] 70-11-PLAN.md — Bare-host coverage walk recorded and the guide corrected (CIREL-12, D-17, D-18; checkpoint: maintainer's walk) (wave 6)
+- [x] 70-11-PLAN.md — Bare-host coverage walk recorded and the guide corrected (CIREL-12, D-17, D-18; checkpoint: maintainer's walk) (wave 6)
 
 **Scope notes**:
 

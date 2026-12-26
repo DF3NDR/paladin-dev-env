@@ -4,16 +4,16 @@ milestone: v0.12.0
 milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-71) — in progress
 current_phase: 70
 current_phase_name: ci-evidence-documentation-currency
-status: executing
-stopped_at: Completed 70-10-PLAN.md
-last_updated: "2026-12-26T18:51:46.632Z"
+status: verifying
+stopped_at: Completed 70-11-PLAN.md
+last_updated: "2026-12-26T21:48:21.889Z"
 last_activity: 2026-12-24
 last_activity_desc: Phase 70 execution started
 progress:
   total_phases: 12
-  completed_phases: 11
+  completed_phases: 12
   total_plans: 140
-  completed_plans: 139
+  completed_plans: 140
 ---
 
 # Project State
@@ -55,10 +55,10 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 Phase: 70 (ci-evidence-documentation-currency) — EXECUTING
 Plan: 11 of 11
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-24 — Phase 70 execution started
 
-Progress: [████████████████████] 25/25 plans ([██████████] 99%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -597,6 +597,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 70 P08 | 11min | 2 tasks | 4 files |
 | Phase 70 P09 | 25min (continuation session) | 2 tasks | 5 files |
 | Phase 70 P10 | 36min | 3 tasks | 7 files |
+| Phase 70 P11 | 8 min | 2 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -818,6 +819,7 @@ kept here:
 - [Phase 70]: 70-08: the ignored-test, CLI-name and environment-name guards run unconditionally in the required cargo-deny job and in make check-gates; 70-10 may edit only the Codecov step
 - [Phase 70]: 70-09: CONCERNS.md and TESTING.md re-mapped at 948302af by gsd-codebase-mapper (spawned by the orchestrator), corrected against the tree; the local phase gate passed on e88440f2 before 70-10's ci.yml change
 - [Phase 70]: CIREL-11: the Codecov upload stays, authenticated with CODECOV_TOKEN, failing the required Coverage job on error; fork and Dependabot runs skip it; Codecov statuses stay informational and the 82% floor alone gates coverage
+- [Phase 70]: CIREL-12 is met by a recorded walk with no coverage figure; the walk on c3621020, which predates the runbook, is accepted as a recorded deviation (walked path unchanged at HEAD)
 
 ### Pending Todos
 
@@ -1114,6 +1116,7 @@ close notes this section carried for Phases 38-51 are archived with their phases
 - Phase 55 carry-forward: 6 crate changelogs still lack an [Unreleased] anchor before the 0.11.1 finalize; WINDOWS row 56 can close on the recorded rustdoc measurement (Phase 57); rows 85-87 await a 56.x phase -- see 55-CORRECTNESS-EVIDENCE.md Carry-forward. **Update 2026-11-05:** row 56 and rows 85-87 closed in Phase 57 (57-02/57-03 fixes, 57-11 seal); the changelog anchors remain Phase 58's
 - Phase 66 seal: make security fails on 5 lettre 0.11.24 advisories (RUSTSEC-2026-0665..0669, published 2026-12-09); needs a lockfile bump to >=0.11.26 (deferred-items.md item 2 of phase 66). **Resolved 2026-12-11:** lettre bumped to 0.11.26 (commit 50f7289); make security passes
 - 70-01 maintainer action before 2027-01-01: merge 185c7444 and 999da4fc to main with this branch, or a main-based PR changing only row 28 review_date and scope (see 70-01-SUMMARY.md)
+- No bare-host coverage run has completed (two sqlite_writer_contract tests, database is locked), and lcov.info is tracked in git; todos dated 2026-12-26
 
 ### Quick Tasks Completed
 
@@ -1356,8 +1359,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-26T18:51:46.600Z
-Stopped at: Completed 70-10-PLAN.md
+Last session: 2026-12-26T21:48:21.847Z
+Stopped at: Completed 70-11-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

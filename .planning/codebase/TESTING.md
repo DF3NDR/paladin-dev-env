@@ -1,553 +1,331 @@
+---
+last_mapped_commit: 948302af0fbc6667cfa49b163086db621044cfaa
+---
 # Testing Patterns
 
-**Analysis Date:** 2026-07-30
+**Analysis Date:** 2026-12-26
 
 ## Test Framework
 
 **Runner:**
-- `tokio` v1 with `#[tokio::test]` macro for async tests
-- Standard `cargo test` for synchronous unit tests
-- Config: `Cargo.toml` specifies `[[test]]` blocks for organized test suites
+- Standard `cargo test` (libtest) across the workspace (`members = [".", "crates/*"]` in `Cargo.toml`), edition 2024
+- `#[tokio::test]` for async tests; `#[tokio::test(start_paused = true)]` where time must be virtual
+- One custom harness: the `evals` target (`tests/evals.rs`, `harness = false`), driven by `paladin-eval` on `libtest-mimic`
+- Toolchain pinned in `rust-toolchain.toml` (channel 1.97.1); MSRV 1.94
 
-**Assertion Library:**
-- Standard Rust `assert!`, `assert_eq!`, `assert_ne!` macros
-- `proptest` v1.4 for property-based testing
+**Assertion and verification libraries:**
+- `assert!`, `assert_eq!`, `matches!`
+- `insta` 1.34 for snapshots (`tests/cli/`, `crates/paladin-eval/tests/assertion_snapshots.rs`)
+- `proptest` 1.4 for property tests (`crates/paladin-memory/src/services/rag_retrieval_service.rs`)
 
 **Run Commands:**
 ```bash
-cargo test --workspace --lib --bins           # Unit tests
-cargo test --workspace --doc                  # Documentation tests
-make test                                     # Alias: unit tests
-make test-doc                                 # Alias: doc tests
-make test-all                                 # Unit + integration + doc
-make test-integration-docker                  # Integration with Docker services
-cargo test -p paladin-battalion               # Single crate tests
-cargo test --test system_log_integration      # Named test target
+make test                      # cargo test --workspace --lib --bins
+make test-doc                  # cargo test --workspace --doc
+make test-integration          # scripts/run_integration_tests.sh -m local
+make test-all                  # test + test-doc + test-integration
+make test-integration-docker   # Docker stack, plus Ollama and Postgres suites
+make test-integration-redis    # -t redis; passes --ignored, so the queue tests are not selected
+make test-integration-minio    # object-store (RustFS) category only
+make test-cli                  # cargo test -p paladin-ai --features cli --test cli
+make test-shell-guards         # regression tests of the guard scripts
+make test-battalion            # one crate; also test-core, test-ports, test-llm, ...
+make test-llm-examples         # unit tests inside the live_vendor_smoke example
+make check-consumer-surface    # cargo test --test consumer_surface_muster
+make coverage                  # gated coverage measurement (services required)
+cargo test --test evals <filter>
 ```
 
-**Test Organization in Cargo.toml:**
-```toml
-[[test]]
-name = "unit"
-path = "tests/unit/mod.rs"
-
-[[test]]
-name = "paladin_garrison_integration"
-path = "tests/integration/paladin_garrison_integration_test.rs"
-
-[[test]]
-name = "vision_integration"
-path = "tests/integration/vision_integration_test.rs"
-required-features = ["vision", "llm-openai", "llm-anthropic"]
-```
+`make test-llm-examples` is not wired into CI; run it when editing that harness.
 
 ## Test File Organization
 
 **Location:**
-- **Unit tests**: Co-located in same file as code with `#[cfg(test)]` modules
-- **Integration tests**: Separate files in `tests/` directory at project root
-- **Functional tests**: `tests/` directory (examples: `tests/functional.rs`, `tests/content_ingestion_pipeline.rs`)
-- **Test helpers**: `tests/helpers/` directory (mocks, fixtures)
+- Unit tests sit in the source file under `#[cfg(test)] mod tests`, or in a sibling `tests.rs` module (`src/application/services/run/schedule/tests.rs`)
+- Cross-crate tests of the facade live in `tests/`
+- Crate-level integration tests live in `crates/<crate>/tests/`
+- Guard-script tests live in `tests/scripts/`
 
 **Naming:**
-- Unit test modules: End of file with `#[cfg(test)] mod tests { ... }`
-- Integration test files: `*_test.rs` or `*_integration_test.rs` (e.g., `paladin_garrison_integration_test.rs`)
-- Test functions: `test_<behavior_description>` (e.g., `test_paladin_status_transitions()`)
+- Files: `*_test.rs` or `*_tests.rs`; root-level contract and guard tests are named for what they protect (`tests/queue_port_contract.rs`, `tests/legacy_removal_guard.rs`)
+- Functions: a sentence describing the behaviour (`a_429_returns_unchanged_with_no_wait_and_one_inner_call`) or `test_<behaviour>`
 
-**Directory Structure:**
-```
+**Structure:**
+```text
 tests/
-├── unit/                              # Unit test registry
-│   ├── mod.rs                         # Lists all unit test modules
-│   ├── paladin_entity_test.rs
-│   ├── paladin_builder_test.rs
-│   ├── paladin_execution_service_test.rs
-│   ├── arsenal_domain_test.rs
-│   ├── battalion/                     # Organized by domain
-│   │   └── formation_test.rs
-│   └── ... (30+ test files)
-├── integration/                       # Integration test suite
-│   ├── paladin_garrison_integration_test.rs
-│   ├── arsenal_execution_integration_test.rs
-│   ├── battalion_campaign_integration_test.rs
-│   ├── mcp_stdio_test.rs
-│   ├── redis_queue_integration_test.rs
-│   └── ... (20+ test files)
-├── helpers/                           # Shared test utilities
-│   ├── mod.rs                         # Barrel file: re-exports
-│   ├── mock_llm_adapter.rs           # MockLlmAdapter + variants
-│   ├── mock_arsenal_adapter.rs       # MockArsenalPort
-│   └── mock_paladin_port.rs          # MockPaladinPort
-├── lib.rs                             # Test helpers library root
-├── functional.rs                      # End-to-end functional tests
-└── ... (additional suites)
+├── lib.rs            # auto-discovered `lib` target: mounts helpers, integration, unit
+├── unit/             # `unit` target; `mod.rs` lists the modules
+├── integration/      # `mod.rs` lists modules (feature-gated where needed)
+├── functional/       # mounted by tests/functional.rs
+├── repository/       # mounted by tests/repository.rs
+├── cli/              # `cli` target (required-features = ["cli"]), snapshots/
+├── helpers/          # shared mocks and fixtures
+├── fixtures/         # test data
+├── scripts/          # shell tests for scripts/
+└── *.rs              # one test target each
+crates/<crate>/tests/ # golden files, fixtures, contract tests
+evals/                # *.eval.yaml scenarios run by tests/evals.rs
 ```
 
-**Barrel File Example** (`tests/unit/mod.rs`):
-```rust
-pub mod arsenal;
-pub mod arsenal_config_test;
-pub mod arsenal_domain_test;
-pub mod battalion;
-pub mod circuit_breaker_test;
-pub mod cli_agent_commands_test;  // Feature-gated
-pub mod paladin_builder_test;
-pub mod paladin_execution_service_test;
-// ... (31 modules total)
-```
+**`[[test]]` targets:** declared in `Cargo.toml`. A target with `required-features` is silently skipped by a plain `cargo test` when those features are off, unless named with `--test`.
+
+| Target | Required features |
+|--------|-------------------|
+| `cli` | `cli` |
+| `openai_embedding_integration` | `openai-embeddings` |
+| `qdrant_sanctum_integration`, `rag_integration` | `qdrant` |
+| `vision_integration` | `vision`, `llm-openai`, `llm-anthropic` |
+| `ollama_docker` | `integration-tests`, `llm-ollama` |
+| `e2e_platform_api`, `v0_9_config_boot` | `web-server` |
+| `consumer_surface_muster` | `llm-anthropic`, `llm-deepseek` |
+| `provider_swap_matrix` | `llm-all` |
+
+Other declared targets include `unit`, `evals`, `cli_isolation`, `war_engine_tracer`, the `e2e_*` scenarios, stress tests (`parley_resume_stress`, `aegis_retry_stress`) and fault injection (`waypoint_retention_fault_injection`). `crates/paladin-llm/Cargo.toml` declares `local_embedding_deps` and `local_embedding_real`, both behind `local-embeddings`.
+
+**Adding a test module:** register it in the matching `mod.rs` (`tests/unit/mod.rs`, `tests/integration/mod.rs`, `tests/cli/mod.rs`). An unlisted file is not compiled. `tests/cli/mod.rs` has `arsenal_config_test`, `environment_tests`, `garrison_config_test` and `integration_tests` commented out.
 
 ## Test Structure
 
-**Suite Organization (from** `tests/unit/paladin_entity_test.rs`):
-```rust
-use paladin::core::base::entity::node::Node;
-use paladin::core::platform::container::paladin::{Paladin, PaladinData, PaladinStatus};
-
-#[test]
-fn test_paladin_status_transitions() {
-    // Test state transitions
-    let idle = PaladinStatus::Idle;
-    let reasoning = PaladinStatus::Reasoning;
-
-    // Verify states
-    assert_eq!(idle, PaladinStatus::Idle);
-
-    // Test properties
-    assert!(!idle.is_terminal());
-    assert!(reasoning.is_active());
-}
-
-#[test]
-fn test_paladin_data_serialization_roundtrip() {
-    let data = PaladinData {
-        system_prompt: "You are a helpful assistant".to_string(),
-        name: "TestPaladin".to_string(),
-        model: "gpt-4".to_string(),
-        temperature: 0.7,
-        status: PaladinStatus::Idle,
-        ..Default::default()
-    };
-
-    // Serialize to JSON
-    // Assert round-trip succeeds
-}
-```
-
-**Async Test Pattern** (`tests/integration/paladin_garrison_integration_test.rs`):
+**Suite organization** (from `tests/unit/paladin_builder_test.rs`):
 ```rust
 #[tokio::test]
-async fn test_paladin_with_garrison_stores_conversation() {
-    // Setup: Create test dependencies
-    let config = GarrisonConfig::default();
-    let garrison = Arc::new(InMemoryGarrison::new(config)) as Arc<dyn GarrisonPort>;
-    let llm_port = Arc::new(MockLlmPort::new("I am a helpful assistant"));
+async fn test_paladin_builder_creates_valid_paladin() {
+    let llm_port: Arc<dyn LlmPort> = Arc::new(MockLlmPort);
 
-    // Build: Construct system under test
-    let paladin = PaladinBuilder::new(llm_port.clone())
-        .system_prompt("You are a coding assistant")
+    let result = PaladinBuilder::new(llm_port)
+        .system_prompt("You are a helpful assistant")
         .name("TestPaladin")
-        .model("gpt-4")
-        .with_garrison(garrison.clone())
+        .model("gpt-4o-mini")
         .build()
-        .await
-        .expect("Failed to build paladin");
+        .await;
 
-    let service = PaladinExecutionService::new(llm_port, circuit_breaker, Some(garrison.clone()), None);
-
-    // Execute
-    let result = service.execute(&paladin, "Hello, can you help me?").await;
-
-    // Assert
-    assert!(result.is_ok(), "First execution should succeed");
-
-    let stats = garrison.stats().await.expect("Failed to get stats");
-    assert!(stats.entry_count >= 2, "Should have at least user input and assistant response");
+    assert!(result.is_ok(), "Builder should create valid Paladin");
+    let paladin = result.unwrap();
+    assert_eq!(paladin.data.name, "TestPaladin");
+    assert_eq!(paladin.data.status, PaladinStatus::Idle);
 }
 ```
 
 **Patterns:**
-- **Setup**: Create mocks, fixtures, initialize test data
-- **Execute**: Perform the action under test
-- **Assert**: Verify expectations using `assert!` macros
-- **Cleanup**: Implicit via RAII and Arc/scope exit
+- Arrange mocks behind `Arc<dyn Port>`, act, then assert with a message that states the expected behaviour
+- Teardown is by ownership: `tempfile::TempDir` and `Arc` drop at scope end
+- Do not write the process environment in tests. Pass variables to a child process (`tests/cli/setup_check_test.rs`); `scripts/check-env-mutation.sh` rejects mutation outside `scripts/check-env-mutation.allowlist`
+- Use `#[serial]` (`serial_test`) for tests that share process-global state (`src/infrastructure/telemetry/log_sink.rs`, `src/config/treasurer.rs`)
+- In-source tests of `crates/paladin-battalion/src/commander.rs` carry no `#[ignore]` attribute and run with `cargo test -p paladin-battalion`
 
 ## Mocking
 
-**Framework & Approach:**
-- Custom mock implementations (no mocking library dependency)
-- Thread-safe shared state using `Arc<Mutex<VecDeque<T>>>`
-- Implements actual port traits (`LlmPort`, `GarrisonPort`, `ArsenalPort`, etc.)
+**Framework:** hand-written implementations of port traits; `mockito` 1.7.0 for HTTP. No mock-generation library. `wiremock` 0.6 is listed in the root `[dev-dependencies]` and no Rust source under `crates/`, `src/` or `tests/` imports it; use `mockito` for new HTTP tests.
 
-**MockLlmAdapter** (`tests/helpers/mock_llm_adapter.rs`):
+**Shared doubles** in `tests/helpers/`, re-exported by `tests/helpers/mod.rs`:
+
+| Double | File | Use |
+|--------|------|-----|
+| `MockLlmAdapter` | `tests/helpers/mock_llm_adapter.rs` | FIFO queued responses, invocation log |
+| `MockArsenalPort` | `tests/helpers/mock_arsenal_adapter.rs` | registered tools, set results and errors |
+| `MockPaladinPort`, `FaultyPaladinPort` | `tests/helpers/mock_paladin_port.rs` | delegation and failure injection |
+| graph builders and nodes | `tests/helpers/e2e_fixtures.rs` | shared by E2E tests and `tests/evals.rs` |
+
+**Queued-response mock** (from `tests/helpers/mock_llm_adapter.rs`):
 ```rust
-/// Mock response types for flexible testing
-#[derive(Debug, Clone)]
-pub enum MockResponse {
-    Text(String),
-    ToolCall { tool_name: String, arguments: String },
-    Streaming(Vec<String>),
-    Error(LlmError),
-}
-
-/// Mock LLM adapter with configurable responses
-#[derive(Clone)]
-pub struct MockLlmAdapter {
-    responses: Arc<Mutex<VecDeque<MockResponse>>>,
-    invocations: Arc<Mutex<Vec<Invocation>>>,
-}
-
-impl MockLlmAdapter {
-    pub fn new() -> Self { ... }
-
+    /// Add a success response to the queue
     pub fn add_success(&self, content: impl Into<String>) {
         self.add_response(MockResponse::Text(content.into()));
     }
 
+    /// Add a failure response to the queue
     pub fn add_failure(&self, error: LlmError) {
         self.add_response(MockResponse::Error(error));
     }
-
-    pub fn add_tool_call(&self, tool_name: impl Into<String>, arguments: impl Into<String>) {
-        self.add_response(MockResponse::ToolCall { ... });
-    }
-
-    pub fn get_invocations(&self) -> Vec<Invocation> {
-        self.invocations.lock().unwrap().clone()
-    }
-}
-
-#[async_trait]
-impl LlmPort for MockLlmAdapter {
-    async fn generate(&self, request: LlmRequest) -> Result<LlmResponse, LlmError> {
-        // Track invocation
-        // Return queued response or default
-    }
-}
 ```
 
-**Mock Factory Functions** (`tests/helpers/mock_llm_adapter.rs`):
+Inspect calls with `call_count()`, `invocations()`, `last_prompt()` and `last_invocation()`. Factories: `create_mock_with_responses`, `create_mock_with_tool_calls`, `create_mock_with_mixed_responses`, `create_test_paladin_with_mock`. A test that needs only a fixed reply may define a local `MockLlmPort` (`tests/unit/paladin_builder_test.rs`).
+
+**HTTP mocking** (from `crates/paladin-content/src/adapters/input/news_api_fetcher.rs`):
 ```rust
-pub fn create_mock_with_responses(responses: Vec<String>) -> Arc<MockLlmAdapter> {
-    let mock = Arc::new(MockLlmAdapter::new());
-    for response in responses {
-        mock.add_success(response);
-    }
-    mock
-}
+        let mut server = Server::new();
 
-pub fn create_mock_with_tool_calls(tool_calls: Vec<(String, String)>) -> Arc<MockLlmAdapter> {
-    let mock = Arc::new(MockLlmAdapter::new());
-    for (tool_name, args) in tool_calls {
-        mock.add_tool_call(tool_name, args);
-    }
-    mock
-}
+        // Mock the News API response
+        let mock_response = create_mock_news_response();
+        let _mock = server
+            .mock("GET", mockito::Matcher::Any)
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body(mock_response.to_string())
+            .create();
 ```
 
-**Invocation Tracking** (`tests/helpers/mock_llm_adapter.rs`):
-```rust
-#[derive(Debug, Clone)]
-pub struct Invocation {
-    pub prompt: String,        // The prompt text sent to LLM
-    pub model: String,         // The model requested
-    pub timestamp: DateTime<Utc>,
-    pub metadata: HashMap<String, String>,
-}
-```
+**LLM adapters** share one conformance suite, `crates/paladin-llm/src/conformance.rs`, instantiated per adapter with `llm_conformance_suite!`. A new provider adapter implements `ConformanceFixture` and instantiates the suite.
 
 **What to Mock:**
-- External services: LLM providers, databases, message queues
-- Port implementations: `LlmPort`, `GarrisonPort`, `ArsenalPort`, `SanctumPort`
-- Tool dependencies: MCP clients, file systems, HTTP endpoints
+- LLM providers, HTTP endpoints, tool servers and other port implementations
+- Time, with a paused tokio clock
 
 **What NOT to Mock:**
-- Domain entities: `Paladin`, `Battalion`, `Formation`, `Phalanx`
-- Core business logic: Actual orchestration algorithms
-- Value objects: Configuration types, enums
-- Port trait contracts: Use real implementations when testing cross-layer boundaries
+- Domain entities and orchestration logic
+- Storage contracts: run them against SQLite or a live server
 
 ## Fixtures and Factories
 
-**Test Data Location:**
-- `tests/helpers/mod.rs` — Barrel file re-exporting factories
-- Inline in test files when data is specific to one test
-- Shared factories in helper modules (e.g., `create_test_armament()`)
-
-**Factory Pattern** (`tests/integration/arsenal_execution_integration_test.rs`):
+**Test Data:**
 ```rust
-fn create_test_armament(name: &str, required_params: Vec<String>) -> Armament {
-    Armament {
-        name: name.to_string(),
-        description: format!("Test tool: {}", name),
-        parameters: json!({
-            "type": "object",
-            "properties": {
-                "input": {
-                    "type": "string",
-                    "description": "Input parameter"
-                }
-            }
-        }),
-        required_params,
+    fn create_mock_news_response() -> serde_json::Value {
+        serde_json::json!({
+            "status": "ok",
+            "totalResults": 2,
+            // ...
+        })
     }
-}
-
-fn create_args(key: &str, value: Value) -> HashMap<String, Value> {
-    let mut args = HashMap::new();
-    args.insert(key.to_string(), value);
-    args
-}
 ```
 
-**Shared Builders** (from `tests/helpers/mock_llm_adapter.rs`):
-```rust
-pub fn create_test_paladin_with_mock(mock: Arc<MockLlmAdapter>) -> Paladin {
-    // Convenience builder for tests needing a real Paladin with mock LLM
-}
-```
+**Location:**
+- `tests/fixtures/` (documented in `tests/fixtures/README.md`)
+- `crates/<crate>/tests/fixtures/` and golden files in `crates/paladin-battalion/tests/golden/`, `crates/paladin-llm/tests/golden/`
+- `evals/` for evaluation scenarios
+- `config.test.yml` at the repository root
+
+Test credentials are obvious placeholders, never key-shaped literals; `scripts/check-key-shapes.sh` scans the tracked tree.
 
 ## Coverage
 
-> **Correction, 2026-08-13 (Phase 15 / PIPE-05, per [ADR-0006](../decisions/0006-coverage-gate.md), D-00d):**
-> This section previously carried three defects. First, it stated two separate coverage figures —
-> a unit-test target of 80 percent and an integration-test target of 70 percent — matching
-> ADR-0006's Considered Options position 1, which was explicitly rejected; the single binding
-> floor is recorded below. Second, it documented `cargo tarpaulin` as the local measurement tool;
-> tarpaulin uses ptrace-based instrumentation and produces numbers that are not comparable with
-> `cargo-llvm-cov`'s LLVM source-based instrumentation, ADR-0006's tool of record — retained below
-> only as a labelled informal alternative. Third, it claimed coverage was "Enforced in CI
-> pipeline" — false when written (no coverage gate existed in `ci.yml`), now true because of this
-> phase's `coverage` job, and made precise below.
-
-**Requirements:**
-- **Coverage floor: 82% workspace line coverage** (ADR-0006), the single binding figure — there
-  is no separate unit-test target and no separate integration-test target
-- All public APIs: Documentation tests (`/// # Examples`)
+**Requirements:** one floor, **82% workspace line coverage** (`.planning/decisions/0006-coverage-gate.md`), measured with `cargo-llvm-cov` in the CI `coverage` job of `.github/workflows/ci.yml`. All public APIs need doc tests.
 
 **View Coverage:**
 ```bash
-# Tool of record (ADR-0006): cargo-llvm-cov, LLVM source-based instrumentation.
-# Mirrors CI's `coverage` job — requires `make services-up` first.
 make coverage
-
-# Browsable HTML report at target/coverage
 make coverage-html
-
-# Underlying invocation, for reference:
-cargo llvm-cov --workspace --features integration-tests --lcov --output-path lcov.info \
-  --fail-under-lines 82 -- --test-threads=1
 ```
 
-Informal alternative, **not** the tool of record and **not comparable** to the figure above —
-`cargo tarpaulin`'s ptrace-based instrumentation measures differently and will not match the CI
-gate:
-```bash
-cargo tarpaulin --out Html
-cargo +nightly tarpaulin --exclude-files tests
-```
+`scripts/coverage.sh` is the single source of the measurement command, shared by `make coverage` and CI. The reproduction procedure, scope and output reading are in `docs/src/contributing/testing-guide.md`; follow it there.
 
-**Coverage Configuration:**
-- Not explicitly configured in `Cargo.toml` (uses defaults)
-- **Enforced in CI pipeline**: the `coverage` job in `.github/workflows/ci.yml` runs
-  `cargo llvm-cov --workspace --features integration-tests --lcov --output-path lcov.info
-  --fail-under-lines 82`; a run measuring below 82% workspace line coverage fails the job
-
-**Documentation Test Examples** (from `src/application/services/paladin/paladin_builder.rs`):
-```rust
-/// # Example
-///
-/// ```rust,no_run
-/// # use paladin::application::services::paladin::paladin_builder::PaladinBuilder;
-/// # use paladin_ports::output::llm_port::LlmPort;
-/// # use std::sync::Arc;
-/// # async fn example(llm_port: Arc<dyn LlmPort>) -> Result<(), Box<dyn std::error::Error>> {
-/// let paladin = PaladinBuilder::new(llm_port)
-///     .system_prompt("You are a helpful coding assistant")
-///     .name("CodePaladin")
-///     .model("gpt-4")
-///     .build().await?;
-/// # Ok(())
-/// # }
-/// ```
-pub fn new(llm_port: Arc<dyn LlmPort>) -> Self { ... }
-```
+The CI job also computes a summary from `lcov.info`, fails if the local-embedder sources enter the gated scope, uploads the report as an artifact, and has a Codecov upload step (see `.github/workflows/ci.yml` and the testing guide).
 
 ## Test Types
 
 **Unit Tests:**
-- **Scope**: Single function/method in isolation
-- **Approach**: Fast, no I/O, use mocks for dependencies
-- **Location**: `#[cfg(test)] mod tests { ... }` in same file as code
-- **Examples**: `node.rs` tests for `Node<T>` creation, update, versioning
-- **Run**: `cargo test --lib`
+- In-source modules plus `tests/unit/`; no external services
+- Run `make test`, or `cargo test --test unit`
 
 **Integration Tests:**
-- **Scope**: Multiple components working together (Paladin + Garrison + LLM)
-- **Approach**: Real implementations, may use Docker services (Redis, MinIO)
-- **Location**: `tests/integration/*_test.rs`
-- **Examples**:
-  - `paladin_garrison_integration_test.rs` — Paladin with memory management
-  - `arsenal_execution_integration_test.rs` — Tool registry and execution
-  - `redis_queue_integration_test.rs` — Async queue with Redis
-- **Run**: `cargo test --test paladin_garrison_integration` or `make test-integration-docker`
-- **Feature-gated**: May require specific features enabled (e.g., `vision`, `qdrant`)
+- `tests/integration/`, using in-process adapters, `mockito`, or live services
+- Live services come from `docker/docker-compose.test.yml` (Redis on host port 6380, RustFS on 9010). `TestEnvironment` in `tests/integration/mod.rs` uses them when `USE_EXTERNAL_TEST_SERVICES=true` or it detects them, and `testcontainers` 0.24.0 otherwise
+- The `live-api-tests` feature compiles the real-provider suite, which is also `#[ignore]` (`.planning/decisions/0012-live-api-test-key-behaviour.md`)
 
-**Functional Tests:**
-- **Scope**: End-to-end application workflows
-- **Location**: `tests/*.rs` (e.g., `tests/functional.rs`, `tests/content_ingestion_pipeline.rs`)
-- **Examples**: Complete agent orchestration flows, multi-phase tasks
-- **Run**: `cargo test --test functional`
+**Contract Tests:**
+- One behaviour suite run against several backends: `tests/queue_port_contract.rs`, `crates/paladin-storage/tests/sqlite_writer_contract.rs`, and the `postgres` / Redis suites inside `paladin-storage`
+- Server-backed suites print a skip message without a server; CI fails the job if the skip path was taken
 
-**Property-Based Tests:**
-- **Framework**: `proptest` v1.4
-- **Location**: Within unit or integration test modules
-- **Usage**: Verify properties hold across ranges of input values
+**CLI Tests:**
+- `tests/cli/`, snapshot-based; always pass `--features cli`
+- `tests/cli/setup_check_test.rs` runs the real binary and also asserts that `docs/src/appendix/cli-setup-check.md` contains the current output
 
-## Async Testing
+**E2E and Eval Tests:**
+- `tests/integration/e2e_*_test.rs`, `tests/web_server_e2e.rs`, `tests/paladin_server_smoke.rs`
+- `tests/evals.rs` runs `evals/**/*.eval.yaml`
 
-**Pattern with** `#[tokio::test]`:
+**Ignored Tests:**
+- A plain `cargo test` skips `#[ignore]` tests. The inventory, what each needs and how to run it are in `docs/src/contributing/testing-guide.md`
+- Adding or removing an ignored test requires updating that page; `make check-ignore-inventory` enforces it
+
+**Benchmarks:**
+- `criterion` 0.5 in `benches/` and in crate bench targets; CI compiles them with `cargo bench --workspace --no-run`
+
+## Common Patterns
+
+**Async Testing with virtual time** (from `crates/paladin-llm/src/cadence.rs`):
 ```rust
-#[tokio::test]
-async fn test_paladin_with_garrison_stores_conversation() {
-    // Test async code directly without `.block_on()`
-    let result = service.execute(&paladin, "input").await;
-    assert!(result.is_ok());
-}
-```
+    #[tokio::test(start_paused = true)]
+    async fn the_next_call_waits_out_the_gate_then_succeeds() {
+        let inner = rate_limited_then_ok();
+        let paced = with_cadence(inner.clone(), Some(&wiring()));
 
-**Handling Timeouts:**
-```rust
-#[tokio::test]
-async fn test_with_timeout() {
-    let result = tokio::time::timeout(
-        Duration::from_secs(5),
-        service.execute(&paladin, "input")
-    ).await;
+        let _ = paced.generate(request("gpt-x")).await;
+        let second_start = tokio::time::Instant::now();
+        let response = paced.generate(request("gpt-x")).await.expect("second call");
 
-    assert!(result.is_ok(), "Operation should complete within timeout");
-}
-```
-
-**Stream Testing** (from integration tests):
-```rust
-#[tokio::test]
-async fn test_streaming_response() {
-    let response = llm_port.generate_stream(request).await.unwrap();
-
-    // Pin stream for iteration
-    let mut stream = Box::pin(response);
-
-    let mut chunks = Vec::new();
-    while let Some(chunk) = stream.next().await {
-        chunks.push(chunk.unwrap().content);
+        assert_eq!(response.content, "ok");
+        assert!(
+            second_start.elapsed() >= BASE,
+            "second call waited only {:?}",
+            second_start.elapsed()
+        );
+        assert_eq!(inner.call_count(), 2);
     }
-
-    assert!(!chunks.is_empty(), "Should have received chunks");
-}
 ```
 
-## Error Testing
-
-**Pattern:**
+**Error Testing** (from `tests/unit/paladin_builder_test.rs`):
 ```rust
-#[test]
-fn test_error_variant() {
-    let err = PaladinError::ConfigurationError("missing field".into());
-
-    // Verify error type
-    match err {
+    assert!(result.is_err(), "Builder should reject empty system_prompt");
+    match result.unwrap_err() {
         PaladinError::ConfigurationError(msg) => {
-            assert_eq!(msg, "missing field");
-        }
-        _ => panic!("Expected ConfigurationError"),
-    }
-}
+            assert!(
+                msg.contains("system prompt"),
+                // ...
 ```
 
-**Result Assertion:**
+**Property Testing** (from `crates/paladin-memory/src/services/rag_retrieval_service.rs`):
 ```rust
-#[tokio::test]
-async fn test_invalid_configuration_fails() {
-    let result = PaladinBuilder::new(llm)
-        .system_prompt("")  // Invalid: empty
-        .build()
-        .await;
-
-    assert!(result.is_err(), "Empty system prompt should fail");
-
-    if let Err(PaladinError::ConfigurationError(msg)) = result {
-        assert!(msg.contains("System prompt is required"));
-    } else {
-        panic!("Expected ConfigurationError");
-    }
-}
+    proptest! {
+        #[test]
+        fn ration_respects_budget_and_rank_order(
+            items in prop::collection::vec((".{1,600}", 0.0f32..=1.0f32), 0..=20),
+            budget in 1u32..=2_000u32,
+        ) {
+            // ...
 ```
 
-## Test Attributes and Features
+**CLI process testing** (from `tests/cli/setup_check_test.rs`): run `env!("CARGO_BIN_EXE_paladin-cli")` in a temporary directory with `env_clear()`, normalise machine-specific text, then `insta::assert_snapshot!`.
 
-**Feature-Gated Tests:**
-```rust
-#[cfg(feature = "vision")]
-#[tokio::test]
-async fn test_vision_analysis() {
-    // Only runs when vision feature is enabled
-}
-```
+## Gates and Guards
 
-**Ignored Tests** (for future work):
-```rust
-#[test]
-#[ignore]  // TODO: Requires mock Paladin that can fail
-fn test_retry_on_failure() {
-    // Test will be skipped unless run with `cargo test -- --ignored`
-}
-```
+**Documentation guards** (offline, no build):
 
-**Serial Execution** (for tests with shared state):
-```rust
-use serial_test::serial;
+| Make target | Script | Fails when |
+|-------------|--------|------------|
+| `check-ignore-inventory` | `scripts/check-ignore-inventory.sh` | the testing guide's ignored-test tables differ from the sources |
+| `check-cli-name` | `scripts/check-cli-name.sh` | docs, examples or the CLI name the command `paladin` instead of `paladin-cli` |
+| `check-doc-env` | `scripts/check-doc-env.sh` (exemptions in `scripts/check-doc-env.allowlist`) | `README.md` or `docs/src` names an environment variable nothing reads |
+| `check-version-strings` | `scripts/check-version-strings.sh` | a copyable version or MSRV string is wrong, or a named Cargo feature does not exist |
+| `check-codeql-dismissals` | `scripts/check-codeql-dismissals.sh` | the dismissal register is incomplete, stale, inconsistent, or a line anchor no longer matches |
 
-#[tokio::test]
-#[serial]
-async fn test_shared_resource_1() { ... }
+- `make check-gates` runs all the offline gate scripts listed on that target in `Makefile`. It excludes release-tag, findings-log, consumer-surface and semver checks
+- `.github/workflows/ci.yml` does not call `make check-gates`; it runs each gate script as its own step in the `License & Dependency Policy` job. A new gate needs both the Makefile entry and a CI step
+- Each guard has a test in `tests/scripts/`; `make test-shell-guards` runs every file there ending in `_test.sh` and fails if none is found. CI runs it
 
-#[tokio::test]
-#[serial]
-async fn test_shared_resource_2() { ... }
-```
+**API and documentation gates:**
+- `make doc-check`: default-feature `cargo doc` with zero warnings, all-features `cargo doc` with `-D warnings`, then workspace doctests
+- `make api-surface`: compares the public API with `.project/current-exports.txt` using the pinned `PUBLIC_API_TOOLCHAIN`; refresh with `make api-surface-update` plus a CHANGELOG entry
+- `make check-api-examples`: every public `*Builder`, `*Port` and `*Service` has an `# Examples` section
+- `make clean-code`: fmt, clippy, shellcheck, check, `doc-check`, `check-api-examples`
 
-## Common Test Dependencies
+**Before committing a parent task:** `cargo test`, `cargo fmt --check`, `cargo clippy`, `make api-surface`.
 
-**From Cargo.toml** `[dev-dependencies]`:
-- `mockito` v1.7.0 — HTTP mocking
-- `tempfile` v3.0 — Temporary file fixtures
-- `testcontainers` v0.24.0 — Docker container management for integration tests
-- `testcontainers-modules` v0.12.1 — Pre-built container specs (MinIO, Redis, etc.)
-- `tokio-test` v0.4 — Utilities for testing tokio code
-- `proptest` v1.4 — Property-based testing
-- `serial_test` v3.2.0 — Enforce test serialization
-- `criterion` v0.5 — Benchmarking with `async_tokio` feature
-- `insta` v1.34 — Snapshot testing
-- `redis` v0.32.2 — Redis client for integration tests
-- `wiremock` v0.6 — HTTP server mocking
+**Hooks** (`.pre-commit-config.yaml`): fmt, clippy, shellcheck and secret scanning at commit; build, `cargo test --workspace --lib`, doc checks and API surface at push.
 
 ## CI Test Configuration
 
-**From** `.github/workflows/ci.yml`:
-- **Linting job**: `cargo clippy -- -D warnings`, `cargo fmt --check`
-- **Testing job**: `cargo test --workspace`
-- **Feature flags job**: Tests with different feature combinations
-- **Integration tests**: Optional, docker-compose required
+Jobs in `.github/workflows/ci.yml`; CI runs on a push to any branch.
 
-**Run Integration Tests with Docker:**
-```bash
-./scripts/run_integration_tests.sh -m docker -v
+| Job | What it tests |
+|-----|---------------|
+| `lint` | fmt, clippy (all targets, all features), rustdoc, API examples |
+| `test` | `--lib --bins` and `--doc` on stable and beta |
+| `cargo-deny` | gate scripts, `make test-shell-guards`, `cargo deny check` |
+| `api-surface` | public API baseline and deprecations |
+| `msrv`, `semver-checks` | Rust 1.94 check; semver against the published baseline |
+| `examples`, `crate-isolation`, `bench-check` | examples, per-crate build and test, bench compile |
+| `integration-tests` | Redis and RustFS; file storage contract suite run with `--ignored` and a minimum pass count; then `--workspace --features integration-tests` single-threaded. Its Redis filter step selects no test (`.planning/codebase/CONCERNS.md`) |
+| `docker-integration`, `e2e-tests` | Compose test stack |
+| `ollama-integration`, `postgres-integration`, `redis-cache-integration`, `redis-queue`, `redis-cadence-integration` | live-server suites |
+| `cli-tests` | `cli` target; fails on zero executed tests |
+| `consumer-surface` | `make check-consumer-surface` |
+| `e2e-platform-api` | `e2e_platform_api` and `v0_9_config_boot` |
+| `coverage` | the line-coverage floor |
 
-# Or by category:
-./scripts/run_integration_tests.sh -t "redis" -m local
-./scripts/run_integration_tests.sh -t "file_storage" -m local
-```
+`.github/workflows/feature-flags.yml` covers the feature matrix, CLI isolation, the `unit` target under `llm-all`, and the `otel` feature. `.github/workflows/codeql.yml` is advisory and gates nothing.
+
+**Guarding against vacuous passes:** when a CI step selects tests by filter or feature, assert the executed count (as the `cli-tests` and file storage steps do). A filter that matches nothing exits successfully.
 
 ---
 
-*Testing analysis: 2026-07-30*
+*Testing analysis: 2026-12-26*

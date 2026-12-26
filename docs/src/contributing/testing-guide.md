@@ -759,7 +759,8 @@ hand under `/usr/local/cargo/bin` does not survive a container rebuild (only
 `error: no such command: llvm-cov`, run the pinned install above.
 
 The gated measurement runs against `--features integration-tests`, which needs live Redis and
-RustFS. **Start them first** — `make services-up` — or your local figure will not match CI's.
+RustFS. **Start them first.** On a bare host that means the test stack, the `redis-test` and
+`rustfs-test` services of `docker/docker-compose.test.yml` (step 1 below).
 
 **Inside the project devcontainer there is no Docker socket, so `make services-up` cannot run
 there, and it does not need to.** The devcontainer's compose file already starts Redis and RustFS
@@ -775,8 +776,8 @@ Two-step sequence — measuring does not implicitly start services (a Make depen
 containers as a side effect of reading a number would be surprising):
 
 ```bash
-# 1. Start Redis and RustFS (once per session)
-make services-up
+# 1. Bare host only: start the test Redis and RustFS (once per session)
+docker compose -f docker/docker-compose.test.yml up -d redis-test rustfs-test
 
 # 2. Measure coverage — LCOV report plus the fail-under-lines threshold check
 make coverage
@@ -784,6 +785,18 @@ make coverage
 # 3. Optional: browsable HTML report at target/coverage
 make coverage-html
 ```
+
+**`make services-up` does not serve here.** It starts the development stack: Redis on port 6379 with a
+password, and RustFS on port 9000. `scripts/coverage.sh` probes `redis:6379` or `localhost:6380`, and
+`rustfs:9000` or `localhost:9010`, so on a bare host it finds neither and stops with `Redis unreachable`.
+The test stack publishes 6380 and 9010 with the credentials CI uses. If the development stack is also
+running, Compose warns about orphan containers, because both files share a project name; leave them.
+When you are done, stop the test stack with
+`docker compose -f docker/docker-compose.test.yml down`.
+
+One bare-host walk is on record (2026-12-26). With the test stack up, `make coverage` found both
+services and ran tests, then stopped at two SQLite tests (see [Troubleshooting](#troubleshooting)).
+No bare-host coverage figure has been obtained yet.
 
 `make coverage` and the CI `coverage` job both delegate to `scripts/coverage.sh` — that script,
 not this page, not `make coverage`'s recipe body, and not the CI job's inline YAML, is the single
@@ -802,9 +815,10 @@ without the aggregate `llm-all` feature silently excludes the other six adapters
 the numerator and the denominator — see the full job table on
 [CI/CD Guide](../deployment/cicd.md) for where this invocation runs in CI.
 
-If `make coverage` fails with a Redis/RustFS connection error, that is `make coverage` itself
-telling you to run `make services-up` first — it fails loudly with a pointer rather than starting
-containers for you.
+If `make coverage` stops with `Redis unreachable` or `object store (RustFS) unreachable`, nothing
+answered at an address the script probes. On a bare host, run step 1; in the devcontainer, check that
+the sibling services are up. The script fails loudly with that pointer rather than starting containers
+for you.
 
 ### The scope, and why it is that scope
 
@@ -857,7 +871,12 @@ amending the ADR in place with the new figure, command, and date — and it neve
 `make coverage` prints the test results and writes the LCOV report to `lcov.info`; **it does not
 print a coverage percentage** (`--lcov --output-path` writes a file and prints nothing, which is why
 CI computes its own figure in a separate summary step). To read the line figure from your run, sum
-the `LF:` (lines found) and `LH:` (lines hit) records of `lcov.info`, the same summation CI runs:
+the `LF:` (lines found) and `LH:` (lines hit) records of `lcov.info`, the same summation CI runs.
+
+**First check that your run wrote the file.** `lcov.info` is tracked in git, so it exists even when the
+run failed before writing a report, and the snippet then prints the figure of the old committed file.
+After a run that wrote it, `git status --short lcov.info` shows it as modified; if it prints nothing,
+there is no figure to read. Do not commit the new file (`git restore lcov.info` puts the old one back).
 
 ```bash
 python3 - <<'PY'
@@ -897,8 +916,9 @@ sends `lcov.info` and nothing else (`disable_search: true`, `plugins: noop`).
 
 - **Upload failure or floor failure?** Read the name of the first red step. `Measure coverage` is a
   test or floor failure; `Upload coverage to Codecov` on its own is an upload failure. The upload
-  step also runs after an earlier failure, so if the tests failed before `lcov.info` was written it
-  turns red too, as a consequence: fix the first red step.
+  step also runs after an earlier failure. `lcov.info` is tracked in git, so when the tests fail before
+  a new one is written the step still has the old committed file to send, and its result then says
+  nothing about the run: fix the first red step.
 - **Codecov outage** — re-run the `Coverage` job. Until it succeeds the required check stays red and
   the pull request cannot merge.
 - **Rejected token** — re-running does not help. A repository admin replaces the `CODECOV_TOKEN`
@@ -912,10 +932,19 @@ sends `lcov.info` and nothing else (`disable_search: true`, `plugins: noop`).
 was skipped or targeted the wrong toolchain. Re-run it against the active toolchain
 (`rustup show`).
 
-**Local figure lower than CI's** — the services were not running. `--features integration-tests`
-exercises Redis- and RustFS-backed code paths; if `make services-up` was not run first, those tests
-skip or fail, and the lines they would have covered count as missed. Run `make services-up`, then
-re-run `make coverage`.
+**Local figure lower than CI's** — first check that the figure is from your run: a failed run leaves
+the old committed `lcov.info` in place (see [Reading the output](#reading-the-output)). Then check the
+services. `--features integration-tests` exercises Redis- and RustFS-backed code paths, so keep both up
+for the whole run: on a bare host, `docker compose -f docker/docker-compose.test.yml up -d redis-test
+rustfs-test`, then re-run `make coverage`.
+
+**`Permission denied` creating `target/llvm-cov-target`** — your user cannot write to `target/`. Check
+its owner with `ls -ld target` and give your user ownership of the directory.
+
+**`database is locked` in `sqlite_writer_contract`** — seen on the one recorded bare-host walk, in the two
+WAL writer tests; the cause is not established. Run the file alone with
+`cargo test -p paladin-storage --features sqlite --test sqlite_writer_contract -- --test-threads=1`.
+The "to rerun" line cargo prints omits `--features sqlite` and runs no test.
 
 **Low patch coverage on a PR, overall coverage unaffected** — Codecov's patch view (informational
 only) can flag newly added lines with no covering test even when the workspace-wide `--fail-under-lines`

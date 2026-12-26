@@ -410,12 +410,15 @@ test-facade: ## Run tests for paladin facade crate
 ##@ Coverage
 
 .PHONY: coverage
-coverage: ## Measure workspace coverage (mirrors CI's `coverage` job — requires make services-up)
+coverage: ## Measure workspace coverage (mirrors CI's `coverage` job — bare host: start redis-test and rustfs-test first)
 	@echo "$(CYAN)Measuring coverage...$(NC)"
 	@# Delegates to scripts/coverage.sh — shared with CI's `coverage` job so the
 	@# feature list cannot drift. The script auto-detects service endpoints, so this
 	@# works both on the host (localhost:6380/9010) and inside the devcontainer
 	@# (redis:6379 / rustfs:9000), which the old hardcoded preflight could not.
+	@# On a bare host, start the test stack first, not `make services-up` (whose
+	@# Redis on 6379 has a password and whose ports the script does not probe):
+	@#   docker compose -f docker/docker-compose.test.yml up -d redis-test rustfs-test
 	@bash scripts/coverage.sh
 
 .PHONY: coverage-html

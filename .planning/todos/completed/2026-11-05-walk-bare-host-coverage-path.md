@@ -32,3 +32,13 @@ Re-check by 2026-11-09 (the maintainer's `DATE`, plan 58-05, `58-CI-EVIDENCE.md`
 
 - Finding: 56-VERIFICATION.md human_verification (DOGF-05 scope); STATE Blockers/Concerns (Phase 56 close)
 - Register row: R-55 in `.planning/phases/58-crate-release/58-AUDIT-DISPOSITIONS.md`
+
+## Resolution
+
+Closed by Phase 70 on 2026-12-26 (CIREL-12). Plan 70-03 wrote the runbook and plan 70-11 recorded the
+maintainer's walk (D-17, D-18) in `70-CI-EVIDENCE.md`, "Bare-host coverage walk (CIREL-12)".
+
+The result is not the figure this todo asked for. `make coverage` after `make services-up` stops at "Redis
+unreachable", and with the test stack it stops on two failing tests, so no bare-host figure was obtained. The
+guide, the script's messages and the target's help text now name the test stack. The unfinished run is carried
+by `2026-12-26-bare-host-coverage-run-has-never-completed.md`.

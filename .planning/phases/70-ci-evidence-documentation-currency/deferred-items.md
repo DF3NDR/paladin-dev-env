@@ -100,3 +100,17 @@ Seen in the phase gate; no manifest, lockfile or exception file changed in this 
   too many (moved and extended by plan 70-01). Run 51990232032 on `189830c1` shows it, and every `pre-commit`
   run listed for the branch from `f9e4aff4` to `7882bcb4` also concluded `failure`; only the log of run
   51990232032 was read. Every other hook in that log passed.
+
+## From plan 70-11
+
+Seen while recording the bare-host walk. None is fixed.
+
+- **No bare-host coverage run has completed.** Todo
+  `2026-12-26-bare-host-coverage-run-has-never-completed.md`.
+- **`lcov.info` is tracked in git.** Todo `2026-12-26-tracked-lcov-info-survives-a-failed-coverage-run.md`.
+- **`make coverage-html` does not go through `scripts/coverage.sh`.** The target calls `cargo llvm-cov` itself,
+  so it exports no `TEST_*` endpoint or credential. Read from the `Makefile`; whether the HTML run works on a
+  bare host with the test stack was not walked.
+- **`docs/src/deployment/docker.md` says `make services-up` starts Redis and RustFS only.** On the walk it also
+  started `paladin-app`. `docs/src/getting-started/installation.md` and `docs/src/appendix/cli-testing.md` say it
+  starts MySQL; `docker/docker-compose.yml` defines no MySQL service.

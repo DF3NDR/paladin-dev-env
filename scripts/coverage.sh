@@ -80,7 +80,9 @@ elif probe_redis localhost 6380; then
     TEST_REDIS_HOST=localhost TEST_REDIS_PORT=6380
 else
     echo "ERROR: Redis unreachable at ${TEST_REDIS_HOST:-<unset>}:${TEST_REDIS_PORT:-?}," >&2
-    echo "       redis:6379, or localhost:6380. Start services with 'make services-up'." >&2
+    echo "       redis:6379, or localhost:6380. On a bare host, start the test services with" >&2
+    echo "       'docker compose -f docker/docker-compose.test.yml up -d redis-test rustfs-test'." >&2
+    echo "       In the devcontainer they are sibling services: check that 'redis' and 'rustfs' are up." >&2
     exit 1
 fi
 export TEST_REDIS_HOST TEST_REDIS_PORT
@@ -99,7 +101,9 @@ elif probe_object_store localhost:9010; then
     TEST_MINIO_ACCESS_KEY=testuser TEST_MINIO_SECRET_KEY=testpass123
 else
     echo "ERROR: object store (RustFS) unreachable at ${TEST_MINIO_ENDPOINT:-<unset>}, rustfs:9000," >&2
-    echo "       or localhost:9010. Start services with 'make services-up'." >&2
+    echo "       or localhost:9010. On a bare host, start the test services with" >&2
+    echo "       'docker compose -f docker/docker-compose.test.yml up -d redis-test rustfs-test'." >&2
+    echo "       In the devcontainer they are sibling services: check that 'redis' and 'rustfs' are up." >&2
     exit 1
 fi
 export TEST_MINIO_ENDPOINT TEST_MINIO_ACCESS_KEY TEST_MINIO_SECRET_KEY

@@ -92,3 +92,11 @@ Seen in the phase gate; no manifest, lockfile or exception file changed in this 
 - **Six `deny.toml` ignore entries match nothing** (`advisory-not-detected`): `RUSTSEC-2024-0436`,
   `RUSTSEC-2024-0449`, `RUSTSEC-2025-0057`, `RUSTSEC-2025-0119`, `RUSTSEC-2025-0134` and `RUSTSEC-2026-0249`.
   Whether the crates are gone or only outside cargo-deny's feature graph was not checked.
+
+## From plan 70-10
+
+- **The `pre-commit` workflow is red on the phase branch.** `fix end of files` rewrites
+  `.planning/todos/completed/2026-11-05-stale-codeql-dismissal-line-anchors.md`, which ends in one blank line
+  too many (moved and extended by plan 70-01). Run 51990232032 on `189830c1` shows it, and every `pre-commit`
+  run listed for the branch from `f9e4aff4` to `7882bcb4` also concluded `failure`; only the log of run
+  51990232032 was read. Every other hook in that log passed.

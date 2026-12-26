@@ -885,11 +885,26 @@ percentage exclusively; region and function percentages are informational contex
 
 ### Codecov behaviour
 
-Codecov posts a PR comment with a diff view, but it **does not gate** — `.codecov.yml` sets both
-the `project` and `patch` status blocks to `informational: true`. This is deliberate: without
-`CODECOV_TOKEN` set, an upload can fail silently, especially on fork PRs, and a gate that silently
-does not run is worse than no gate at all. The actual threshold gate is `cargo llvm-cov
---fail-under-lines` inside the `coverage` job — the same flag `make coverage` runs.
+Codecov posts a PR comment with a diff view, and both are **informational** — `.codecov.yml` sets
+the `project` and `patch` status blocks to `informational: true`, so no Codecov status gates a
+merge. The only coverage threshold is `cargo llvm-cov --fail-under-lines` inside the `coverage` job —
+the same flag `make coverage` runs.
+
+The upload itself is a different matter: it must succeed. The last step of the `coverage` job,
+`Upload coverage to Codecov`, authenticates with the `CODECOV_TOKEN` repository secret and sets
+`fail_ci_if_error: true`, so a rejected or failed upload turns the required `Coverage` job red. It
+sends `lcov.info` and nothing else (`disable_search: true`, `plugins: noop`).
+
+- **Upload failure or floor failure?** Read the name of the first red step. `Measure coverage` is a
+  test or floor failure; `Upload coverage to Codecov` on its own is an upload failure. The upload
+  step also runs after an earlier failure, so if the tests failed before `lcov.info` was written it
+  turns red too, as a consequence: fix the first red step.
+- **Codecov outage** — re-run the `Coverage` job. Until it succeeds the required check stays red and
+  the pull request cannot merge.
+- **Rejected token** — re-running does not help. A repository admin replaces the `CODECOV_TOKEN`
+  Actions repository secret with the repository upload token from codecov.io.
+- **Fork pull requests** receive no repository secrets and skip the step; the 82% floor alone holds
+  them. A Dependabot-triggered run skips it for the same reason.
 
 ### Troubleshooting
 
@@ -906,10 +921,11 @@ re-run `make coverage`.
 only) can flag newly added lines with no covering test even when the workspace-wide `--fail-under-lines`
 gate still passes. Add a test for the flagged lines; it is not a CI failure, but it is a real gap.
 
-**Codecov upload fails or is silently skipped** — `CODECOV_TOKEN` is unset or invalid, most
-commonly on a fork PR where secrets are not available to the workflow. This is **not a build
-failure**: `.codecov.yml`'s informational status blocks mean the PR still passes. The actual gate
-(`--fail-under-lines`) is unaffected by a Codecov upload failure.
+**`Coverage` is red at `Upload coverage to Codecov`** — the upload was rejected or Codecov was
+unreachable. This **is a build failure**, although the `--fail-under-lines` floor may have passed.
+Re-run the job for an outage; replace the `CODECOV_TOKEN` secret if the step log says the token was
+rejected or missing. A step shown as **skipped** is expected on a fork or Dependabot run
+(see [Codecov behaviour](#codecov-behaviour)).
 
 ## Mocking and Fixtures
 

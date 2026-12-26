@@ -1672,18 +1672,31 @@ jobs:
             lcov.info
           retention-days: 14
 
-      # Report-only: .codecov.yml sets informational: true on both status
-      # blocks, so this upload never gates a build. Without CODECOV_TOKEN
-      # an upload can fail silently (especially on fork PRs), which is why
-      # fail_ci_if_error is deliberately not set here (D-02) -- the real
-      # threshold gate is the cargo llvm-cov line-coverage minimum flag above.
+      # Codecov's verdict is informational; the upload itself is not (D-02,
+      # D-06). Both status blocks in .codecov.yml are informational, and the
+      # binding gate is the `cargo llvm-cov` line floor in the measuring step
+      # above. The upload must still succeed: `fail_ci_if_error` turns this
+      # required `Coverage` job red on a rejected token or a Codecov outage.
+      # For an outage, re-run the job; for a rejected token, replace the
+      # CODECOV_TOKEN secret. A pull request from a fork gets no secret and
+      # skips this step, and so does a Dependabot-triggered run (D-03; the
+      # Dependabot clause is a precaution, no Dependabot configuration exists).
+      # The uploader's file search is off (`disable_search`, D-04) because it
+      # once swept JSON fixtures into the upload: only `lcov.info` is sent.
       - name: Upload coverage to Codecov
-        if: always()
+        if: >-
+          ${{ always()
+              && github.actor != 'dependabot[bot]'
+              && (github.event_name != 'pull_request'
+                  || github.event.pull_request.head.repo.full_name == github.repository) }}
         uses: codecov/codecov-action@v5
         with:
           files: lcov.info
+          disable_search: true
+          plugins: noop
           flags: combined
           token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: true
 
   # CLI snapshot tests (PIPE-01) — a dedicated job, not a step inside
   # `crate-isolation`, per D-07: a distinctly named job makes a broken CLI

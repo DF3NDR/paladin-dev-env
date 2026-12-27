@@ -134,12 +134,14 @@ expect_run "a run below the floor keeps its own report" 1 "${NEW_REPORT}" yes
 
 tracked="$(git -C "${WORKSPACE_ROOT}" ls-files lcov.info 2>&1)"
 status=$?
-[ "${status}" -eq 0 ] && [ -z "${tracked}" ]
-check "lcov.info is not tracked" $? "git ls-files exit ${status}: ${tracked}"
+untracked=1
+if [ "${status}" -eq 0 ] && [ -z "${tracked}" ]; then untracked=0; fi
+check "lcov.info is not tracked" "${untracked}" "git ls-files exit ${status}: ${tracked}"
 
 ignored="$(git -C "${WORKSPACE_ROOT}" check-ignore lcov.info 2>&1)"
-[ "${ignored}" = "lcov.info" ]
-check "lcov.info is ignored by git" $? "git check-ignore printed: ${ignored}"
+is_ignored=1
+if [ "${ignored}" = "lcov.info" ]; then is_ignored=0; fi
+check "lcov.info is ignored by git" "${is_ignored}" "git check-ignore printed: ${ignored}"
 
 # --- The upload step's condition ---------------------------------------------
 

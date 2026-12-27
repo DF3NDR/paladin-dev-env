@@ -254,7 +254,7 @@ check-cli-name: ## Fail when docs, examples or the CLI itself name the command p
 	@./scripts/check-cli-name.sh
 
 .PHONY: check-doc-env
-check-doc-env: ## Fail when README.md or docs/src name an environment variable that nothing reads (DOCS-11)
+check-doc-env: ## Fail when README.md or docs/src name an environment variable that no product, script or example code reads (DOCS-11)
 	@./scripts/check-doc-env.sh
 
 .PHONY: check-no-stub-panics

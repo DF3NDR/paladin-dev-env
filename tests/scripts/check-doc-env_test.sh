@@ -236,6 +236,38 @@ put "${ALLOW_REL}" 'docs/src/page.md|MY_TOKEN|reader-chosen name in sample code'
 assert_fire "${FX}" "an entry that exempts nothing is stale" \
     "STALE_ALLOW" "docs/src/page.md|MY_TOKEN"
 
+# --- Firing: a test literal is not a product read --------------------------
+
+fresh test-only
+page 'export T_ONLY_URL=1'
+put tests/t.rs 'const A: &str = "T_ONLY_URL";'
+assert_fire "${FX}" "a name only tests/ reads is unread" \
+    "UNREAD_ENV: docs/src/page.md:3: T_ONLY_URL"
+
+fresh test-only-crate
+page 'export T_ONLY_URL=1'
+put crates/x/tests/t.rs 'const A: &str = "T_ONLY_URL";'
+assert_fire "${FX}" "a name only crates/x/tests/ reads is unread" \
+    "UNREAD_ENV: docs/src/page.md:3: T_ONLY_URL"
+
+fresh test-unprefixed
+page 'export X_URL=1'
+put src/lib.rs 'pub const BASE: &str = "BASE_KNOWN_URL";
+pub const A: &str = "APP_X_URL";'
+put tests/t.rs 'const B: &str = "X_URL";'
+assert_fire "${FX}" "a product read of APP_X_URL does not satisfy X_URL" \
+    "UNREAD_ENV: docs/src/page.md:3: X_URL"
+
+fresh test-allow-other-file
+page 'export T_ONLY_URL=1'
+put docs/src/other.md 'export T_ONLY_URL=1'
+put tests/t.rs 'const A: &str = "T_ONLY_URL";'
+put "${ALLOW_REL}" 'docs/src/page.md|T_ONLY_URL|read only by tests/t.rs, which the page says to run'
+assert_fire "${FX}" "an entry for a test-only name silences its file only" \
+    "UNREAD_ENV: docs/src/other.md:1: T_ONLY_URL"
+assert_lacks "${FX}" "the allowlisted file is silent for the test-only name" "docs/src/page.md:3"
+assert_lacks "${FX}" "the entry for a test-only name is not stale" "STALE_ALLOW"
+
 # --- Firing: the flat APP_* list -------------------------------------------
 
 fresh flat-stale
@@ -263,10 +295,21 @@ put src/lib.rs 'pub fn f() {}'
 put src/config/settings.rs "${SETTINGS_RS}"
 assert_exit "${FX}" "no name read by the code" 2 "ZERO_READS"
 
+fresh zero-product-reads
+put src/lib.rs 'pub fn f() {}'
+put tests/t.rs 'const A: &str = "BASE_KNOWN_URL";'
+assert_exit "${FX}" "names read only under tests/" 2 "ZERO_READS"
+
 fresh bad-utf8
 printf '\xff\xfe export APP_NOPE=1\n' >"${FX}/docs/src/bad.md"
 assert_exit "${FX}" "a docs file that is not UTF-8" 2 \
     "UNREADABLE_FILE" "docs/src/bad.md"
+
+fresh bad-utf8-test
+mkdir -p "${FX}/tests"
+printf '\xff\xfe const A: &str = "X_URL";\n' >"${FX}/tests/bad.rs"
+assert_exit "${FX}" "a tests/ Rust file that is not UTF-8" 2 \
+    "UNREADABLE_FILE" "tests/bad.rs"
 
 fresh argument
 ASSERTIONS=$((ASSERTIONS + 1))
@@ -305,12 +348,24 @@ pub const C: &str = env!("MACRO_ONE_URL");'
 assert_silent "${FX}" "a name that is the whole of a string literal is read"
 
 fresh read-dirs
-page 'export A_URL=1 B_URL=1 C_URL=1 D_URL=1'
-put tests/t.rs 'const A: &str = "A_URL";'
+page 'export B_URL=1 C_URL=1 D_URL=1'
 put examples/e.rs 'const B: &str = "B_URL";'
 put benches/b.rs 'const C: &str = "C_URL";'
-put crates/x/tests/t.rs 'const D: &str = "D_URL";'
-assert_silent "${FX}" "tests, examples, benches and crates count as code"
+put crates/x/src/lib.rs 'const D: &str = "D_URL";'
+assert_silent "${FX}" "examples, benches and crates/x/src count as code"
+
+fresh testing-guide
+put docs/src/contributing/testing-guide.md 'export T_ONLY_URL=1'
+put tests/t.rs 'const A: &str = "T_ONLY_URL";'
+assert_silent "${FX}" "the testing guide may name a test-only variable"
+
+fresh read-both
+page 'export BOTH_URL=1'
+put docs/src/contributing/testing-guide.md 'export BOTH_URL=1'
+put src/lib.rs 'pub const BASE: &str = "BASE_KNOWN_URL";
+pub const A: &str = "BOTH_URL";'
+put tests/t.rs 'const B: &str = "BOTH_URL";'
+assert_silent "${FX}" "a name read by both src/ and tests/ passes on any page"
 
 fresh read-shell
 page 'export A_URL=1

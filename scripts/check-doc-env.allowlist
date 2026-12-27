@@ -6,10 +6,11 @@
 #
 # <path> is relative to the repository root. An entry exempts <NAME> in <path>
 # only. The reason says why the name is not a Paladin setting (a name the reader
-# chooses in sample code, a variable another tool reads, a name mentioned to say
-# that it does not exist, a Rust constant) and lets a reviewer check that. A
-# Paladin setting that nothing reads is removed from the docs, never listed
-# here. An entry that exempts nothing fails the gate as STALE_ALLOW.
+# chooses in sample code, a variable another tool reads, a switch read only by a
+# test the page tells the reader to run, a name mentioned to say that it does not
+# exist, a Rust constant) and lets a reviewer check that. A Paladin setting that
+# nothing reads is removed from the docs, never listed here. An entry that
+# exempts nothing fails the gate as STALE_ALLOW.
 # Blank lines and lines starting with '#' are ignored.
 
 # Placeholders for "any variable name" in the `${VAR}` syntax.
@@ -40,6 +41,16 @@ docs/src/appendix/sanctum-deployment.md|QDRANT__SERVICE__GRPC_PORT|read by the Q
 docs/src/appendix/sanctum-deployment.md|QDRANT__LOG_LEVEL|read by the Qdrant server
 docs/src/operations/monitoring.md|GF_SECURITY_ADMIN_PASSWORD|read by the Grafana container
 docs/src/operations/troubleshooting.md|GITHUB_USER|shell value passed to kubectl for a registry login
+docs/src/deployment/cicd.md|RUSTFS_CONSOLE_ENABLE|read by the RustFS server container in the job's service definition
+docs/src/deployment/docker.md|RUSTFS_CONSOLE_ENABLE|read by the RustFS server container in the compose service
+docs/src/user-guides/memory-management.md|JENKINS_URL|read by ONNX Runtime to detect CI; the page lists it among the CI variables
+
+# Read only by a test the page tells the reader to run.
+docs/src/api-reference/wargraph-doc-schema.md|UPDATE_WARGRAPH_SCHEMA|read by crates/paladin-battalion/tests/graph_doc_round_trip.rs, the test the page says to run
+docs/src/user-guides/eval-harness.md|UPDATE_EVAL_SCHEMA|read by crates/paladin-eval/tests/schema_golden.rs, the test the page says to run
+docs/src/getting-started/configuration.md|OLLAMA_TEST_URL|read by tests/integration/ollama_docker_test.rs, the suite the page describes
+docs/src/user-guides/memory-management.md|PALADIN_LOCAL_EMBEDDER_DIR|read by crates/paladin-llm/tests/local_embedding_real.rs, under "Running the real-weights tests"
+docs/src/user-guides/memory-management.md|PALADIN_LOCAL_ORT_PATH|read by crates/paladin-llm/tests/local_embedding_real.rs, under "Running the real-weights tests"
 
 # Mentioned to say it does not exist, or is not used.
 docs/src/appendix/security-scanning.md|SNYK_TOKEN|mentioned to say the Snyk secret is not used

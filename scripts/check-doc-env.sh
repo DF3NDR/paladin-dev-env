@@ -2,9 +2,10 @@
 # check-doc-env.sh
 #
 # Offline, read-only gate that keeps the documentation from naming an environment
-# variable that nothing reads (Phase 70, DOCS-11, decision D-08). An operator
-# who exports such a name gets the old behaviour and no warning. This gate
-# compares the names used in the docs with the names the code reads.
+# variable that no product, script or example code reads (Phase 70, DOCS-11,
+# decision D-08). An operator who exports such a name gets the old behaviour and
+# no warning. This gate compares the names used in the docs with the names the
+# code reads.
 #
 # Docs scanned: README.md and every *.md under docs/src.
 #
@@ -38,6 +39,20 @@
 #     field must exist.
 # This script and its allowlist are not counted as readers.
 #
+# Reads are collected into two sets. A Rust file with a `tests` directory in its
+# relative path adds to the test set; every other reader adds to the product
+# set. A name used on a docs page is satisfied by the product set. The test set
+# satisfies one page only, docs/src/contributing/testing-guide.md
+# (TEST_READ_PAGE below): a test literal shows that a test reads the name, not
+# that the product does. Another page that names a test switch needs an
+# allowlist entry with a reason.
+#
+# Two limits of this rule, neither of which the gate reports:
+#   - a literal in an inline `#[cfg(test)]` module, or in a `tests.rs` or
+#     `*_tests.rs` file under `src/`, still counts as a product read;
+#   - a name that one command reads while a page offers it for another purpose
+#     passes: the gate compares names, not what the reader does with them.
+#
 # Shell locals are not environment variables. Within one docs file a name is a
 # local when it is assigned alone on its line (a leading `$ ` console prompt is
 # ignored), or by `for` or `read`, is never
@@ -59,7 +74,7 @@
 #   UNREADABLE_FILE  a docs or scanned file is not valid UTF-8 (exit 2)
 #   ZERO_FILES       no docs file was found (exit 2)
 #   ZERO_NAMES       no name was parsed from the docs (exit 2)
-#   ZERO_READS       no name was read from the code (exit 2)
+#   ZERO_READS       the product set is empty (exit 2)
 # The exit-2 failures mean the comparison could not be trusted: a gate that
 # reads nothing must never pass.
 #
@@ -110,6 +125,8 @@ FLAT_KEYS = (
 )
 
 RUST_ROOTS = ("src", "crates", "tests", "examples", "benches")
+# The one docs page that a read under a `tests` directory satisfies.
+TEST_READ_PAGE = "docs/src/contributing/testing-guide.md"
 OTHER_ROOTS = ("scripts", ".github/workflows", "docker", "k8s")
 SKIP_DIRS = ("target", "node_modules", "__pycache__")
 
@@ -229,8 +246,13 @@ def rust_literals(src):
 
 
 def code_reads():
-    """Every name the code reads, excluding the flat APP_* names."""
+    """(product, test): the names read, excluding the flat APP_* names.
+
+    A Rust file with a `tests` directory in its relative path adds to the test
+    set; every other reader adds to the product set.
+    """
     reads = set()
+    test_reads = set()
     for top in RUST_ROOTS:
         for path in walk(top):
             if not path.endswith(".rs"):
@@ -238,7 +260,8 @@ def code_reads():
             src = read_text(path)
             if src is None:
                 continue
-            reads.update(t for t in rust_literals(src) if NAME_ONLY.fullmatch(t))
+            target = test_reads if "tests" in rel(path).split("/")[:-1] else reads
+            target.update(t for t in rust_literals(src) if NAME_ONLY.fullmatch(t))
 
     others = [p for top in OTHER_ROOTS for p in walk(top)]
     if os.path.isdir(ROOT):
@@ -263,7 +286,7 @@ def code_reads():
                 continue
             for pattern in patterns:
                 reads.update(pattern.findall(line))
-    return reads
+    return reads, test_reads
 
 
 def flat_reads():
@@ -432,7 +455,7 @@ for path in docs:
     name = rel(path)
     used.extend((name, number, var) for number, var in docs_names(text.split("\n")))
 
-reads = code_reads()
+reads, test_reads = code_reads()
 flat, flat_problems = flat_reads()
 entries, allow_problems = load_allowlist()
 stop_if_unreadable()
@@ -445,7 +468,7 @@ reads |= flat
 
 findings = []
 for path, number, var in used:
-    if var in reads:
+    if var in reads or (path == TEST_READ_PAGE and var in test_reads):
         continue
     exempt = [e for e in entries if e["path"] == path and e["name"] == var]
     if exempt:

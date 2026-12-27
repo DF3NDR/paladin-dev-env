@@ -901,7 +901,7 @@ Plans:
 
 **Gap closure, wave 2** *(blocked on gap-closure wave 1: describes the tree both plans leave)*
 
-- [ ] 70-14-PLAN.md — Bare-host walk recorded in `CONCERNS.md`, guard descriptions restated, local gate run (DOCS-14, DOCS-11, D-19) (gap closure, wave 2)
+- [x] 70-14-PLAN.md — Bare-host walk recorded in `CONCERNS.md`, guard descriptions restated, local gate run (DOCS-14, DOCS-11, D-19) (gap closure, wave 2)
 
 **Scope notes**:
 

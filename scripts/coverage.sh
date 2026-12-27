@@ -44,6 +44,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# lcov.info must exist afterwards only if this run wrote it: CI uploads it and a
+# contributor reads a figure from it. So an earlier report goes first, before any
+# probe can end the run.
+rm -f lcov.info
+
 FLOOR="${COVERAGE_FLOOR:-82}"
 
 # Probes must not assume a client binary exists. GitHub runners do not ship

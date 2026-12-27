@@ -1683,9 +1683,15 @@ jobs:
       # Dependabot clause is a precaution, no Dependabot configuration exists).
       # The uploader's file search is off (`disable_search`, D-04) because it
       # once swept JSON fixtures into the upload: only `lcov.info` is sent.
+      # The step also runs after a floor failure, because that run wrote its
+      # report. A run that wrote none (`scripts/coverage.sh` removes any
+      # earlier one first) skips the step and is already red at `Measure
+      # coverage`. A passing run cannot skip it for want of a file, because
+      # `Coverage summary` fails when `lcov.info` is missing or empty.
       - name: Upload coverage to Codecov
         if: >-
-          ${{ always()
+          ${{ !cancelled()
+              && hashFiles('lcov.info') != ''
               && github.actor != 'dependabot[bot]'
               && (github.event_name != 'pull_request'
                   || github.event.pull_request.head.repo.full_name == github.repository) }}

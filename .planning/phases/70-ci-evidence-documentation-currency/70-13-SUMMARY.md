@@ -188,6 +188,8 @@ No code or content deviation. The tracer gate handling is recorded above.
   and report. Neither was edited.
 - `.planning/WINDOWS.md` was not appended to. It is outside this plan's files, and the unobserved CI step is
   recorded here as `human_judgment` (D3).
+- `requirements mark-complete` ticked the CIREL-11 checkbox in `REQUIREMENTS.md` but did not apply the
+  traceability row, which still reads `Gaps Found`. It was not edited by hand; phase re-verification can set it.
 - A checkout where `make coverage` left the tracked `lcov.info` modified may refuse to pull this deletion;
   `git restore lcov.info` first.
 

@@ -133,7 +133,7 @@ These land before any of them.
 
 ### CI and Docs (CIREL, DOCS)
 
-- [ ] **CIREL-11**: The Codecov upload either authenticates and fails the job on error or is removed, and no longer sweeps non-coverage JSON files (R-72)
+- [x] **CIREL-11**: The Codecov upload either authenticates and fails the job on error or is removed, and no longer sweeps non-coverage JSON files (R-72)
 - [ ] **CIREL-12**: The bare-host coverage path (`make services-up`, password-protected Redis) is walked and recorded
 - [ ] **DOCS-09**: The testing guide has an `#[ignore]` inventory
 - [ ] **DOCS-10**: Copy-paste Cargo snippets name only features that exist (54 WR-01)

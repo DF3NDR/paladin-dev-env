@@ -108,6 +108,8 @@ Seen while recording the bare-host walk. None is fixed.
 - **No bare-host coverage run has completed.** Todo
   `2026-12-26-bare-host-coverage-run-has-never-completed.md`.
 - **`lcov.info` is tracked in git.** Todo `2026-12-26-tracked-lcov-info-survives-a-failed-coverage-run.md`.
+  Settled by plan 70-13 on 2026-12-27: the file is untracked, removed before each measurement and uploaded only
+  when the run wrote it.
 - **`make coverage-html` does not go through `scripts/coverage.sh`.** The target calls `cargo llvm-cov` itself,
   so it exports no `TEST_*` endpoint or credential. Read from the `Makefile`; whether the HTML run works on a
   bare host with the test stack was not walked.

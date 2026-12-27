@@ -873,10 +873,9 @@ print a coverage percentage** (`--lcov --output-path` writes a file and prints n
 CI computes its own figure in a separate summary step). To read the line figure from your run, sum
 the `LF:` (lines found) and `LH:` (lines hit) records of `lcov.info`, the same summation CI runs.
 
-**First check that your run wrote the file.** `lcov.info` is tracked in git, so it exists even when the
-run failed before writing a report, and the snippet then prints the figure of the old committed file.
-After a run that wrote it, `git status --short lcov.info` shows it as modified; if it prints nothing,
-there is no figure to read. Do not commit the new file (`git restore lcov.info` puts the old one back).
+The script deletes any earlier `lcov.info` before it starts, and git ignores the file, so it exists only
+if your last run wrote one. If it is missing, the run failed before it had a figure. A run that misses the
+floor still writes it.
 
 ```bash
 python3 - <<'PY'
@@ -916,9 +915,9 @@ sends `lcov.info` and nothing else (`disable_search: true`, `plugins: noop`).
 
 - **Upload failure or floor failure?** Read the name of the first red step. `Measure coverage` is a
   test or floor failure; `Upload coverage to Codecov` on its own is an upload failure. The upload
-  step also runs after an earlier failure. `lcov.info` is tracked in git, so when the tests fail before
-  a new one is written the step still has the old committed file to send, and its result then says
-  nothing about the run: fix the first red step.
+  step also runs after a floor failure, because that run wrote its report. It is skipped when the run
+  wrote no report (a compile error, a failing test, an unreachable service) or was cancelled, and
+  Codecov then gets nothing for that run.
 - **Codecov outage** — re-run the `Coverage` job. Until it succeeds the required check stays red and
   the pull request cannot merge.
 - **Rejected token** — re-running does not help. A repository admin replaces the `CODECOV_TOKEN`
@@ -932,11 +931,10 @@ sends `lcov.info` and nothing else (`disable_search: true`, `plugins: noop`).
 was skipped or targeted the wrong toolchain. Re-run it against the active toolchain
 (`rustup show`).
 
-**Local figure lower than CI's** — first check that the figure is from your run: a failed run leaves
-the old committed `lcov.info` in place (see [Reading the output](#reading-the-output)). Then check the
-services. `--features integration-tests` exercises Redis- and RustFS-backed code paths, so keep both up
-for the whole run: on a bare host, `docker compose -f docker/docker-compose.test.yml up -d redis-test
-rustfs-test`, then re-run `make coverage`.
+**Local figure lower than CI's** — check the services. `--features integration-tests` exercises Redis-
+and RustFS-backed code paths, so keep both up for the whole run: on a bare host,
+`docker compose -f docker/docker-compose.test.yml up -d redis-test rustfs-test`, then re-run
+`make coverage`.
 
 **`Permission denied` creating `target/llvm-cov-target`** — your user cannot write to `target/`. Check
 its owner with `ls -ld target` and give your user ownership of the directory.
@@ -953,8 +951,8 @@ gate still passes. Add a test for the flagged lines; it is not a CI failure, but
 **`Coverage` is red at `Upload coverage to Codecov`** — the upload was rejected or Codecov was
 unreachable. This **is a build failure**, although the `--fail-under-lines` floor may have passed.
 Re-run the job for an outage; replace the `CODECOV_TOKEN` secret if the step log says the token was
-rejected or missing. A step shown as **skipped** is expected on a fork or Dependabot run
-(see [Codecov behaviour](#codecov-behaviour)).
+rejected or missing. A step shown as **skipped** is expected on a fork or Dependabot run, and after a
+run that wrote no report (see [Codecov behaviour](#codecov-behaviour)).
 
 ## Mocking and Fixtures
 

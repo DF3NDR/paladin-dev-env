@@ -409,6 +409,8 @@ not serve coverage, and say that no bare-host figure has been obtained yet. The 
 `scripts/coverage.sh` and the help text and comment of `make coverage` name the same command; probing,
 credentials and exit codes are unchanged. The guide also says that `lcov.info` is tracked and how to tell
 whether a run wrote it.
+Plan 70-13 (2026-12-27) superseded that last sentence: the file is no longer tracked, the script deletes any
+earlier one first, and the guide now says so.
 
 ### What this walk does not show
 
@@ -431,5 +433,8 @@ whether a run wrote it.
 - `lcov.info` is tracked, so a failed run leaves an old report behind, locally and in CI's checkout, where the
   Codecov upload step runs `always()`. The CI behaviour is read from `ci.yml`, not observed. Todo
   `2026-12-26-tracked-lcov-info-survives-a-failed-coverage-run.md`.
+  Settled by plan 70-13 on 2026-12-27: `lcov.info` is untracked, `scripts/coverage.sh` deletes it before it
+  starts, and the upload step needs this run's own file (shown by `tests/scripts/coverage_test.sh` and by
+  reading `ci.yml`; a skip after a failed CI run has not been observed).
 - `make services-up` still cannot serve `make coverage`. The script was deliberately not taught to probe a
   password-protected Redis; the guide and messages now point at the test stack instead.

@@ -31,3 +31,16 @@ holds a report from August 2026 before any test runs.
 committed copy, and simplify the two sentences in the testing guide that warn about it ("Reading the output"
 and "Codecov behaviour"). With the file gone, an upload after a failed test run fails for want of a file, which
 is what the guide said before plan 70-11.
+
+## Resolution
+
+Resolved by Phase 70 plan 70-13 on 2026-12-27 (CIREL-11). `lcov.info` is no longer tracked (`.gitignore` already
+listed it; history is not rewritten). `scripts/coverage.sh` deletes any earlier file before its service probes,
+so the file exists afterwards only if that run wrote it. `Upload coverage to Codecov` runs on `!cancelled()` and
+`hashFiles('lcov.info') != ''`, with the fork and Dependabot clauses and every input unchanged.
+`tests/scripts/coverage_test.sh` pins all three. Nothing read the committed copy: `ci.yml`, the script and the
+testing guide's snippet each want the run's own file, and `.pre-commit-config.yaml` only excludes the name. The
+guide's two warnings are replaced.
+
+The CI skip after a failed run is shown by the harness and by reading the workflow. It has not been observed in
+a failing run.

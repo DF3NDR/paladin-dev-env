@@ -250,8 +250,9 @@ jobs:
         run: ./scripts/check-cli-name.sh
 
       # Phase 70 DOCS-11 / D-08: README.md and docs/src may name only
-      # environment variables that some code reads, or that
-      # scripts/check-doc-env.allowlist excuses with a reason. An operator who
+      # environment variables that product, script or example code reads, or
+      # that scripts/check-doc-env.allowlist excuses with a reason; a name only
+      # a test reads is accepted in the testing guide alone. An operator who
       # exports an unread name gets the old behaviour and no warning. CI runs
       # each gate script itself and does not call `make check-gates`, so the
       # gate needs its own step.

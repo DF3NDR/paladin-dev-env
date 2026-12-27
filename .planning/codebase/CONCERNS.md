@@ -4,6 +4,7 @@ last_mapped_commit: 948302af0fbc6667cfa49b163086db621044cfaa
 # Codebase Concerns
 
 **Analysis Date:** 2026-12-26
+**Corrected:** 2026-12-27, plan 70-14
 
 The workspace uses Rust edition 2024 (`.planning/decisions/0009-workspace-rust-edition-2024.md`).
 The one coverage figure is the 82% workspace line floor (`.planning/decisions/0006-coverage-gate.md`),
@@ -101,6 +102,12 @@ for credential-handling code.
 - Trigger: Following the README for worker replicas.
 - Workaround: Build with `web-server,storage-postgres,redis-queue`, set the waypoint store variables, and use `paladin-redis`. See `.planning/todos/pending/2026-12-24-server-image-and-worker-manifest-cannot-boot-as-shipped.md`.
 
+**The API deployment passes the Redis password under a name the application does not read:**
+- Symptoms: `k8s/deployment.yaml` sets `REDIS_PASSWORD` and no `APP_REDIS_HOST`. The queue settings read `APP_REDIS_PASSWORD` and `APP_REDIS_HOST`.
+- Files: `k8s/deployment.yaml`, `src/config/queue.rs`
+- Trigger: Replacing the manifest's placeholder command with the application. Nothing consumes either variable today.
+- Workaround: Name the container variable `APP_REDIS_PASSWORD` and set `APP_REDIS_HOST`.
+
 **CLI surface and examples disagree:**
 - Symptoms: Documented or printed commands are rejected or unimplemented. `battalion run` has no `-i` and requires `--type`; `muster` prints a follow-up without `--type`; Campaign and Chain of Command return "not yet implemented"; `maneuver execute` does not exist; `paladin-cli features` prints links to missing pages; some example and documented YAML does not match the agent schema.
 - Files: `src/application/cli/commands/battalion.rs`, `src/application/cli/commands/muster.rs`, `src/application/cli/commands/features.rs`, `src/application/cli/templates/battalion_template.rs`, `examples/README.md`, `examples/cli_configs/paladin_with_rag.yaml`, `docs/src/appendix/cli-configuration.md`
@@ -172,7 +179,11 @@ for credential-handling code.
 - Why fragile: A green run proves less than it may suggest.
   - The ignore-inventory guard matches (file, test) pairs in the testing guide's table. It cannot tell whether the "Needs" text is right.
   - The CLI-name guard finds bare `paladin <subcommand>` invocations. It does not validate the rest of a command line, and `tests/`, `CHANGELOG.md` and `MIGRATION.md` are out of scope.
-  - The doc-env guard scans `README.md` and `docs/src` only, so `examples/` and crate READMEs are unchecked.
+  - The doc-env guard scans `README.md` and `docs/src` only, so `examples/`, crate READMEs and the `.devcontainer/` pages are unchecked. `.devcontainer/README.md`, `.devcontainer/QUICKSTART.md` and `.devcontainer/CI-CD.md` show unprefixed `MINIO_*` names that no product code reads.
+  - On the pages it scans, the doc-env guard compares names, with these limits:
+    - A literal under a `tests/` directory satisfies the testing guide only, but a literal in an inline `#[cfg(test)]` module, or in a `tests.rs` or `*_tests.rs` file under `src/`, still counts as a read.
+    - A name assigned alone on its line, without an environment-style prefix or suffix, is taken for a shell variable and not checked.
+    - A read by any one command satisfies every page, whatever purpose the page gives the name. `REDIS_URL`, which only `setup-check` reads, was offered as a queue setting until plan 70-12.
   - The version and feature guard does not match two Cargo TOML shapes, and does not report a real feature that a docs table omits. The crate-map tables in `docs/src/api-reference/crate-map.md` and `docs/src/architecture/crate-map.md` are incomplete.
   - The dismissal guard checks each row's `anchor` at `path:line`; line numbers quoted in prose are not parsed. Any edit above a dismissed statement needs the row updated.
 - Safe modification: Run `make check-gates` after editing docs, ignored tests or dismissed code. New CI gates need their own step in `.github/workflows/ci.yml`.
@@ -211,9 +222,10 @@ for credential-handling code.
 
 ## Missing Critical Features
 
-**Bare-host coverage path not walked:**
-- Problem: `make services-up` with password-protected Redis, then `make coverage`, has no recorded run (CIREL-12).
-- Blocks: Confidence in the guide's local steps. Files: `Makefile`, `scripts/coverage.sh`, `docs/src/contributing/testing-guide.md`
+**No bare-host coverage run has completed:**
+- Problem: The maintainer walked the path on their own Linux host on 2026-12-26, on commit `c3621020`. `make services-up` cannot serve `make coverage`. With `redis-test` and `rustfs-test` up, the run found both services and stopped at two tests of `crates/paladin-storage/tests/sqlite_writer_contract.rs` with "database is locked", so no coverage figure was obtained. The cause is not established. Full record: `.planning/phases/70-ci-evidence-documentation-currency/70-CI-EVIDENCE.md`, "Bare-host coverage walk (CIREL-12)".
+- Blocks: Showing that a contributor without the devcontainer can reproduce CI's figure.
+- Files: `scripts/coverage.sh`, `crates/paladin-storage/tests/sqlite_writer_contract.rs`, `docs/src/contributing/testing-guide.md`, `.planning/todos/pending/2026-12-26-bare-host-coverage-run-has-never-completed.md`
 
 **Release not yet cut:**
 - Problem: The rehearsal tag, the 12-crate publish and the lockstep `0.12.0` bump (SHIP-13 to SHIP-15) are open.

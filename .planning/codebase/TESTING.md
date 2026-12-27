@@ -4,6 +4,7 @@ last_mapped_commit: 948302af0fbc6667cfa49b163086db621044cfaa
 # Testing Patterns
 
 **Analysis Date:** 2026-12-26
+**Corrected:** 2026-12-27, plan 70-14
 
 ## Test Framework
 
@@ -198,6 +199,8 @@ make coverage-html
 
 `scripts/coverage.sh` is the single source of the measurement command, shared by `make coverage` and CI. The reproduction procedure, scope and output reading are in `docs/src/contributing/testing-guide.md`; follow it there.
 
+The script deletes an earlier `lcov.info` before anything else, so the file exists afterwards only if that run wrote it; `tests/scripts/coverage_test.sh` pins this.
+
 The CI job also computes a summary from `lcov.info`, fails if the local-embedder sources enter the gated scope, uploads the report as an artifact, and has a Codecov upload step (see `.github/workflows/ci.yml` and the testing guide).
 
 ## Test Types
@@ -284,13 +287,13 @@ The CI job also computes a summary from `lcov.info`, fails if the local-embedder
 |-------------|--------|------------|
 | `check-ignore-inventory` | `scripts/check-ignore-inventory.sh` | the testing guide's ignored-test tables differ from the sources |
 | `check-cli-name` | `scripts/check-cli-name.sh` | docs, examples or the CLI name the command `paladin` instead of `paladin-cli` |
-| `check-doc-env` | `scripts/check-doc-env.sh` (exemptions in `scripts/check-doc-env.allowlist`) | `README.md` or `docs/src` names an environment variable nothing reads |
+| `check-doc-env` | `scripts/check-doc-env.sh` (exemptions in `scripts/check-doc-env.allowlist`) | `README.md` or `docs/src` names an environment variable that no product, script or example code reads; a name only a test reads is accepted in the testing guide |
 | `check-version-strings` | `scripts/check-version-strings.sh` | a copyable version or MSRV string is wrong, or a named Cargo feature does not exist |
 | `check-codeql-dismissals` | `scripts/check-codeql-dismissals.sh` | the dismissal register is incomplete, stale, inconsistent, or a line anchor no longer matches |
 
 - `make check-gates` runs all the offline gate scripts listed on that target in `Makefile`. It excludes release-tag, findings-log, consumer-surface and semver checks
 - `.github/workflows/ci.yml` does not call `make check-gates`; it runs each gate script as its own step in the `License & Dependency Policy` job. A new gate needs both the Makefile entry and a CI step
-- Each guard has a test in `tests/scripts/`; `make test-shell-guards` runs every file there ending in `_test.sh` and fails if none is found. CI runs it
+- Each guard in the table above has a test in `tests/scripts/` (`check-changelogs` and `check-crate-names`, also run by `make check-gates`, have none); `make test-shell-guards` runs every file there ending in `_test.sh` and fails if none is found. CI runs it
 
 **API and documentation gates:**
 - `make doc-check`: default-feature `cargo doc` with zero warnings, all-features `cargo doc` with `-D warnings`, then workspace doctests

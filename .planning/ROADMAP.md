@@ -896,7 +896,7 @@ Plans:
 
 **Gap closure, wave 1** *(closes the gaps in 70-VERIFICATION.md; disjoint files)*
 
-- [ ] 70-12-PLAN.md — Object-store names in the onboarding docs, the generated `.env` and the k8s manifest corrected to `APP_MINIO_*`; environment-name guard no longer accepts test literals on operator docs (DOCS-11, D-08) (gap closure, wave 1)
+- [ ] 70-12-PLAN.md — Object-store names in the onboarding docs, the generated `.env` and the k8s manifest corrected to `APP_MINIO_*`; queue lines name `APP_REDIS_*`, and `REDIS_URL`/`QDRANT_URL` are labelled as `setup-check` inputs; environment-name guard no longer accepts test literals on operator docs (DOCS-11, D-08) (gap closure, wave 1)
 - [ ] 70-13-PLAN.md — `lcov.info` untracked, removed before measuring, and uploaded only when the run wrote it, with a harness; guide simplified (CIREL-11) (gap closure, wave 1)
 
 **Gap closure, wave 2** *(blocked on gap-closure wave 1: describes the tree both plans leave)*

@@ -66,6 +66,13 @@ created: 2026-12-24
 | 70-10-T3 | 70-10 | 5 | CIREL-11 | T-70-24, T-70-25 | Authenticated upload succeeds on a real run, one file sent | manual + static | CI run id recorded in `70-CI-EVIDENCE.md`; `./scripts/check-key-shapes.sh` | manual | ⬜ pending |
 | 70-11-T1 | 70-11 | 6 | CIREL-12 | T-70-28 | Bare-host walk done by the maintainer (D-17) | manual | checkpoint: result block from the runbook | manual | ⬜ pending |
 | 70-11-T2 | 70-11 | 6 | CIREL-12 | T-70-27, T-70-28 | Walk recorded; guide and messages match it; coverage script behaviour unchanged (D-18) | static + gate | `make check-gates && make test-shell-guards` plus the evidence greps in the plan | ✅ | ⬜ pending |
+| 70-12-T1 | 70-12 (gap closure) | 1 | DOCS-11 | T-70-29 | A name only `tests/` reads fires on operator pages and is accepted in the testing guide; the onboarding page names `APP_MINIO_*` (D-08) | harness + gate | `./tests/scripts/check-doc-env_test.sh && ./scripts/check-doc-env.sh` | ✅ (extend) | ⬜ pending |
+| 70-12-T2 | 70-12 (gap closure) | 1 | DOCS-11 | T-70-30 | The generated `.env` lines, uncommented, change `FileStorageConfig` | unit | `cargo test -p paladin-ai --features cli --lib templates::env` | ✅ (extend) | ⬜ pending |
+| 70-12-T3 | 70-12 (gap closure) | 1 | DOCS-11 | T-70-30, T-70-31 | Container variables carry the names the application reads; Secret keys keep theirs and every reference resolves | static (parsed YAML) + gate | the `python3 -I` assertions in the plan, `make check-gates` | ✅ | ⬜ pending |
+| 70-13-T1 | 70-13 (gap closure) | 1 | CIREL-11 | T-70-32, T-70-33, T-70-34, T-70-35 | No earlier report survives a failed run; `lcov.info` untracked; the upload condition is right for every row of its table (D-02, D-03) | harness + static (parsed YAML) | `./tests/scripts/coverage_test.sh` | ❌ W0 (created here) | ⬜ pending |
+| 70-13-T2 | 70-13 (gap closure) | 1 | CIREL-11 | — | Guide and CI page describe the file as this run's own; todo closed | static + gate | `make check-gates` plus the greps in the plan | ✅ | ⬜ pending |
+| 70-14-T1 | 70-14 (gap closure) | 2 | DOCS-14, DOCS-11 | T-70-36, T-70-37 | Maps repeat no claim the finished tree disproves; no other map changed (D-19) | static | the greps and path check in the plan, `./scripts/check-key-shapes.sh` | ✅ | ⬜ pending |
+| 70-14-T2 | 70-14 (gap closure) | 2 | DOCS-14 (phase gate) | T-70-37 | Local gate and manual credential review recorded for the gap-closure diff | full suite | `cargo fmt --all --check && make check-gates && make test-shell-guards && cargo test -p paladin-ai --features cli --lib templates::env` | ✅ | ⬜ pending |
 
 *Status: ⬜ pending · ✅ green · ❌ red · ⚠️ flaky*
 
@@ -78,6 +85,7 @@ created: 2026-12-24
 - [ ] `tests/scripts/check-cli-name_test.sh` — harness for DOCS-11 (rename)
 - [ ] `tests/cli/setup_check_test.rs` registered in `tests/cli/mod.rs` — snapshot for DOCS-12
 - [ ] fixture extensions in the version-strings and codeql-dismissals harnesses
+- [ ] `tests/scripts/coverage_test.sh` — harness for the stale coverage report (CIREL-11, gap closure 70-13)
 
 ---
 
@@ -88,6 +96,7 @@ created: 2026-12-24
 | Row 28's new review date is on `main` before 2027-01-01 | DOCS-14 | Merging to `main` is the maintainer's action | Follow the first section of `70-01-SUMMARY.md`; then `git fetch origin main && git show origin/main:CODEQL-DISMISSALS.md \| grep '^review_date' \| sort \| head -1` shows no date in 2026 |
 | Authenticated Codecov upload goes green | CIREL-11 | Needs the `CODECOV_TOKEN` repository secret, which only the maintainer can add | Add the secret, let CI run on the branch, record the run id and the upload log line in `70-CI-EVIDENCE.md` |
 | Bare-host coverage path | CIREL-12 | Needs a Docker-capable bare host; the executor's container has no Docker daemon | Follow the runbook: `make services-up`, then `make coverage`; record host, commands, figure, date and any trap |
+| The upload step still runs under its new condition (70-13) | CIREL-11 | Needs a pushed commit and a finished CI run | On the first push run that contains 70-13, open job `Coverage`: `Upload coverage to Codecov` is green, not skipped, and its log lists one file, `lcov.info` |
 
 ---
 

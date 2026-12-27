@@ -862,7 +862,7 @@ Plans:
   3. The docs name no environment variable that no code reads, the `paladin-cli` rename is complete including the CLI's own messages, and `paladin-cli setup-check` prints its sections in a stable order with no bare headings on a keyless run.
   4. The `EmbeddingPort` literal backslash-n, the split doc comment in `worker.rs` and the stale "latest run" wording are fixed, `CODEQL-DISMISSALS.md` line anchors are current, `.planning/codebase/CONCERNS.md` and `TESTING.md` are refreshed, and the OpenAI 429 header-name evidence rests on a fetched quote or is recorded as attestation-only.
 
-**Plans**: 11 plans
+**Plans**: 14 plans
 
 Plans:
 **Wave 1** *(disjoint files)*
@@ -893,6 +893,15 @@ Plans:
 **Wave 6** *(blocked on Wave 5: shares the testing guide and the evidence file)*
 
 - [x] 70-11-PLAN.md — Bare-host coverage walk recorded and the guide corrected (CIREL-12, D-17, D-18; checkpoint: maintainer's walk) (wave 6)
+
+**Gap closure, wave 1** *(closes the gaps in 70-VERIFICATION.md; disjoint files)*
+
+- [ ] 70-12-PLAN.md — Object-store names in the onboarding docs, the generated `.env` and the k8s manifest corrected to `APP_MINIO_*`; environment-name guard no longer accepts test literals on operator docs (DOCS-11, D-08) (gap closure, wave 1)
+- [ ] 70-13-PLAN.md — `lcov.info` untracked, removed before measuring, and uploaded only when the run wrote it, with a harness; guide simplified (CIREL-11) (gap closure, wave 1)
+
+**Gap closure, wave 2** *(blocked on gap-closure wave 1: describes the tree both plans leave)*
+
+- [ ] 70-14-PLAN.md — Bare-host walk recorded in `CONCERNS.md`, guard descriptions restated, local gate run (DOCS-14, DOCS-11, D-19) (gap closure, wave 2)
 
 **Scope notes**:
 

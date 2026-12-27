@@ -500,8 +500,9 @@ kubectl exec deployment/paladin -- \
 **Solutions:**
 ```bash
 # Fix: Update credentials
-# RUSTFS_* are the store-side root credentials; MINIO_* are the application-side names
-# (unchanged) and must match unless you provision a separate RustFS IAM user.
+# RUSTFS_* are the store-side root credentials. k8s/deployment.yaml passes the MINIO_* keys to the
+# container as APP_MINIO_ACCESS_KEY and APP_MINIO_SECRET_KEY; they must match the RustFS root
+# credentials unless you provision a separate RustFS IAM user.
 kubectl create secret generic paladin-secrets \
   --from-literal=RUSTFS_ACCESS_KEY="<your-access-key>" \
   --from-literal=RUSTFS_SECRET_KEY="<your-secret-key>" \

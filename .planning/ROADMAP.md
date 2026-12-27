@@ -854,6 +854,7 @@ Plans:
 **Goal**: What a contributor or operator reads and runs is true: the coverage upload and the bare-host coverage path are settled and recorded, the testing guide inventories every ignored test, and the docs name only the features, variables and wording the code supports.
 **Depends on**: Phase 67, Phase 68 and Phase 69 (the docs describe z.ai, the Responses wire, local embeddings and the final configuration surface, so they are written against the finished code)
 **Requirements**: CIREL-11, CIREL-12, DOCS-09, DOCS-10, DOCS-11, DOCS-12, DOCS-13, DOCS-14, DOCS-15
+**UI hint**: no
 **Success Criteria** (what must be TRUE):
 
   1. The Codecov upload either authenticates and fails the job on error or is removed, and no longer sweeps non-coverage JSON files, and the bare-host coverage path (`make services-up`, password-protected Redis) has been walked and the result recorded.

@@ -3,16 +3,16 @@ status: testing
 phase: 70-ci-evidence-documentation-currency
 source: [70-VERIFICATION.md]
 started: 2026-12-27T22:10:00Z
-updated: 2026-12-29T01:47:41Z
+updated: 2026-12-29T20:24:08Z
 ---
 
 ## Current Test
 
-number: 3
-name: Decide the 70-11 truth "guide, coverage.sh text and make help name the sequence that worked on that host"
+number: 4
+name: Confirm the Codecov report on codecov.io
 expected: |
-  Accept that the test-stack service steps are that sequence although `make coverage` still failed there, or require a completed bare-host run.
-  The cause of the two SQLite failures is not established.
+  For commit 189830c1f79e66889cb1f3963c666b0861ad0d40 (or 461fb4b2, a later upload), a report exists and was built from one file, lcov.info.
+  Needs the maintainer's login.
 awaiting: user response
 
 ## Tests
@@ -29,7 +29,8 @@ note: Maintainer accepted CIREL-12 as met by the recorded bare-host walk; it sta
 
 ### 3. Decide the 70-11 truth "guide, coverage.sh text and make help name the sequence that worked on that host"
 expected: Accept that the test-stack service steps are that sequence although `make coverage` still failed there, or require a completed bare-host run. The cause of the two SQLite failures is not established.
-result: [pending]
+result: skipped
+reason: "Deferred follow-up: defer: settle the SQLite failures on the bare host before Phase 71"
 
 ### 4. Confirm the Codecov report on codecov.io
 expected: For commit 189830c1f79e66889cb1f3963c666b0861ad0d40 (or 461fb4b2, a later upload), a report exists and was built from one file, lcov.info. Needs the maintainer's login.
@@ -56,8 +57,15 @@ result: [pending]
 total: 8
 passed: 2
 issues: 0
-pending: 6
-skipped: 0
+pending: 5
+skipped: 1
 blocked: 0
 
 ## Gaps
+
+## Deferred Follow-Ups
+
+- test: 3
+  idea: "defer: settle the SQLite failures on the bare host before Phase 71"
+  deferred_at: 2026-12-29
+  todo: .planning/todos/pending/2026-12-26-bare-host-coverage-run-has-never-completed.md

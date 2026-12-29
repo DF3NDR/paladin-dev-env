@@ -9,6 +9,7 @@ files:
   - docs/src/contributing/testing-guide.md
 owner: repo maintainer
 dispositioned_by: phase 70 plan 70-11 (CIREL-12)
+settle_before: phase 71 (maintainer ruling in 70-UAT.md test 3, 2026-12-29)
 ---
 
 ## Problem

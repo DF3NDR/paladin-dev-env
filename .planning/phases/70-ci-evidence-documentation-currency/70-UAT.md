@@ -3,16 +3,15 @@ status: testing
 phase: 70-ci-evidence-documentation-currency
 source: [70-VERIFICATION.md]
 started: 2026-12-27T22:10:00Z
-updated: 2026-12-29T20:24:08Z
+updated: 2026-12-29T23:22:34Z
 ---
 
 ## Current Test
 
-number: 4
-name: Confirm the Codecov report on codecov.io
+number: 5
+name: FA-70-10-b: two uploads of one commit do not turn each other red
 expected: |
-  For commit 189830c1f79e66889cb1f3963c666b0861ad0d40 (or 461fb4b2, a later upload), a report exists and was built from one file, lcov.info.
-  Needs the maintainer's login.
+  With a push run and a pull-request run of one commit, or a cancel and re-run, each Coverage job's result depends only on its own upload.
 awaiting: user response
 
 ## Tests
@@ -34,7 +33,8 @@ reason: "Deferred follow-up: defer: settle the SQLite failures on the bare host 
 
 ### 4. Confirm the Codecov report on codecov.io
 expected: For commit 189830c1f79e66889cb1f3963c666b0861ad0d40 (or 461fb4b2, a later upload), a report exists and was built from one file, lcov.info. Needs the maintainer's login.
-result: [pending]
+result: pass
+note: Maintainer saw 93.47% on codecov.io for 189830c1 (equal to the CI figure) and one entry under "Coverage reports history" (.github/workflows/ci.yml - coverage, flag combined). The file list inside that upload was not opened on codecov.io; the one-file claim rests on the CI job log (Found 1 coverage files to report, lcov.info).
 
 ### 5. FA-70-10-b: two uploads of one commit do not turn each other red
 expected: With a push run and a pull-request run of one commit, or a cancel and re-run, each Coverage job's result depends only on its own upload.
@@ -55,9 +55,9 @@ result: [pending]
 ## Summary
 
 total: 8
-passed: 2
+passed: 3
 issues: 0
-pending: 5
+pending: 4
 skipped: 1
 blocked: 0
 

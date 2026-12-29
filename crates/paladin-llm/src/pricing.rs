@@ -21,6 +21,17 @@
 //! string of its own. Both paths share one `price_or_warn` so the pricing/warn-once rule
 //! cannot diverge between them.
 //!
+//! ### The price key (gap 1, review CR-02)
+//!
+//! A provider may report the served model as a dated snapshot of the id that was requested
+//! (OpenAI answers `gpt-5.5-pro` with `gpt-5.5-pro-2026-04-23`), while the operator keys
+//! `treasurer.pricing` by the id they request. One private rule, used by every path, picks the
+//! row: the exact id first; only when it has no row and ends in `-YYYY-MM-DD`, the id with that
+//! suffix removed; otherwise no row and `cost: None`. The served id is the one looked up, never
+//! the requested id: a fallback hop's usage must not be priced at the requested model's rate.
+//! The table itself stays exact and case-sensitive, and nothing here changes which model a
+//! request is sent to or what `LlmResponse.model` reports; the rule chooses a price row only.
+//!
 //! ## Billed errors (G-50-5a)
 //!
 //! A call the vendor billed but that ended as an `EmptyCompletion` or a `Refusal` carries its
@@ -118,6 +129,38 @@ impl UnpricedModelWarnings {
 static UNPRICED_MODEL_WARNINGS: LazyLock<UnpricedModelWarnings> =
     LazyLock::new(|| UnpricedModelWarnings::new(UNPRICED_MODEL_WARNING_CAPACITY));
 
+/// Claim the right to report `model` as unpriced, through the same process-wide warn-once set
+/// the settle-time warning uses (MODEL-05, D-08).
+///
+/// Returns `true` exactly once per distinct model name per process, then `false` forever after.
+/// The boot pricing report calls this before logging each model's line, and the settle-time
+/// warning draws from the same set, so one unpriced model produces one line across boot and
+/// settle: a model reported at boot is not warned about again at settle time, and the reverse.
+///
+/// Names are compared exactly and case-sensitively, with no normalisation: a dated snapshot id
+/// (`gpt-5.5-pro-2026-04-23`) and its undated id (`gpt-5.5-pro`) are two distinct names, each
+/// claimed once. An empty name is claimed like any other name.
+///
+/// The set is bounded at 256 distinct names (T-38-07): once it is full, a further new name
+/// returns `false` and one "capacity reached" line is logged, so a boot report that names many
+/// distinct models can suppress later settle-time warnings for new ones.
+///
+/// # Examples
+///
+/// ```
+/// use paladin_llm::pricing::claim_unpriced_model_warning;
+///
+/// assert!(claim_unpriced_model_warning("doc-example-unpriced-model"));
+/// // The same name is never claimed twice, whoever asks.
+/// assert!(!claim_unpriced_model_warning("doc-example-unpriced-model"));
+/// // Names are exact: a different case is a different name.
+/// assert!(claim_unpriced_model_warning("Doc-Example-Unpriced-Model"));
+/// ```
+#[must_use]
+pub fn claim_unpriced_model_warning(model: &str) -> bool {
+    UNPRICED_MODEL_WARNINGS.should_warn(model)
+}
+
 /// Decorates an `Arc<dyn LlmPort>` with per-call cost pricing (D-09).
 ///
 /// Construct through [`PricingLlmAdapter::new`] or, preferably,
@@ -147,18 +190,30 @@ impl PricingLlmAdapter {
 
     /// Price `usage` for `model` against `table`, emitting the once-per-model-per-process
     /// `warn!` line (D-08) when unpriced -- never a fabricated zero (D-00c). Shared by
-    /// `generate` and the `generate_stream` terminal-chunk mapper so the pricing/warn-once
-    /// rule cannot diverge between the two run paths (D-09).
+    /// `generate`, the billed-error helper, the `generate_stream` terminal-chunk mapper and both
+    /// hop pricers so the pricing/warn-once rule cannot diverge between run paths (D-09). It is
+    /// the only place in this module that prices: the row is chosen by [`priced_row_key`], so a
+    /// provider-dated served id with no row of its own is priced from its undated row on every
+    /// path alike.
     fn price_or_warn(table: &PriceTable, model: &str, usage: &TokenUsage) -> Option<Cost> {
-        match table.price(model, usage) {
+        match priced_row_key(table, model).and_then(|key| table.price(key, usage)) {
             Some(cost) => Some(cost),
             None => {
                 if UNPRICED_MODEL_WARNINGS.should_warn(model) {
-                    log::warn!(
-                        target: PRICING_LOG_TARGET,
-                        "no price configured for model {model:?}; its cost is reported as \
-                         unknown until a treasurer.pricing entry is added for it"
-                    );
+                    match undated_snapshot(model) {
+                        Some(undated) => log::warn!(
+                            target: PRICING_LOG_TARGET,
+                            "no price configured for model {model:?}; its cost is reported as \
+                             unknown until a treasurer.pricing entry is added for {undated:?} \
+                             (the undated id; admission and settlement both accept it) or for \
+                             {model:?} itself"
+                        ),
+                        None => log::warn!(
+                            target: PRICING_LOG_TARGET,
+                            "no price configured for model {model:?}; its cost is reported as \
+                             unknown until a treasurer.pricing entry is added for it"
+                        ),
+                    }
                 }
                 None
             }
@@ -218,6 +273,46 @@ impl PricingLlmAdapter {
     }
 }
 
+/// The undated id of a provider-dated snapshot: `Some(base)` exactly when `model` ends in a
+/// hyphen, four ASCII digits, a hyphen, two ASCII digits, a hyphen and two ASCII digits
+/// (`-YYYY-MM-DD`) and the `base` before that suffix is non-empty.
+///
+/// Byte checks only: no calendar validation (a date that does not exist still has the shape),
+/// no case folding and no prefix matching, so `gpt-5.5-pro-20260423`, `gpt-5.5-pro-2026-4-23`
+/// and `-2026-04-23` are not snapshots. OpenAI answers the pro ids with such ids
+/// (`gpt-5.5-pro` -> `gpt-5.5-pro-2026-04-23`, 66-SEED-PROBE.md, measured 2026-12-10).
+fn undated_snapshot(model: &str) -> Option<&str> {
+    /// `-YYYY-MM-DD`: eleven bytes, hyphens at 0, 5 and 8, ASCII digits everywhere else.
+    const SUFFIX_LEN: usize = 11;
+    let split = model.len().checked_sub(SUFFIX_LEN)?;
+    if split == 0 {
+        return None;
+    }
+    // `get` is `None` when `split` is not a char boundary (the suffix would then hold a
+    // non-ASCII byte, which is not a snapshot suffix anyway).
+    let (base, suffix) = (model.get(..split)?, model.get(split..)?);
+    let shaped = suffix.bytes().enumerate().all(|(at, byte)| match at {
+        0 | 5 | 8 => byte == b'-',
+        _ => byte.is_ascii_digit(),
+    });
+    shaped.then_some(base)
+}
+
+/// The price-table key `model` is priced under, or `None` when it has no row.
+///
+/// One rule for every path (generate, billed errors on both paths, a stream's terminal chunk,
+/// hopped-past bills): the exact id when it has a row; otherwise, only when the id is a dated
+/// snapshot ([`undated_snapshot`]), its undated id when that has a row; otherwise no row. An
+/// exact row for the dated id therefore wins over the undated one. The id priced is always the
+/// one that SERVED the call, never the requested id, so a fallback hop's usage is never charged
+/// at the requested model's rate.
+fn priced_row_key<'a>(table: &PriceTable, model: &'a str) -> Option<&'a str> {
+    if table.row(model).is_some() {
+        return Some(model);
+    }
+    undated_snapshot(model).filter(|undated| table.row(undated).is_some())
+}
+
 /// Wrap `inner` with pricing from `table`, UNLESS `table` is empty -- an operator who never
 /// configured `treasurer.pricing` gets `inner` back unchanged (`Arc::ptr_eq` holds), so an empty
 /// table installs no extra layer at all.
@@ -233,7 +328,10 @@ impl LlmPort for PricingLlmAdapter {
     /// Prices the RESERVED response's own `model` and `usage` (D-05, D-09) -- the model that
     /// actually SERVED the call, which may differ from the requested model after a
     /// `FallbackLlmAdapter` hop composed inside this decorator
-    /// (`Pricing(Fallback(..))`). `None` when no price row exists for that model (D-00c).
+    /// (`Pricing(Fallback(..))`). The row is the served id's own, or, for a provider-dated
+    /// snapshot (`<id>-YYYY-MM-DD`) with no row of its own, the row for `<id>` (gap 1, CR-02);
+    /// never the requested id's row, which would mis-charge a fallback hop. `None` when no
+    /// price row exists (D-00c).
     ///
     /// Billed errors are priced like successes; other errors pass through untouched. An
     /// `EmptyCompletion` or `Refusal` the vendor billed ([`LlmError::billed_usage`], G-50-5a)
@@ -387,7 +485,7 @@ mod tests {
 
     fn usd_table() -> Arc<PriceTable> {
         Arc::new(PriceTable::new(CurrencyCode::new("USD").unwrap()).with_row(
-            "gpt-4",
+            "gpt-4o-mini",
             PriceRow::new(2_500_000_000, 10_000_000_000).unwrap(),
         ))
     }
@@ -409,7 +507,7 @@ mod tests {
         );
         let adapter = PricingLlmAdapter::new(mock, usd_table());
 
-        let chunks = collect_stream(&adapter, "gpt-4").await;
+        let chunks = collect_stream(&adapter, "gpt-4o-mini").await;
         let terminal = chunks
             .iter()
             .find(|c| c.finish_reason.is_some())
@@ -431,7 +529,7 @@ mod tests {
         );
         let adapter = PricingLlmAdapter::new(mock, usd_table());
 
-        let chunks = collect_stream(&adapter, "gpt-4").await;
+        let chunks = collect_stream(&adapter, "gpt-4o-mini").await;
         for chunk in chunks.iter().filter(|c| c.finish_reason.is_none()) {
             assert!(
                 chunk.cost.is_none(),
@@ -469,7 +567,7 @@ mod tests {
         );
         let adapter = PricingLlmAdapter::new(mock, usd_table());
 
-        let chunks = collect_stream(&adapter, "gpt-4").await;
+        let chunks = collect_stream(&adapter, "gpt-4o-mini").await;
         let terminal = chunks
             .iter()
             .find(|c| c.finish_reason.is_some())
@@ -505,6 +603,66 @@ mod tests {
             !Arc::ptr_eq(&mock, &wrapped),
             "a non-empty table must install the decorator"
         );
+    }
+
+    /// MODEL-05: a model claimed at boot is not warned again at settle time. Uses `gpt-3.5-turbo`
+    /// through the process-wide static; no other test in this binary claims it (D-22).
+    #[tokio::test]
+    async fn a_model_claimed_at_boot_is_not_warned_again_at_settle() {
+        assert!(claim_unpriced_model_warning("gpt-3.5-turbo"));
+        let mock = Arc::new(
+            MockLlmAdapter::new()
+                .with_response("hi")
+                .with_token_usage_struct(TokenUsage::new(1_000, 2_000)),
+        );
+        let adapter = PricingLlmAdapter::new(mock, usd_table());
+        let response = adapter.generate(request("gpt-3.5-turbo")).await.unwrap();
+        assert!(
+            response.cost.is_none(),
+            "unpriced stays unknown, never zero"
+        );
+        assert!(
+            !claim_unpriced_model_warning("gpt-3.5-turbo"),
+            "settle time and boot share one set; the name is already held"
+        );
+    }
+
+    /// MODEL-05 precision edge: exact, case-sensitive, no snapshot normalisation.
+    #[test]
+    fn claim_is_exact_and_case_sensitive() {
+        assert!(claim_unpriced_model_warning("gpt-4-32k"));
+        assert!(!claim_unpriced_model_warning("gpt-4-32k"));
+        assert!(claim_unpriced_model_warning("GPT-4-32K"));
+        assert!(claim_unpriced_model_warning("gpt-4-32k "));
+        // A dated snapshot and its undated id are distinct keys (RESEARCH Pitfall 6).
+        assert!(claim_unpriced_model_warning("gpt-4-turbo-2024-04-09"));
+        assert!(claim_unpriced_model_warning("gpt-4-turbo"));
+        assert!(!claim_unpriced_model_warning("gpt-4-turbo"));
+    }
+
+    /// MODEL-05 empty edge: an empty name is claimed like any other.
+    #[test]
+    fn an_empty_name_is_claimed_once() {
+        assert!(claim_unpriced_model_warning(""));
+        assert!(!claim_unpriced_model_warning(""));
+    }
+
+    /// MODEL-05 boundary edge, on a small-capacity instance of the same type: the Nth new name
+    /// is claimed, the N+1th is not, and the capacity line is announced once.
+    #[test]
+    fn the_last_slot_is_claimed_and_the_next_name_is_not() {
+        let warnings = UnpricedModelWarnings::new(2);
+        assert!(warnings.should_warn("one"));
+        assert!(
+            warnings.should_warn("two"),
+            "the capacity-th name is claimed"
+        );
+        assert!(!warnings.should_warn("three"), "the capacity+1th is not");
+        assert!(warnings.cap_announced.load(Ordering::SeqCst));
+        assert!(!warnings.should_warn("four"));
+        assert!(!warnings.should_warn("one"), "an held name stays false");
+        // The real set uses the documented capacity.
+        assert_eq!(UNPRICED_MODEL_WARNING_CAPACITY, 256);
     }
 
     #[test]
@@ -590,7 +748,7 @@ mod tests {
         );
         let adapter = PricingLlmAdapter::new(mock, usd_table());
 
-        let response = adapter.generate(request("gpt-4")).await.unwrap();
+        let response = adapter.generate(request("gpt-4o-mini")).await.unwrap();
         let cost = response.cost.expect("priced model must carry a cost");
         assert_eq!(cost.nanos(), 22_500_000);
         assert_eq!(cost.currency().as_str(), "USD");
@@ -666,6 +824,46 @@ mod tests {
         assert!(
             response.cost.is_none(),
             "a served model with no price row must never carry a cost"
+        );
+
+        // Gap 1: with the REQUESTED pro id priced, a backup serving another model is still
+        // never priced at the requested model's row; its own row or undated row applies.
+        fn chain(backup: &'static str) -> Arc<FallbackLlmAdapter> {
+            let primary: Arc<dyn LlmPort> =
+                Arc::new(MockLlmAdapter::new().with_error(LlmError::rate_limited(None)));
+            let backup: Arc<dyn LlmPort> = Arc::new(NamedModelPort {
+                model: backup,
+                usage: TokenUsage::new(100, 0),
+            });
+            Arc::new(FallbackLlmAdapter::new(vec![primary, backup]).expect("non-empty chain"))
+        }
+
+        // The table prices the requested pro id and nothing the backup serves.
+        let adapter = PricingLlmAdapter::new(chain("backup-model"), table_with_the_pro_row());
+        let response = adapter.generate(request(PRO_MODEL)).await.unwrap();
+        assert_eq!(response.model, "backup-model");
+        assert!(
+            response.cost.is_none(),
+            "the backup is unpriced; the requested model's row must not price it"
+        );
+
+        // A dated backup id with only an undated row is priced at the backup's own row.
+        let table = Arc::new(
+            PriceTable::new(CurrencyCode::new("USD").unwrap())
+                .with_row(
+                    PRO_MODEL,
+                    PriceRow::new(PRO_PROMPT_RATE, PRO_COMPLETION_RATE).unwrap(),
+                )
+                .with_row("backup-model", PriceRow::new(1_000_000_000, 0).unwrap()),
+        );
+        let adapter = PricingLlmAdapter::new(chain("backup-model-2026-01-01"), table);
+        let response = adapter.generate(request(PRO_MODEL)).await.unwrap();
+        assert_eq!(response.model, "backup-model-2026-01-01");
+        let cost = response.cost.expect("the backup's undated row prices it");
+        assert_eq!(
+            cost.nanos(),
+            100_000,
+            "100 prompt tokens at the backup's rate"
         );
     }
 
@@ -774,7 +972,7 @@ mod tests {
     async fn unbilled_and_unpriced_errors_pass_through_generate() {
         let mock = Arc::new(MockLlmAdapter::new().with_error(LlmError::empty_completion("x")));
         let adapter = PricingLlmAdapter::new(mock, billed_table());
-        let err = adapter.generate(request("gpt-4")).await.unwrap_err();
+        let err = adapter.generate(request("gpt-4o-mini")).await.unwrap_err();
         assert!(
             matches!(&err, LlmError::EmptyCompletion { detail, .. } if detail == "x"),
             "got {err:?}"
@@ -783,7 +981,7 @@ mod tests {
 
         let mock = Arc::new(MockLlmAdapter::new().with_error(LlmError::rate_limited(None)));
         let adapter = PricingLlmAdapter::new(mock, billed_table());
-        let err = adapter.generate(request("gpt-4")).await.unwrap_err();
+        let err = adapter.generate(request("gpt-4o-mini")).await.unwrap_err();
         assert!(
             matches!(err, LlmError::RateLimitExceeded { .. }),
             "got {err:?}"
@@ -796,7 +994,7 @@ mod tests {
         let billed = LlmError::empty_completion("x").with_billed_usage(bill.clone());
         let mock = Arc::new(MockLlmAdapter::new().with_error(billed));
         let adapter = PricingLlmAdapter::new(mock, billed_table());
-        let err = adapter.generate(request("gpt-4")).await.unwrap_err();
+        let err = adapter.generate(request("gpt-4o-mini")).await.unwrap_err();
         assert_eq!(
             err.billed_usage(),
             Some(&bill),
@@ -822,11 +1020,11 @@ mod tests {
             Box::into_pin(stream).collect::<Vec<_>>().await
         };
 
-        // The bill names `gpt-4`; the request names a model with no row. The bill's own model
+        // The bill names `gpt-4o-mini`; the request names a model with no row. The bill's own model
         // is what is priced.
         let mock = Arc::new(
             MockLlmAdapter::new()
-                .with_stream_items(vec![Ok("partial".to_string()), Err(billed("gpt-4"))]),
+                .with_stream_items(vec![Ok("partial".to_string()), Err(billed("gpt-4o-mini"))]),
         );
         let got = items(
             PricingLlmAdapter::new(mock, usd_table()),
@@ -851,7 +1049,7 @@ mod tests {
         // rather than being charged at the request model's rate (WR-01).
         let mock =
             Arc::new(MockLlmAdapter::new().with_stream_items(vec![Err(billed("bill-model-x"))]));
-        let got = items(PricingLlmAdapter::new(mock, usd_table()), "gpt-4").await;
+        let got = items(PricingLlmAdapter::new(mock, usd_table()), "gpt-4o-mini").await;
         let err = got[0].as_ref().expect_err("the item is the error");
         assert_eq!(
             err.billed_usage().map(|bill| bill.cost.clone()),
@@ -861,7 +1059,7 @@ mod tests {
 
         // A bill that names no model is priced at the request's model.
         let mock = Arc::new(MockLlmAdapter::new().with_stream_items(vec![Err(billed(""))]));
-        let got = items(PricingLlmAdapter::new(mock, usd_table()), "gpt-4").await;
+        let got = items(PricingLlmAdapter::new(mock, usd_table()), "gpt-4o-mini").await;
         let err = got[0].as_ref().expect_err("the item is the error");
         assert_eq!(
             err.billed_usage()
@@ -875,7 +1073,7 @@ mod tests {
             MockLlmAdapter::new()
                 .with_stream_items(vec![Err(LlmError::NetworkError("reset".to_string()))]),
         );
-        let got = items(PricingLlmAdapter::new(mock, usd_table()), "gpt-4").await;
+        let got = items(PricingLlmAdapter::new(mock, usd_table()), "gpt-4o-mini").await;
         assert!(
             matches!(&got[0], Err(LlmError::NetworkError(msg)) if msg == "reset"),
             "an unbilled error passes through unchanged, got {:?}",
@@ -895,8 +1093,8 @@ mod tests {
             mock.get_capabilities().supports_streaming
         );
         assert_eq!(
-            adapter.validate_model("gpt-4").await.unwrap(),
-            mock.validate_model("gpt-4").await.unwrap()
+            adapter.validate_model("gpt-4o-mini").await.unwrap(),
+            mock.validate_model("gpt-4o-mini").await.unwrap()
         );
         assert_eq!(
             adapter.get_available_models().await.unwrap(),
@@ -1186,5 +1384,491 @@ mod tests {
             Some(c1),
             "and it was priced when it was recorded"
         );
+    }
+
+    // ---- Phase 66 plan 09: pro-tier pricing, proved and not extended (D-05, D-19) ----
+
+    /// The pro-tier model these tests call: a Responses-wire id (`OpenAIAdapter` sends it over
+    /// `POST /responses`). The figures below are synthetic test fixtures, not vendor prices:
+    /// real prices are owner-attested only (D-08).
+    const PRO_MODEL: &str = "gpt-5.5-pro";
+    /// The id OpenAI actually reports as the served model for a `gpt-5.5-pro` request: a dated
+    /// snapshot (66-SEED-PROBE.md P-01, measured 2026-12-10). The operator's price row is keyed
+    /// by the id they request, not by this one (gap 1, review CR-02).
+    const PRO_SERVED: &str = "gpt-5.5-pro-2026-04-23";
+    /// Synthetic test rate, nano-currency per million prompt tokens.
+    const PRO_PROMPT_RATE: i64 = 5_000_000_000;
+    /// Synthetic test rate, nano-currency per million completion tokens.
+    const PRO_COMPLETION_RATE: i64 = 30_000_000_000;
+
+    /// A table that prices `gpt-4o-mini` only, so the pro id has no row.
+    fn table_without_the_pro_row() -> Arc<PriceTable> {
+        usd_table()
+    }
+
+    /// A table that also carries a synthetic row for the pro id.
+    fn table_with_the_pro_row() -> Arc<PriceTable> {
+        Arc::new(PriceTable::new(CurrencyCode::new("USD").unwrap()).with_row(
+            PRO_MODEL,
+            PriceRow::new(PRO_PROMPT_RATE, PRO_COMPLETION_RATE).unwrap(),
+        ))
+    }
+
+    /// The nano-currency cost of `prompt` prompt and `completion` completion tokens at the
+    /// synthetic row, computed here from the row's own rates (reasoning tokens are a sub-count
+    /// of completion and priced at the completion rate, so they add nothing on top).
+    fn expected_pro_nanos(prompt: i64, completion: i64) -> i64 {
+        (prompt * PRO_PROMPT_RATE + completion * PRO_COMPLETION_RATE) / 1_000_000
+    }
+
+    /// A real `OpenAIAdapter` whose `/responses` mock answers one `completed` body (81 in, 1035
+    /// out of which 832 reasoning), so the usage the decorator prices is what the adapter mapped.
+    #[cfg(feature = "openai")]
+    async fn pro_adapter_over_a_completed_responses_body(
+        server: &mut mockito::Server,
+    ) -> (Arc<dyn LlmPort>, mockito::Mock) {
+        use serde_json::json;
+
+        let mock = server
+            .mock("POST", "/responses")
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body(
+                json!({
+                    "id": "resp_1",
+                    "object": "response",
+                    "status": "completed",
+                    "model": PRO_SERVED,
+                    "output": [
+                        {"type": "reasoning", "summary": []},
+                        {"type": "message", "role": "assistant", "content": [
+                            {"type": "output_text", "text": "Hello"}
+                        ]}
+                    ],
+                    "usage": {
+                        "input_tokens": 81,
+                        "output_tokens": 1035,
+                        "output_tokens_details": {"reasoning_tokens": 832},
+                        "total_tokens": 1116
+                    }
+                })
+                .to_string(),
+            )
+            .expect(1)
+            .create_async()
+            .await;
+        (pro_adapter_at(&server.url()), mock)
+    }
+
+    /// A real `OpenAIAdapter` for the pro id pointed at `base_url`, with no retry so each mock
+    /// is asked once.
+    #[cfg(feature = "openai")]
+    fn pro_adapter_at(base_url: &str) -> Arc<dyn LlmPort> {
+        use crate::openai::{OpenAIAdapter, OpenAIConfig};
+
+        let mut config = OpenAIConfig::new("sk-test-key".to_string(), PRO_MODEL.to_string());
+        config.base_url = base_url.to_string();
+        config.timeout_seconds = 5;
+        config.max_retries = 0;
+        Arc::new(OpenAIAdapter::new(config).expect("the test config builds an adapter"))
+    }
+
+    /// A `/responses` mock answering one buffered body (`failed` or otherwise) as JSON.
+    #[cfg(feature = "openai")]
+    async fn responses_json_mock(
+        server: &mut mockito::Server,
+        body: serde_json::Value,
+    ) -> mockito::Mock {
+        server
+            .mock("POST", "/responses")
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body(body.to_string())
+            .expect(1)
+            .create_async()
+            .await
+    }
+
+    /// A `/responses` mock answering `events` (each a full event object carrying its `type`) as
+    /// one event stream.
+    #[cfg(feature = "openai")]
+    async fn responses_stream_mock(
+        server: &mut mockito::Server,
+        events: Vec<serde_json::Value>,
+    ) -> mockito::Mock {
+        let body: String = events
+            .iter()
+            .map(|data| {
+                let kind = data["type"].as_str().unwrap_or("unknown");
+                format!("event: {kind}\ndata: {data}\n\n")
+            })
+            .collect();
+        server
+            .mock("POST", "/responses")
+            .with_status(200)
+            .with_header("content-type", "text/event-stream")
+            .with_body(body)
+            .expect(1)
+            .create_async()
+            .await
+    }
+
+    /// D-05: a library caller who wraps the adapter directly with a table that has no row for
+    /// the pro id is NOT refused. The call succeeds over the Responses wire with `cost: None`,
+    /// and the unpriced-model warning is emitted once per distinct model. (The refusal belongs
+    /// to Treasurer admission, not to the adapter; plan 66-12 documents who is and is not
+    /// refused.)
+    #[cfg(feature = "openai")]
+    #[tokio::test]
+    async fn an_adapter_direct_pro_call_without_a_price_row_is_answered_with_no_cost() {
+        let mut server = mockito::Server::new_async().await;
+        let (inner, responses) = pro_adapter_over_a_completed_responses_body(&mut server).await;
+        let adapter = PricingLlmAdapter::new(inner, table_without_the_pro_row());
+
+        let response = adapter
+            .generate(request(PRO_MODEL))
+            .await
+            .expect("an unpriced pro call is answered, not refused");
+
+        responses.assert_async().await;
+        assert_eq!(response.content, "Hello");
+        assert_eq!(response.usage.prompt_tokens, 81);
+        assert_eq!(response.usage.completion_tokens, 1035);
+        assert!(
+            response.cost.is_none(),
+            "an unpriced pro model must never carry a cost"
+        );
+
+        // The decorator went through `price_or_warn` for the SERVED id, so the process-wide
+        // warn-once set has already seen it: a further `should_warn` answers false.
+        assert_eq!(response.model, PRO_SERVED);
+        assert!(
+            !UNPRICED_MODEL_WARNINGS.should_warn(PRO_SERVED),
+            "the call already consumed the one warning for the served id"
+        );
+        // And a fresh set shows the once-per-distinct-model rule itself.
+        let warnings = UnpricedModelWarnings::new(10);
+        assert!(warnings.should_warn(PRO_MODEL));
+        assert!(
+            !warnings.should_warn(PRO_MODEL),
+            "the same unpriced model warns only once"
+        );
+        assert!(
+            warnings.should_warn("gpt-5.4-pro"),
+            "a different model gets its own warning"
+        );
+    }
+
+    /// With a row for the pro id the same call is costed from that row, from the usage mapped
+    /// once: reasoning tokens are a sub-count of the 1035 completion tokens and are not added
+    /// again.
+    #[cfg(feature = "openai")]
+    #[tokio::test]
+    async fn a_priced_pro_call_is_costed_once() {
+        let mut server = mockito::Server::new_async().await;
+        let (inner, responses) = pro_adapter_over_a_completed_responses_body(&mut server).await;
+        let adapter = PricingLlmAdapter::new(inner, table_with_the_pro_row());
+
+        let response = adapter.generate(request(PRO_MODEL)).await.unwrap();
+
+        responses.assert_async().await;
+        assert_eq!(
+            response.model, PRO_SERVED,
+            "the response still reports the served snapshot id; only the price row differs"
+        );
+        let cost = response.cost.expect("a priced pro model carries a cost");
+        assert_eq!(cost.currency().as_str(), "USD");
+        assert_eq!(
+            cost.nanos(),
+            expected_pro_nanos(81, 1035),
+            "81 prompt and 1035 completion tokens, reasoning counted once inside completion"
+        );
+        // Not the double-count a reasoning count added on top of completion would give.
+        assert_ne!(cost.nanos(), expected_pro_nanos(81, 1035 + 832));
+    }
+
+    /// RESP-04 at the pricing layer: a `PostSendFailure` carrying a bill is priced once by the
+    /// decorator, and pricing the result again leaves the figure unchanged.
+    #[tokio::test]
+    async fn a_billed_post_send_failure_is_priced_once() {
+        let failure = LlmError::post_send_failure("openai", PRO_MODEL, "response body ended early")
+            .with_billed_usage(paladin_ports::output::llm_port::BilledUsage::new(
+                PRO_MODEL,
+                TokenUsage::new(10, 20),
+            ));
+        let mock = Arc::new(MockLlmAdapter::new().with_error(failure));
+        let table = table_with_the_pro_row();
+        let adapter = PricingLlmAdapter::new(mock, Arc::clone(&table));
+
+        let err = adapter
+            .generate(request(PRO_MODEL))
+            .await
+            .expect_err("the inner call failed after the send");
+        assert!(
+            matches!(err, LlmError::PostSendFailure { .. }),
+            "expected PostSendFailure, got {err:?}"
+        );
+        let billed = err.billed_usage().expect("the bill survives the decorator");
+        assert_eq!(billed.model, PRO_MODEL);
+        let expected = expected_pro_nanos(10, 20);
+        assert_eq!(
+            billed.cost.as_ref().map(Cost::nanos),
+            Some(expected),
+            "priced from the row, once"
+        );
+
+        // Pricing the already-priced error again changes nothing.
+        let again = PricingLlmAdapter::price_billed_error(&table, None, err);
+        let billed_again = again.billed_usage().expect("the bill is still attached");
+        assert_eq!(billed_again.cost.as_ref().map(Cost::nanos), Some(expected));
+        assert_eq!(billed_again.usage.total_tokens, 30);
+    }
+
+    /// The pro usage the stream and failed-body fixtures report: 81 in, 1035 out, 832 of the
+    /// output being reasoning (a sub-count of completion).
+    #[cfg(feature = "openai")]
+    fn pro_usage_json() -> serde_json::Value {
+        serde_json::json!({
+            "input_tokens": 81,
+            "output_tokens": 1035,
+            "output_tokens_details": {"reasoning_tokens": 832},
+            "total_tokens": 1116
+        })
+    }
+
+    /// Gap 1 on the stream: the terminal `response.completed` names the dated served id, the
+    /// request names `gpt-5.5-pro`, and the terminal chunk is priced from the `gpt-5.5-pro` row
+    /// -- the same figure the buffered call settles for equal usage.
+    #[cfg(feature = "openai")]
+    #[tokio::test]
+    async fn a_streamed_pro_call_is_priced_like_the_buffered_one() {
+        use serde_json::json;
+
+        let mut server = mockito::Server::new_async().await;
+        let mock = responses_stream_mock(
+            &mut server,
+            vec![
+                json!({"type": "response.output_text.delta", "output_index": 0, "delta": "Hello"}),
+                json!({"type": "response.completed", "response": {
+                    "status": "completed",
+                    "model": PRO_SERVED,
+                    "output": [],
+                    "usage": pro_usage_json()
+                }}),
+            ],
+        )
+        .await;
+        let adapter =
+            PricingLlmAdapter::new(pro_adapter_at(&server.url()), table_with_the_pro_row());
+
+        let stream = adapter.generate_stream(request(PRO_MODEL)).await.unwrap();
+        let items: Vec<_> = Box::into_pin(stream).collect().await;
+        mock.assert_async().await;
+        let terminal = items
+            .iter()
+            .filter_map(|item| item.as_ref().ok())
+            .find(|chunk| chunk.finish_reason.is_some())
+            .expect("the stream ends in a terminal chunk");
+        let streamed = terminal
+            .cost
+            .as_ref()
+            .expect("the streamed pro call is priced");
+        assert_eq!(streamed.nanos(), expected_pro_nanos(81, 1035));
+
+        // The buffered call for equal usage settles the same figure.
+        let mut buffered_server = mockito::Server::new_async().await;
+        let (inner, responses) =
+            pro_adapter_over_a_completed_responses_body(&mut buffered_server).await;
+        let buffered = PricingLlmAdapter::new(inner, table_with_the_pro_row())
+            .generate(request(PRO_MODEL))
+            .await
+            .unwrap();
+        responses.assert_async().await;
+        assert_eq!(buffered.cost.as_ref(), Some(streamed));
+    }
+
+    /// Gap 1 on a billed failure, buffered: a `failed` body naming the dated served id with
+    /// usage is a `PostSendFailure` whose bill keeps the served id and is priced from the
+    /// `gpt-5.5-pro` row, once.
+    #[cfg(feature = "openai")]
+    #[tokio::test]
+    async fn a_billed_failed_body_naming_the_dated_id_is_priced_from_the_undated_row() {
+        use serde_json::json;
+
+        let mut server = mockito::Server::new_async().await;
+        let mock = responses_json_mock(
+            &mut server,
+            json!({
+                "status": "failed",
+                "model": PRO_SERVED,
+                "error": {"code": "server_error", "message": "an internal fault"},
+                "usage": pro_usage_json()
+            }),
+        )
+        .await;
+        let table = table_with_the_pro_row();
+        let adapter = PricingLlmAdapter::new(pro_adapter_at(&server.url()), Arc::clone(&table));
+
+        let err = adapter
+            .generate(request(PRO_MODEL))
+            .await
+            .expect_err("a failed body is an error");
+        mock.assert_async().await;
+        assert!(
+            matches!(err, LlmError::PostSendFailure { .. }),
+            "expected PostSendFailure, got {err:?}"
+        );
+        let billed = err
+            .billed_usage()
+            .expect("the failed body's usage is a bill");
+        assert_eq!(billed.model, PRO_SERVED, "the bill keeps the served id");
+        assert_eq!(
+            billed.cost.as_ref().map(Cost::nanos),
+            Some(expected_pro_nanos(81, 1035))
+        );
+
+        // Pricing it again leaves the figure unchanged: set once.
+        let again = PricingLlmAdapter::price_billed_error(&table, None, err);
+        assert_eq!(
+            again
+                .billed_usage()
+                .and_then(|b| b.cost.as_ref())
+                .map(Cost::nanos),
+            Some(expected_pro_nanos(81, 1035))
+        );
+    }
+
+    /// Gap 1 on a billed failure, streamed: a `response.failed` event naming the dated served id
+    /// with usage ends the stream in an error item whose bill is priced from the row.
+    #[cfg(feature = "openai")]
+    #[tokio::test]
+    async fn a_billed_failed_event_naming_the_dated_id_is_priced_from_the_undated_row() {
+        use serde_json::json;
+
+        let mut server = mockito::Server::new_async().await;
+        let mock = responses_stream_mock(
+            &mut server,
+            vec![
+                json!({"type": "response.output_text.delta", "output_index": 0, "delta": "Hel"}),
+                json!({"type": "response.failed", "response": {
+                    "status": "failed",
+                    "model": PRO_SERVED,
+                    "error": {"code": "server_error", "message": "an internal fault"},
+                    "output": [],
+                    "usage": pro_usage_json()
+                }}),
+            ],
+        )
+        .await;
+        let adapter =
+            PricingLlmAdapter::new(pro_adapter_at(&server.url()), table_with_the_pro_row());
+
+        let stream = adapter.generate_stream(request(PRO_MODEL)).await.unwrap();
+        let items: Vec<_> = Box::into_pin(stream).collect().await;
+        mock.assert_async().await;
+        let err = items
+            .iter()
+            .find_map(|item| item.as_ref().err())
+            .expect("the stream ends in an error item");
+        assert!(
+            matches!(err, LlmError::PostSendFailure { .. }),
+            "expected PostSendFailure, got {err:?}"
+        );
+        let billed = err
+            .billed_usage()
+            .expect("the failed event's usage is a bill");
+        assert_eq!(billed.model, PRO_SERVED);
+        assert_eq!(
+            billed.cost.as_ref().map(Cost::nanos),
+            Some(expected_pro_nanos(81, 1035))
+        );
+    }
+
+    /// A billed `PostSendFailure` from any port that names the dated served id is priced from
+    /// the undated row on `generate`, and pricing it again leaves the figure unchanged.
+    #[tokio::test]
+    async fn a_mock_billed_failure_naming_the_dated_id_is_priced_once() {
+        let failure = LlmError::post_send_failure("openai", PRO_MODEL, "response body ended early")
+            .with_billed_usage(paladin_ports::output::llm_port::BilledUsage::new(
+                PRO_SERVED,
+                TokenUsage::new(10, 20),
+            ));
+        let table = table_with_the_pro_row();
+        let adapter = PricingLlmAdapter::new(
+            Arc::new(MockLlmAdapter::new().with_error(failure)),
+            Arc::clone(&table),
+        );
+
+        let err = adapter
+            .generate(request(PRO_MODEL))
+            .await
+            .expect_err("the inner call failed after the send");
+        let billed = err.billed_usage().expect("the bill survives the decorator");
+        assert_eq!(billed.model, PRO_SERVED);
+        let expected = expected_pro_nanos(10, 20);
+        assert_eq!(billed.cost.as_ref().map(Cost::nanos), Some(expected));
+
+        let again = PricingLlmAdapter::price_billed_error(&table, None, err);
+        assert_eq!(
+            again
+                .billed_usage()
+                .and_then(|b| b.cost.as_ref())
+                .map(Cost::nanos),
+            Some(expected),
+            "priced once"
+        );
+    }
+
+    /// The price key rule's edge table: only a shape-exact `-YYYY-MM-DD` suffix is removed, only
+    /// after an exact miss, only to a row the operator configured.
+    #[test]
+    fn the_price_key_rule_edge_table() {
+        let table = Arc::new(
+            PriceTable::new(CurrencyCode::new("USD").unwrap())
+                .with_row(
+                    PRO_MODEL,
+                    PriceRow::new(PRO_PROMPT_RATE, PRO_COMPLETION_RATE).unwrap(),
+                )
+                .with_row("gpt-4o", PriceRow::new(1, 1).unwrap())
+                .with_row("gpt-4.1-2025-04-14", PriceRow::new(2, 2).unwrap()),
+        );
+
+        // Priced: the exact id, a dated snapshot of a priced id, and an exact dated row.
+        assert_eq!(priced_row_key(&table, PRO_MODEL), Some(PRO_MODEL));
+        assert_eq!(priced_row_key(&table, PRO_SERVED), Some(PRO_MODEL));
+        assert_eq!(
+            priced_row_key(&table, "gpt-4.1-2025-04-14"),
+            Some("gpt-4.1-2025-04-14")
+        );
+        // An exact dated row wins over the undated row.
+        let both = Arc::new(
+            PriceTable::new(CurrencyCode::new("USD").unwrap())
+                .with_row(PRO_MODEL, PriceRow::new(1, 1).unwrap())
+                .with_row(PRO_SERVED, PriceRow::new(9, 9).unwrap()),
+        );
+        assert_eq!(priced_row_key(&both, PRO_SERVED), Some(PRO_SERVED));
+
+        // Unpriced: shape and case must match exactly; nothing is matched by prefix.
+        for unpriced in [
+            "gpt-4o-mini",
+            "gpt-5.5-pro-preview",
+            "gpt-5.5-pro-20260423",
+            "gpt-5.5-pro-2026-4-23",
+            "gpt-5.5-pro-2026-04-2",
+            "gpt-5.5-pro-2026-04-233",
+            "gpt-5.5-pro-2026_04_23",
+            "gpt-5.5-pro-abcd-ef-gh",
+            "GPT-5.5-PRO-2026-04-23",
+            "gpt-5.5-pro-2026-04-23-extra",
+            "-2026-04-23",
+            "2026-04-23",
+            "",
+        ] {
+            assert_eq!(priced_row_key(&table, unpriced), None, "{unpriced:?}");
+        }
+        // A non-ASCII id near the suffix boundary is not a snapshot (and does not panic).
+        assert_eq!(undated_snapshot("gpt-é-2026-04-23"), Some("gpt-é"));
+        assert_eq!(undated_snapshot("gpt-5.5-pro-2026-04-2é"), None);
+        assert_eq!(undated_snapshot("é2026-04-23"), None);
     }
 }

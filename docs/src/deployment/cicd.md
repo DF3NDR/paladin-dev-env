@@ -58,7 +58,7 @@ blocking a merge into `main`.
 | `lint` | Code Quality | `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `cargo doc` warnings | Required |
 | `actionlint` | Workflow Lint | Lints every `.github/workflows/*.yml` file with `actionlint` | Required |
 | `security-audit` | Security Audit | `cargo audit` against the RustSec advisory database, exceptions from `.cargo/audit.toml` | Required |
-| `cargo-deny` | License & Dependency Policy | `cargo deny check` plus the repository's own policy scripts (changelogs, crate names, advisory register, workflow-suppression and workflow-trigger guards, CodeQL dismissal register, semver allowlist / MIGRATION.md §12.2 set-equality and the MIGRATION.md placeholder-marker check, `scripts/check-key-shapes.sh` credential key-shape scan of the tracked tree, `scripts/check-first-log-line.sh` startup-logging probe, `scripts/check-doc-models.sh` deprecated-model-id guard, shell-guard regression tests) | Required |
+| `cargo-deny` | License & Dependency Policy | `cargo deny check` plus the repository's own policy scripts (changelogs, crate names, advisory register, workflow-suppression and workflow-trigger guards, CodeQL dismissal register and its line anchors, publish order, core/ports dependency allowlist, `scripts/check-version-strings.sh` version strings and Cargo feature names, stub-panic, process-environment-mutation and worker-secret guards, semver allowlist / MIGRATION.md §12.2 set-equality and the MIGRATION.md placeholder-marker check, `scripts/check-key-shapes.sh` credential key-shape scan of the tracked tree, `scripts/check-first-log-line.sh` startup-logging probe, `scripts/check-doc-models.sh` deprecated-model-id guard, `scripts/check-ignore-inventory.sh` comparison of the testing guide's ignored-test inventory with the sources, `scripts/check-cli-name.sh` guard that the command-line tool is called `paladin-cli`, `scripts/check-doc-env.sh` guard that the README and these pages name only environment variables that product, script or example code reads, with a name only a test reads accepted in the testing guide, shell-guard regression tests) | Required |
 | `osv-scanner` | OSV Scanner | Google OSV database scan of `Cargo.lock`; SARIF uploaded for PR annotation | Required |
 | `api-surface` | API Surface Tracking | `cargo public-api` diff against `.project/current-exports.txt`, plus deprecation-warning checks | Required |
 | `msrv` | MSRV (Rust 1.94) | `cargo check --workspace --all-features --all-targets` at the pinned MSRV | Advisory |
@@ -74,7 +74,7 @@ blocking a merge into `main`.
 | `redis-queue` | Redis Run Queue Contract Suite (live server) | `run_queue::redis` against a live Redis container | Advisory |
 | `sdk-clients` | Generated SDK Clients (Python + TypeScript) smoke | Generates and smoke-tests the OpenAPI Python and TypeScript clients against a live `paladin-server` | Advisory |
 | `e2e-platform-api` | E2E Platform API (PRD 06 acceptance-1 lifecycle + SHIP-02 boot proof) | The assistant → run → SSE → `AwaitingInput` → webhook → resume → history → fork lifecycle, plus the `v0_9_config_boot` backward-compat proof | Advisory |
-| `coverage` | Coverage | Workspace line-coverage measurement and floor gate (see excerpt below) | Required |
+| `coverage` | Coverage | Workspace line-coverage measurement and floor gate (see excerpt below); also fails when the authenticated Codecov upload of `lcov.info` fails (the upload is skipped on fork and Dependabot runs, on a cancelled run and when the run wrote no report) | Required |
 | `cli-tests` | CLI Snapshot Tests | `cargo test -p paladin-ai --features cli --test cli` | Required |
 | `consumer-surface` | Consumer-Surface Muster | `make check-consumer-surface` (the compile-time consumer-surface muster, `tests/consumer_surface_muster.rs`); fails when zero tests ran. The muster also compiles inside the required `Code Quality` clippy step, so this job names a red muster rather than adding a gate | Advisory |
 | `bench-check` | Benchmark Compile Check | `cargo bench --workspace --no-run` (compiles every `[[bench]]` target; runs none) | Required |
@@ -269,9 +269,9 @@ Security scanning runs as three jobs inside
 
 | Job | Name | What it checks | Location |
 |---|---|---|---|
-| `security-audit` | Security Audit | `cargo audit` against the RustSec advisory database, with exceptions declared in `.cargo/audit.toml` | `ci.yml:83` |
-| `cargo-deny` | License & Dependency Policy | Licences, bans, sources and advisories via `cargo-deny`, plus the repository's own policy scripts (changelogs, crate names, advisory register, workflow suppressions and triggers) | `ci.yml:103` |
-| `osv-scanner` | OSV Scanner | Open Source Vulnerabilities database scan | `ci.yml:155` |
+| `security-audit` | Security Audit | `cargo audit` against the RustSec advisory database, with exceptions declared in `.cargo/audit.toml` | `ci.yml`, job `security-audit` |
+| `cargo-deny` | License & Dependency Policy | Licences, bans, sources and advisories via `cargo-deny`, plus the repository's own policy scripts, listed in full in the [CI Pipeline](#ci-pipeline) table above; they include the version-string, ignored-test, CLI-name and environment-name guards | `ci.yml`, job `cargo-deny` |
+| `osv-scanner` | OSV Scanner | Open Source Vulnerabilities database scan | `ci.yml`, job `osv-scanner` |
 
 Run the dependency checks locally with the same tools CI uses:
 
@@ -281,6 +281,9 @@ make deny       # cargo-deny (licenses, bans, sources, advisories)
 make security   # both of the above
 make sbom       # cargo-cyclonedx dependency inventory
 ```
+
+`make check-gates` runs the policy scripts locally; the header comment of each script under
+`scripts/` says what it enforces.
 
 **Known gap, stated plainly:** there is no static taint analysis (SAST) for first-party Rust in
 this pipeline. `cargo-audit` and `cargo-deny` scan *dependencies*; `clippy` is a lint. Evaluating

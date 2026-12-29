@@ -705,7 +705,10 @@ async fn race_attempt(
                 None,
                 usage,
                 cost,
-                Err(NodeFailure::Timeout(deadline_kind)),
+                Err(NodeFailure::Timeout(
+                    deadline_kind,
+                    resend_after_cut(deadline_kind, &spend_scope),
+                )),
                 AttemptReasoning::default(),
             )
         }
@@ -715,7 +718,10 @@ async fn race_attempt(
                 None,
                 usage,
                 cost,
-                Err(NodeFailure::Timeout(TimeoutKind::Idle)),
+                Err(NodeFailure::Timeout(
+                    TimeoutKind::Idle,
+                    resend_after_cut(TimeoutKind::Idle, &spend_scope),
+                )),
                 AttemptReasoning::default(),
             )
         }
@@ -729,6 +735,23 @@ async fn race_attempt(
 fn recorded_spend(scope: &SpendScope) -> (TokenUsage, Option<Cost>) {
     let spend = scope.snapshot();
     (spend.usage().clone(), spend.cost())
+}
+
+/// Whether a bound that just cut an attempt allows the attempt to be sent again (Phase 66 D-21).
+///
+/// Read from the attempt's own fresh [`SpendScope`], whose send counters include every child scope
+/// made under it (the `aegis_attempt` and wall-clock children a Paladin's own bound installs), so
+/// a child never hides a cut send from this reader. A `Run` or `Idle` bound that cut an attempt
+/// with a send that may have been billed still in flight (a Responses-wire call) is
+/// [`Resend::Refused`]: the vendor may still be running, and billing, the request, so a retry would
+/// be billed twice. Every other cut is [`Resend::Allowed`], and an [`TimeoutKind::EngineRun`] cut is
+/// never read at all -- it is never retried, and its path is unchanged.
+fn resend_after_cut(kind: TimeoutKind, scope: &SpendScope) -> Resend {
+    if kind != TimeoutKind::EngineRun && scope.sends_cut_in_flight() > 0 {
+        Resend::Refused
+    } else {
+        Resend::Allowed
+    }
 }
 
 /// A failed attempt that reported the neutral pair reports what its scope
@@ -903,6 +926,22 @@ fn dispatch_paladin_model<W: WaypointPort + 'static>(dispatch: &NodeDispatch<W>)
     }
 }
 
+/// Whether a timed-out attempt may be sent again (Phase 66 D-21), carried by
+/// [`NodeFailure::Timeout`] so [`NodeFailure::node_error`] can classify the cut.
+///
+/// Crate-private: it is read only by the engine's own retry decision.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Resend {
+    /// No send that may have been billed was in flight when the bound fired
+    /// (a chat call, an attempt that never reached the vendor, or an
+    /// `EngineRun` cut that is never retried): the timeout is `Transient`.
+    Allowed,
+    /// The bound cut the attempt while a send that may have been billed was in
+    /// flight (a Responses-wire call): the timeout is `Permanent`, so the
+    /// request is never re-sent and billed twice.
+    Refused,
+}
+
 /// A vanguard node's failure, distinguishing a `DirectiveParser` parse
 /// failure (CF-02, D-11) -- which the per-node accumulation loop below
 /// converts to the typed `EngineError::DirectiveParseFailed` naming this
@@ -936,11 +975,16 @@ enum NodeFailure {
     /// (`Run`), the progress-aware `TimeoutPolicy::idle_timeout` (`Idle`),
     /// or the run-level `EngineLimits::run_timeout` (`EngineRun`). The
     /// attempt's future was DROPPED at expiry, so its partial work never
-    /// existed as a `Directive` to merge (T-25-41). Always `Transient`, so
-    /// `Run`/`Idle` feed the retry predicate like any other transient
-    /// failure; `EngineRun` is never retried (the budget is gone) and ends
+    /// existed as a `Directive` to merge (T-25-41). `Transient` (see the
+    /// exception below), so `Run`/`Idle` feed the retry predicate like any
+    /// other transient failure; `EngineRun` is never retried (the budget is gone) and ends
     /// the whole run with `EngineError::RunTimeoutExceeded`.
-    Timeout(TimeoutKind),
+    ///
+    /// Always `Transient` EXCEPT when the attempt left a send that may have
+    /// been billed in flight (a Responses-wire call, Phase 66 D-21): then the
+    /// [`Resend`] is `Refused` and the failure is `Permanent`, so no retry
+    /// predicate admits it and the request is not sent a second time.
+    Timeout(TimeoutKind, Resend),
     /// A `NodeSpec::Paladin` node's `output_schema` structured-output
     /// repair loop exhausted (D-29, RT-FR-19, Phase 25 D-05): ALWAYS
     /// classified `Transience::Unknown` in `node_error` below -- NEVER
@@ -981,9 +1025,12 @@ impl NodeFailure {
     ///   `PaladinError::transience()` (D-05) -- via
     ///   `llm_failure::to_node_error_source`, the one conversion beside
     ///   `to_paladin_error` so both read the same typed fields.
-    /// - `Timeout(kind)` -> `NodeErrorSource::Timeout(kind)` classified
-    ///   `Transience::Transient` (D-20, FT-FR-08): the bound that fired is
-    ///   carried by the typed `TimeoutKind`, never inferred from a message.
+    /// - `Timeout(kind, resend)` -> `NodeErrorSource::Timeout(kind)` classified
+    ///   `Transience::Transient` (D-20, FT-FR-08) -- always, except when the
+    ///   attempt left a non-resendable send in flight (`Resend::Refused`,
+    ///   Phase 66 D-21), which is `Transience::Permanent` so no retry predicate
+    ///   re-sends a call the vendor may still be billing. The bound that fired
+    ///   is carried by the typed `TimeoutKind`, never inferred from a message.
     /// - `DirectiveParse`/`Battalion` -> `None`: neither is a node-execution
     ///   failure the Aegis governs (each has its own typed `EngineError`
     ///   and is never retried, D-14).
@@ -993,7 +1040,13 @@ impl NodeFailure {
         let (transience, source) = match self {
             NodeFailure::Node(err) => (Transience::Unknown, NodeErrorSource::from(err.clone())),
             NodeFailure::Paladin(err) => (err.transience(), llm_failure::to_node_error_source(err)),
-            NodeFailure::Timeout(kind) => (Transience::Transient, NodeErrorSource::Timeout(*kind)),
+            NodeFailure::Timeout(kind, resend) => (
+                match resend {
+                    Resend::Allowed => Transience::Transient,
+                    Resend::Refused => Transience::Permanent,
+                },
+                NodeErrorSource::Timeout(*kind),
+            ),
             // --- D-29, Phase 25 D-05: hardcoded `Unknown`, never
             // `err.transience()` -- see this variant's own rustdoc.
             NodeFailure::StructuredOutputInvalid(err) => {
@@ -3391,7 +3444,7 @@ pub(crate) async fn run_with_namespace<W: WaypointPort + 'static>(
                         // instead (bookkeeping loop below). `Run`/`Idle`
                         // cuts ARE retried like any other transient failure.
                         if let NodeRunOutcome::Failed(ref failure) = outcome
-                            && !matches!(failure, NodeFailure::Timeout(TimeoutKind::EngineRun))
+                            && !matches!(failure, NodeFailure::Timeout(TimeoutKind::EngineRun, _))
                             && let Some(retry_policy) =
                                 node_aegis.as_ref().and_then(|a| a.retry.as_ref())
                             && attempt < retry_policy.max_attempts
@@ -3442,7 +3495,7 @@ pub(crate) async fn run_with_namespace<W: WaypointPort + 'static>(
                             (NodeRunOutcome::Failed(failure), Some(_)) => {
                                 failure.node_error(&nid, attempt)
                             }
-                            (NodeRunOutcome::Failed(failure @ NodeFailure::Timeout(_)), None) => {
+                            (NodeRunOutcome::Failed(failure @ NodeFailure::Timeout(..)), None) => {
                                 failure.node_error(&nid, attempt)
                             }
                             _ => None,
@@ -3685,7 +3738,7 @@ pub(crate) async fn run_with_namespace<W: WaypointPort + 'static>(
             let mut handled_failure = false;
             let outcome = match outcome {
                 NodeRunOutcome::Failed(failure)
-                    if !matches!(failure, NodeFailure::Timeout(TimeoutKind::EngineRun)) =>
+                    if !matches!(failure, NodeFailure::Timeout(TimeoutKind::EngineRun, _)) =>
                 {
                     let handler = graph.aegis_for(&node_id).and_then(|a| a.on_error.as_ref());
                     match (handler, node_error.as_ref()) {
@@ -3988,7 +4041,7 @@ pub(crate) async fn run_with_namespace<W: WaypointPort + 'static>(
                         attempts: failed_attempts,
                         cache_hit: false,
                     });
-                    if matches!(e, NodeFailure::Timeout(TimeoutKind::EngineRun))
+                    if matches!(e, NodeFailure::Timeout(TimeoutKind::EngineRun, _))
                         && engine_budget_cut.is_none()
                         && let Some(cut) = node_error.clone()
                     {
@@ -4080,7 +4133,7 @@ pub(crate) async fn run_with_namespace<W: WaypointPort + 'static>(
                     NodeFailure::Node(_)
                     | NodeFailure::Paladin(_)
                     | NodeFailure::StructuredOutputInvalid(_)
-                    | NodeFailure::Timeout(_),
+                    | NodeFailure::Timeout(..),
                     Some(node_error),
                 ) => EngineError::NodeFailed(node_error),
                 (NodeFailure::Node(e), None) => EngineError::Node(e),
@@ -4097,7 +4150,7 @@ pub(crate) async fn run_with_namespace<W: WaypointPort + 'static>(
                 // `node_error` is always `Some` (see the retry loop) -- but
                 // library code must not `unreachable!()` an invariant it
                 // cannot enforce; render through the generic path instead.
-                (NodeFailure::Timeout(kind), None) => {
+                (NodeFailure::Timeout(kind, _), None) => {
                     EngineError::Node(StateNodeError(format!("{kind} timeout")))
                 }
                 (NodeFailure::DirectiveParse(e), _) => EngineError::DirectiveParseFailed {

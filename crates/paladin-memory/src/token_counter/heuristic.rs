@@ -61,7 +61,7 @@ mod tests {
         let text = "hello world";
         let _: u32 = counter.count(text, "");
         let _: u32 = counter.count(text, "a-model-nobody-has-heard-of");
-        let _: u32 = counter.count(text, "gpt-4");
+        let _: u32 = counter.count(text, "gpt-4o-mini");
     }
 
     /// Test 4: 20 calls with identical arguments return the identical
@@ -70,12 +70,12 @@ mod tests {
     fn heuristic_is_deterministic() {
         let counter = HeuristicTokenCounter;
         let text = "the quick brown fox jumps over the lazy dog";
-        let first = counter.count(text, "gpt-4");
+        let first = counter.count(text, "gpt-4o-mini");
         for _ in 0..20 {
-            assert_eq!(counter.count(text, "gpt-4"), first);
+            assert_eq!(counter.count(text, "gpt-4o-mini"), first);
         }
         let fresh = HeuristicTokenCounter;
-        assert_eq!(fresh.count(text, "gpt-4"), first);
+        assert_eq!(fresh.count(text, "gpt-4o-mini"), first);
     }
 
     /// Test 7 (shared): `name()` returns a stable, adapter-identifying

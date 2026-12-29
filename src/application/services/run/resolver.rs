@@ -3,7 +3,7 @@
 //! without [`super::submission::RunSubmissionService`](crate::application::services::run::submission::RunSubmissionService) or the web layer
 //! needing to know how resolution works.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -104,6 +104,19 @@ pub trait AssistantResolver: Send + Sync {
         assistant_id: &str,
         version: Option<u32>,
     ) -> Result<ResolvedAssistant, ResolveError>;
+
+    /// The model ids named by the Paladin nodes of every code-registered workflow graph this
+    /// resolver holds, keyed by assistant id, each set sorted and de-duplicated (D-20).
+    ///
+    /// The boot pricing check reads this to refuse a deployment whose code-registered graph
+    /// names a model with no `treasurer.pricing` row while an allowance is configured (D-10).
+    /// Stored assistants are NOT listed here: boot reads them from the assistant repository
+    /// instead, and their unpriced models are reported, never refused (D-12). The default is an
+    /// empty map, so a resolver that holds no code graphs need not implement it; the shipped
+    /// server registers no code graphs (ADR-0039), so its boot reads an empty map.
+    fn workflow_node_models(&self) -> BTreeMap<String, BTreeSet<String>> {
+        BTreeMap::new()
+    }
 }
 
 /// This slice's only [`AssistantResolver`] implementation: a `HashMap` of
@@ -129,6 +142,18 @@ impl CodeWorkflowResolver {
 
 #[async_trait]
 impl AssistantResolver for CodeWorkflowResolver {
+    fn workflow_node_models(&self) -> BTreeMap<String, BTreeSet<String>> {
+        self.graphs
+            .iter()
+            .map(|(id, graph)| {
+                (
+                    id.clone(),
+                    graph.node_models().into_iter().map(str::to_owned).collect(),
+                )
+            })
+            .collect()
+    }
+
     async fn resolve(
         &self,
         assistant_id: &str,
@@ -201,6 +226,66 @@ mod tests {
         let resolver = CodeWorkflowResolver::new().register("wf1", empty_graph());
         let err = resolver.resolve("wf1", Some(2)).await.unwrap_err();
         assert!(matches!(err, ResolveError::UnknownVersion { .. }));
+    }
+
+    /// D-20: each registered graph lists its own sorted, de-duplicated node models by id.
+    #[test]
+    fn code_workflow_resolver_lists_node_models_per_graph() {
+        use paladin_battalion::engine::{InputMapping, NodeSpec};
+        use paladin_core::platform::container::battlefield::{
+            BattlefieldSchema, DispatchRule, FieldName, FieldSpec,
+        };
+        use paladin_core::platform::container::paladin::PaladinData;
+        use paladin_core::platform::container::waypoint::NodeId;
+
+        fn graph_with(models: &[&str]) -> Arc<WarGraph> {
+            let schema = BattlefieldSchema::new(vec![FieldSpec::new(
+                FieldName::new("result").unwrap(),
+                DispatchRule::LastWrite,
+                None,
+                false,
+            )]);
+            let mut graph = WarGraph::new(schema, EngineLimits::default());
+            for (i, model) in models.iter().enumerate() {
+                let data = PaladinData {
+                    model: (*model).to_string(),
+                    ..Default::default()
+                };
+                graph.add_node(
+                    NodeId::new(format!("n{i}")),
+                    NodeSpec::paladin(
+                        paladin_core::base::entity::Entity::new(data, None),
+                        InputMapping::new("hi"),
+                        FieldName::new("result").unwrap(),
+                    ),
+                );
+            }
+            Arc::new(graph)
+        }
+
+        let resolver = CodeWorkflowResolver::new()
+            .register("wf-b", graph_with(&["zeta", "alpha", "zeta"]))
+            .register("wf-a", graph_with(&["gpt-4o-mini"]))
+            .register("wf-none", empty_graph());
+        let listed = resolver.workflow_node_models();
+        assert_eq!(
+            listed.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["wf-a", "wf-b", "wf-none"]
+        );
+        assert_eq!(
+            listed["wf-b"]
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            ["alpha", "zeta"]
+        );
+        assert_eq!(listed["wf-a"].len(), 1);
+        assert!(listed["wf-none"].is_empty());
+        assert!(
+            CodeWorkflowResolver::new()
+                .workflow_node_models()
+                .is_empty()
+        );
     }
 
     #[test]

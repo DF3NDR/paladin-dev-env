@@ -418,7 +418,7 @@ experts:
       name: "TechnicalExpert"
       system_prompt: |
         You are a technical architect...
-      model: "gpt-4o"
+      model: "gpt-4o-mini"
       temperature: 0.7
       max_loops: 3
       timeout_seconds: 300
@@ -430,7 +430,7 @@ experts:
       name: "BusinessExpert"
       system_prompt: |
         You are a business strategist...
-      model: "gpt-4o"
+      model: "gpt-4o-mini"
       temperature: 0.7
       max_loops: 3
       timeout_seconds: 300
@@ -443,7 +443,7 @@ aggregator:
     name: "Aggregator"
     system_prompt: |
       Synthesize expert analyses...
-    model: "gpt-4o"
+    model: "gpt-4o-mini"
     temperature: 0.5
     max_loops: 2
     timeout_seconds: 300
@@ -521,7 +521,7 @@ retry_attempts: 3
 Create a new Conclave configuration:
 
 ```bash
-paladin battalion new my-experts --type conclave --output conclave.yaml
+paladin-cli battalion new --name my-experts --type conclave --output conclave.yaml
 ```
 
 This generates a template with 3 experts (Technical, Business, Security) and an aggregator with helpful comments.
@@ -531,7 +531,7 @@ This generates a template with 3 experts (Technical, Business, Security) and an 
 Execute a Conclave configuration:
 
 ```bash
-paladin battalion run --config conclave.yaml --type conclave
+paladin-cli battalion run --config conclave.yaml --type conclave
 ```
 
 You'll be prompted for input:
@@ -545,7 +545,7 @@ You'll be prompted for input:
 Save structured output:
 
 ```bash
-paladin battalion run -c conclave.yaml -t conclave -o result.json
+paladin-cli battalion run -c conclave.yaml -t conclave -o result.json
 ```
 
 ### Verbose Mode
@@ -553,7 +553,7 @@ paladin battalion run -c conclave.yaml -t conclave -o result.json
 See detailed execution logs:
 
 ```bash
-paladin battalion run -c conclave.yaml -t conclave --verbose
+paladin-cli battalion run -c conclave.yaml -t conclave --verbose
 ```
 
 Output includes:
@@ -967,7 +967,7 @@ let expert = PaladinBuilder::new(llm)
 
 // Aggregator: Use more capable model for synthesis
 let aggregator = PaladinBuilder::new(llm)
-    .model("gpt-4o")  // Better model for complex synthesis
+    .model("gpt-5.4-mini")  // Better model for complex synthesis
     .temperature(0.5)
     .build()?;
 ```
@@ -1057,7 +1057,7 @@ let config = ConclaveConfig::new("limited", battalion_config)
 
 // 3. Use more capable aggregator model
 let aggregator = PaladinBuilder::new(llm)
-    .model("gpt-4o")  // Upgrade from mini
+    .model("gpt-5.4-mini")  // Upgrade from mini
     .build()?;
 ```
 

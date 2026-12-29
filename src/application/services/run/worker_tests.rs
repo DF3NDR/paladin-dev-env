@@ -3422,7 +3422,7 @@ pub(super) mod agent_budget {
                 LedgerScope::new("acme", "svc-a"),
                 SettlementKey::new(RunId::new_v7(), 1, 1),
                 Cost::new(nanos, usd()),
-                std::collections::BTreeMap::from([("gpt-4".to_string(), nanos)]),
+                std::collections::BTreeMap::from([("gpt-4o-mini".to_string(), nanos)]),
             ))
             .await
             .expect("the settlement is accepted");
@@ -3448,7 +3448,7 @@ pub(super) mod agent_budget {
     /// kept, and its single terminal event and `halted` webhook both carry the reason.
     #[tokio::test]
     async fn agent_kind_run_crossing_its_derived_budget_is_halted_with_the_reason() {
-        let h = harness("gpt-4", "gpt-4", Some(CEILING_NANOS));
+        let h = harness("gpt-4o-mini", "gpt-4o-mini", Some(CEILING_NANOS));
         let (run_id, mut rx) = submit_agent_run(&h, true).await;
 
         assert!(h.pool.run_once().await.unwrap());
@@ -3499,7 +3499,7 @@ pub(super) mod agent_budget {
     #[tokio::test]
     async fn agent_kind_run_with_zero_budget_at_dispatch_halts_without_calling_the_llm() {
         // Spent to the ceiling while queued.
-        let h = harness("gpt-4", "gpt-4", Some(CEILING_NANOS));
+        let h = harness("gpt-4o-mini", "gpt-4o-mini", Some(CEILING_NANOS));
         let (run_id, mut rx) = submit_agent_run(&h, true).await;
         spend(&h, CEILING_NANOS).await;
 
@@ -3538,7 +3538,7 @@ pub(super) mod agent_budget {
         assert_eq!(payload["halt_reason"], run.halt_reason.unwrap().wire_json());
 
         // Headroom of 5_000 nanos is half a token at 10_000 nanos per token: derived zero.
-        let h = harness("gpt-4", "gpt-4", Some(CEILING_NANOS));
+        let h = harness("gpt-4o-mini", "gpt-4o-mini", Some(CEILING_NANOS));
         let (run_id, _rx) = submit_agent_run(&h, true).await;
         spend(&h, CEILING_NANOS - 5_000).await;
         assert!(h.pool.run_once().await.unwrap());
@@ -3563,7 +3563,12 @@ pub(super) mod agent_budget {
         let repository: Arc<dyn RunRepositoryPort> = Arc::new(FailingWriteRepository::new(
             FailAt::Terminal(RunStatus::Halted),
         ));
-        let h = harness_over("gpt-4", "gpt-4", Some(CEILING_NANOS), repository);
+        let h = harness_over(
+            "gpt-4o-mini",
+            "gpt-4o-mini",
+            Some(CEILING_NANOS),
+            repository,
+        );
         let (_run_id, mut rx) = submit_agent_run(&h, true).await;
         spend(&h, CEILING_NANOS).await;
 
@@ -3587,7 +3592,7 @@ pub(super) mod agent_budget {
     #[tokio::test]
     async fn agent_kind_run_with_an_unreadable_ledger_at_dispatch_halts_ledger_unavailable_without_calling_the_llm()
      {
-        let h = harness("gpt-4", "gpt-4", Some(CEILING_NANOS));
+        let h = harness("gpt-4o-mini", "gpt-4o-mini", Some(CEILING_NANOS));
         let (run_id, mut rx) = submit_agent_run(&h, true).await;
         h.ledger.fail_reads.store(true, Ordering::SeqCst);
 
@@ -3617,7 +3622,7 @@ pub(super) mod agent_budget {
     /// operator adds the row, and never a run of unmetered spend (the LLM is not called).
     #[tokio::test]
     async fn agent_kind_run_whose_model_became_unpriced_halts_without_calling_the_llm() {
-        let h = harness("gpt-4", "some-other-model", Some(CEILING_NANOS));
+        let h = harness("gpt-4o-mini", "some-other-model", Some(CEILING_NANOS));
         let (run_id, mut rx) = submit_agent_run(&h, true).await;
 
         assert!(h.pool.run_once().await.unwrap());
@@ -3631,7 +3636,7 @@ pub(super) mod agent_budget {
             "nothing ran, so there is no partial output"
         );
         let reason = HaltReason::ModelUnpriced {
-            model: "gpt-4".into(),
+            model: "gpt-4o-mini".into(),
         };
         assert_eq!(run.halt_reason, Some(reason.clone()));
         let events = drain_events(&mut rx);
@@ -3650,7 +3655,7 @@ pub(super) mod agent_budget {
     #[tokio::test]
     async fn agent_kind_run_without_a_ceiling_completes_as_before() {
         // No ceiling for anyone: `evaluate` short-circuits with no ledger read.
-        let h = harness("gpt-4", "gpt-4", None);
+        let h = harness("gpt-4o-mini", "gpt-4o-mini", None);
         let (run_id, mut rx) = submit_agent_run(&h, true).await;
         assert!(h.pool.run_once().await.unwrap());
         assert_eq!(h.llm.call_count(), 10, "only max_loops ends the run");
@@ -3671,7 +3676,7 @@ pub(super) mod agent_budget {
         assert!(payload.get("halt_reason").is_none());
 
         // A run whose row records no submitter is never derived, even under a ceiling.
-        let h = harness("gpt-4", "gpt-4", Some(CEILING_NANOS));
+        let h = harness("gpt-4o-mini", "gpt-4o-mini", Some(CEILING_NANOS));
         let (run_id, _rx) = submit_agent_run(&h, false).await;
         assert!(h.pool.run_once().await.unwrap());
         assert_eq!(h.llm.call_count(), 10);
@@ -4180,7 +4185,7 @@ mod fault_matrix {
         }
     }
 
-    /// A single-node, single-superstep workflow with one Paladin node, modeled `"gpt-4"`.
+    /// A single-node, single-superstep workflow with one Paladin node, modeled `"gpt-4o-mini"`.
     /// Mirrors `worker.rs`'s `priced_paladin_graph`.
     fn priced_paladin_graph() -> Arc<WarGraph> {
         use paladin_battalion::engine::InputMapping;
@@ -4200,7 +4205,7 @@ mod fault_matrix {
         let paladin: Paladin = Entity::new(
             PaladinData {
                 name: "summarizer".to_string(),
-                model: "gpt-4".to_string(),
+                model: "gpt-4o-mini".to_string(),
                 ..Default::default()
             },
             Some("summarizer".to_string()),
@@ -5067,7 +5072,7 @@ mod fault_matrix {
             ScopeAllowance::new(86_400, i64::MAX).with_lifetime(CEILING_NANOS),
         );
         let prices = Arc::new(PriceTable::new(usd()).with_row(
-            "gpt-4",
+            "gpt-4o-mini",
             PriceRow::new(PRICE_PER_MILLION, PRICE_PER_MILLION).unwrap(),
         ));
         let treasurer = Arc::new(Treasurer::new(policy, ledger_port.clone()).with_pricing(prices));
@@ -5077,7 +5082,7 @@ mod fault_matrix {
                     LedgerScope::new("acme", "svc-a"),
                     SettlementKey::new(RunId::new_v7(), 1, 1),
                     Cost::new(CEILING_NANOS, usd()),
-                    std::collections::BTreeMap::from([("gpt-4".to_string(), CEILING_NANOS)]),
+                    std::collections::BTreeMap::from([("gpt-4o-mini".to_string(), CEILING_NANOS)]),
                 ))
                 .await
                 .expect("the pre-spend settlement is accepted");
@@ -5126,7 +5131,7 @@ mod fault_matrix {
 
         let store = Arc::new(InMemoryWaypointStore::new());
         let resolver: Arc<dyn AssistantResolver> = Arc::new(agent_budget::LoopingAgentResolver {
-            model: "gpt-4".to_string(),
+            model: "gpt-4o-mini".to_string(),
         });
         let engine = Arc::new(WarEngine::new(Arc::new(UnusedPaladinPort), store.clone()));
         let pool = RunWorkerPool::new(

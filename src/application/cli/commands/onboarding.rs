@@ -129,10 +129,10 @@ garrison:
 #         - mcp-web-search
 "#,
         model = match provider {
-            "openai" => "gpt-4",
+            "openai" => "gpt-4o-mini",
             "deepseek" => "deepseek-chat",
             "anthropic" => "claude-3-5-sonnet-20241022",
-            _ => "gpt-4",
+            _ => "gpt-4o-mini",
         },
         provider = provider
     );
@@ -170,7 +170,8 @@ impl WizardStep for WelcomeStep {
         if continue_prompt {
             Ok(StepResult::Continue)
         } else {
-            formatter.warning("Onboarding cancelled. Run 'paladin onboarding' anytime to restart.");
+            formatter
+                .warning("Onboarding cancelled. Run 'paladin-cli onboarding' anytime to restart.");
             Ok(StepResult::Cancel)
         }
     }
@@ -282,6 +283,48 @@ impl WizardStep for ApiKeyInputStep {
     }
 }
 
+/// Outcome of the API validation step, decided only from the counted results so that a
+/// failed or absent validation can never be reported to the operator as success (HYG-06).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ValidationSummary {
+    /// At least one key was validated and none failed.
+    AllValidated,
+    /// One or more validations failed; `attempted` is `validated + failed`.
+    PartialFailure { failed: usize, attempted: usize },
+    /// No provider had a key to validate.
+    NothingValidated,
+}
+
+impl ValidationSummary {
+    /// The single summary line printed after the last per-provider result.
+    fn message(&self) -> String {
+        match self {
+            ValidationSummary::AllValidated => "All API keys validated successfully!".to_string(),
+            ValidationSummary::PartialFailure { failed, attempted } => {
+                format!(
+                    "{} of {} API key validations failed; setup continues",
+                    failed, attempted
+                )
+            }
+            ValidationSummary::NothingValidated => "No API keys were validated".to_string(),
+        }
+    }
+}
+
+/// Pure decision: success only when nothing failed and at least one key validated.
+fn validation_summary(validated: usize, failed: usize) -> ValidationSummary {
+    if failed > 0 {
+        ValidationSummary::PartialFailure {
+            failed,
+            attempted: validated + failed,
+        }
+    } else if validated > 0 {
+        ValidationSummary::AllValidated
+    } else {
+        ValidationSummary::NothingValidated
+    }
+}
+
 // API Validation Step
 struct ApiValidationStep;
 
@@ -303,6 +346,11 @@ impl WizardStep for ApiValidationStep {
             .filter_map(Provider::from_name)
             .collect();
 
+        // Counters are local to this call, so a second run of the step starts from zero.
+        // Providers without a key are skipped and counted in neither.
+        let mut validated: usize = 0;
+        let mut failed: usize = 0;
+
         for provider in &providers {
             let key_name = format!("{}{}", KEY_API_KEYS_PREFIX, provider.name());
             if let Some(api_key) = context.get(&key_name) {
@@ -321,9 +369,11 @@ impl WizardStep for ApiValidationStep {
 
                 match validation_result {
                     Ok(_) => {
+                        validated += 1;
                         spinner.finish_with_message(format!("{} ✓", provider.name()));
                     }
                     Err(e) => {
+                        failed += 1;
                         spinner.finish_with_message(format!("{} ✗", provider.name()));
                         formatter.error(&format!("Validation failed: {}", e));
                         println!();
@@ -335,7 +385,12 @@ impl WizardStep for ApiValidationStep {
         }
 
         println!();
-        formatter.success("All API keys validated successfully!");
+        let summary = validation_summary(validated, failed);
+        match summary {
+            ValidationSummary::AllValidated => formatter.success(&summary.message()),
+            ValidationSummary::PartialFailure { .. } => formatter.warning(&summary.message()),
+            ValidationSummary::NothingValidated => formatter.info(&summary.message()),
+        }
         println!();
 
         Ok(StepResult::Continue)
@@ -499,9 +554,9 @@ impl WizardStep for SummaryStep {
         println!();
         formatter.box_message(&[
             "Next Steps:",
-            "1. Run 'paladin setup-check' to verify your configuration",
+            "1. Run 'paladin-cli setup-check' to verify your configuration",
             "2. Try the examples in the examples/ directory",
-            "3. Run 'paladin features' to explore available commands",
+            "3. Run 'paladin-cli features' to explore available commands",
             "4. Read the docs at https://github.com/DF3NDR/paladin",
         ]);
 
@@ -605,6 +660,46 @@ pub async fn run_onboarding() -> CliResult<()> {
 mod tests {
     use super::*;
     use tokio;
+
+    #[test]
+    fn validation_summary_all_validated_is_success() {
+        let summary = validation_summary(2, 0);
+        assert_eq!(summary, ValidationSummary::AllValidated);
+        assert_eq!(summary.message(), "All API keys validated successfully!");
+    }
+
+    #[test]
+    fn validation_summary_one_validated_one_failed_is_partial_failure() {
+        let summary = validation_summary(1, 1);
+        assert_eq!(
+            summary,
+            ValidationSummary::PartialFailure {
+                failed: 1,
+                attempted: 2
+            }
+        );
+        assert_eq!(
+            summary.message(),
+            "1 of 2 API key validations failed; setup continues"
+        );
+    }
+
+    #[test]
+    fn validation_summary_only_failures_is_never_success() {
+        let summary = validation_summary(0, 1);
+        assert_eq!(
+            summary.message(),
+            "1 of 1 API key validations failed; setup continues"
+        );
+        assert_ne!(summary, ValidationSummary::AllValidated);
+    }
+
+    #[test]
+    fn validation_summary_nothing_attempted_is_not_success() {
+        let summary = validation_summary(0, 0);
+        assert_eq!(summary, ValidationSummary::NothingValidated);
+        assert_eq!(summary.message(), "No API keys were validated");
+    }
 
     #[test]
     fn test_provider_enum_name() {

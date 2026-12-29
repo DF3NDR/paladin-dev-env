@@ -326,17 +326,17 @@ mod tests {
         format!("{prefix}{filler}")
     }
 
-    /// Test 1: with `model_context_limits: {"gpt-4": 1000}` and a port
+    /// Test 1: with `model_context_limits: {"gpt-4o-mini": 1000}` and a port
     /// reporting `max_context_tokens: 8000`, the resolved limit is 1000.
     #[test]
     fn limit_resolution_prefers_the_config_table() {
         let mut config = base_config();
         config
             .model_context_limits
-            .insert("gpt-4".to_string(), 1000);
+            .insert("gpt-4o-mini".to_string(), 1000);
         let trimmer = HistoryTrimmer::new(config, make_counter(), make_llm_port(Some(8000)));
 
-        let (limit, source) = trimmer.resolve_limit("gpt-4");
+        let (limit, source) = trimmer.resolve_limit("gpt-4o-mini");
         assert_eq!(limit, 1000);
         assert!(source.as_str().contains("config"));
     }
@@ -348,7 +348,7 @@ mod tests {
         let config = base_config();
         let trimmer = HistoryTrimmer::new(config, make_counter(), make_llm_port(Some(8000)));
 
-        let (limit, source) = trimmer.resolve_limit("gpt-4");
+        let (limit, source) = trimmer.resolve_limit("gpt-4o-mini");
         assert_eq!(limit, 8000);
         assert!(source.as_str().contains("provider") || source.as_str().contains("capabilities"));
     }
@@ -360,7 +360,7 @@ mod tests {
         let config = base_config();
         let trimmer = HistoryTrimmer::new(config, make_counter(), make_llm_port(None));
 
-        let (limit, source) = trimmer.resolve_limit("gpt-4");
+        let (limit, source) = trimmer.resolve_limit("gpt-4o-mini");
         assert_eq!(limit, 500);
         assert!(source.as_str().contains("default"));
     }
@@ -428,7 +428,7 @@ mod tests {
         config.reserve_for_response = 0;
         let trimmer = HistoryTrimmer::new(config, make_counter(), make_llm_port(None));
 
-        let paladin = make_paladin("gpt-4");
+        let paladin = make_paladin("gpt-4o-mini");
         let history = vec![entry(ConversationRole::User, "some prior message")];
         let assembly = PromptAssembly::new(
             "system prompt text",
@@ -455,14 +455,14 @@ mod tests {
     #[tokio::test]
     async fn history_is_admitted_newest_first_until_the_budget() {
         let counter = make_counter();
-        let one_entry_tokens = counter.count("entry-0", "gpt-4");
+        let one_entry_tokens = counter.count("entry-0", "gpt-4o-mini");
 
         let mut config = base_config();
         config.reserve_for_response = 0;
         config.default_context_tokens = one_entry_tokens * 3; // room for exactly 3, no fixed parts
         let trimmer = HistoryTrimmer::new(config, counter, make_llm_port(None));
 
-        let paladin = make_paladin("gpt-4");
+        let paladin = make_paladin("gpt-4o-mini");
         let history: Vec<GarrisonEntry> = (0..10)
             .map(|i| entry(ConversationRole::User, &format!("entry-{i}")))
             .collect();
@@ -485,8 +485,8 @@ mod tests {
     #[tokio::test]
     async fn an_entry_is_kept_whole_or_dropped_whole() {
         let counter = make_counter();
-        let small_tokens = counter.count("s", "gpt-4");
-        let big_tokens = counter.count("a much bigger entry than the others here", "gpt-4");
+        let small_tokens = counter.count("s", "gpt-4o-mini");
+        let big_tokens = counter.count("a much bigger entry than the others here", "gpt-4o-mini");
 
         let mut config = base_config();
         config.reserve_for_response = 0;
@@ -495,7 +495,7 @@ mod tests {
         config.default_context_tokens = small_tokens + (big_tokens / 2);
         let trimmer = HistoryTrimmer::new(config, counter, make_llm_port(None));
 
-        let paladin = make_paladin("gpt-4");
+        let paladin = make_paladin("gpt-4o-mini");
         let history = vec![
             entry(
                 ConversationRole::User,
@@ -526,7 +526,7 @@ mod tests {
     #[tokio::test]
     async fn reserve_for_response_is_subtracted() {
         let counter = make_counter();
-        let one_entry_tokens = counter.count("entry-0", "gpt-4");
+        let one_entry_tokens = counter.count("entry-0", "gpt-4o-mini");
 
         let history: Vec<GarrisonEntry> = (0..5)
             .map(|i| entry(ConversationRole::User, &format!("entry-{i}")))
@@ -536,7 +536,7 @@ mod tests {
         config_a.reserve_for_response = 0;
         config_a.default_context_tokens = one_entry_tokens * 3;
         let trimmer_a = HistoryTrimmer::new(config_a, counter.clone(), make_llm_port(None));
-        let paladin = make_paladin("gpt-4");
+        let paladin = make_paladin("gpt-4o-mini");
         let assembly_a = PromptAssembly::new("", "", "", history.clone(), None);
         let mut cx_a = ModelCallContext::new(uuid::Uuid::new_v4(), &paladin, assembly_a);
         trimmer_a.before_model(&mut cx_a).await.unwrap();
@@ -565,7 +565,7 @@ mod tests {
         config.default_context_tokens = 1; // far smaller than the fixed system prompt below
         let trimmer = HistoryTrimmer::new(config, make_counter(), make_llm_port(None));
 
-        let paladin = make_paladin("gpt-4");
+        let paladin = make_paladin("gpt-4o-mini");
         let history = vec![entry(ConversationRole::User, "some history")];
         let assembly = PromptAssembly::new(
             "a system prompt long enough to blow the budget all on its own",
@@ -589,11 +589,11 @@ mod tests {
         let history: Vec<GarrisonEntry> = (0..10)
             .map(|i| entry(ConversationRole::User, &format!("entry-{i}")))
             .collect();
-        let paladin = make_paladin("gpt-4");
+        let paladin = make_paladin("gpt-4o-mini");
 
         let run_once = || async {
             let counter = make_counter();
-            let one_entry_tokens = counter.count("entry-0", "gpt-4");
+            let one_entry_tokens = counter.count("entry-0", "gpt-4o-mini");
             let mut config = base_config();
             config.reserve_for_response = 0;
             config.default_context_tokens = one_entry_tokens * 4;
@@ -619,14 +619,14 @@ mod tests {
     #[tokio::test]
     async fn a_summary_entry_is_an_ordinary_entry_to_the_trimmer() {
         let counter = make_counter();
-        let one_entry_tokens = counter.count("entry-0", "gpt-4");
+        let one_entry_tokens = counter.count("entry-0", "gpt-4o-mini");
 
         let mut config = base_config();
         config.reserve_for_response = 0;
         config.default_context_tokens = one_entry_tokens * 2;
         let trimmer = HistoryTrimmer::new(config, counter, make_llm_port(None));
 
-        let paladin = make_paladin("gpt-4");
+        let paladin = make_paladin("gpt-4o-mini");
         let history = vec![
             entry(ConversationRole::User, "entry-0"),
             GarrisonEntry::summary("entry-1".to_string()),
@@ -657,7 +657,7 @@ mod tests {
         config.enabled = false;
         let trimmer = HistoryTrimmer::new(config, make_counter(), make_llm_port(None));
 
-        let paladin = make_paladin("gpt-4");
+        let paladin = make_paladin("gpt-4o-mini");
         let history = vec![entry(ConversationRole::User, "untouched")];
         let assembly = PromptAssembly::new("system", "input", "", history, None);
         let mut cx = ModelCallContext::new(uuid::Uuid::new_v4(), &paladin, assembly);
@@ -675,7 +675,7 @@ mod tests {
         config.default_context_tokens = 0;
         let trimmer = HistoryTrimmer::new(config, make_counter(), make_llm_port(None));
 
-        let paladin = make_paladin("gpt-4");
+        let paladin = make_paladin("gpt-4o-mini");
         let history = vec![entry(ConversationRole::User, "x")];
         let assembly = PromptAssembly::new("system", "input", "", history, None);
         let mut cx = ModelCallContext::new(uuid::Uuid::new_v4(), &paladin, assembly);
@@ -692,7 +692,7 @@ mod tests {
         config.default_context_tokens = 1;
         let trimmer = HistoryTrimmer::new(config, make_counter(), make_llm_port(None));
 
-        let paladin = make_paladin("gpt-4");
+        let paladin = make_paladin("gpt-4o-mini");
         let history = vec![entry(ConversationRole::User, "history entry")];
         let mut assembly = PromptAssembly::new("s", "i", "", history, None);
         assembly.push_section(PromptSection::new(
@@ -719,18 +719,18 @@ mod tests {
         let history: Vec<GarrisonEntry> = (0..10)
             .map(|i| entry(ConversationRole::User, &fixed_length_entry(i)))
             .collect();
-        let paladin = make_paladin("gpt-4");
+        let paladin = make_paladin("gpt-4o-mini");
 
-        // Case 1: config table `{"gpt-4": 1_234}`, port reporting `Some(8_765)` --
+        // Case 1: config table `{"gpt-4o-mini": 1_234}`, port reporting `Some(8_765)` --
         // resolved 1_234, exactly the two newest entries survive.
         {
             let mut config = base_config();
             config.reserve_for_response = 0;
             config
                 .model_context_limits
-                .insert("gpt-4".to_string(), 1_234);
+                .insert("gpt-4o-mini".to_string(), 1_234);
             let trimmer = HistoryTrimmer::new(config, make_counter(), make_llm_port(Some(8_765)));
-            let (limit, _source) = trimmer.resolve_limit("gpt-4");
+            let (limit, _source) = trimmer.resolve_limit("gpt-4o-mini");
             assert_eq!(limit, 1_234);
 
             let assembly = PromptAssembly::new("", "", "", history.clone(), None);
@@ -756,7 +756,7 @@ mod tests {
             let mut config = base_config();
             config.reserve_for_response = 0;
             let trimmer = HistoryTrimmer::new(config, make_counter(), make_llm_port(Some(8_765)));
-            let (limit, _source) = trimmer.resolve_limit("gpt-4");
+            let (limit, _source) = trimmer.resolve_limit("gpt-4o-mini");
             assert_eq!(limit, 8_765);
 
             let assembly = PromptAssembly::new("", "", "", history.clone(), None);
@@ -784,7 +784,7 @@ mod tests {
             config.reserve_for_response = 0;
             config.default_context_tokens = 4_321;
             let trimmer = HistoryTrimmer::new(config, make_counter(), make_llm_port(None));
-            let (limit, _source) = trimmer.resolve_limit("gpt-4");
+            let (limit, _source) = trimmer.resolve_limit("gpt-4o-mini");
             assert_eq!(limit, 4_321);
 
             let assembly = PromptAssembly::new("", "", "", history.clone(), None);

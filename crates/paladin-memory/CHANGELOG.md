@@ -16,6 +16,8 @@ and this project follows lockstep workspace versioning.
 - `SqliteGarrison` and `SqliteVault` databases created on sqlx 0.8.6 open unchanged under 0.9, with no
   schema change and no operator step (MIGRATION 12.4, SEC-12).
 
+- `MemoryExtractionService` asks for `gpt-4o-mini` (it asked for `gpt-4`) (MODEL-01; MIGRATION 12.1 M-B-80). The Garrison `tokenizer` default stays `gpt-4`: it is a tiktoken encoding selector (`cl100k_base`), not a model id, so token budgets do not move (D-23).
+
 ## [0.11.1] - 2026-11-06
 
 ### Fixed

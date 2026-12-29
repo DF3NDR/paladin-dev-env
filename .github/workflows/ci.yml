@@ -155,6 +155,8 @@ jobs:
       # only the register's own internal consistency and staleness -- it
       # is not itself a claim that codeql.yml is a required check (it is
       # advisory-only per 18-CODEQL-EVIDENCE.md's Verdict).
+      # Phase 70 DOCS-14: it also fails when a row's `anchor` text is no longer
+      # on the line its `path` names.
       - name: Check CodeQL dismissal register
         run: ./scripts/check-codeql-dismissals.sh
 
@@ -178,6 +180,8 @@ jobs:
       # README files, docs/src, k8s/ and openapi.json to the workspace version.
       # CI runs each gate script itself and does not call `make check-gates`,
       # so the gate needs its own step.
+      # Phase 70 DOCS-10: it also fails on a Cargo feature name the docs give
+      # that `cargo metadata` does not report (the toolchain installed above).
       - name: Check user-facing version strings (FIRST-03)
         run: ./scripts/check-version-strings.sh
 
@@ -205,12 +209,55 @@ jobs:
       - name: Check startup logging renders no configuration (GATE-08)
         run: ./scripts/check-first-log-line.sh
 
+      # Phase 69 HYG-07 / D-10: no test or library code under src/, tests/ or
+      # crates/ may mutate the process environment (set_var / remove_var)
+      # except the reasoned entries in scripts/check-env-mutation.allowlist.
+      # CI runs each gate script itself and does not call `make check-gates`,
+      # so the gate needs its own step.
+      - name: Check tests do not mutate the process environment (HYG-07)
+        run: ./scripts/check-env-mutation.sh
+
+      # Phase 69 HYG-04 / D-08: worker pods drive the run queue and never serve
+      # the public API, so they must not mount paladin-server-secrets or carry
+      # http.auth.api_keys. Static check over k8s/server/worker-deployment.yaml
+      # and worker-secret.yaml.example. CI runs each gate script itself and does
+      # not call `make check-gates`, so the gate needs its own step.
+      - name: Check worker pods mount no admin API keys (HYG-04)
+        run: ./scripts/check-worker-secrets.sh
+
       # Phase 59 GATE-08 / DF-18: check-doc-models was a member of
       # `make check-gates` but no CI step ran it, so a deprecated model id in
       # docs, examples/ or the README could not fail a pull request. A gate
       # that never runs on a PR cannot fail one.
       - name: Check docs carry no deprecated model ids (DF-18)
         run: ./scripts/check-doc-models.sh
+
+      # Phase 70 DOCS-09 / D-09: the "Ignored tests" inventory of the testing
+      # guide must list every #[ignore] test under crates/, src/ and tests/,
+      # and no other. A plain `cargo test` skips these tests, so the inventory
+      # is where a contributor learns which they are and what they need. CI
+      # runs each gate script itself and does not call `make check-gates`, so
+      # the gate needs its own step.
+      - name: Check ignored-test inventory (DOCS-09)
+        run: ./scripts/check-ignore-inventory.sh
+
+      # Phase 70 DOCS-11 / D-10: docs, examples, k8s/ and the CLI's own strings
+      # must call the command-line tool paladin-cli; `paladin` is the daemon
+      # binary, so a copied `paladin agent run` runs something else. CI runs
+      # each gate script itself and does not call `make check-gates`, so the
+      # gate needs its own step.
+      - name: Check docs and CLI name paladin-cli (DOCS-11)
+        run: ./scripts/check-cli-name.sh
+
+      # Phase 70 DOCS-11 / D-08: README.md and docs/src may name only
+      # environment variables that product, script or example code reads, or
+      # that scripts/check-doc-env.allowlist excuses with a reason; a name only
+      # a test reads is accepted in the testing guide alone. An operator who
+      # exports an unread name gets the old behaviour and no warning. CI runs
+      # each gate script itself and does not call `make check-gates`, so the
+      # gate needs its own step.
+      - name: Check docs name only environment variables the code reads (DOCS-11)
+        run: ./scripts/check-doc-env.sh
 
       # Phase 52 D-06 / CIREL-03: scripts/check-migration-allowlist.sh is the
       # single implementation of the semver-allowlist set-equality gate (the
@@ -1581,17 +1628,28 @@ jobs:
       # `set -o pipefail` is load-bearing: without it `<cmd> | tee file` exits
       # with tee's status, so a failing command yields an empty file and a GREEN
       # step. That is precisely how the invalid `--workspace` form went unnoticed.
+      #
+      # Tripwire (Phase 68, D-09): the offline local embedder
+      # (`crates/paladin-llm/src/local/`) is outside the gated scope because
+      # `local-embeddings` is not in `integration-tests,llm-all`. The Python below
+      # fails the job if any `SF:` record in `lcov.info` names that path, so the
+      # exclusion cannot silently change. See ADR-0006's Phase 68 amendment.
       - name: Coverage summary
         run: |
           set -euo pipefail
           test -s lcov.info || { echo "::error::lcov.info missing or empty — coverage was not measured"; exit 1; }
           python3 - <<'PY' | tee coverage-summary.txt
           lf = lh = fnf = fnh = 0
+          local_sf = []
           for line in open("lcov.info"):
+              if line.startswith("SF:") and "paladin-llm/src/local/" in line:
+                  local_sf.append(line.strip())
               if   line.startswith("LF:"):  lf  += int(line[3:])
               elif line.startswith("LH:"):  lh  += int(line[3:])
               elif line.startswith("FNF:"): fnf += int(line[4:])
               elif line.startswith("FNH:"): fnh += int(line[4:])
+          if local_sf:
+              raise SystemExit("::error::local-embeddings entered the gated coverage scope (D-09, ADR-0006 Phase 68 amendment): " + local_sf[0])
           if lf == 0:
               raise SystemExit("::error::lcov.info contains no LF: records")
           print("Scope: --workspace --features integration-tests,llm-all (the gated measurement)")
@@ -1615,18 +1673,37 @@ jobs:
             lcov.info
           retention-days: 14
 
-      # Report-only: .codecov.yml sets informational: true on both status
-      # blocks, so this upload never gates a build. Without CODECOV_TOKEN
-      # an upload can fail silently (especially on fork PRs), which is why
-      # fail_ci_if_error is deliberately not set here (D-02) -- the real
-      # threshold gate is the cargo llvm-cov line-coverage minimum flag above.
+      # Codecov's verdict is informational; the upload itself is not (D-02,
+      # D-06). Both status blocks in .codecov.yml are informational, and the
+      # binding gate is the `cargo llvm-cov` line floor in the measuring step
+      # above. The upload must still succeed: `fail_ci_if_error` turns this
+      # required `Coverage` job red on a rejected token or a Codecov outage.
+      # For an outage, re-run the job; for a rejected token, replace the
+      # CODECOV_TOKEN secret. A pull request from a fork gets no secret and
+      # skips this step, and so does a Dependabot-triggered run (D-03; the
+      # Dependabot clause is a precaution, no Dependabot configuration exists).
+      # The uploader's file search is off (`disable_search`, D-04) because it
+      # once swept JSON fixtures into the upload: only `lcov.info` is sent.
+      # The step also runs after a floor failure, because that run wrote its
+      # report. A run that wrote none (`scripts/coverage.sh` removes any
+      # earlier one first) skips the step and is already red at `Measure
+      # coverage`. A passing run cannot skip it for want of a file, because
+      # `Coverage summary` fails when `lcov.info` is missing or empty.
       - name: Upload coverage to Codecov
-        if: always()
+        if: >-
+          ${{ !cancelled()
+              && hashFiles('lcov.info') != ''
+              && github.actor != 'dependabot[bot]'
+              && (github.event_name != 'pull_request'
+                  || github.event.pull_request.head.repo.full_name == github.repository) }}
         uses: codecov/codecov-action@v5
         with:
           files: lcov.info
+          disable_search: true
+          plugins: noop
           flags: combined
           token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: true
 
   # CLI snapshot tests (PIPE-01) — a dedicated job, not a step inside
   # `crate-isolation`, per D-07: a distinctly named job makes a broken CLI

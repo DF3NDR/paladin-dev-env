@@ -541,22 +541,15 @@ mod tests {
     #[async_trait]
     impl EmbeddingPort for MockEmbeddingPort {
         async fn embed_text(&self, _text: &str) -> Result<Embedding, EmbeddingError> {
-            Ok(Embedding {
-                vector: vec![0.1, 0.2, 0.3, 0.4, 0.5],
-                model: "mock-model".to_string(),
-                dimension: 5,
-                token_count: Some(10),
-            })
+            Ok(Embedding::new(vec![0.1, 0.2, 0.3, 0.4, 0.5], "mock-model", 5).with_token_count(10))
         }
 
         async fn embed_batch(&self, texts: &[&str]) -> Result<Vec<Embedding>, EmbeddingError> {
             Ok(texts
                 .iter()
-                .map(|_| Embedding {
-                    vector: vec![0.1, 0.2, 0.3, 0.4, 0.5],
-                    model: "mock-model".to_string(),
-                    dimension: 5,
-                    token_count: Some(10),
+                .map(|_| {
+                    Embedding::new(vec![0.1, 0.2, 0.3, 0.4, 0.5], "mock-model", 5)
+                        .with_token_count(10)
                 })
                 .collect())
         }

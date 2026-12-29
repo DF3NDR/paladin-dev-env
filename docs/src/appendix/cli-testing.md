@@ -138,7 +138,7 @@ test test_openai_basic_completion ... ok
 **Cost Considerations:**
 - Each test makes 1 API call (except error handling tests, which may fail fast)
 - Use small prompts (< 100 tokens) to minimize costs
-- Recommended models: `gpt-3.5-turbo`, `deepseek-chat`, `claude-3-5-sonnet-20241022`
+- Recommended models: `gpt-4o-mini`, `deepseek-chat`, `claude-3-5-sonnet-20241022`
 - Estimated cost per full test run: < $0.10 USD
 
 **When to run these tests:**

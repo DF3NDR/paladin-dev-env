@@ -25,7 +25,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::env_utils::{EnvOverridable, read_env};
+use crate::config::env_utils::{EnvLookup, EnvOverridable, read_env_from};
 
 /// Configuration for the Run worker pool (PLAT-01, PLAT-02, D-10, D-15,
 /// D-50, X-09). See the module-level documentation for why no separate
@@ -110,14 +110,14 @@ impl RunWorkerConfig {
 }
 
 impl EnvOverridable for RunWorkerConfig {
-    fn apply_env_overrides(&mut self) {
-        if let Some(v) = read_env::<u32>("APP_RUN_WORKER_CONCURRENCY") {
+    fn apply_env_overrides_from(&mut self, env: EnvLookup<'_>) {
+        if let Some(v) = read_env_from::<u32>(env, "APP_RUN_WORKER_CONCURRENCY") {
             self.concurrency = v;
         }
-        if let Some(v) = read_env::<u64>("APP_RUN_WORKER_LEASE_SECONDS") {
+        if let Some(v) = read_env_from::<u64>(env, "APP_RUN_WORKER_LEASE_SECONDS") {
             self.lease_seconds = v;
         }
-        if let Some(v) = read_env::<u64>("APP_RUN_WORKER_MIN_PROBE_INTERVAL_MS") {
+        if let Some(v) = read_env_from::<u64>(env, "APP_RUN_WORKER_MIN_PROBE_INTERVAL_MS") {
             self.min_probe_interval_ms = v;
         }
     }
@@ -126,8 +126,16 @@ impl EnvOverridable for RunWorkerConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serial_test::serial;
-    use std::env;
+    use std::collections::HashMap;
+
+    /// Applies the overlay to `config` through a lookup over `vars` only.
+    fn overlay(config: &mut RunWorkerConfig, vars: &[(&str, &str)]) {
+        let map: HashMap<String, String> = vars
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect();
+        config.apply_env_overrides_from(&|name: &str| map.get(name).cloned());
+    }
 
     /// Test 1: the default worker config matches PLAT-FR-02's stated
     /// defaults and validates cleanly.
@@ -142,26 +150,38 @@ mod tests {
 
     /// Test 2: each `APP_RUN_WORKER_*` variable overrides its field.
     #[test]
-    #[serial]
     fn env_overrides_apply_for_every_field() {
-        unsafe {
-            env::set_var("APP_RUN_WORKER_CONCURRENCY", "8");
-            env::set_var("APP_RUN_WORKER_LEASE_SECONDS", "120");
-            env::set_var("APP_RUN_WORKER_MIN_PROBE_INTERVAL_MS", "2500");
-        }
-
         let mut config = RunWorkerConfig::default();
-        config.apply_env_overrides();
+        overlay(
+            &mut config,
+            &[
+                ("APP_RUN_WORKER_CONCURRENCY", "8"),
+                ("APP_RUN_WORKER_LEASE_SECONDS", "120"),
+                ("APP_RUN_WORKER_MIN_PROBE_INTERVAL_MS", "2500"),
+            ],
+        );
 
         assert_eq!(config.concurrency, 8);
         assert_eq!(config.lease_seconds, 120);
         assert_eq!(config.min_probe_interval_ms, 2500);
+    }
 
-        unsafe {
-            env::remove_var("APP_RUN_WORKER_CONCURRENCY");
-            env::remove_var("APP_RUN_WORKER_LEASE_SECONDS");
-            env::remove_var("APP_RUN_WORKER_MIN_PROBE_INTERVAL_MS");
-        }
+    /// An empty lookup leaves the defaults, and unparseable values leave the prior value.
+    #[test]
+    fn empty_and_unparseable_lookups_leave_the_defaults() {
+        let mut config = RunWorkerConfig::default();
+        overlay(&mut config, &[]);
+        assert_eq!(config, RunWorkerConfig::default());
+
+        overlay(
+            &mut config,
+            &[
+                ("APP_RUN_WORKER_CONCURRENCY", "many"),
+                ("APP_RUN_WORKER_LEASE_SECONDS", "-3"),
+                ("APP_RUN_WORKER_MIN_PROBE_INTERVAL_MS", ""),
+            ],
+        );
+        assert_eq!(config, RunWorkerConfig::default());
     }
 
     /// Test 3: zero concurrency, a sub-4-second lease, and a zero probe

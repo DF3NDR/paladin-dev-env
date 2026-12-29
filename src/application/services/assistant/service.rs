@@ -22,7 +22,8 @@ use paladin_ports::output::assistant_repository_port::{
     AssistantPage, AssistantRepositoryError, AssistantRepositoryPort, AssistantVersionPage,
 };
 
-use super::validator::AssistantValidator;
+use super::validator::{AssistantValidator, Validated};
+use crate::application::services::treasurer::coverage::{CoverageVerdict, PricingCoverage};
 
 /// Implements [`AssistantAdminPort`] over an [`AssistantRepositoryPort`] and an
 /// [`AssistantValidator`].
@@ -61,6 +62,9 @@ use super::validator::AssistantValidator;
 pub struct AssistantService {
     repository: Arc<dyn AssistantRepositoryPort>,
     validator: Arc<AssistantValidator>,
+    /// The pricing-coverage rule for workflow node models; `None` until the wiring installs it
+    /// (a bare `AssistantService::new` checks nothing, as before).
+    pricing_coverage: Option<PricingCoverage>,
 }
 
 impl AssistantService {
@@ -73,6 +77,43 @@ impl AssistantService {
         Self {
             repository,
             validator,
+            pricing_coverage: None,
+        }
+    }
+
+    /// Install the pricing-coverage rule applied to a workflow definition's node models at
+    /// create and publish time (D-11, D-13): refuse with
+    /// [`AssistantAdminError::ModelUnpriced`] when enforcing, report once per process
+    /// otherwise.
+    #[cfg_attr(not(feature = "web-server"), allow(dead_code))]
+    pub(crate) fn with_pricing_coverage(mut self, coverage: PricingCoverage) -> Self {
+        self.pricing_coverage = Some(coverage);
+        self
+    }
+
+    /// Validate `publish`'s definition and apply the pricing-coverage rule to a workflow's
+    /// node models, before any repository call. Agent-kind definitions are not checked here
+    /// (D-11 concerns workflow assistants).
+    fn check(
+        &self,
+        assistant_id: &AssistantId,
+        publish: &PublishAssistant,
+    ) -> Result<(), AssistantAdminError> {
+        let validated = self
+            .validator
+            .validate(&publish.definition)
+            .map_err(|violations| AssistantAdminError::Invalid { violations })?;
+        let (Some(coverage), Validated::Workflow(graph)) = (&self.pricing_coverage, &validated)
+        else {
+            return Ok(());
+        };
+        match coverage.verdict(graph.node_models()) {
+            CoverageVerdict::Clear => Ok(()),
+            CoverageVerdict::Refuse(models) => Err(AssistantAdminError::ModelUnpriced { models }),
+            CoverageVerdict::Report(_) => {
+                coverage.report(&format!("assistant {assistant_id}"), graph.node_models());
+                Ok(())
+            }
         }
     }
 }
@@ -101,9 +142,7 @@ impl AssistantAdminPort for AssistantService {
         assistant_id: &AssistantId,
         publish: PublishAssistant,
     ) -> Result<AssistantVersion, AssistantAdminError> {
-        if let Err(violations) = self.validator.validate(&publish.definition) {
-            return Err(AssistantAdminError::Invalid { violations });
-        }
+        self.check(assistant_id, &publish)?;
         let new = NewAssistantVersion {
             definition: publish.definition,
             created_by: publish.created_by,
@@ -120,9 +159,7 @@ impl AssistantAdminPort for AssistantService {
         assistant_id: &AssistantId,
         publish: PublishAssistant,
     ) -> Result<AssistantVersion, AssistantAdminError> {
-        if let Err(violations) = self.validator.validate(&publish.definition) {
-            return Err(AssistantAdminError::Invalid { violations });
-        }
+        self.check(assistant_id, &publish)?;
         let new = NewAssistantVersion {
             definition: publish.definition,
             created_by: publish.created_by,

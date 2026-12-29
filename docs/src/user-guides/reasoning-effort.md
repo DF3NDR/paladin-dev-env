@@ -353,7 +353,7 @@ an operator declares what it takes (D-02), and `unverified` means the provider s
 
 | Provider | Model | Wire field | Verified on |
 |----------|-------|------------|-------------|
-| openai | (declared wire) | `reasoning_effort` | 2026-10-22 |
+| openai | (declared wire) | `reasoning_effort` | 2026-12-10 |
 | anthropic | (declared wire) | `output_config.effort` | 2026-10-22 |
 | deepseek | (declared wire) | `reasoning_effort` | 2026-10-22 |
 | kimi | (declared wire) | `thinking.effort` | 2026-10-22 |
@@ -362,6 +362,11 @@ an operator declares what it takes (D-02), and `unverified` means the provider s
 | gemini | (declared wire) | `thinkingLevel` | 2026-10-22 |
 | ollama | (declared wire) | unverified: no default wire; the 2026-10-22 probe skipped it (no daemon configured) and only the operator knows the field the endpoint parses, so declare it with `llm.ollama.reasoning_wire` | unverified |
 | openai-compatible | (declared wire) | unverified: no default wire; the 2026-10-22 probe skipped it (no endpoint configured) and only the operator knows the field the endpoint parses, so declare it with `llm.openai-compatible.reasoning_wire` | unverified |
+| zai | (declared wire) | `reasoning_effort` | 2026-12-09 |
+
+The OpenAI row's date is the latest effort probe of any seeded OpenAI row: the three pro-tier rows
+(2026-12-10, measured over the Responses wire, where the field is `reasoning.effort`). The Chat
+Completions rows, which carry `reasoning_effort`, were measured on 2026-10-22.
 
 ### Effort per model
 
@@ -374,10 +379,13 @@ an operator declares what it takes (D-02), and `unverified` means the provider s
 | openai | `gpt-5-nano` | refused | exact | exact | exact | exact | exact | refused | refused | refused | 2026-10-22 |
 | openai | `gpt-5.1` | exact | refused | refused | exact | exact | exact | refused | refused | refused | 2026-10-22 |
 | openai | `gpt-5.2` | exact | refused | refused | exact | exact | exact | exact | refused | refused | 2026-10-22 |
+| openai | `gpt-5.2-pro` | refused | exact | refused | refused | exact | exact | exact | refused | refused | 2026-12-10 |
 | openai | `gpt-5.4` | exact | refused | refused | exact | exact | exact | exact | refused | refused | 2026-10-22 |
 | openai | `gpt-5.4-mini` | exact | refused | refused | exact | exact | exact | exact | refused | refused | 2026-10-22 |
 | openai | `gpt-5.4-nano` | exact | refused | refused | exact | exact | exact | exact | refused | refused | 2026-10-22 |
+| openai | `gpt-5.4-pro` | refused | exact | refused | refused | exact | exact | exact | refused | refused | 2026-12-10 |
 | openai | `gpt-5.5` | exact | exact | refused | exact | exact | exact | exact | refused | refused | 2026-10-22 |
+| openai | `gpt-5.5-pro` | refused | exact | refused | refused | exact | exact | exact | refused | refused | 2026-12-10 |
 | openai | `gpt-5.6-luna` | exact | exact | refused | exact | exact | exact | exact | refused | refused | 2026-10-22 |
 | openai | `gpt-5.6-sol` | exact | refused | refused | exact | exact | exact | exact | refused | refused | 2026-10-22 |
 | openai | `gpt-5.6-terra` | exact | exact | refused | exact | exact | exact | exact | refused | refused | 2026-10-22 |
@@ -432,6 +440,11 @@ an operator declares what it takes (D-02), and `unverified` means the provider s
 | gemini | `gemini-flash-latest` | refused | exact | refused | exact | exact | exact | refused | refused | refused | 2026-10-22 |
 | gemini | `gemini-flash-lite-latest` | refused | refused | exact | exact | exact | exact | refused | refused | refused | 2026-10-22 |
 | gemini | `gemini-pro-latest` | refused | exact | refused | exact | exact | exact | refused | refused | refused | 2026-10-22 |
+| zai | `glm-5` | refused | exact | exact | exact | exact | exact | exact | exact | refused | 2026-12-09 |
+| zai | `glm-5.1` | refused | exact | exact | exact | exact | exact | exact | exact | refused | 2026-12-09 |
+| zai | `glm-5.2` | refused | exact | exact | exact | exact | exact | exact | exact | refused | 2026-12-09 |
+| zai | `glm-5.3` | refused | exact | refused | exact | refused | exact | refused | exact | refused | 2026-12-09 |
+| zai | `glm-5.4` | refused | exact | refused | exact | refused | exact | refused | exact | refused | 2026-12-09 |
 
 How to read the table, vendor by vendor:
 
@@ -469,16 +482,25 @@ How to read the table, vendor by vendor:
   (`low`, not `LOW`; the probe accepted both). `off` is `thinkingBudget: 0` and `auto` sends
   nothing. `minimal` is listed per model (six of twelve probed models accepted it). No native `Budget`
   is seeded: the vendor documents no maximum for the models probed.
-- **Z.ai.** No wire, so no model row can be `exact` and every explicit effort is refused before
-  any HTTP call. docs.z.ai documents two reasoning controls (accessed
-  2026-11-17): a `thinking: {type: enabled|disabled}` object and a top-level `reasoning_effort`
-  (for `glm-5.3`, `low`, `high` or `max`). They are *candidates*, not a wire: a wire ships only
-  after a dated live probe, and none has been run against Z.ai. The adapter sends neither field,
-  so the vendor's own default applies (the docs state thinking is enabled by default, and that
-  `glm-5.3` supports `enabled` only). Z.ai defaults to a 300 s timeout for every model for that
-  reason. Z.ai has no `llm.zai` block, so the YAML `reasoning_wire` and `models.<id>.effort` keys
-  are not available for it; the `--effort` mode of the live smoke harness
-  (`--models z.ai=<id>`) is the tool that produces the evidence a future wire would need.
+- **Z.ai.** Levels go in the top-level `reasoning_effort` (the form the effort probe of 2026-12-09
+  measured, `65-EFFORT-PROBE.md`); `auto` sends nothing, which is the probe's accepted default call.
+  `glm-5.3` and `glm-5.4` always think: the vendor rejected `minimal`, `medium` and `xhigh` with
+  "This model always engages in thinking and cannot be disabled; please use low, high, or max", so
+  those refuse and only `low`, `high`, `max` and `auto` are `exact`. `glm-5`, `glm-5.1` and
+  `glm-5.2` accepted all six levels. **`off` refuses on every Z.ai model:** this wire would send
+  `reasoning_effort: "none"`, which the probe never sent; the form it did send for off, `thinking:
+  {type: disabled}`, is not this wire's form, and `glm-5.3` and `glm-5.4` rejected it. Recovering
+  `off` needs a wire variant that does not exist yet and is a follow-up, not shipped. On `glm-5`,
+  `glm-5.1` and `glm-5.2` the probe's `minimal` and `thinking: disabled` calls both returned a
+  two-token answer with no reasoning, so `minimal` behaves like off there; the reasoning-token
+  counts of the other levels do not rise in order in these single samples, so the probe shows the
+  levels are accepted, not that each changes the depth measurably. No `Budget` is seeded: the wire
+  carries no budget field. A request that sets no effort carries no reasoning field at all. Any
+  model id with no row is `unmeasured` and refuses an explicit effort until you declare it with
+  the override. The vendor's own default applies when nothing is sent (the docs state thinking is
+  enabled by default), which is why Z.ai defaults to a 300 s timeout for every model. `llm.zai`
+  accepts `reasoning_effort` and `reasoning_fallback`, which are applied against the request's own
+  model like every other provider's, and `reasoning_wire` is refused for a named vendor.
 - **Ollama and OpenAI-compatible.** No wire, so no model row can be `exact`: see
   [Self-hosted endpoints](#self-hosted-endpoints).
 
@@ -501,7 +523,10 @@ have to be chosen together:
   budget at or above `max_tokens`.
 - **Timeout** (`timeout_seconds`) must outlast the slowest thing the effort can do. A seeded
   reasoning model defaults to **300 s**; an unseeded model keeps its provider's shorter default
-  (60 s for Kimi).
+  (60 s for Kimi). A model on OpenAI's Responses wire gets at least **1800 s** instead, which the
+  owner kept after the 2026-12-10 probe without long-call evidence (the longest call took 30.3 s), and
+  `llm.openai.models.<id>.timeout_seconds` sets it per model; see
+  [the timeout rule](switching-providers.md#openai-responses-wire).
 
 ### What the measurements show
 
@@ -572,6 +597,146 @@ whole cap on a hard question. The seeded `kimi-k3` row lists `low`, `high`, `max
 a `reasoning_effort` it does not list (`medium`, say) fails when the agent is built, naming
 `llm.kimi.reasoning_effort`, instead of at the first call.
 
+### What cap a request carries when you set none
+
+Every figure in this subsection is Paladin's own measured or read-from-source fact, not a vendor
+statement. Paladin ships no recommendation for how large a cap a reasoning model needs.
+
+- **A default prompt carries 1000.** Every `PromptItem` constructor builds its parameters from
+  `PromptParameters::default()`, which sets `max_tokens` to **1000**. A request built that way
+  carries a cap of 1000 on every adapter, and that cap wins over an adapter's own configured
+  default. The framework's own small calls carry **500**: the system-prompt generator and the
+  temperature classifier each set `max_tokens` to 500, so the reasoning-budget policy below
+  covers them too.
+- **The OpenAI chat wire has a compiled 4096.** `OpenAIConfig::new` and `from_env` configure a
+  default `max_tokens` of **4096**, and the adapter sends it as `max_completion_tokens` only when
+  the request carries no cap of its own (the request's cap, else the configured default).
+  `llm.openai.max_tokens` replaces the configured default. Because a default prompt carries 1000,
+  the 4096 is reached only by a request that carries no cap at all. It is unchanged by Phase 67.
+- **The Responses wire sends no cap unless the request sets one.** For the pro-tier ids
+  (`gpt-5.5-pro`, `gpt-5.4-pro`, `gpt-5.2-pro`) `max_output_tokens` is sent only when
+  the request sets `max_tokens`, never from the chat default of 4096, and a value under 16 is
+  refused before any request. A request built with defaults still sends 1000.
+- **What the Phase 66 probe saw.** In the 2026-12-10 live probe (`66-SEED-PROBE.md`, run at commit
+  `4b6daf44`), every forced-incomplete call (P-04, cap 16, effort `medium`) spent its whole cap on
+  reasoning: `output=16/16`, `reasoning_share_pct=100`, no visible text (P-18). The answers to its
+  trivial prompts used 23 to 58 output tokens in total. The probe therefore neither confirms nor
+  refutes that a cap of 1000 starves a harder call, and no captured body shows a call starved by
+  it. Phase 67 left the 1000 default and the 4096 default unchanged for that reason and made the
+  operator's floor and policy, below, the protection.
+
+### Budgeting a reasoning model
+
+A reasoning model spends part of its cap thinking before it writes an answer, so a cap that suits
+a chat model can leave it nothing to answer with. Paladin cannot know the right number for your
+questions, so it ships **no floor value**; you state one, and a policy says what happens to a
+request whose cap is below it.
+
+**The two keys.** Both are set at provider level under `llm.<provider>` and per model under
+`llm.<provider>.models.<id>`; for each key the per-model value wins over the provider-level one,
+which wins over the default. Both are accepted under every provider, and they are operator
+configuration only: there is no per-request or per-agent field for them.
+
+| Key | Values | Unset means |
+|-----|--------|-------------|
+| `reasoning_budget_floor` | an integer of at least 1: the smallest output cap you accept for a reasoning model | no floor: **nothing fires under any policy** |
+| `reasoning_budget_policy` | `ignore`, `warn`, `refuse`, `raise` | `warn` |
+
+A zero floor, a misspelt policy, and a per-model floor above that model's known maximum output are
+all refused when the configuration loads, naming the key.
+
+**What each policy does.** A policy acts only when a floor is in force, the model counts as a
+reasoning model, the request carries an effective cap, and that cap is strictly below the floor (a
+cap equal to the floor passes). It acts before any HTTP request:
+
+- `ignore` does nothing.
+- `warn` sends the request unchanged and logs one line (target `paladin::reasoning`). Identical
+  `warn` lines (the same model at the same cap) are logged once per adapter instance, so a hot loop
+  of identical requests warns once.
+- `refuse` fails the call with `LlmError::UnsupportedParameter` (parameter `max_tokens`) naming the
+  model, the effective cap, the floor and the key to change. Nothing is sent.
+- `raise` lifts the cap to the floor, whether you set the cap or a default supplied it. **Every**
+  raised call logs a line (these are never deduplicated, because a raise changes what a call
+  spends) and records two metadata keys on the response, `paladin.max_tokens_requested` (the cap
+  the request carried) and `paladin.max_tokens_effective` (the cap sent). A floor above the
+  model's known maximum output is refused rather than sent.
+
+**Which models count as reasoning.** A model counts when its profile says it reasons, or when its
+reasoning-effort support is `Supported` (a seeded row such as `gpt-5.4-mini` qualifies by its
+effort row). A model nobody measured, such as `gpt-4o-mini`, has neither, so a floor does nothing
+for it until you declare `reasoning: true` for it under `llm.openai.models.gpt-4o-mini`.
+
+**Where it applies and where it does not.** The policy runs at the one place each adapter checks
+the output cap, so it covers every text-generation call on all ten providers, including the
+framework's own calls with small caps. It cannot cover the vision and embedding paths, which have
+no output-cap seam of this kind. On a wire that sends no cap at all (the Responses wire with a
+request that sets none), a policy never adds one.
+
+**Admission does not read the cap.** The Treasurer's per-run admission never reads a call's
+output cap, so `raise` does not change what a run is admitted against. It changes only the size of
+the one response the run budget may overshoot. That is why a raise carries no admission guard.
+
+**A method.** Make a few calls of your own and read the `reasoning_tokens` count and, when a call
+comes back empty, the detail of the `EmptyCompletion` error (below). Pick a floor from what you
+measured, start with `warn` so nothing changes while you watch the log, then move to `refuse` (to
+find the callers that carry a small cap) or `raise` (to have the cap lifted for you, at a cost you
+can see in the two metadata keys). The number in the example is a placeholder, not advice; choose
+your own.
+
+```yaml
+llm:
+  openai:
+    api_key: "${OPENAI_API_KEY}"
+    reasoning_budget_policy: warn      # provider level: applies to every model of this provider
+    reasoning_budget_floor: 3000       # EXAMPLE ONLY: your own measured number, not Paladin's advice
+    models:
+      gpt-5.4-mini:
+        reasoning_budget_policy: raise # per model: wins over the provider level for this model
+        reasoning_budget_floor: 3000   # EXAMPLE ONLY: your own measured number, not Paladin's advice
+```
+
+**What an empty answer now says.** When a call ends `finish_reason=length` with no text, the
+`EmptyCompletion` detail still begins with the same sentence and ends `; retry with a larger
+max_tokens`, and now carries a parenthetical in between with the effort in force, the reasoning
+tokens the vendor reported and the cap that was sent, on every adapter and on buffered and
+streamed calls alike:
+
+| Adapter | Parenthetical (as asserted in a test) |
+|---------|---------------------------------------|
+| OpenAI chat, effort `high` | `(effort: high; reasoning_tokens: 4096; max_tokens: 1000)` |
+| OpenAI Responses | `(effort: not set (vendor default); reasoning_tokens: 64; max_tokens: 1000)` |
+| Anthropic, effort `high` | `(effort: high; reasoning_tokens: 3; max_tokens: 4096)` |
+
+A value the vendor did not send reads `not reported`, and a request that carried no cap reads
+`max_tokens: none sent`. Code that compared the whole detail string must match its prefix instead.
+
+### Vendor guidance
+
+This subsection is vendor guidance, not measured by Paladin. Everything above this heading is
+Paladin's own measured behaviour with its dates; the three quotes below are each vendor's own words,
+confirmed by a human before they were added, and Paladin has not tested any of them. None of them is
+a Paladin default, a Paladin recommendation or a value to copy into `reasoning_budget_floor`; you
+choose your own floor from your own calls.
+
+> "OpenAI recommends reserving at least 25,000 tokens for reasoning and outputs"
+
+OpenAI, "Allocating space for reasoning", <https://developers.openai.com/api/docs/guides/reasoning>,
+read 2026-12-14 (the date read refers to a stored copy of the page retrieved 2026-12-13 23:47 UTC).
+This is the vendor's advice, not a Paladin measurement.
+
+> "Thinking tokens count toward the `max_tokens` limit for the turn"
+
+Anthropic, "Budget rules and tuning",
+<https://platform.claude.com/docs/en/build-with-claude/extended-thinking#budget-rules-and-tuning>,
+read 2026-12-14. This is the vendor's advice, not a Paladin measurement.
+
+> "sets the maximum number of tokens a response can generate, including thought tokens"
+
+Google, "Token limits and `max_output_tokens`", <https://ai.google.dev/gemini-api/docs/thinking#token-limits>,
+read 2026-12-14 (the date read refers to a stored copy of the page retrieved 2026-11-02 16:53 UTC).
+The quote is a fragment: it begins part-way through the vendor's sentence. This is the vendor's
+advice, not a Paladin measurement.
+
 ## Notes and limits
 
 ### A provider-wide default
@@ -599,6 +764,28 @@ Asking for an effort does not ask the vendor to show its reasoning. Paladin fill
 Completions never does, Anthropic's thinking text defaults to omitted on current models, and
 Gemini returns thought parts only with `includeThoughts`, which the adapter does not send.
 
+OpenAI's Responses wire (the pro-tier ids; see
+[OpenAI Responses wire](switching-providers.md#openai-responses-wire)) can return a reasoning
+summary, and Paladin asks for one only on an explicit per-model opt-in,
+`llm.openai.models.<id>.reasoning_summary`. A model with no such key sends no `reasoning.summary`,
+and a summary OpenAI sends anyway is dropped. With the opt-in, the summary text lands in
+`LlmResponse.reasoning` and, on a streamed call, in the `reasoning` fragments of the stream.
+
+If OpenAI rejects a request that opted in as invalid (the `InvalidPrompt` error), the error keeps
+its message and gains a closing sentence that names
+`llm.openai.models.<id>.reasoning_summary` as the setting to remove. The request is never re-sent.
+An authentication or rate-limit answer keeps its own error without that sentence.
+
+**All three summary levels load from configuration.** Paladin passes the level to OpenAI exactly as
+spelt, and `auto`, `concise` and `detailed` are the three it knows. The 2026-12-10 live probe sent
+each at effort `medium`, buffered and streamed, to `gpt-5.5-pro`, `gpt-5.4-pro` and `gpt-5.2-pro`,
+and every one answered 200 (an invalid value answered 400); the owner ruled the whole set accepted
+(`66-SEED-PROBE.md`, P-09). Accepted does not mean it returns text: in that run a summary came back
+for `concise` on all three ids, for `detailed` only on `gpt-5.2-pro` and for `auto` on none, on one
+trivial prompt. A level OpenAI refuses for your organisation is the case the probe did not provoke,
+so its exact error body is unverified; the adapter returns the generic error naming the setting
+above. `gpt-5-pro` was not in the run.
+
 ### Sampling parameters can change meaning with effort
 
 The probe sent `high` together with `temperature: 0.5` and the vendor refused (400) on all 17
@@ -609,8 +796,15 @@ sampling parameters are sent. If you set an effort on one of those models, leave
 
 ### Not covered
 
-- The OpenAI **Responses API** is not used; the mapping is Chat Completions `reasoning_effort` only.
-- The `paladin` command-line tool's own agent YAML (`src/application/cli/config/paladin_config.rs`)
+- Models on OpenAI's Responses wire (the four pro-tier ids by default) carry the effort as
+  `reasoning.effort` with the same spellings as `reasoning_effort` on Chat Completions; every other
+  OpenAI model keeps the Chat Completions field. `gpt-5.5-pro`, `gpt-5.4-pro` and `gpt-5.2-pro`
+  have a seeded effort row from the 2026-12-10 probe (`medium`, `high` and `xhigh` accepted, and the
+  default call with no effort accepted and reporting reasoning tokens, so `auto` is accepted; `none`,
+  `minimal`, `low` and `max` refused by the vendor), and `gpt-5-pro`, which that run did not
+  cover, has none, so an explicit effort on it is refused until your own `effort` override declares
+  what it takes (see [Unmeasured models and the override](#unmeasured-models-and-the-override)).
+- The `paladin-cli` command-line tool's own agent YAML (`src/application/cli/config/paladin_config.rs`)
   has no effort key, and agents provisioned through the facade's `AgentSpec` carry none.
 - Levels and bounds are not discovered from a vendor's model listing; they come from the dated
   probe or from your override.

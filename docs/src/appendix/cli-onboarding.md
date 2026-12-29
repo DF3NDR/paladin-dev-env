@@ -99,7 +99,7 @@ Secure API key collection with masking:
 
 ✓ Validating API key...
 ✓ Connection successful!
-  Available models: gpt-4, gpt-3.5-turbo
+  Available models: gpt-4o-mini, gpt-5.4-mini
 ```
 
 **Security Features:**
@@ -115,7 +115,7 @@ Real-time validation ensures your keys work:
 ```
 Validating OpenAI API key...
   ✓ Authentication successful
-  ✓ Models accessible: gpt-4, gpt-3.5-turbo
+  ✓ Models accessible: gpt-4o-mini, gpt-5.4-mini
   ✓ Response time: 342ms
 
 Configuration Status:
@@ -157,17 +157,27 @@ OPENAI_API_KEY=sk-...
 ANTHROPIC_API_KEY=sk-ant-...
 DEEPSEEK_API_KEY=sk-...
 
-# Optional: Redis (for queue-based execution)
+# Optional: queue (Redis)
+# APP_REDIS_HOST=localhost
+# APP_REDIS_PORT=6379
+
+# Optional: file storage (MinIO or another S3 endpoint)
+# APP_MINIO_ENDPOINT=localhost:9000
+# APP_MINIO_ACCESS_KEY=minioadmin
+# APP_MINIO_SECRET_KEY=minioadmin
+
+# Optional: setup check. Only `paladin-cli setup-check` reads these two.
+# They configure neither the queue nor the vector store.
 # REDIS_URL=redis://localhost:6379
-
-# Optional: Qdrant (for vector storage/RAG)
 # QDRANT_URL=http://localhost:6333
-
-# Optional: MinIO (for file storage)
-# MINIO_ENDPOINT=localhost:9000
-# MINIO_ACCESS_KEY=minioadmin
-# MINIO_SECRET_KEY=minioadmin
 ```
+
+The queue lines apply to a build with the Cargo feature `redis-queue`, and the file-storage lines to
+a build with `s3-storage`. `paladin-cli` does not load `.env`, so export the two setup-check
+variables before you run `setup-check` (see [Environment](cli-setup-check.md#environment)). The
+vector store is configured in the `sanctum` section or with the `APP_SANCTUM_*` variables, which an
+application reads through its own `Settings` (see
+[Sanctum](../getting-started/configuration.md#sanctum-long-term-vector-memory)).
 
 ### Step 6: Sample Configuration Generation
 
@@ -204,13 +214,13 @@ Next Steps:
      $ paladin-cli setup-check
 
   2. Try a sample agent:
-     $ paladin agent run -c examples/basic_paladin.yaml -i "Hello!"
+     $ paladin-cli agent run -c examples/basic_paladin.yaml -i "Hello!"
 
   3. Explore features:
-     $ paladin features
+     $ paladin-cli features
 
   4. Generate a battalion:
-     $ paladin muster --task "Your task description"
+     $ paladin-cli muster --task "Your task description"
 
 Resources:
   • Documentation: docs/CLI_USAGE.md
@@ -308,8 +318,8 @@ paladin-cli onboarding
 3. **Generate manually:**
    ```bash
    # Use agent command to create templates
-   paladin agent new -n basic -o examples/basic_paladin.yaml
-   paladin battalion new -n formation -t formation -o examples/formation.yaml
+   paladin-cli agent new -n basic -o examples/basic_paladin.yaml
+   paladin-cli battalion new -n formation -t formation -o examples/formation.yaml
    ```
 
 ## Advanced Usage
@@ -333,8 +343,8 @@ The wizard takes no arguments and reads no dedicated environment variable of its
 ## Related Commands
 
 - **[`paladin-cli setup-check`](cli-setup-check.md)** - Validate configuration after onboarding
-- **[`paladin features`](cli-usage.md)** - Discover available capabilities
-- **[`paladin agent`](cli-usage.md)** - Run your first agent
+- **[`paladin-cli features`](cli-usage.md)** - Discover available capabilities
+- **[`paladin-cli agent`](cli-usage.md)** - Run your first agent
 
 ## See Also
 

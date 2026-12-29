@@ -264,8 +264,17 @@ let purged = queue.purge_failed("news-digest").await?;
 **Source:** `crates/paladin-core/src/platform/container/trigger.rs`
 
 A **Trigger** binds an incoming event to an action when a `TriggerCondition` matches. Events are
-matched by `event_type_pattern`, optional `source_pattern`, payload conditions, minimum priority,
-and optional `TimeCondition` windows (active hours/days and a cooldown).
+matched by `event_type_pattern`, optional `source_pattern`, minimum priority, and optional
+`TimeCondition` windows (active hours and active days).
+
+Payload conditions (`payload_conditions`, JSONPath) and cooldowns (`TimeCondition::cooldown_seconds`)
+are declared on the types but are **not implemented**. `TriggerCondition::validate()` refuses a
+condition that sets either one, returning `TriggerConditionError::PayloadConditionsUnsupported` or
+`TriggerConditionError::CooldownUnsupported` (a condition carrying both reports the payload error,
+and `cooldown_seconds: Some(0)` is refused like any other value). Registering a workflow listener
+that carries such a condition fails, and a `Trigger` built any other way (struct literal,
+deserialisation or later mutation) never matches an event and `start_processing` returns an error.
+Leave `payload_conditions` empty and `cooldown_seconds` as `None`.
 
 ### Defining a condition and firing an event
 

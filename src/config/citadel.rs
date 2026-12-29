@@ -1,6 +1,6 @@
 //! Configuration for the Citadel state persistence system.
 
-use crate::config::env_utils::EnvOverridable;
+use crate::config::env_utils::{EnvLookup, EnvOverridable, read_env_from};
 use serde::{Deserialize, Serialize};
 
 /// Configuration for Citadel state persistence system
@@ -57,28 +57,20 @@ impl CitadelConfig {
 }
 
 impl EnvOverridable for CitadelConfig {
-    fn apply_env_overrides(&mut self) {
-        if let Ok(v) = std::env::var("APP_CITADEL_ENABLED")
-            && let Ok(b) = v.parse::<bool>()
-        {
+    fn apply_env_overrides_from(&mut self, env: EnvLookup<'_>) {
+        if let Some(b) = read_env_from::<bool>(env, "APP_CITADEL_ENABLED") {
             self.enabled = b;
         }
-        if let Ok(v) = std::env::var("APP_CITADEL_STATE_DIR") {
+        if let Some(v) = env("APP_CITADEL_STATE_DIR") {
             self.state_dir = v;
         }
-        if let Ok(v) = std::env::var("APP_CITADEL_AUTOSAVE_ENABLED")
-            && let Ok(b) = v.parse::<bool>()
-        {
+        if let Some(b) = read_env_from::<bool>(env, "APP_CITADEL_AUTOSAVE_ENABLED") {
             self.autosave_enabled = b;
         }
-        if let Ok(v) = std::env::var("APP_CITADEL_CLEANUP_ENABLED")
-            && let Ok(b) = v.parse::<bool>()
-        {
+        if let Some(b) = read_env_from::<bool>(env, "APP_CITADEL_CLEANUP_ENABLED") {
             self.cleanup_enabled = b;
         }
-        if let Ok(v) = std::env::var("APP_CITADEL_MAX_STATE_AGE_DAYS")
-            && let Ok(n) = v.parse::<u32>()
-        {
+        if let Some(n) = read_env_from::<u32>(env, "APP_CITADEL_MAX_STATE_AGE_DAYS") {
             self.max_state_age_days = Some(n);
         }
     }
@@ -87,8 +79,16 @@ impl EnvOverridable for CitadelConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serial_test::serial;
-    use std::env;
+    use std::collections::HashMap;
+
+    /// Applies the overlay to `config` through a lookup over `vars` only.
+    fn overlay(config: &mut CitadelConfig, vars: &[(&str, &str)]) {
+        let map: HashMap<String, String> = vars
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect();
+        config.apply_env_overrides_from(&|name: &str| map.get(name).cloned());
+    }
 
     #[test]
     fn test_citadel_config_default() {
@@ -167,32 +167,51 @@ mod tests {
     }
 
     #[test]
-    #[serial]
     fn test_citadel_config_env_override() {
-        unsafe {
-            env::set_var("APP_CITADEL_ENABLED", "true");
-            env::set_var("APP_CITADEL_STATE_DIR", "/custom/states");
-            env::set_var("APP_CITADEL_AUTOSAVE_ENABLED", "true");
-            env::set_var("APP_CITADEL_CLEANUP_ENABLED", "true");
-            env::set_var("APP_CITADEL_MAX_STATE_AGE_DAYS", "60");
-        }
-
         let mut config = CitadelConfig::default();
-        config.apply_env_overrides();
+        overlay(
+            &mut config,
+            &[
+                ("APP_CITADEL_ENABLED", "true"),
+                ("APP_CITADEL_STATE_DIR", "/custom/states"),
+                ("APP_CITADEL_AUTOSAVE_ENABLED", "true"),
+                ("APP_CITADEL_CLEANUP_ENABLED", "true"),
+                ("APP_CITADEL_MAX_STATE_AGE_DAYS", "60"),
+            ],
+        );
 
         assert!(config.enabled);
         assert_eq!(config.state_dir, "/custom/states");
         assert!(config.autosave_enabled);
         assert!(config.cleanup_enabled);
         assert_eq!(config.max_state_age_days, Some(60));
+    }
 
-        unsafe {
-            env::remove_var("APP_CITADEL_ENABLED");
-            env::remove_var("APP_CITADEL_STATE_DIR");
-            env::remove_var("APP_CITADEL_AUTOSAVE_ENABLED");
-            env::remove_var("APP_CITADEL_CLEANUP_ENABLED");
-            env::remove_var("APP_CITADEL_MAX_STATE_AGE_DAYS");
-        }
+    #[test]
+    fn an_empty_lookup_leaves_the_defaults() {
+        let mut config = CitadelConfig::default();
+        overlay(&mut config, &[]);
+
+        assert!(!config.enabled);
+        assert_eq!(config.state_dir, "./paladin-states");
+        assert!(!config.autosave_enabled);
+        assert!(!config.cleanup_enabled);
+        assert_eq!(config.max_state_age_days, Some(30));
+    }
+
+    #[test]
+    fn unparseable_values_are_ignored() {
+        let mut config = CitadelConfig::default();
+        overlay(
+            &mut config,
+            &[
+                ("APP_CITADEL_ENABLED", "yes"),
+                ("APP_CITADEL_MAX_STATE_AGE_DAYS", "-1"),
+            ],
+        );
+
+        assert!(!config.enabled);
+        assert_eq!(config.max_state_age_days, Some(30));
     }
 
     #[test]

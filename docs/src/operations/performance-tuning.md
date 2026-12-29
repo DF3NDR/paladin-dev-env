@@ -160,7 +160,7 @@ k6 run --vus 10 --duration 30s load-test.js
 llm:
   model_routing:
     simple_tasks:
-      model: "gpt-3.5-turbo"  # 5-10x faster than GPT-4
+      model: "gpt-4o-mini"  # Faster than a larger model
       max_tokens: 500
 
     complex_tasks:
@@ -168,7 +168,7 @@ llm:
       max_tokens: 2000
 
     classification:
-      model: "gpt-3.5-turbo"  # Sufficient for most classification
+      model: "gpt-4o-mini"  # Sufficient for most classification
       temperature: 0.1
 ```
 

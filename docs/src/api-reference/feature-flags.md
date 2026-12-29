@@ -31,7 +31,7 @@ Feature flags in Paladin follow these principles:
 | Configuration | Features Enabled | Use Case |
 |--------------|------------------|----------|
 | **Default** | `llm-openai`, `llm-anthropic`, `llm-deepseek` | Production orchestration with any of the three original providers |
-| **Full** | All optional features (`llm-all` plus every subsystem) | Development, testing, full functionality |
+| **Full** | Every subsystem (`llm-all` plus every subsystem) except the opt-in-only `otel`, `dev-ui`, `redis-cache` and `local-embeddings` | Development, testing, full functionality |
 | **No Default** | Core framework only | Library usage, custom integrations |
 
 > **This default has not changed.** The `llm-*` flags were rewired (see below) so each one
@@ -52,7 +52,7 @@ Feature flags in Paladin follow these principles:
 | `llm-kimi` | None (uses `reqwest`) | `paladin_llm::kimi` | Kimi (Moonshot AI). Not compiled by default. |
 | `llm-qwen` | None (uses `reqwest`) | `paladin_llm::qwen` | Qwen (Alibaba DashScope). Not compiled by default. |
 | `llm-grok` | None (uses `reqwest`) | `paladin_llm::grok` | Grok (xAI). Not compiled by default. |
-| `llm-zai` | None (uses `reqwest`) | `paladin_llm::zai` | Z.ai (Zhipu AI, GLM models). Configured through `ZAI_*` environment variables; no `llm.zai` config block yet. Not compiled by default. |
+| `llm-zai` | None (uses `reqwest`) | `paladin_llm::zai` | Z.ai (Zhipu AI, GLM models). Configured through an `llm.zai` block, with `ZAI_*` variables as a per-field fallback; five models live-probed 2026-12-09, the quota mapping unverified. Not compiled by default. |
 | `llm-ollama` | None (uses `reqwest`) | `paladin_llm::ollama` | Ollama (self-hosted, no credential required). Not compiled by default. |
 | `llm-gemini` | None (uses `reqwest`) | `paladin_llm::gemini` | Gemini (Google) — bespoke `generateContent` protocol, not OpenAI-compatible. Not compiled by default. |
 | `llm-openai-compatible` | None (uses `reqwest`) | `paladin_llm::openai_compatible` | Generic operator-configured adapter for any OpenAI-compatible endpoint not covered above. Not compiled by default. |
@@ -83,6 +83,7 @@ Feature flags in Paladin follow these principles:
 | `redis-cache` | `redis` | `paladin-storage/redis-cache` | Redis-backed `NodeCachePort` adapter. Shares the `redis-queue` dependency; not part of `default`, `storage`, or `full`. |
 | `s3-storage` | `rust-s3` | `paladin-storage/s3` | S3/MinIO file storage adapter |
 | `openai-embeddings` | None | Embedding generation utilities | OpenAI embedding model support |
+| `local-embeddings` | `fastembed` (=7.1.0), `ort` (=2.0.0-rc.13, `load-dynamic`), `sha2` | `paladin-llm/local-embeddings` (`LocalEmbeddingAdapter`, `LocalEmbeddingError`) | Offline `EmbeddingPort` over sha256-pinned model files and a sha256-pinned ONNX Runtime library; downloads nothing. Linux x86_64 only; needs `ORT_DISABLE_TELEMETRY=1`. Not part of `default` or `full`. See the [setup recipe](../user-guides/memory-management.md#local-embedder-offline). |
 | `qdrant` | `qdrant-client` | Qdrant vector database adapter | Vector database for semantic search |
 | `storage-mysql` | `sqlx` (mysql) | `paladin-storage/mysql` | MySQL-based persistent repository. TLS required for `caching_sha2_password` / `sha256_password` accounts (MIGRATION.md 12.1 M-B-60) |
 | `storage-postgres` | `sqlx` (postgres) | `paladin-storage/postgres` | PostgreSQL `WaypointPort` adapter. Not part of `default` or `full`'s implicit set beyond this explicit passthrough. |
@@ -123,7 +124,7 @@ cargo build --bin paladin-cli --features cli
 
 | Flag | Enables | Description |
 |------|---------|-------------|
-| `full` | `llm-all`, `content-processing`, `web-server`, `notifications`, `storage`, `vision`, `redis-queue`, `s3-storage`, `openai-embeddings`, `qdrant`, `cli` | All optional features for development/testing. Deliberately excludes `otel`, `dev-ui` and `redis-cache`, each of which must stay opt-in. |
+| `full` | `llm-all`, `content-processing`, `web-server`, `notifications`, `storage`, `vision`, `redis-queue`, `s3-storage`, `openai-embeddings`, `qdrant`, `cli` | Broad aggregate for development/testing. Deliberately excludes `otel`, `dev-ui`, `redis-cache` and `local-embeddings`, each of which must stay opt-in. |
 
 ## Default Configuration
 

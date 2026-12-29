@@ -1,0 +1,118 @@
+# Phase 70: deferred items
+
+Found during execution, outside the scope of the plan that found them. Nothing here is fixed.
+
+## From plan 70-02
+
+- **A failing `rustc` still passes the toolchain check.** `check_rust_version`
+  (`src/application/cli/commands/setup_check.rs`) reads only `rustc --version` stdout and never the
+  exit status, so a `rustc` that starts and exits 1 shows `✓ Rust Toolchain ()` and does not change
+  the exit code. Reproduced on 2026-12-24 with a stand-in `rustc` script on `PATH`.
+  `docs/src/appendix/cli-setup-check.md` states this behaviour, so a fix must update the page.
+- **The header box is two characters wider than its title row.** `OutputFormatter::header`
+  (`src/application/cli/formatters/output.rs`) draws a border of `title.len() + 4` around a row of
+  `title.len() + 2`. It shows in the pinned `setup-check` snapshots and in the page's output sample,
+  so a fix must refresh both.
+
+## From plan 70-04
+
+- **The crate map's facade table omits real features.** `docs/src/api-reference/crate-map.md` says it lists every
+  Cargo feature flag, but its `paladin-ai` table has no row for `llm-kimi`, `llm-qwen`, `llm-zai`, `llm-grok`,
+  `llm-ollama`, `llm-gemini`, `llm-openai-compatible`, `local-embeddings`, `redis-cache`, `redis-cadence`, `otel` or
+  `dev-ui`. The new class 10 only reports a row naming a feature that does not exist, not a missing row.
+- **The architecture crate map is also incomplete.** `docs/src/architecture/crate-map.md` lists `sqlite` and `mysql`
+  as the `paladin-storage` flags and a subset of the facade flags.
+
+## From plan 70-05
+
+Found while reading the ignored tests. The plan forbids changing a test, so the testing guide states each as
+it is.
+
+- **Four CLI "Docker services" tests always panic.** `service_available`
+  (`tests/integration/cli_real_services_test.rs:16`) parses `localhost:<port>` as a `SocketAddr`, which fails
+  for a host name. `test_redis_service_reachable`, `test_setup_check_redis_connection`,
+  `test_all_services_health_check` and `test_service_unavailable_detection` fail whatever is running
+  (run on 2026-12-24). Their ignore message also names `make services-up`, while their default ports are those
+  of `docker/docker-compose.test.yml`.
+- **`JsonHerald` leaves `final_output` out of a Battalion result.** `battalion_result_to_json`
+  (`crates/paladin-herald/src/json_herald.rs`) serialises no final output, so
+  `test_herald_pipeline_with_consolidated_types` fails. Whether that is a formatter bug or a stale assertion
+  was not decided.
+- **Ten ignored Herald tests pass today** (`tests/unit/herald_consolidation_test.rs`, one of them only with
+  `--features cli`). Their "Will pass after ..." messages are out of date and they could be un-ignored.
+- **The six invalid-key tests pass with no network.** In `setup_check.rs` and `onboarding.rs` they assert only
+  `is_err()`, which a transport error also satisfies.
+- **The CI step "Run Redis integration tests" selects no test.** `ci.yml`, job `integration-tests`, runs
+  `cargo test redis_queue_integration_tests --release -- --ignored`, and
+  `tests/integration/redis_queue_integration_test.rs` has no `#[ignore]` attribute. Read from the sources; the
+  step was not run.
+- **Not verified:** `tests/integration/anthropic_provider_test.rs` names `claude-3-5-sonnet-20241022` and
+  `claude-3-haiku-20240307`. `provider_probe.rs` records that a retired claude-3 id was answered 404, so
+  these tests may fail against the live API even with a key.
+
+## From plan 70-06
+
+Found while renaming the documented commands. All were invalid before the rename; the file and line list is in
+`70-06-SUMMARY.md`.
+
+- **`battalion run` has no `-i`, and `--type` is required.** The example configs, the `battalion new` template
+  comments (`src/application/cli/templates/battalion_template.rs`) and `examples/README.md` show `-i "<text>"`. The
+  command asks for its input at a prompt.
+- **`muster` prints a follow-up command without `--type`** (`src/application/cli/commands/muster.rs:132`), so the
+  printed line is rejected.
+- **Campaign and Chain of Command do not run from the CLI** (`battalion run` returns "not yet implemented"), while
+  the example configs and `cli-usage.md` show running them.
+- **`maneuver execute` does not exist**, but the `maneuver` help line says `(visualize, validate, execute)`
+  (`src/bin/paladin-cli.rs`) and `commands/maneuver.rs:18` shows it.
+- **`sentinel.md` describes `agent run <name> --image ... --task ...`.** `agent run` takes `--config`, `--input` and
+  `--document`; there is no `--image` or `--task`.
+- **`examples/cli_configs/paladin_with_rag.yaml` does not load**: `agent run -c` reports
+  ``missing field `system_prompt` ``. Its `--interactive` line (97) names no existing flag.
+- **`paladin-cli features` prints links to files that do not exist** (`docs/QUICKSTART.md`, `docs/CLI_USAGE.md` and
+  others, `src/application/cli/commands/features.rs`).
+- **`cli-onboarding.md` shows output `onboarding.rs` does not print** (model lists at line 102 and 118, a response
+  time at 119, "Measures response time" at 130). Outside D-23.
+
+
+## Found during plan 70-07 (not fixed)
+
+- **`cli-configuration.md`'s agent YAML examples do not match the agent schema.** They use `llm: {provider, model,
+  temperature}`, `garrison.path`, `garrison.max_entries` and `scheduler:`; `PaladinYamlConfig` requires top-level
+  `model` and `provider: {type}` and reads garrison settings under `garrison.config`. Plan 70-07 removed only the
+  `${...}` values and the environment-variable claims.
+- **Paladin cannot authenticate to Qdrant.** `QdrantSanctumAdapter::new` builds the client with no API key and no
+  configuration key or variable supplies one, so an authenticated cluster (Qdrant Cloud included) rejects it. Plan
+  70-07 says so in `sanctum-deployment.md`; adding the key is a feature.
+
+## From plan 70-09
+
+Seen in the phase gate; no manifest, lockfile or exception file changed in this phase.
+
+- **`cargo audit` reports `pin-project-lite` 0.2.17 as yanked** (an allowed warning, `make security` exits 0).
+- **Six `deny.toml` ignore entries match nothing** (`advisory-not-detected`): `RUSTSEC-2024-0436`,
+  `RUSTSEC-2024-0449`, `RUSTSEC-2025-0057`, `RUSTSEC-2025-0119`, `RUSTSEC-2025-0134` and `RUSTSEC-2026-0249`.
+  Whether the crates are gone or only outside cargo-deny's feature graph was not checked.
+
+## From plan 70-10
+
+- **The `pre-commit` workflow is red on the phase branch.** `fix end of files` rewrites
+  `.planning/todos/completed/2026-11-05-stale-codeql-dismissal-line-anchors.md`, which ends in one blank line
+  too many (moved and extended by plan 70-01). Run 51990232032 on `189830c1` shows it, and every `pre-commit`
+  run listed for the branch from `f9e4aff4` to `7882bcb4` also concluded `failure`; only the log of run
+  51990232032 was read. Every other hook in that log passed.
+
+## From plan 70-11
+
+Seen while recording the bare-host walk. None is fixed.
+
+- **No bare-host coverage run has completed.** Todo
+  `2026-12-26-bare-host-coverage-run-has-never-completed.md`.
+- **`lcov.info` is tracked in git.** Todo `2026-12-26-tracked-lcov-info-survives-a-failed-coverage-run.md`.
+  Settled by plan 70-13 on 2026-12-27: the file is untracked, removed before each measurement and uploaded only
+  when the run wrote it.
+- **`make coverage-html` does not go through `scripts/coverage.sh`.** The target calls `cargo llvm-cov` itself,
+  so it exports no `TEST_*` endpoint or credential. Read from the `Makefile`; whether the HTML run works on a
+  bare host with the test stack was not walked.
+- **`docs/src/deployment/docker.md` says `make services-up` starts Redis and RustFS only.** On the walk it also
+  started `paladin-app`. `docs/src/getting-started/installation.md` and `docs/src/appendix/cli-testing.md` say it
+  starts MySQL; `docker/docker-compose.yml` defines no MySQL service.

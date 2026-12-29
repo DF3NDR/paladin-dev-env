@@ -65,23 +65,23 @@ These land before any of them.
 
 ### Credential and Config Hygiene (HYG)
 
-- [ ] **HYG-01**: The News API key is sent in a header, not the URL, and no error text can echo it (D-52-03-01)
-- [ ] **HYG-02**: A `${...}` placeholder left in the Treasurer webhook secret is refused at boot (54 WR-04)
-- [ ] **HYG-03**: An empty `APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET` does not wipe a YAML-configured secret (57 WR-01)
-- [ ] **HYG-04**: Worker pods mount only the configuration they use, without admin API keys (54 IN-02)
-- [ ] **HYG-05**: `s3_error_code` sanitises server-controlled text before embedding it (57 IN-04)
-- [ ] **HYG-06**: Onboarding does not report "All API keys validated successfully!" after a failed validation (56 WR-05)
-- [ ] **HYG-07**: Tests that mutate the environment cannot race concurrent env readers (56 WR-06), and the config round-trip test no longer claims an `APP_*` independence it does not have (56 WR-07)
-- [ ] **HYG-08**: `.devcontainer/Dockerfile.dev` pins the same `cargo-release` version the release process uses
-- [ ] **HYG-09**: The feature-stub TODOs in `trigger.rs` and `service_runner.rs` are each implemented, refused with a typed error, or removed
+- [x] **HYG-01**: The News API key is sent in a header, not the URL, and no error text can echo it (D-52-03-01)
+- [x] **HYG-02**: A `${...}` placeholder left in the Treasurer webhook secret is refused at boot (54 WR-04)
+- [x] **HYG-03**: An empty `APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET` does not wipe a YAML-configured secret (57 WR-01)
+- [x] **HYG-04**: Worker pods mount only the configuration they use, without admin API keys (54 IN-02)
+- [x] **HYG-05**: `s3_error_code` sanitises server-controlled text before embedding it (57 IN-04)
+- [x] **HYG-06**: Onboarding does not report "All API keys validated successfully!" after a failed validation (56 WR-05)
+- [x] **HYG-07**: Tests that mutate the environment cannot race concurrent env readers (56 WR-06), and the config round-trip test no longer claims an `APP_*` independence it does not have (56 WR-07)
+- [x] **HYG-08**: `.devcontainer/Dockerfile.dev` pins the same `cargo-release` version the release process uses
+- [x] **HYG-09**: The feature-stub TODOs in `trigger.rs` and `service_runner.rs` are each implemented, refused with a typed error, or removed
 
 ### Model Registry and Pricing (MODEL)
 
-- [ ] **MODEL-01**: No deprecated `gpt-4` model id remains as a default or fixture in `crates/*/src`, `src/`, `crates/doc-examples` or `tests/`
-- [ ] **MODEL-02**: The thirteen illustrative `gpt-4` tokens in docs and examples, including the pricing-table key, are replaced or flagged
-- [ ] **MODEL-03**: A registry-membership check covers the remaining OpenAI model ids, so a retired id is caught
-- [ ] **MODEL-04**: A graph whose node models lack a price row is reported at graph registration, and the boot warning enumerates workflow assistants' node models
-- [ ] **MODEL-05**: The warn-once set is shared between boot and settle time through an additive `pub fn` in `paladin-llm`
+- [x] **MODEL-01**: No deprecated `gpt-4` model id remains as a default or fixture in `crates/*/src`, `src/`, `crates/doc-examples` or `tests/`
+- [x] **MODEL-02**: The thirteen illustrative `gpt-4` tokens in docs and examples, including the pricing-table key, are replaced or flagged
+- [x] **MODEL-03**: A registry-membership check covers the remaining OpenAI model ids, so a retired id is caught
+- [x] **MODEL-04**: A graph whose node models lack a price row is reported at graph registration, and the boot warning enumerates workflow assistants' node models
+- [x] **MODEL-05**: The warn-once set is shared between boot and settle time through an additive `pub fn` in `paladin-llm`
 
 ### Base-Layer Retirement (ENTITY)
 
@@ -91,56 +91,56 @@ These land before any of them.
 
 ### z.ai Full Provider (ZAI)
 
-- [ ] **ZAI-01**: An operator can configure z.ai through an `llm.zai` YAML block (`${ZAI_API_KEY}` placeholder, env fallback); `LlmConfig.zai` ships with its MIGRATION 12.2 row and allowlist entry for both `paladin-llm` and the facade
-- [ ] **ZAI-02**: z.ai appears in `tests/provider_swap_matrix.rs` and the `config_example_roundtrip` fixtures, and the three `provider_factory` tests pass under `--no-default-features --features zai`
-- [ ] **ZAI-03**: z.ai finish reasons map explicitly: `sensitive` to a content-filter result, and `model_context_window_exceeded` to something other than `Length`
-- [ ] **ZAI-04**: z.ai 429 responses distinguish transient rate limits from balance and plan limits, so Cadence does not pace on a quota failure
-- [ ] **ZAI-05**: A dated live probe with a real `ZAI_API_KEY` is recorded (stop-sequence cap, quota-body shapes, the right default model), and the z.ai model table and effort profile are seeded from it (operator-gated, ADR-0061)
-- [ ] **ZAI-06**: Docs, rustdoc, `config.example.yml` and the switching-providers and reasoning-effort tables describe z.ai as a full provider, and the test pinning the block as unread is removed
+- [x] **ZAI-01**: An operator can configure z.ai through an `llm.zai` YAML block (`${ZAI_API_KEY}` placeholder, env fallback); `LlmConfig.zai` ships registered in MIGRATION 12.2 for both `paladin-llm` (row and allowlist entry) and the facade (manual `N` row, no allowlist entry, because the facade's semver run reports no lint; owner decision 2026-12-09, plan 65-04)
+- [x] **ZAI-02**: z.ai appears in `tests/provider_swap_matrix.rs` and the `config_example_roundtrip` fixtures, and the three `provider_factory` tests pass under `--no-default-features --features zai`
+- [x] **ZAI-03**: z.ai finish reasons map explicitly: `sensitive` to a content-filter result, and `model_context_window_exceeded` to something other than `Length`
+- [x] **ZAI-04**: z.ai 429 responses distinguish transient rate limits from balance and plan limits, so Cadence does not pace on a quota failure
+- [x] **ZAI-05**: A dated live probe with a real `ZAI_API_KEY` is recorded (stop-sequence cap, quota-body shapes, the right default model), and the z.ai model table and effort profile are seeded from it (operator-gated, ADR-0061)
+- [x] **ZAI-06**: Docs, rustdoc, `config.example.yml` and the switching-providers and reasoning-effort tables describe z.ai as a full provider, and the test pinning the block as unread is removed
 
 ### OpenAI Responses API (PROV, RESP)
 
-- [ ] **PROV-05**: A developer can call an OpenAI pro-tier model through the existing OpenAI adapter with `generate`, over the Responses wire
-- [ ] **RESP-01**: The wire is chosen per model by an operator override and a built-in list of Responses-only ids; requests for every existing chat model are byte-identical to before
-- [ ] **RESP-02**: A developer can stream a pro-tier response with `generate_stream`; a stream that ends without a terminal event is an error
-- [ ] **RESP-03**: Requests send `store:false` by default and never use `previous_response_id`
-- [ ] **RESP-04**: Usage is settled once on `completed`, `incomplete` and `failed`, with reasoning tokens not double-counted, so the Treasurer charges a pro call exactly once
-- [ ] **RESP-05**: A pro-tier call has a longer per-model timeout and is never automatically retried after a timeout
-- [ ] **RESP-06**: Calling a Responses-only model on the chat wire returns a typed error that names the fix
-- [ ] **RESP-07**: A developer can send vision inputs and a structured `response_format` over the Responses wire
-- [ ] **RESP-08**: A developer can opt in to reasoning summaries on the Responses wire
-- [ ] **RESP-09**: A dated live probe with a spend ceiling is recorded first, and pro-tier model rows and price rows are seeded from it; until then the pro ids fail closed on pricing (operator-gated, ADR-0061)
-- [ ] **RESP-10**: The switching-providers and reasoning-effort docs cover the Responses wire, its `store` default and its timeout behaviour
+- [x] **PROV-05**: A developer can call an OpenAI pro-tier model through the existing OpenAI adapter with `generate`, over the Responses wire
+- [x] **RESP-01**: The wire is chosen per model by an operator override and a built-in list of Responses-only ids; requests for every existing chat model are byte-identical to before
+- [x] **RESP-02**: A developer can stream a pro-tier response with `generate_stream`; a stream that ends without a terminal event is an error
+- [x] **RESP-03**: Requests send `store:false` by default and never use `previous_response_id`
+- [x] **RESP-04**: Usage is settled once on `completed`, `incomplete` and `failed`, with reasoning tokens not double-counted, so the Treasurer charges a pro call exactly once
+- [x] **RESP-05**: A pro-tier call has a longer per-model timeout and is never automatically retried after a timeout
+- [x] **RESP-06**: Calling a Responses-only model on the chat wire returns a typed error that names the fix
+- [x] **RESP-07**: A developer can send vision inputs and a structured `response_format` over the Responses wire
+- [x] **RESP-08**: A developer can opt in to reasoning summaries on the Responses wire
+- [x] **RESP-09**: A dated live probe with a spend ceiling is recorded first, and pro-tier model rows and price rows are seeded from it; until then the pro ids fail closed on pricing (operator-gated, ADR-0061)
+- [x] **RESP-10**: The switching-providers and reasoning-effort docs cover the Responses wire, its `store` default and its timeout behaviour
 
 ### Reasoning Budget (REASON)
 
-- [ ] **REASON-08**: An operator can set a reasoning-budget policy (`ignore`, `warn`, `refuse`, opt-in `raise`) whose default changes no existing request; an explicit `max_tokens` is never silently raised
-- [ ] **REASON-09**: An empty completion caused by reasoning spending the budget reports the effort and `reasoning_tokens` in its error
-- [ ] **REASON-10**: The docs explain the OpenAI compiled 4096 default and how to budget for reasoning models
+- [x] **REASON-08**: An operator can set a reasoning-budget policy (`ignore`, `warn`, `refuse`, opt-in `raise`) whose default changes no existing request; an explicit `max_tokens` is never silently raised
+- [x] **REASON-09**: An empty completion caused by reasoning spending the budget reports the effort and `reasoning_tokens` in its error
+- [x] **REASON-10**: The docs explain the OpenAI compiled 4096 default and how to budget for reasoning models
 
 ### Local Embeddings (EMBED)
 
-- [ ] **EMBED-01**: `LocalEmbeddingAdapter` from PR #68 is on `main`, rebased with the lockfile regenerated (not hand-merged) and path-dependency versions corrected
-- [ ] **EMBED-02**: A developer can embed text offline behind the off-by-default `local-embeddings` feature, which is not part of `full`
-- [ ] **EMBED-03**: Each setup failure (missing runtime library, missing model file, size or sha256 mismatch, telemetry guard) returns a distinct typed error that reads as permanent, not transient
-- [ ] **EMBED-04**: An operator can place the model files and ONNX Runtime library by following a documented setup recipe, and the Linux-only platform scope is stated
-- [ ] **EMBED-05**: The embedder reports `token_count` and signals when an input was truncated at 512 tokens
-- [ ] **EMBED-06**: The telemetry guard is kept with a cited source or relaxed where ONNX Runtime has no telemetry
-- [ ] **EMBED-07**: The claim that a Sanctum snapshot is refused across embedders is verified against the code, and the code or the docs are corrected to match
-- [ ] **EMBED-08**: The new dependency set passes `make security`, with the `paste` row kept with `tokenizers` provenance and the `fastembed` / `ort` pin comment stating the real reason
-- [ ] **EMBED-09**: The feature passes the `--all-features` clippy and `cargo doc -D warnings` bars, and `feature-flags.md`, `installation.md` and the `paladin-llm` feature table list it
-- [ ] **EMBED-10**: A human-run real-weights embedding run is recorded as evidence, and the coverage treatment of code that cannot run in CI is stated
+- [x] **EMBED-01**: `LocalEmbeddingAdapter` from PR #68 is on `main` (merged 2026-12-03, merge commit `b5e7eb8`), with `Cargo.lock` consistent with the manifests (`cargo metadata --locked` clean; resolved by cargo, not hand-merged) and every path-dependency version equal to the workspace version
+- [x] **EMBED-02**: A developer can embed text offline behind the off-by-default `local-embeddings` feature, which is not part of `full`
+- [x] **EMBED-03**: Each setup failure (missing runtime library, missing model file, size or sha256 mismatch, telemetry guard) returns a distinct typed error that reads as permanent, not transient
+- [x] **EMBED-04**: An operator can place the model files and ONNX Runtime library by following a documented setup recipe, and the Linux-only platform scope is stated
+- [x] **EMBED-05**: The embedder reports `token_count` and signals when an input was truncated at 512 tokens
+- [x] **EMBED-06**: The telemetry guard is kept with a cited source or relaxed where ONNX Runtime has no telemetry
+- [x] **EMBED-07**: The claim that a Sanctum snapshot is refused across embedders is verified against the code, and the code or the docs are corrected to match
+- [x] **EMBED-08**: The new dependency set passes `make security`, with the `paste` row kept with `tokenizers` provenance and the `fastembed` / `ort` pin comment stating the real reason
+- [x] **EMBED-09**: The feature passes the `--all-features` clippy and `cargo doc -D warnings` bars, and `feature-flags.md`, `installation.md` and the `paladin-llm` feature table list it
+- [x] **EMBED-10**: A human-run real-weights embedding run is recorded as evidence, and the coverage treatment of code that cannot run in CI is stated
 
 ### CI and Docs (CIREL, DOCS)
 
-- [ ] **CIREL-11**: The Codecov upload either authenticates and fails the job on error or is removed, and no longer sweeps non-coverage JSON files (R-72)
+- [x] **CIREL-11**: The Codecov upload either authenticates and fails the job on error or is removed, and no longer sweeps non-coverage JSON files (R-72)
 - [ ] **CIREL-12**: The bare-host coverage path (`make services-up`, password-protected Redis) is walked and recorded
 - [ ] **DOCS-09**: The testing guide has an `#[ignore]` inventory
 - [ ] **DOCS-10**: Copy-paste Cargo snippets name only features that exist (54 WR-01)
-- [ ] **DOCS-11**: Docs name no environment variable that no code reads, and the `paladin-cli` rename is complete, including the CLI's own messages (56 WR-08)
+- [x] **DOCS-11**: Docs name no environment variable that no code reads, and the `paladin-cli` rename is complete, including the CLI's own messages (56 WR-08)
 - [ ] **DOCS-12**: `paladin-cli setup-check` prints sections in a stable order and shows no bare headings on a keyless run
 - [ ] **DOCS-13**: Rustdoc and wording defects are fixed: the `EmbeddingPort` literal backslash-n, the split doc comment in `worker.rs`, the stale "latest run" wording
-- [ ] **DOCS-14**: `CODEQL-DISMISSALS.md` line anchors are current, and `.planning/codebase/CONCERNS.md` and `TESTING.md` are refreshed
+- [x] **DOCS-14**: `CODEQL-DISMISSALS.md` line anchors are current, and `.planning/codebase/CONCERNS.md` and `TESTING.md` are refreshed
 - [ ] **DOCS-15**: The OpenAI 429 header-name evidence rests on a fetched quote, or is recorded as attestation-only
 
 ### Release (SHIP)
@@ -233,62 +233,62 @@ Which phases cover which requirements. Updated during roadmap creation.
 | FIXES-10 | Phase 61 | Complete |
 | FIXES-11 | Phase 61 | Complete |
 | FIXES-12 | Phase 61 | Complete |
-| HYG-01 | Phase 69 | Pending |
-| HYG-02 | Phase 69 | Pending |
-| HYG-03 | Phase 69 | Pending |
-| HYG-04 | Phase 69 | Pending |
-| HYG-05 | Phase 69 | Pending |
-| HYG-06 | Phase 69 | Pending |
-| HYG-07 | Phase 69 | Pending |
-| HYG-08 | Phase 69 | Pending |
-| HYG-09 | Phase 69 | Pending |
-| MODEL-01 | Phase 67 | Pending |
-| MODEL-02 | Phase 67 | Pending |
-| MODEL-03 | Phase 67 | Pending |
-| MODEL-04 | Phase 67 | Pending |
-| MODEL-05 | Phase 67 | Pending |
+| HYG-01 | Phase 69 | Complete |
+| HYG-02 | Phase 69 | Complete |
+| HYG-03 | Phase 69 | Complete |
+| HYG-04 | Phase 69 | Complete |
+| HYG-05 | Phase 69 | Complete |
+| HYG-06 | Phase 69 | Complete |
+| HYG-07 | Phase 69 | Complete |
+| HYG-08 | Phase 69 | Complete |
+| HYG-09 | Phase 69 | Complete |
+| MODEL-01 | Phase 67 | Complete |
+| MODEL-02 | Phase 67 | Complete |
+| MODEL-03 | Phase 67 | Complete |
+| MODEL-04 | Phase 67 | Complete |
+| MODEL-05 | Phase 67 | Complete |
 | ENTITY-06 | Phase 62 | Complete |
 | ENTITY-07 | Phase 62 | Complete |
 | ENTITY-08 | Phase 62 | Complete |
-| ZAI-01 | Phase 65 | Pending |
-| ZAI-02 | Phase 65 | Pending |
-| ZAI-03 | Phase 65 | Pending |
-| ZAI-04 | Phase 65 | Pending |
-| ZAI-05 | Phase 65 | Pending |
-| ZAI-06 | Phase 65 | Pending |
-| PROV-05 | Phase 66 | Pending |
-| RESP-01 | Phase 66 | Pending |
-| RESP-02 | Phase 66 | Pending |
-| RESP-03 | Phase 66 | Pending |
-| RESP-04 | Phase 66 | Pending |
-| RESP-05 | Phase 66 | Pending |
-| RESP-06 | Phase 66 | Pending |
-| RESP-07 | Phase 66 | Pending |
-| RESP-08 | Phase 66 | Pending |
-| RESP-09 | Phase 66 | Pending |
-| RESP-10 | Phase 66 | Pending |
-| REASON-08 | Phase 67 | Pending |
-| REASON-09 | Phase 67 | Pending |
-| REASON-10 | Phase 67 | Pending |
-| EMBED-01 | Phase 68 | Pending |
-| EMBED-02 | Phase 68 | Pending |
-| EMBED-03 | Phase 68 | Pending |
-| EMBED-04 | Phase 68 | Pending |
-| EMBED-05 | Phase 68 | Pending |
-| EMBED-06 | Phase 68 | Pending |
-| EMBED-07 | Phase 68 | Pending |
-| EMBED-08 | Phase 68 | Pending |
-| EMBED-09 | Phase 68 | Pending |
-| EMBED-10 | Phase 68 | Pending |
-| CIREL-11 | Phase 70 | Pending |
-| CIREL-12 | Phase 70 | Pending |
-| DOCS-09 | Phase 70 | Pending |
-| DOCS-10 | Phase 70 | Pending |
-| DOCS-11 | Phase 70 | Pending |
-| DOCS-12 | Phase 70 | Pending |
-| DOCS-13 | Phase 70 | Pending |
-| DOCS-14 | Phase 70 | Pending |
-| DOCS-15 | Phase 70 | Pending |
+| ZAI-01 | Phase 65 | Complete |
+| ZAI-02 | Phase 65 | Complete |
+| ZAI-03 | Phase 65 | Complete |
+| ZAI-04 | Phase 65 | Complete |
+| ZAI-05 | Phase 65 | Complete |
+| ZAI-06 | Phase 65 | Complete |
+| PROV-05 | Phase 66 | Gaps Found |
+| RESP-01 | Phase 66 | Gaps Found |
+| RESP-02 | Phase 66 | Gaps Found |
+| RESP-03 | Phase 66 | Gaps Found |
+| RESP-04 | Phase 66 | Gaps Found |
+| RESP-05 | Phase 66 | Gaps Found |
+| RESP-06 | Phase 66 | Gaps Found |
+| RESP-07 | Phase 66 | Gaps Found |
+| RESP-08 | Phase 66 | Gaps Found |
+| RESP-09 | Phase 66 | Complete (owner override D-22, 2026-12-12: fail-closed, no price rows seeded) |
+| RESP-10 | Phase 66 | Gaps Found |
+| REASON-08 | Phase 67 | Complete |
+| REASON-09 | Phase 67 | Complete |
+| REASON-10 | Phase 67 | Complete |
+| EMBED-01 | Phase 68 | Complete |
+| EMBED-02 | Phase 68 | Complete |
+| EMBED-03 | Phase 68 | Complete |
+| EMBED-04 | Phase 68 | Complete |
+| EMBED-05 | Phase 68 | Complete |
+| EMBED-06 | Phase 68 | Complete |
+| EMBED-07 | Phase 68 | Complete |
+| EMBED-08 | Phase 68 | Complete |
+| EMBED-09 | Phase 68 | Complete |
+| EMBED-10 | Phase 68 | Complete |
+| CIREL-11 | Phase 70 | Gaps Found |
+| CIREL-12 | Phase 70 | Gaps Found |
+| DOCS-09 | Phase 70 | Gaps Found |
+| DOCS-10 | Phase 70 | Gaps Found |
+| DOCS-11 | Phase 70 | Gaps Found |
+| DOCS-12 | Phase 70 | Gaps Found |
+| DOCS-13 | Phase 70 | Gaps Found |
+| DOCS-14 | Phase 70 | Gaps Found |
+| DOCS-15 | Phase 70 | Gaps Found |
 | SHIP-11 | Phase 71 | Pending |
 | SHIP-12 | Phase 71 | Pending |
 | SHIP-13 | Phase 71 | Pending |

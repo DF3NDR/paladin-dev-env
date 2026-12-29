@@ -1,0 +1,1 @@
+{"model":"gpt-4o","messages":[{"role":"user","content":[{"type":"text","text":"Describe the banner."},{"type":"image_url","image_url":{"url":"https://example.com/banner.png","detail":"low"}}]}],"max_completion_tokens":4096}

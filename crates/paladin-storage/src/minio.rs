@@ -147,15 +147,56 @@ fn decode_multipart_token(token: &str) -> FileStorageResult<(String, &str)> {
     Ok((key.to_string(), upload_id))
 }
 
-/// Extract the S3 `<Code>` value from an error body, bounded to 64 characters.
+/// Longest `<Code>` token [`s3_error_code`] accepts, in bytes. Real S3 codes are short
+/// identifiers (`AccessDenied`, `SignatureDoesNotMatch`); the bound is a ceiling for the shape
+/// check, not a truncation length.
+const S3_ERROR_CODE_MAX_BYTES: usize = 64;
+
+/// The fixed value reported when a `<Code>` is missing or does not have the shape of an S3 code.
+const S3_ERROR_CODE_UNKNOWN: &str = "unknown";
+
+/// Whether `token` is exactly the shape of an AWS access-key id: `AKIA` or `ASIA` followed by
+/// 16 upper-case ASCII letters or digits.
+fn is_key_id_shaped(token: &str) -> bool {
+    token.len() == 20
+        && (token.starts_with("AKIA") || token.starts_with("ASIA"))
+        && token[4..]
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+}
+
+/// Extract the S3 `<Code>` value from an error body, or `unknown`.
 ///
-/// Only this short code is ever embedded in an error: a response body can carry
-/// arbitrary text, so the body itself is never propagated.
+/// The body is server-controlled text and can carry arbitrary bytes: control characters that
+/// forge log lines, non-ASCII look-alikes, or a credential echoed into the `<Code>` element. The
+/// token is returned only when the WHOLE token matches `[A-Za-z][A-Za-z0-9_.-]*`, is at most 64
+/// bytes, and is not shaped like an access-key id; every other input yields `unknown`.
+///
+/// Redact-before-bound by construction: the shape check runs on the whole token before any length
+/// decision, and an over-long token is dropped whole rather than cut to a prefix, so no
+/// truncation boundary exists to split a secret across (a bounded prefix of a credential is
+/// itself a leak). Only this short code is ever embedded in an error; the body itself is never
+/// propagated.
 fn s3_error_code(body: &str) -> String {
-    body.split_once("<Code>")
+    let token = body
+        .split_once("<Code>")
         .and_then(|(_, rest)| rest.split_once("</Code>"))
-        .map(|(code, _)| code.chars().take(64).collect())
-        .unwrap_or_else(|| "unknown".to_string())
+        .map(|(code, _)| code);
+    match token {
+        Some(code) if is_s3_code_shaped(code) && !is_key_id_shaped(code) => code.to_string(),
+        _ => S3_ERROR_CODE_UNKNOWN.to_string(),
+    }
+}
+
+/// Whether `code` matches `[A-Za-z][A-Za-z0-9_.-]*` within [`S3_ERROR_CODE_MAX_BYTES`].
+fn is_s3_code_shaped(code: &str) -> bool {
+    let mut bytes = code.bytes();
+    let Some(first) = bytes.next() else {
+        return false;
+    };
+    code.len() <= S3_ERROR_CODE_MAX_BYTES
+        && first.is_ascii_alphabetic()
+        && bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
 }
 
 /// Render an [`S3Error`] as bounded text that is safe to embed in a [`FileStorageError`], a log
@@ -164,7 +205,7 @@ fn s3_error_code(body: &str) -> String {
 /// A non-2xx S3 response reaches callers as `HttpFailWithBody(status, body)`, and the body can
 /// echo the access-key id, the string-to-sign and other request detail; `Display` would embed
 /// all of it. Only the numeric status and the short `<Code>` value (via [`s3_error_code`], which
-/// is bounded to 64 characters) are reported. Every other variant maps to a fixed label that
+/// passes only a whole token of safe shape and otherwise reports `unknown`) are reported. Every other variant maps to a fixed label that
 /// carries none of the variant's payload text, so it can never leak a secret or a signed URL.
 fn s3_err_summary(e: &S3Error) -> String {
     match e {
@@ -1374,6 +1415,91 @@ mod tests {
         assert!(!summary.contains("AKIA"));
         assert!(!s3_err_summary(&S3Error::HttpFail).is_empty());
         assert!(!s3_err_summary(&S3Error::MaxExpiry(999_999)).contains("999999"));
+    }
+
+    /// Wrap `code` in the S3 error document shape.
+    fn error_doc(code: &str) -> String {
+        format!("<Error><Code>{code}</Code><Message>m</Message></Error>")
+    }
+
+    #[test]
+    fn s3_error_code_preserves_real_codes() {
+        for code in [
+            "AccessDenied",
+            "NoSuchKey",
+            "SlowDown",
+            "SignatureDoesNotMatch",
+            "Internal.Error-1_x",
+        ] {
+            assert_eq!(s3_error_code(&error_doc(code)), code);
+        }
+    }
+
+    #[test]
+    fn s3_error_code_empty_missing_or_unterminated_is_unknown() {
+        assert_eq!(s3_error_code("<Error><Code></Code></Error>"), "unknown");
+        assert_eq!(s3_error_code("<Error>no code here</Error>"), "unknown");
+        assert_eq!(s3_error_code("<Error><Code>AccessDenied"), "unknown");
+        assert_eq!(s3_error_code(""), "unknown");
+    }
+
+    #[test]
+    fn s3_error_code_with_a_line_break_or_tab_is_unknown() {
+        assert_eq!(s3_error_code(&error_doc("Access\nDenied")), "unknown");
+        assert_eq!(s3_error_code(&error_doc("Access\r\nDenied")), "unknown");
+        assert_eq!(s3_error_code(&error_doc("Access\tDenied")), "unknown");
+        assert_eq!(s3_error_code(&error_doc("Access Denied")), "unknown");
+    }
+
+    #[test]
+    fn s3_error_code_with_an_ansi_escape_is_unknown() {
+        let code = format!("{}[31mRed", '\u{1b}');
+        assert_eq!(s3_error_code(&error_doc(&code)), "unknown");
+    }
+
+    #[test]
+    fn s3_error_code_with_non_ascii_text_is_unknown() {
+        assert_eq!(s3_error_code(&error_doc("Acc\u{e9}ssDenied")), "unknown");
+        // A fullwidth capital A looks like a letter but is not ASCII.
+        assert_eq!(s3_error_code(&error_doc("\u{ff21}ccessDenied")), "unknown");
+    }
+
+    #[test]
+    fn s3_error_code_must_start_with_an_ascii_letter() {
+        assert_eq!(s3_error_code(&error_doc("1Access")), "unknown");
+        assert_eq!(s3_error_code(&error_doc("-Access")), "unknown");
+        assert_eq!(s3_error_code(&error_doc(".Access")), "unknown");
+    }
+
+    #[test]
+    fn s3_error_code_bound_is_64_bytes_and_never_slices() {
+        let at_bound = "A".repeat(64);
+        assert_eq!(s3_error_code(&error_doc(&at_bound)), at_bound);
+        // One byte over the bound is dropped whole, not cut to 64.
+        let over = "A".repeat(65);
+        assert_eq!(s3_error_code(&error_doc(&over)), "unknown");
+    }
+
+    #[test]
+    fn s3_err_summary_does_not_echo_a_key_shaped_code() {
+        // Built at runtime so no credential-shaped literal sits in the tree.
+        for prefix in [["AK", "IA"].concat(), ["AS", "IA"].concat()] {
+            let key_shaped = format!("{prefix}{}", "Q7".repeat(8));
+            assert_eq!(key_shaped.len(), 20);
+            let summary = s3_err_summary(&S3Error::HttpFailWithBody(403, error_doc(&key_shaped)));
+            assert_eq!(summary, "HTTP 403 unknown");
+            assert!(!summary.contains(&prefix));
+        }
+    }
+
+    #[test]
+    fn s3_error_code_keeps_a_code_that_merely_starts_like_a_key_prefix() {
+        // A real, longer-than-key-shaped or lower-case code that begins with the same letters.
+        let prefix = ["AK", "IA"].concat();
+        assert_eq!(
+            s3_error_code(&error_doc(&format!("{prefix}Denied"))),
+            format!("{prefix}Denied")
+        );
     }
 
     #[test]

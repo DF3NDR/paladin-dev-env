@@ -21,7 +21,7 @@
 //   2. names the live-mode environment variable's effect without ever
 //      enabling it (EX-106), and
 //   3. writes a real `.eval.yaml` scenario file to a temp directory,
-//      prints the exact `paladin eval run` command line a user would run
+//      prints the exact `paladin-cli eval run` command line a user would run
 //      against it, and drives the SAME glob pattern through
 //      `ScenarioRunner::trials`/`run_case` in-process, so the printed
 //      command and the demonstrated behaviour are the same thing (EX-107).
@@ -245,7 +245,7 @@ cases:
     let glob_pattern = format!("{}/*.eval.yaml", temp_dir.path().display());
     println!("Wrote a scenario file to {}.", scenario_file.display());
     println!(
-        "The equivalent CLI form:\n  cargo run --bin paladin --features cli -- eval run \
+        "The equivalent CLI form:\n  cargo run --bin paladin-cli --features cli -- eval run \
          \"{glob_pattern}\"\n  (the temp file above is removed when this program exits; \
          point the glob at a scenario file of your own to actually run this command)\n"
     );
@@ -253,7 +253,7 @@ cases:
     let trial_count = runner.trials(&glob_pattern).len();
     println!(
         "Driving the same glob through ScenarioRunner::trials in-process resolves \
-         {trial_count} trial(s) -- the same discovery `paladin eval run` and the `evals` \
+         {trial_count} trial(s) -- the same discovery `paladin-cli eval run` and the `evals` \
          test harness both use."
     );
 

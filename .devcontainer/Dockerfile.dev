@@ -126,7 +126,9 @@ RUN cargo install --locked cargo-public-api
 
 # Install cargo-release (pinned) — drives `make release` (lockstep version bump,
 # changelog finalize, tag, push). See docs/RELEASE_AUTOMATION.md.
-RUN cargo install --locked --version 1.1.2 cargo-release
+# The version here must equal the cargo-release version release.toml records for the
+# release process (currently 1.1.7); change both together.
+RUN cargo install --locked --version 1.1.7 cargo-release
 
 # Install security/license/SBOM tooling (pinned) — drives `make deny`,
 # `make security`, and `make sbom`. See docs/SECURITY_SCANNING.md.

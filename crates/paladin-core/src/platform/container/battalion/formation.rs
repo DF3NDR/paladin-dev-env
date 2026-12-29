@@ -148,7 +148,7 @@ mod tests {
             system_prompt: format!("You are {}", name),
             name: name.to_string(),
             user_name: "TestUser".to_string(),
-            model: "gpt-4".to_string(),
+            model: "gpt-4o-mini".to_string(),
             temperature: 0.7,
             max_loops: MaxLoops::Fixed(3),
             stop_words: vec![],

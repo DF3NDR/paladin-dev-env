@@ -13,7 +13,14 @@
 //!   current model range of all seven providers; run 2 re-ran only OpenAI, Qwen and Grok to retry
 //!   five candidates, and its Anthropic, DeepSeek, Kimi and Gemini sections read SKIPPED by design.
 //!
-//! Each entry's `verified_on` date says which transcript its values come from. In both, seven of
+//! A third operator probe seeds the Z.ai table alone:
+//!
+//! - `.planning/phases/65-z-ai-full-provider/65-SEED-PROBE.md` (the `--probe` and `--usage` runs,
+//!   UTC date lines 21:44:57Z and 21:52:15Z) and its sibling `65-EFFORT-PROBE.md` (the `--effort`
+//!   run, 21:55:19Z), all three at commit `c2b4ad11` on **2026-12-09**. Only Z.ai was probed (the
+//!   other providers read SKIPPED), so no other table's date changes.
+//!
+//! Each entry's `verified_on` date says which transcript its values come from. In the first two, seven of
 //! the nine providers were PROBED (OpenAI, Anthropic, DeepSeek, Kimi, Qwen, Grok, Gemini); Ollama
 //! and OpenAI-compatible were SKIPPED (no daemon and no endpoint were configured), so the Ollama
 //! table is empty and the OpenAI-compatible adapter has none.
@@ -49,9 +56,11 @@
 //!
 //! # Effort data (Phase 51)
 //!
-//! Every effort field (`with_effort`, `with_effort_verified_on`) comes from one document:
-//! `.planning/phases/51-adjustable-reasoning-effort/51-EFFORT-PROBE.md`, the live reasoning-effort
-//! probe run at commit `32ce9dd0` on **2026-10-22** (UTC date lines 14:16:46Z to 14:46:52Z). Unlike
+//! Every effort field (`with_effort`, `with_effort_verified_on`) comes from one document per
+//! provider: `.planning/phases/51-adjustable-reasoning-effort/51-EFFORT-PROBE.md`, the live
+//! reasoning-effort probe run at commit `32ce9dd0` on **2026-10-22** (UTC date lines 14:16:46Z to
+//! 14:46:52Z), for the first seven providers; and `65-EFFORT-PROBE.md` (UTC 21:55:19Z on
+//! **2026-12-09**, the Z.ai `--effort` run) for the Z.ai rows alone. Unlike
 //! the sampling fields above, effort data is written **only where it was measured**; a model the
 //! probe did not cover keeps [`EffortSupport::Unmeasured`](paladin_ports::output::model_profile::EffortSupport)
 //! and refuses an explicit effort naming its `llm.<provider>.models.<model-id>.effort` override
@@ -609,9 +618,15 @@ mod openai_table {
     /// `gpt-5.6-sol`, `gpt-5.6-luna`, `gpt-5.6-terra`, `gpt-5.5`, `gpt-5.4`, `gpt-5.4-mini`,
     /// `gpt-5.2`, `gpt-5.1`, `gpt-5`, `gpt-5-mini`, `gpt-5-nano`, `chat-latest` and `o3`. The
     /// four pro-tier ids (`gpt-5.5-pro`, `gpt-5.4-pro`, `gpt-5.2-pro`, `gpt-5-pro`) answered the
-    /// default call 404 on `/v1/chat/completions` (they need the Responses API, a pending todo),
-    /// so nothing was measured for them and they are not seeded. `chat-latest` is a moving alias:
-    /// its row is true on its `verified_on` date only.
+    /// default call 404 on `/v1/chat/completions` (they need the Responses API), so the 50.1
+    /// probe measured nothing for them. Three of them, `gpt-5.5-pro`, `gpt-5.4-pro` and
+    /// `gpt-5.2-pro`, were then measured over the Responses wire on 2026-12-10 (`66-SEED-PROBE.md`,
+    /// one run, commit `4b6daf44`): their three rows are the last in this table, each preceded by
+    /// a `// Source: 66-SEED-PROBE.md` comment naming the probe items it is read from, and each
+    /// carries no window and no maximum output because the probe measures neither and no
+    /// owner-attested figure has been recorded for them. `gpt-5-pro` was not run (owner decision
+    /// 2026-12-10) and is not seeded. `chat-latest` is a moving alias: its row is true on its
+    /// `verified_on` date only.
     ///
     /// Two sampling shapes were measured. The *fixed* group (`gpt-6.1-sol`, `gpt-6-sol`,
     /// `gpt-6-luna`, `gpt-6-astra`, `gpt-5.6-*`, `gpt-5.5`, `gpt-5`, `gpt-5-mini`, `gpt-5-nano`,
@@ -637,6 +652,10 @@ mod openai_table {
     /// - no default call returned reasoning text (Chat Completions never does), so `reasoning`
     ///   is `false` for every OpenAI row; a model that hides its reasoning can still return an
     ///   empty answer under a small output cap (MIGRATION section 10.8).
+    /// - the three pro rows also answered the default call with no reasoning text (`summary_len=0`
+    ///   on P-01), so `reasoning` is `false` for them too; a `reasoning` item carrying only
+    ///   `encrypted_content` is not text. All three accepted `temperature` 1.00 only and refused
+    ///   `top_p` (P-08), so they sit in the fixed group.
     pub(crate) static OPENAI: &[SeededProfile] = &[
         SeededProfile {
             model: "gpt-5.4-nano",
@@ -732,6 +751,21 @@ mod openai_table {
             model: "o3",
             verified_on: "2026-10-20",
             build: o3,
+        },
+        SeededProfile {
+            model: "gpt-5.5-pro",
+            verified_on: "2026-12-10",
+            build: gpt_5_5_pro,
+        },
+        SeededProfile {
+            model: "gpt-5.4-pro",
+            verified_on: "2026-12-10",
+            build: gpt_5_4_pro,
+        },
+        SeededProfile {
+            model: "gpt-5.2-pro",
+            verified_on: "2026-12-10",
+            build: gpt_5_2_pro,
         },
     ];
 
@@ -1511,6 +1545,126 @@ mod openai_table {
                 Low, Medium, High, XHigh,
             ])))
             .with_effort_verified_on("2026-10-22")
+    }
+
+    // Source: 66-SEED-PROBE.md, run 2026-12-10 (commit 4b6daf44), `gpt-5.5-pro` rows P-01 (default
+    // call), P-05 (effort sweep), P-08 (sampling) and P-10 (JSON modes); the Responses wire.
+    fn gpt_5_5_pro() -> ModelProfile {
+        ModelProfile::new()
+            // P-08: `temperature` 0.00, 0.50 and 1.01 answered 400 `unsupported_parameter`
+            // ("'temperature' is not supported with this model"); 1.00 answered 200. Only 1.00
+            // was accepted.
+            .with_temperature(ParamSupport::Fixed(1.0))
+            // P-08: `top_p` 0.50 answered 400 `unsupported_parameter` ("'top_p' is not supported
+            // with this model").
+            .with_top_p(ParamSupport::NotSent)
+            // Not probed: P-08 sends `temperature` and `top_p` only, and the adapter's Responses
+            // request body has no penalty field.
+            .with_frequency_penalty(ParamSupport::NotSent)
+            .with_presence_penalty(ParamSupport::NotSent)
+            // The Responses wire has no `stop` field, so none can be sent.
+            .with_stop_sequences(StopSupport::NotSent)
+            // No window and no maximum output: the probe measures neither and the owner has
+            // recorded no evidence for them.
+            //
+            // P-01 (the default call) carried no reasoning text (`summary_len=0`); its
+            // `reasoning` item holds `encrypted_content` only.
+            .with_reasoning(false)
+            // P-10: `json_object` and the flat strict `json_schema` both answered 200 with
+            // output that parses as JSON.
+            .with_json_object(true)
+            .with_json_schema(true)
+            // Source for the effort data: 66-SEED-PROBE.md, run 2026-12-10, P-05 rows. Levels
+            // accepted (200): medium, high, xhigh. `none`, `minimal`, `low` and `max` answered
+            // 400 `unsupported_value` ("Supported values are: 'medium', 'high', and 'xhigh'"),
+            // so off is not seeded and refuses. Auto: the default call (P-01, no effort sent)
+            // answered 200 and reported 27 reasoning tokens, so auto is seeded (owner ruling
+            // 2026-12-10, `## Owner rulings` item 14). No budget field on the wire; no documented
+            // coercion.
+            .with_effort(EffortSupport::Supported(
+                EffortLevels::new([Medium, High, XHigh]).with_auto(true),
+            ))
+            .with_effort_verified_on("2026-12-10")
+    }
+
+    // Source: 66-SEED-PROBE.md, run 2026-12-10 (commit 4b6daf44), `gpt-5.4-pro` rows P-01 (default
+    // call), P-05 (effort sweep), P-08 (sampling) and P-10 (JSON modes); the Responses wire.
+    fn gpt_5_4_pro() -> ModelProfile {
+        ModelProfile::new()
+            // P-08: `temperature` 0.00, 0.50 and 1.01 answered 400 `unsupported_parameter`
+            // ("'temperature' is not supported with this model"); 1.00 answered 200. Only 1.00
+            // was accepted.
+            .with_temperature(ParamSupport::Fixed(1.0))
+            // P-08: `top_p` 0.50 answered 400 `unsupported_parameter` ("'top_p' is not supported
+            // with this model").
+            .with_top_p(ParamSupport::NotSent)
+            // Not probed: P-08 sends `temperature` and `top_p` only, and the adapter's Responses
+            // request body has no penalty field.
+            .with_frequency_penalty(ParamSupport::NotSent)
+            .with_presence_penalty(ParamSupport::NotSent)
+            // The Responses wire has no `stop` field, so none can be sent.
+            .with_stop_sequences(StopSupport::NotSent)
+            // No window and no maximum output: the probe measures neither and the owner has
+            // recorded no evidence for them.
+            //
+            // P-01 (the default call) carried no reasoning text (`summary_len=0`); its
+            // `reasoning` item holds `encrypted_content` only.
+            .with_reasoning(false)
+            // P-10: `json_object` and the flat strict `json_schema` both answered 200 with
+            // output that parses as JSON.
+            .with_json_object(true)
+            .with_json_schema(true)
+            // Source for the effort data: 66-SEED-PROBE.md, run 2026-12-10, P-05 rows. Levels
+            // accepted (200): medium, high, xhigh. `none`, `minimal`, `low` and `max` answered
+            // 400 `unsupported_value` ("Supported values are: 'medium', 'high', and 'xhigh'"),
+            // so off is not seeded and refuses. Auto: the default call (P-01, no effort sent)
+            // answered 200 and reported 18 reasoning tokens, so auto is seeded (owner ruling
+            // 2026-12-10, `## Owner rulings` item 14). No budget field on the wire; no documented
+            // coercion.
+            .with_effort(EffortSupport::Supported(
+                EffortLevels::new([Medium, High, XHigh]).with_auto(true),
+            ))
+            .with_effort_verified_on("2026-12-10")
+    }
+
+    // Source: 66-SEED-PROBE.md, run 2026-12-10 (commit 4b6daf44), `gpt-5.2-pro` rows P-01 (default
+    // call), P-05 (effort sweep), P-08 (sampling) and P-10 (JSON modes); the Responses wire.
+    fn gpt_5_2_pro() -> ModelProfile {
+        ModelProfile::new()
+            // P-08: `temperature` 0.00, 0.50 and 1.01 answered 400 `unsupported_parameter`
+            // ("'temperature' is not supported with this model"); 1.00 answered 200. Only 1.00
+            // was accepted.
+            .with_temperature(ParamSupport::Fixed(1.0))
+            // P-08: `top_p` 0.50 answered 400 `unsupported_parameter` ("'top_p' is not supported
+            // with this model").
+            .with_top_p(ParamSupport::NotSent)
+            // Not probed: P-08 sends `temperature` and `top_p` only, and the adapter's Responses
+            // request body has no penalty field.
+            .with_frequency_penalty(ParamSupport::NotSent)
+            .with_presence_penalty(ParamSupport::NotSent)
+            // The Responses wire has no `stop` field, so none can be sent.
+            .with_stop_sequences(StopSupport::NotSent)
+            // No window and no maximum output: the probe measures neither and the owner has
+            // recorded no evidence for them.
+            //
+            // P-01 (the default call) carried no reasoning text (`summary_len=0`); its
+            // `reasoning` item holds `encrypted_content` only.
+            .with_reasoning(false)
+            // P-10: `json_object` and the flat strict `json_schema` both answered 200 with
+            // output that parses as JSON.
+            .with_json_object(true)
+            .with_json_schema(true)
+            // Source for the effort data: 66-SEED-PROBE.md, run 2026-12-10, P-05 rows. Levels
+            // accepted (200): medium, high, xhigh. `none`, `minimal`, `low` and `max` answered
+            // 400 `unsupported_value` ("Supported values are: 'medium', 'high', and 'xhigh'"),
+            // so off is not seeded and refuses. Auto: the default call (P-01, no effort sent)
+            // answered 200 and reported 24 reasoning tokens, so auto is seeded (owner ruling
+            // 2026-12-10, `## Owner rulings` item 14). No budget field on the wire; no documented
+            // coercion.
+            .with_effort(EffortSupport::Supported(
+                EffortLevels::new([Medium, High, XHigh]).with_auto(true),
+            ))
+            .with_effort_verified_on("2026-12-10")
     }
 }
 #[cfg(feature = "openai")]
@@ -3148,17 +3302,139 @@ pub(crate) use gemini_table::GEMINI;
 #[cfg(feature = "zai")]
 mod zai_table {
     use crate::registry::SeededProfile;
+    use paladin_ports::output::llm_port::ReasoningEffort::{
+        High, Low, Max, Medium, Minimal, XHigh,
+    };
+    use paladin_ports::output::model_profile::{
+        EffortLevels, EffortSupport, ModelProfile, ParamSupport, StopSupport,
+    };
 
-    /// Z.ai: empty. No operator live seed probe has been run for z.ai, so (per this file's
-    /// single-source rule: a value with no evidence in a probe transcript is not written here,
-    /// not from the vendor's documentation, not from memory) no model is seeded. Every z.ai model
-    /// runs on the adapter-wide fallback declared in `zai/adapter.rs`, visibly unprofiled
-    /// (D-07): its responses carry `paladin.unprofiled_model`, its reasoning effort is
-    /// unmeasured and its context window is whatever the operator sets.
+    /// Z.ai. Five models, each measured end to end by the operator live seed probe of
+    /// 2026-12-09 (`.planning/phases/65-z-ai-full-provider/65-SEED-PROBE.md`, runs `--probe`
+    /// at UTC 21:44:57Z and `--usage` at 21:52:15Z, commit `c2b4ad11`). That transcript is the
+    /// table's sole source: nothing here comes from the vendor's documentation, a research note
+    /// or memory, and a value the transcript did not observe is not written.
     ///
-    /// The `live_vendor_smoke` example is the tool that produces the evidence a later seed would
-    /// be written from.
-    pub(crate) static ZAI: &[SeededProfile] = &[];
+    /// Two shapes were measured. `glm-5`, `glm-5.1` and `glm-5.2` accepted `temperature` 0.00
+    /// and 1.00, rejected 1.01 ("限制数值范围[0,1]", business code 1210) and honoured two and four
+    /// stop sequences while rejecting five ("A maximum of 4 stop words is allowed", code 1214).
+    /// `glm-5.3` and `glm-5.4` accepted 1.01, so the transcript does not locate their upper
+    /// `temperature` bound, and returned EMPTY content for two and four stop sequences, so the
+    /// transcript cannot read their stop cap; both are seeded at the conservative reading and
+    /// flagged in their rows (owner rulings, plan 65-10 Task 2).
+    ///
+    /// No context window and no maximum output is seeded: the transcript's models listing
+    /// carries only `created`, `object` and `owned_by` for each id, so neither is evidenced.
+    /// Effort data comes from the probe's effort run (`65-EFFORT-PROBE.md`, UTC 21:55:19Z, same
+    /// commit), and only from the form the adapter's wire can carry: the top-level
+    /// `reasoning_effort` field (`ReasoningWire::TopLevelEffort`, owner ruling 3 of plan 65-10).
+    /// `glm-5.3` and `glm-5.4` accepted `low`, `high` and `max` and rejected `minimal`, `medium`
+    /// and `xhigh` ("This model always engages in thinking and cannot be disabled; please use
+    /// low, high, or max"). `glm-5`, `glm-5.1` and `glm-5.2` accepted all six levels. `auto` is
+    /// the probe's default call and `thinking: enabled`, both accepted by all five. `off` is not
+    /// seeded for any model: `TopLevelEffort` would send `reasoning_effort: "none"`, which the
+    /// probe never sent (the `thinking: disabled` form it did send is not this wire's form), and
+    /// `glm-5.3` and `glm-5.4` rejected every off form. The effort run never sent
+    /// `thinking.effort`, so no `ThinkingObject` level is claimed. The two penalties are
+    /// `NotSent` although the probe accepted 0.5 for both: the adapter's request type carries
+    /// neither field, so the profile does not admit a value the wire cannot send (this file's
+    /// header rule).
+    pub(crate) static ZAI: &[SeededProfile] = &[
+        // Source: 65-SEED-PROBE.md, run `--probe` (2026-12-09), `glm-5` probe rows 1-15.
+        SeededProfile {
+            model: "glm-5",
+            verified_on: "2026-12-09",
+            build: glm_stop_honoured,
+        },
+        // Source: 65-SEED-PROBE.md, run `--probe` (2026-12-09), `glm-5.1` probe rows 1-15.
+        SeededProfile {
+            model: "glm-5.1",
+            verified_on: "2026-12-09",
+            build: glm_stop_honoured,
+        },
+        // Source: 65-SEED-PROBE.md, run `--probe` (2026-12-09), `glm-5.2` probe rows 1-15.
+        SeededProfile {
+            model: "glm-5.2",
+            verified_on: "2026-12-09",
+            build: glm_stop_honoured,
+        },
+        // Source: 65-SEED-PROBE.md, run `--probe` (2026-12-09), `glm-5.3` probe rows 1-15.
+        SeededProfile {
+            model: "glm-5.3",
+            verified_on: "2026-12-09",
+            build: glm_stop_inconclusive,
+        },
+        // Source: 65-SEED-PROBE.md, run `--probe` (2026-12-09), `glm-5.4` probe rows 1-15.
+        SeededProfile {
+            model: "glm-5.4",
+            verified_on: "2026-12-09",
+            build: glm_stop_inconclusive,
+        },
+    ];
+
+    /// The fields all five models share, exactly as the transcript's rows show them; the two
+    /// builders below add what differs.
+    fn glm_measured() -> ModelProfile {
+        ModelProfile::new()
+            // Probe row 6: top_p 0.5 accepted by every model. Contract-derived span, as for every
+            // other vendor (the edge was probed at 0.5 only).
+            .with_top_p(ParamSupport::Range(0.0, 1.0))
+            // Probe rows 7 and 8: both penalties accepted at 0.5, but the adapter's request type
+            // carries neither field, so they stay NotSent (ModelProfile::new() default).
+            // Probe row 1 returned reasoning text; the `--usage` run reports reasoning tokens
+            // inside completion_tokens for all five models.
+            .with_reasoning(true)
+            // Probe rows 14 and 15: json_object and json_schema both accepted.
+            .with_json_object(true)
+            .with_json_schema(true)
+    }
+
+    /// `glm-5`, `glm-5.1` and `glm-5.2`.
+    fn glm_stop_honoured() -> ModelProfile {
+        glm_measured()
+            // Probe rows 2, 3 and 5: 0.00 and 1.00 accepted, 1.01 rejected (code 1210,
+            // "限制数值范围[0,1]").
+            .with_temperature(ParamSupport::Range(0.0, 1.0))
+            // Probe rows 10 and 11: two and four stop sequences accepted and `stop honoured`;
+            // row 12: five rejected (code 1214, "A maximum of 4 stop words is allowed").
+            .with_stop_sequences(StopSupport::Supported { max: Some(4) })
+            // Source for the effort data: 65-EFFORT-PROBE.md, `### glm-5.2`, `### glm-5.1` and
+            // `### glm-5` under `## Z.ai` (2026-12-09, commit c2b4ad11), the `top_level_effort`
+            // rows 2-7: `minimal`, `low`, `medium`, `high`, `xhigh` and `max` all answered 200.
+            // Auto: row 1 (default) and row 9 (`thinking: enabled`) answered 200 and reasoned.
+            // Off is not seeded: `reasoning_effort: "none"` was not probed (owner ruling 3). No
+            // budget field on the wire; no documented coercion.
+            .with_effort(EffortSupport::Supported(
+                EffortLevels::new([Minimal, Low, Medium, High, XHigh, Max]).with_auto(true),
+            ))
+            .with_effort_verified_on("2026-12-09")
+    }
+
+    /// `glm-5.3` and `glm-5.4`.
+    fn glm_stop_inconclusive() -> ModelProfile {
+        glm_measured()
+            // Probe rows 2, 3, 4 and 5: 0.00, 0.50, 1.00 AND 1.01 all accepted, so the upper bound
+            // is not located by measurement. 1.0 is the highest probed value that was accepted at
+            // a declared endpoint (the reading the OpenAI rows use); an owner ruling may widen it.
+            .with_temperature(ParamSupport::Range(0.0, 1.0))
+            // Probe row 9: one stop sequence accepted. Rows 10 and 11: two and four accepted but
+            // the content was EMPTY (`stop inconclusive`), which proves nothing about the cap;
+            // row 12: five rejected (code 1214). The stop-cap reading rule gives no count above 1,
+            // so 1 is the conservative floor, not a measured cap (owner ruling, plan 65-10).
+            .with_stop_sequences(StopSupport::Supported { max: Some(1) })
+            // Source for the effort data: 65-EFFORT-PROBE.md, `### glm-5.4` and `### glm-5.3` under
+            // `## Z.ai` (2026-12-09, commit c2b4ad11), the `top_level_effort` rows 2-7: `low`,
+            // `high` and `max` answered 200; `minimal`, `medium` and `xhigh` answered 400 (code
+            // 1210, "This model always engages in thinking and cannot be disabled; please use
+            // low, high, or max"). Auto: row 1 (default) and row 9 (`thinking: enabled`) answered
+            // 200 and reasoned. Off is not seeded: rows 2 and 8 (`thinking: disabled`) were
+            // rejected and `reasoning_effort: "none"` was not probed (owner ruling 3). No budget
+            // field on the wire; no documented coercion.
+            .with_effort(EffortSupport::Supported(
+                EffortLevels::new([Low, High, Max]).with_auto(true),
+            ))
+            .with_effort_verified_on("2026-12-09")
+    }
 }
 #[cfg(feature = "zai")]
 pub(crate) use zai_table::ZAI;

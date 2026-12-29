@@ -23,6 +23,7 @@
 //! | `mock` (default) | Testing | [`mock::MockLlmAdapter`], [`mock::MultiStepMockLlmPort`] |
 //! | *(none — always compiled)* | Model fallback chain over any of the above | [`fallback::FallbackLlmAdapter`] |
 //! | `openai-embeddings` | OpenAI Embeddings | `openai::OpenAIEmbeddingAdapter` |
+//! | `local-embeddings` | Offline local embeddings (ONNX Runtime; Linux x86_64 only; not in `default` or `full`) | `local::embedding::LocalEmbeddingAdapter`, `local::embedding::LocalEmbeddingError` |
 //! | `vision` | Vision (multimodal) | Extends OpenAI and Anthropic adapters |
 //!
 //! ## Architecture
@@ -106,6 +107,8 @@ pub mod provider_factory;
 pub mod rate_limit_headers;
 // Documented by its own inner `//!` block (a `pub mod` carries one doc form, never both).
 pub mod reasoning;
+// Documented by its own inner `//!` block (a `pub mod` carries one doc form, never both).
+pub mod reasoning_budget;
 /// Credential redaction shared by every provider adapter (not feature-gated
 /// — reused by the shared compatible core and by bespoke adapters alike).
 #[allow(missing_docs)]

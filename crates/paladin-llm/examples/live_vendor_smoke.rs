@@ -41,6 +41,17 @@
 //!
 //! Exits non-zero if any configured provider fails a probe.
 //!
+//! # Probe mode (`--probe`)
+//!
+//! Per configured provider and candidate model, one raw-wire call per planned probe (sampling
+//! parameters, output caps, JSON modes, stop sequences), recorded as a markdown transcript of
+//! statuses, finish reasons and numbers. Stop sequences are probed at four counts -- 1, 2, 4 and
+//! 5 -- so a vendor's prose limit and its schema limit can be told apart one step either side of
+//! each documented threshold. The two- and four-stop probes end their stop array with `END`, the
+//! word their prompt elicits, and record `stop honoured`, `stop ignored` or `stop inconclusive`
+//! from the reply text without ever printing it. `--probe --dry-run` lists the plan with no
+//! network access and no credential read.
+//!
 //! # Usage mode (`--usage`)
 //!
 //! One reasoning-eliciting call per candidate model per configured provider, over the raw vendor
@@ -86,6 +97,37 @@
 //! the row says why. Each row prints the outcome (`Ok`, or the `UnsupportedParameter` reason),
 //! finish reason, reasoning tokens and the `paladin.reasoning_requested` /
 //! `paladin.reasoning_effective` metadata values -- never response content.
+//!
+//! # Responses mode (`--responses`)
+//!
+//! The Phase 66 probe of the OpenAI Responses wire (ADR-0061, RESP-09), over the raw wire and not
+//! the adapter. Per `--models openai=<id>[,<id>...]` candidate it plans probe items P-01 to P-19:
+//! output caps and their floor, the effort sweep, `reasoning.summary` levels, sampling fields,
+//! JSON modes, an image part, usage on an `incomplete` response, one long streamed call, the same
+//! id on the chat endpoint and, when asked for, a client-side abort, an idempotency key and
+//! `background`. The harness proposes no model id of its own; `--control-model <id>` adds a cheap
+//! already-seeded model for the endpoint-level items.
+//!
+//! Every `/responses` body carries `store: false` and never `previous_response_id`,
+//! `conversation`, `tools` or `tool_choice` (`background` appears only on the optional P-19
+//! call). Each printed row is numbers and verdicts only -- HTTP status, `status`, the served
+//! model, output item types, usage fields, lengths and elapsed milliseconds -- never output text,
+//! reasoning summary text or an `encrypted_content` value, and a non-2xx body passes the
+//! redact-then-bound excerpt first.
+//!
+//! `--responses --dry-run` prints every planned call (item, model, delivery, endpoint, output
+//! cap), the count per item and the total, with no network access and no credential read. A live
+//! run needs `--max-calls <n>` and refuses to send anything when the plan has more calls than
+//! that, naming both numbers; a plan of exactly `<n>` runs. `--long-call-cap <n>` adds the one
+//! long streamed call (P-13), `--optional P-14,P-17,P-19` the optional items, `--timeout-seconds`
+//! sets the per-call client timeout (default [`RESPONSES_PROBE_TIMEOUT_SECS`], independent of
+//! [`PROBE_TIMEOUT_SECS`]).
+//!
+//! ```text
+//! cargo run -p paladin-llm --example live_vendor_smoke \
+//!   --features openai,anthropic,deepseek,kimi,qwen,grok,ollama,gemini,zai,openai-compatible \
+//!   -- --responses --dry-run --models openai=<id>[,<id>...]
+//! ```
 //!
 //! # Run commands
 //!
@@ -632,8 +674,25 @@ struct Options {
     effort_smoke: bool,
     /// `--max-tokens <n>` (`--effort-smoke` only): the adapter config's output budget.
     max_tokens: Option<u32>,
-    /// `--timeout-seconds <s>` (`--effort-smoke` only): the adapter config's request timeout.
+    /// `--timeout-seconds <s>` (`--effort-smoke` and `--responses` only): the adapter config's
+    /// request timeout, or the per-call client timeout of a `--responses` run.
     timeout_seconds: Option<u64>,
+    /// `--responses`: the Phase 66 raw-wire probe of the OpenAI Responses endpoint (numbers and
+    /// verdicts only, `store: false` always).
+    responses: bool,
+    /// `--control-model <id>` (`--responses` only): a cheap, already-seeded model for the
+    /// endpoint-level items.
+    control_model: Option<String>,
+    /// `--max-calls <n>` (`--responses` only): the call ceiling. Required for a live run.
+    max_calls: Option<usize>,
+    /// `--long-call-cap <n>` (`--responses` only): the output cap of the one long streamed call
+    /// (P-13). Without it P-13 is left out of the plan.
+    long_call_cap: Option<u32>,
+    /// `--optional <list>` (`--responses` only): the optional items to add, drawn from
+    /// [`RESPONSES_OPTIONAL_ITEMS`].
+    optional: Vec<String>,
+    /// `--abort-after-seconds <s>` (`--responses` only): the client-side abort of item P-14.
+    abort_after_seconds: Option<u64>,
     /// `--dry-run`: print the probe plan, touching no network and reading no credential.
     dry_run: bool,
     /// `--models <provider>=<id>[,<id>...]` (repeatable): extra candidate models, keyed by the
@@ -648,12 +707,13 @@ enum Command {
     Run(Options),
 }
 
-const USAGE: &str = "usage: live_vendor_smoke [--probe | --usage | --effort | --effort-smoke] [--dry-run] [--models <provider>=<id>[,<id>...]]... [--max-tokens <n>] [--timeout-seconds <s>] [-h|--help]\n\
+const USAGE: &str = "usage: live_vendor_smoke [--probe | --usage | --effort | --effort-smoke | --responses] [--dry-run] [--models <provider>=<id>[,<id>...]]... [--max-tokens <n>] [--timeout-seconds <s>] [--control-model <id>] [--max-calls <n>] [--long-call-cap <n>] [--optional <P-14,P-17,P-19>] [--abort-after-seconds <s>] [-h|--help]\n\
 \n\
   (no flag)   credential-gated smoke probes over all ten providers\n\
   --probe     record, per configured provider, the live models listing and what each candidate\n\
               model accepts (sampling, stop sequences, output cap, JSON-object and JSON-schema\n\
-              modes, usage fields, quota-shaped errors); prints a markdown transcript\n\
+              modes, usage fields, quota-shaped errors); stop sequences are probed at counts\n\
+              1, 2, 4 and 5; prints a markdown transcript\n\
   --usage     send one reasoning-eliciting call per candidate model and record the usage\n\
               arithmetic, numbers only, with a containment verdict per model; excludes --probe\n\
   --effort    send, per --models candidate, the default call, every reasoning-effort level\n\
@@ -667,14 +727,30 @@ const USAGE: &str = "usage: live_vendor_smoke [--probe | --usage | --effort | --
               the highest level the adapter's own model_profile admits; prints the outcome, finish\n\
               reason, reasoning tokens and the paladin.reasoning_* metadata values, never content;\n\
               excludes --probe, --usage and --effort\n\
+  --responses send, per --models openai=<id> candidate, the Phase 66 probe items P-01 to P-19 over\n\
+              the raw OpenAI Responses wire (store: false always); numbers and verdicts only, never\n\
+              response content; needs --models openai=..., and --max-calls <n> unless --dry-run;\n\
+              --dry-run prints every planned call and the call counts with no network access;\n\
+              excludes --probe, --usage, --effort and --effort-smoke\n\
+  --control-model <id>\n\
+              with --responses: a cheap, already-seeded model for the endpoint-level items\n\
+  --max-calls <n>\n\
+              with --responses: the call ceiling; a plan above it sends nothing (required live)\n\
+  --long-call-cap <n>\n\
+              with --responses: output cap of the one long streamed call (P-13); absent leaves it out\n\
+  --optional <list>\n\
+              with --responses: comma list of optional items to add, from P-14, P-17, P-19\n\
+  --abort-after-seconds <s>\n\
+              with --responses: client-side abort of item P-14 (default 20)\n\
   --max-tokens <n>\n\
               with --effort-smoke: the adapter config's output budget (optional)\n\
   --timeout-seconds <s>\n\
-              with --effort-smoke: the adapter config's request timeout (optional)\n\
+              with --effort-smoke: the adapter config's request timeout (optional); with --responses:\n\
+              the per-call client timeout (default 1800)\n\
   --dry-run   print the probe (or, with --usage, --effort or --effort-smoke, that mode's) plan for\n\
               all ten providers; no network access, no credential read\n\
   --models    extra candidate model ids for one provider (repeatable); needs --probe, --usage,\n\
-              --effort, --effort-smoke or --dry-run\n\
+              --effort, --effort-smoke, --responses or --dry-run\n\
 \n\
 providers: OpenAI, Anthropic, DeepSeek, Kimi, Qwen, Grok, Gemini, Z.ai, Ollama, OpenAI-compatible";
 
@@ -719,6 +795,21 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String
     let mut help = false;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
+        // The `--responses` value flags take `--flag value` or `--flag=value`.
+        let (flag, inline) = match arg.split_once('=') {
+            Some((name, value)) => (name, Some(value.to_string())),
+            None => (arg.as_str(), None),
+        };
+        if RESPONSES_VALUE_FLAGS.contains(&flag) {
+            let value = match inline {
+                Some(value) => value,
+                None => args
+                    .next()
+                    .ok_or_else(|| format!("`{flag}` needs a value"))?,
+            };
+            set_responses_flag(&mut options, flag, &value)?;
+            continue;
+        }
         if let Some(value) = arg.strip_prefix("--models=") {
             add_models(&mut options, value)?;
             continue;
@@ -737,6 +828,7 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String
             "--usage" => options.usage = true,
             "--effort" => options.effort = true,
             "--effort-smoke" => options.effort_smoke = true,
+            "--responses" => options.responses = true,
             "--dry-run" => options.dry_run = true,
             "--models" => {
                 let value = args.next().ok_or_else(|| {
@@ -767,6 +859,7 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String
         (options.usage, "--usage"),
         (options.effort, "--effort"),
         (options.effort_smoke, "--effort-smoke"),
+        (options.responses, "--responses"),
     ]
     .into_iter()
     .filter_map(|(set, flag)| set.then_some(flag))
@@ -774,21 +867,22 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String
     if let [first, second, ..] = modes.as_slice() {
         return Err(format!("`{first}` and `{second}` are mutually exclusive"));
     }
-    for (set, flag) in [
-        (options.max_tokens.is_some(), "--max-tokens"),
-        (options.timeout_seconds.is_some(), "--timeout-seconds"),
-    ] {
-        if set && !options.effort_smoke {
-            return Err(format!("`{flag}` has no effect without --effort-smoke"));
-        }
+    if options.max_tokens.is_some() && !options.effort_smoke {
+        return Err("`--max-tokens` has no effect without --effort-smoke".to_string());
+    }
+    if options.timeout_seconds.is_some() && !(options.effort_smoke || options.responses) {
+        return Err(
+            "`--timeout-seconds` has no effect without --effort-smoke or --responses".to_string(),
+        );
     }
     if !options.models.is_empty() && modes.is_empty() && !options.dry_run {
         return Err(
-            "`--models` has no effect without --probe, --usage, --effort, --effort-smoke or \
-             --dry-run"
+            "`--models` has no effect without --probe, --usage, --effort, --effort-smoke, \
+             --responses or --dry-run"
                 .to_string(),
         );
     }
+    validate_responses_options(&options)?;
     Ok(Command::Run(options))
 }
 
@@ -932,6 +1026,11 @@ const PROBE_TIMEOUT_SECS: u64 = 120;
 /// Output cap carried by every acceptance probe (A3-50-04): bounds cost and reasoning time.
 const PROBE_MAX_TOKENS: u64 = 256;
 const PROBE_PROMPT: &str = "Reply with the single word: ping";
+/// The prompt of the two- and four-stop probes. It elicits the word `END`, which is the LAST
+/// element of each stop array, so a vendor that accepts extra stop words but honours only the
+/// first leaves `END` in the reply (recorded as `ignored`) instead of looking like it accepted
+/// them (65-RESEARCH Pitfall 7).
+const STOP_PROBE_PROMPT: &str = "Reply with exactly these three words: ping END pong";
 /// Output cap of a `--usage` call (A1-50-22): room for a reasoning model to think and answer,
 /// bounded so a long default reasoning (Moonshot) cannot run away on the operator's bill.
 const USAGE_MAX_TOKENS: u64 = 1024;
@@ -960,6 +1059,12 @@ enum ProbeKind {
     FrequencyPenalty,
     PresencePenalty,
     StopOne,
+    /// Two stop words, `["ZQX1", "END"]`. The LAST word is the one [`STOP_PROBE_PROMPT`] elicits,
+    /// so accept-but-ignore is detectable from the reply.
+    StopTwo,
+    /// Four stop words, `["ZQX1", "ZQX2", "ZQX3", "END"]`; the last is the elicited one, as for
+    /// [`ProbeKind::StopTwo`]. Sits one step below z.ai's documented `maxItems: 4` boundary.
+    StopFour,
     StopFive,
     MaxTokens,
     /// OpenAI only: the field newer models require in place of `max_tokens`.
@@ -1058,6 +1163,16 @@ fn probe_plan(spec: &ProviderSpec) -> Vec<PlannedProbe> {
         not_applicable: None,
     });
     plan.push(PlannedProbe {
+        kind: ProbeKind::StopTwo,
+        label: "stop sequences: 2".to_string(),
+        not_applicable: None,
+    });
+    plan.push(PlannedProbe {
+        kind: ProbeKind::StopFour,
+        label: "stop sequences: 4".to_string(),
+        not_applicable: None,
+    });
+    plan.push(PlannedProbe {
         kind: ProbeKind::StopFive,
         label: "stop sequences: 5".to_string(),
         not_applicable: None,
@@ -1142,6 +1257,7 @@ fn request_body(spec: &ProviderSpec, model: &str, kind: ProbeKind) -> Value {
     let prompt = match kind {
         ProbeKind::JsonObject | ProbeKind::JsonSchema => PROBE_JSON_PROMPT,
         ProbeKind::Usage | ProbeKind::Effort => USAGE_PROMPT,
+        ProbeKind::StopTwo | ProbeKind::StopFour => STOP_PROBE_PROMPT,
         _ => PROBE_PROMPT,
     };
     let cap = match kind {
@@ -1191,6 +1307,8 @@ fn request_body(spec: &ProviderSpec, model: &str, kind: ProbeKind) -> Value {
         ProbeKind::FrequencyPenalty => set_path(&mut body, &["frequency_penalty"], json!(0.5)),
         ProbeKind::PresencePenalty => set_path(&mut body, &["presence_penalty"], json!(0.5)),
         ProbeKind::StopOne => set_path(&mut body, stop, json!(["END"])),
+        ProbeKind::StopTwo => set_path(&mut body, stop, json!(["ZQX1", "END"])),
+        ProbeKind::StopFour => set_path(&mut body, stop, json!(["ZQX1", "ZQX2", "ZQX3", "END"])),
         ProbeKind::StopFive => set_path(
             &mut body,
             stop,
@@ -1382,6 +1500,85 @@ struct Parsed {
     /// The numeric usage values (`--usage`); every field is an integer or absent.
     /// Boxed so the `Outcome::Accepted` variant stays small (`clippy::large_enum_variant`).
     usage: Box<UsageRow>,
+    /// Whether a vendor that accepted a two- or four-word stop array honoured it. Only the
+    /// classification is carried; the response text it was computed from is dropped (T-65-09).
+    stop_check: Option<StopCheck>,
+}
+
+/// Whether an accepted stop probe's response shows the stop words took effect.
+///
+/// The stop probes ask for "ping END pong" and put `END` LAST in the stop array, so a vendor that
+/// accepts the array but honours only its first word still lets `END` through: that is `Ignored`,
+/// not an accepted limit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StopCheck {
+    /// The text stopped before `END`: the last stop word cut the reply.
+    Honoured,
+    /// `END` reached the response: the stop array was accepted but not applied in full.
+    Ignored,
+    /// Neither: an empty reply, or one that did not follow the prompt.
+    Inconclusive,
+}
+
+/// Classify a stop probe's response text (see [`StopCheck`]). `Ignored` when it contains `END`;
+/// `Honoured` when it contains `ping` and neither `END` nor `pong`; `Inconclusive` otherwise.
+fn stop_check(text: &str) -> StopCheck {
+    if text.contains("END") {
+        StopCheck::Ignored
+    } else if text.contains("ping") && !text.contains("pong") {
+        StopCheck::Honoured
+    } else {
+        StopCheck::Inconclusive
+    }
+}
+
+/// The probe-table words for a [`StopCheck`]; fixed strings, never derived from response text.
+fn stop_check_cell(check: StopCheck) -> &'static str {
+    match check {
+        StopCheck::Honoured => "stop honoured",
+        StopCheck::Ignored => "stop ignored",
+        StopCheck::Inconclusive => "stop inconclusive",
+    }
+}
+
+/// The visible reply text of a successful response (reasoning parts excluded), used only to feed
+/// [`stop_check`] before it is dropped. A body that is not JSON yields an empty string.
+fn response_text(wire: Wire, body: &str) -> String {
+    let Ok(v) = serde_json::from_str::<Value>(body) else {
+        return String::new();
+    };
+    let join_texts = |parts: &[Value], keep: &dyn Fn(&Value) -> bool| -> String {
+        parts
+            .iter()
+            .filter(|p| keep(p))
+            .filter_map(|p| p.get("text").and_then(Value::as_str))
+            .collect::<Vec<_>>()
+            .concat()
+    };
+    match wire {
+        Wire::OpenAiChat => match v.pointer("/choices/0/message/content") {
+            Some(Value::String(s)) => s.clone(),
+            Some(Value::Array(parts)) => join_texts(parts, &|_| true),
+            _ => String::new(),
+        },
+        Wire::AnthropicMessages => {
+            v.get("content")
+                .and_then(Value::as_array)
+                .map_or_else(String::new, |blocks| {
+                    join_texts(blocks, &|b| {
+                        b.get("type").and_then(Value::as_str) == Some("text")
+                    })
+                })
+        }
+        Wire::GeminiGenerate => v
+            .pointer("/candidates/0/content/parts")
+            .and_then(Value::as_array)
+            .map_or_else(String::new, |parts| {
+                join_texts(parts, &|p| {
+                    p.get("thought").and_then(Value::as_bool) != Some(true)
+                })
+            }),
+    }
 }
 
 enum Outcome {
@@ -1478,6 +1675,7 @@ fn parse_success(wire: Wire, body: &str, api_key: &str) -> Parsed {
                 }),
                 note: None,
                 usage: Box::new(usage),
+                stop_check: None,
             }
         }
         Wire::AnthropicMessages => {
@@ -1501,6 +1699,7 @@ fn parse_success(wire: Wire, body: &str, api_key: &str) -> Parsed {
                 }),
                 note: None,
                 usage: Box::new(usage),
+                stop_check: None,
             }
         }
         Wire::GeminiGenerate => {
@@ -1520,6 +1719,7 @@ fn parse_success(wire: Wire, body: &str, api_key: &str) -> Parsed {
                     .any(|p| is_thought(p) && p.get("text").is_some_and(non_blank_text)),
                 note: None,
                 usage: Box::new(usage),
+                stop_check: None,
             }
         }
     }
@@ -1662,16 +1862,23 @@ struct ErrorShape {
 fn error_shape(status: u16, body: &str) -> ErrorShape {
     let parsed = serde_json::from_str::<Value>(body).ok();
     let error = parsed.as_ref().and_then(|v| v.get("error"));
-    let field = |name: &str| {
-        error.and_then(|e| e.get(name)).and_then(|v| match v {
-            Value::String(s) => Some(s.clone()),
-            Value::Number(n) => Some(n.to_string()),
-            _ => None,
-        })
+    let scalar = |v: &Value| match v {
+        Value::String(s) => Some(s.clone()),
+        Value::Number(n) => Some(n.to_string()),
+        _ => None,
     };
+    let field = |name: &str| error.and_then(|e| e.get(name)).and_then(scalar);
     // `error.type` (OpenAI-chat, Anthropic), else `error.status` (Gemini's `RESOURCE_EXHAUSTED`).
     let kind = field("type").or_else(|| field("status"));
-    let code = field("code");
+    // z.ai documents two error shapes: nested (`{"error":{"code":"1113",..}}`) and flat
+    // (`{"code":1113,..}`). The nested code wins; a top-level one is read only when the body has no
+    // `error` object at all.
+    let code = field("code").or_else(|| {
+        if error.is_some() {
+            return None;
+        }
+        parsed.as_ref().and_then(|v| v.get("code")).and_then(scalar)
+    });
     let quota_shaped = status == 429
         || [kind.as_deref(), code.as_deref()]
             .into_iter()
@@ -1747,7 +1954,11 @@ async fn run_probe_call(
     match exchange(request, &built.api_key).await {
         Err(e) => (Outcome::Unreachable(e), None),
         Ok(reply) if (200..300).contains(&reply.status) => {
-            let parsed = parse_success(spec.wire, &reply.body, &built.api_key);
+            let mut parsed = parse_success(spec.wire, &reply.body, &built.api_key);
+            if matches!(kind, ProbeKind::StopTwo | ProbeKind::StopFour) {
+                // Computed here, from the text, then the text is dropped: only the enum survives.
+                parsed.stop_check = Some(stop_check(&response_text(spec.wire, &reply.body)));
+            }
             (
                 Outcome::Accepted {
                     status: reply.status,
@@ -1768,7 +1979,7 @@ async fn run_probe_call(
             }
             let quota = shape.quota_shaped.then(|| {
                 format!(
-                    "status {}, error.type/status `{}`, error.code `{}`: {}",
+                    "status {}, error.type/status `{}`, error.code (or top-level code) `{}`: {}",
                     reply.status,
                     excerpt(shape.kind.as_deref().unwrap_or("-"), &built.api_key),
                     excerpt(shape.code.as_deref().unwrap_or("-"), &built.api_key),
@@ -1789,9 +2000,15 @@ async fn run_probe_call(
 fn render_outcome_cells(outcome: &Outcome) -> [String; 5] {
     match outcome {
         Outcome::Accepted { status, parsed } => [
-            match &parsed.note {
-                Some(note) => format!("ACCEPTED ({status}); {note}"),
-                None => format!("ACCEPTED ({status})"),
+            {
+                let mut accepted = format!("ACCEPTED ({status})");
+                if let Some(note) = &parsed.note {
+                    accepted = format!("{accepted}; {note}");
+                }
+                if let Some(check) = parsed.stop_check {
+                    accepted = format!("{accepted}; {}", stop_check_cell(check));
+                }
+                accepted
             },
             parsed
                 .finish
@@ -3721,6 +3938,1552 @@ async fn run_effort_smoke(options: &Options) -> i32 {
     smoke_exit_code(configured, failed)
 }
 
+// ---------------------------------------------------------------------------------------------
+// Responses mode (`--responses`): the Phase 66 raw-wire probe of the OpenAI Responses endpoint
+// ---------------------------------------------------------------------------------------------
+
+/// Per-call client timeout of a `--responses` run (D-02 placeholder, 30 minutes). Independent of
+/// [`PROBE_TIMEOUT_SECS`]: a pro model's reasoning call routinely outlives 120 s, so the shared
+/// probe timeout would cut every one. `--timeout-seconds` overrides it.
+const RESPONSES_PROBE_TIMEOUT_SECS: u64 = 1800;
+/// The one fixed prompt every `/responses` and chat probe call sends (a short multi-step sum a
+/// reasoning model reasons about).
+const RESPONSES_PROMPT: &str =
+    "What is 17 multiplied by 23? Work it out, then answer with the number only.";
+/// The prompt of the JSON-mode items: JSON modes refuse a prompt that never mentions JSON.
+const RESPONSES_JSON_PROMPT: &str = PROBE_JSON_PROMPT;
+/// Output cap of the baseline and of every sweep item.
+const RESPONSES_BASELINE_CAP: u32 = 512;
+/// Output cap of the streamed items that need room for a reasoning summary (P-03, P-09).
+const RESPONSES_STREAM_CAP: u32 = 1024;
+/// Output cap of the client-side abort call (P-14): bounds what a dropped request could bill.
+const RESPONSES_ABORT_CAP: u32 = 2048;
+/// Output cap of every control-model call.
+const RESPONSES_CONTROL_CAP: u32 = 256;
+/// The `max_output_tokens` floor the spec documents (R-03); P-07 probes one token either side.
+const RESPONSES_CAP_FLOOR: u32 = 16;
+/// Default client-side abort of P-14.
+const RESPONSES_DEFAULT_ABORT_SECS: u64 = 20;
+/// Effort values of the P-05 sweep.
+const RESPONSES_EFFORT_LEVELS: [&str; 7] =
+    ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+/// The out-of-vocabulary values the sweeps send: a vendor that parses the field rejects them.
+const RESPONSES_INVALID_EFFORT: &str = "bogus-effort-66";
+const RESPONSES_INVALID_SUMMARY: &str = "bogus-summary-66";
+/// Summary levels of P-09.
+const RESPONSES_SUMMARY_LEVELS: [&str; 3] = ["auto", "concise", "detailed"];
+/// The items an operator may add with `--optional`.
+const RESPONSES_OPTIONAL_ITEMS: [&str; 3] = ["P-14", "P-17", "P-19"];
+/// The value flags of `--responses`.
+const RESPONSES_VALUE_FLAGS: [&str; 5] = [
+    "--control-model",
+    "--max-calls",
+    "--long-call-cap",
+    "--optional",
+    "--abort-after-seconds",
+];
+/// The `Idempotency-Key` of P-17: fixed, so the two calls carry the same key.
+const RESPONSES_IDEMPOTENCY_KEY: &str = "paladin-probe-66-p17";
+/// Request keys that must never appear on a probe request to `/responses`: each would let the
+/// vendor chain the call to an earlier response or enlist server-side state (D-12, T-66-04).
+const RESPONSES_FORBIDDEN_KEYS: [&str; 4] = [
+    "previous_response_id",
+    "conversation",
+    "tools",
+    "tool_choice",
+];
+/// A 1x1 PNG, base64: the constant image of P-11.
+const RESPONSES_TINY_PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+/// What each probe item measures, for the dry-run's count table. Exactly P-01 to P-19.
+const RESPONSES_ITEMS: [(&str, &str); 19] = [
+    ("P-01", "buffered baseline"),
+    ("P-02", "tiny output caps (16, 64)"),
+    ("P-03", "streamed, effort medium"),
+    (
+        "P-04",
+        "forced incomplete, buffered and streamed (usage on incomplete)",
+    ),
+    ("P-05", "effort sweep and one invalid value"),
+    ("P-06", "stream recorder fields of every streamed row"),
+    ("P-07", "output-cap floor (15, 16)"),
+    ("P-08", "temperature and top_p acceptance"),
+    ("P-09", "reasoning.summary levels, buffered and streamed"),
+    ("P-10", "text.format json_object and json_schema"),
+    ("P-11", "input_image data URL (auto, low)"),
+    ("P-12", "message `phase` values seen"),
+    ("P-13", "one long streamed high-effort call"),
+    (
+        "P-14",
+        "streamed call aborted client-side (owner attests billing)",
+    ),
+    ("P-15", "the same id on the chat endpoint"),
+    ("P-16", "control model on /responses"),
+    ("P-17", "same Idempotency-Key twice (control model)"),
+    (
+        "P-18",
+        "output_tokens against the cap (from the incomplete and long-call rows)",
+    ),
+    ("P-19", "background: true with store: false (control model)"),
+];
+
+/// How a planned call is delivered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Delivery {
+    /// `POST /responses`, `stream: false`.
+    Buffered,
+    /// `POST /responses`, `stream: true`.
+    Streamed,
+    /// `POST /chat/completions` (item P-15: the id is expected to be refused there).
+    ChatEndpoint,
+}
+
+impl Delivery {
+    fn label(self) -> &'static str {
+        match self {
+            Delivery::Buffered => "buffered",
+            Delivery::Streamed => "streamed",
+            Delivery::ChatEndpoint => "chat endpoint",
+        }
+    }
+
+    fn endpoint(self) -> &'static str {
+        match self {
+            Delivery::Buffered | Delivery::Streamed => "/responses",
+            Delivery::ChatEndpoint => "/chat/completions",
+        }
+    }
+}
+
+/// One planned wire call.
+#[derive(Clone, Debug, PartialEq)]
+struct ResponsesCall {
+    /// The probe item, `P-01` to `P-19`.
+    item: &'static str,
+    model: String,
+    delivery: Delivery,
+    /// The path under the base URL.
+    endpoint: &'static str,
+    /// The output cap sent (`max_output_tokens`, or `max_completion_tokens` on the chat endpoint).
+    max_output_tokens: Option<u32>,
+    /// A short description of what this call changes in the body, printed by `--dry-run`.
+    label: String,
+    /// The item's own body mutation, deep-merged over the fixed base body.
+    patch: Value,
+    /// An `Idempotency-Key` header (P-17 only).
+    idempotency_key: Option<&'static str>,
+    /// The call is aborted client-side after `--abort-after-seconds` (P-14 only).
+    abort: bool,
+}
+
+impl ResponsesCall {
+    fn new(
+        item: &'static str,
+        model: &str,
+        delivery: Delivery,
+        max_output_tokens: Option<u32>,
+        label: impl Into<String>,
+        patch: Value,
+    ) -> Self {
+        Self {
+            item,
+            model: model.to_string(),
+            delivery,
+            endpoint: delivery.endpoint(),
+            max_output_tokens,
+            label: label.into(),
+            patch,
+            idempotency_key: None,
+            abort: false,
+        }
+    }
+}
+
+/// `{"reasoning": {"effort": <level>}}`.
+fn effort_patch(level: &str) -> Value {
+    json!({"reasoning": {"effort": level}})
+}
+
+/// `{"reasoning": {"effort": "medium", "summary": <level>}}`.
+fn summary_patch(level: &str) -> Value {
+    json!({"reasoning": {"effort": "medium", "summary": level}})
+}
+
+/// Effort `medium` plus one sampling field: the same one-field-at-a-time sweep the Phase 50.1
+/// probe used, so a seeded row can say `Range`, `Fixed` or `NotSent` from measurements.
+fn sampling_patch(field: &str, value: f64) -> Value {
+    let mut patch = effort_patch("medium");
+    patch[field] = json!(value);
+    patch
+}
+
+/// The P-11 body mutation: the prompt plus one tiny image part with an explicit `detail` (the
+/// spec requires it).
+fn image_patch(detail: &str) -> Value {
+    json!({"input": [{"role": "user", "content": [
+        {"type": "input_text", "text": RESPONSES_PROMPT},
+        {"type": "input_image", "image_url": format!("data:image/png;base64,{RESPONSES_TINY_PNG}"), "detail": detail},
+    ]}]})
+}
+
+/// The calls one candidate model gets: P-01 to P-05, P-07 to P-11, P-13 and P-14 when asked for,
+/// and P-15. P-06, P-12 and P-18 are derived from these rows and send nothing of their own.
+fn candidate_calls(
+    model: &str,
+    long_call_cap: Option<u32>,
+    optional: &[&str],
+) -> Vec<ResponsesCall> {
+    use Delivery::{Buffered, ChatEndpoint, Streamed};
+    let mut calls = Vec::new();
+    let mut add = |item, delivery, cap, label: &str, patch| {
+        calls.push(ResponsesCall::new(item, model, delivery, cap, label, patch));
+    };
+    add(
+        "P-01",
+        Buffered,
+        Some(RESPONSES_BASELINE_CAP),
+        "baseline, no effort",
+        Value::Null,
+    );
+    for cap in [16, 64] {
+        add(
+            "P-02",
+            Buffered,
+            Some(cap),
+            &format!("output cap {cap}"),
+            Value::Null,
+        );
+    }
+    add(
+        "P-03",
+        Streamed,
+        Some(RESPONSES_STREAM_CAP),
+        "reasoning.effort=medium",
+        effort_patch("medium"),
+    );
+    for delivery in [Buffered, Streamed] {
+        add(
+            "P-04",
+            delivery,
+            Some(RESPONSES_CAP_FLOOR),
+            "reasoning.effort=medium, forcing incomplete",
+            effort_patch("medium"),
+        );
+    }
+    for level in RESPONSES_EFFORT_LEVELS
+        .iter()
+        .copied()
+        .chain([RESPONSES_INVALID_EFFORT])
+    {
+        add(
+            "P-05",
+            Buffered,
+            Some(RESPONSES_BASELINE_CAP),
+            &format!("reasoning.effort={level}"),
+            effort_patch(level),
+        );
+    }
+    for cap in [RESPONSES_CAP_FLOOR - 1, RESPONSES_CAP_FLOOR] {
+        add(
+            "P-07",
+            Buffered,
+            Some(cap),
+            &format!("output cap {cap}"),
+            Value::Null,
+        );
+    }
+    for (field, value) in [
+        ("temperature", 0.0),
+        ("temperature", 0.5),
+        ("temperature", 1.0),
+        ("temperature", 1.01),
+        ("top_p", 0.5),
+    ] {
+        add(
+            "P-08",
+            Buffered,
+            Some(RESPONSES_BASELINE_CAP),
+            &format!("reasoning.effort=medium, {field}={value:.2}"),
+            sampling_patch(field, value),
+        );
+    }
+    for level in RESPONSES_SUMMARY_LEVELS
+        .iter()
+        .copied()
+        .chain([RESPONSES_INVALID_SUMMARY])
+    {
+        for delivery in [Buffered, Streamed] {
+            add(
+                "P-09",
+                delivery,
+                Some(RESPONSES_STREAM_CAP),
+                &format!("reasoning.effort=medium, reasoning.summary={level}"),
+                summary_patch(level),
+            );
+        }
+    }
+    let mut json_object = json!({"input": [{"role": "user", "content": RESPONSES_JSON_PROMPT}]});
+    json_object["text"] = json!({"format": {"type": "json_object"}});
+    add(
+        "P-10",
+        Buffered,
+        Some(RESPONSES_BASELINE_CAP),
+        "text.format=json_object",
+        json_object,
+    );
+    let mut json_schema = json!({"input": [{"role": "user", "content": RESPONSES_JSON_PROMPT}]});
+    json_schema["text"] = json!({"format": {
+        "type": "json_schema", "name": "probe_answer", "strict": true,
+        "schema": {"type": "object", "properties": {"answer": {"type": "string"}},
+                   "required": ["answer"], "additionalProperties": false},
+    }});
+    add(
+        "P-10",
+        Buffered,
+        Some(RESPONSES_BASELINE_CAP),
+        "text.format=json_schema (flat, strict)",
+        json_schema,
+    );
+    for detail in ["auto", "low"] {
+        add(
+            "P-11",
+            Buffered,
+            Some(RESPONSES_BASELINE_CAP),
+            &format!("input_image detail={detail}"),
+            image_patch(detail),
+        );
+    }
+    if let Some(cap) = long_call_cap {
+        add(
+            "P-13",
+            Streamed,
+            Some(cap),
+            "reasoning.effort=high, long call",
+            effort_patch("high"),
+        );
+    }
+    if optional.contains(&"P-14") {
+        let mut call = ResponsesCall::new(
+            "P-14",
+            model,
+            Streamed,
+            Some(RESPONSES_ABORT_CAP),
+            "reasoning.effort=high, aborted client-side",
+            effort_patch("high"),
+        );
+        call.abort = true;
+        calls.push(call);
+    }
+    calls.push(ResponsesCall::new(
+        "P-15",
+        model,
+        ChatEndpoint,
+        Some(RESPONSES_CAP_FLOOR),
+        "the same id on /chat/completions",
+        Value::Null,
+    ));
+    calls
+}
+
+/// The calls the control model gets: P-16, and P-17 and P-19 when opted in.
+fn control_calls(model: &str, optional: &[&str]) -> Vec<ResponsesCall> {
+    let cap = Some(RESPONSES_CONTROL_CAP);
+    let mut calls = vec![ResponsesCall::new(
+        "P-16",
+        model,
+        Delivery::Buffered,
+        cap,
+        "control model on /responses",
+        Value::Null,
+    )];
+    if optional.contains(&"P-17") {
+        for _ in 0..2 {
+            let mut call = ResponsesCall::new(
+                "P-17",
+                model,
+                Delivery::Buffered,
+                cap,
+                "same Idempotency-Key header",
+                Value::Null,
+            );
+            call.idempotency_key = Some(RESPONSES_IDEMPOTENCY_KEY);
+            calls.push(call);
+        }
+    }
+    if optional.contains(&"P-19") {
+        calls.push(ResponsesCall::new(
+            "P-19",
+            model,
+            Delivery::Buffered,
+            cap,
+            "background=true with store=false",
+            json!({"background": true}),
+        ));
+    }
+    calls
+}
+
+/// The full ordered call plan: per candidate its items in order, then the control model's. The
+/// builder proposes no model id of its own (D-10): `candidates` is whatever `--models openai=`
+/// named, and the control model only what `--control-model` named.
+fn responses_plan(
+    candidates: &[String],
+    control: Option<&str>,
+    long_call_cap: Option<u32>,
+    optional: &[&str],
+) -> Vec<ResponsesCall> {
+    let mut plan: Vec<ResponsesCall> = candidates
+        .iter()
+        .flat_map(|model| candidate_calls(model, long_call_cap, optional))
+        .collect();
+    if let Some(control) = control {
+        plan.extend(control_calls(control, optional));
+    }
+    plan
+}
+
+/// The request body of one planned call. For `/responses`: the model, one user message, `store:
+/// false` and `stream`, the output cap, then only the item's own mutation. Retention is never
+/// switched back on and none of [`RESPONSES_FORBIDDEN_KEYS`] is ever sent, whatever a patch says.
+fn responses_body(call: &ResponsesCall) -> Value {
+    if call.delivery == Delivery::ChatEndpoint {
+        let mut body = json!({
+            "model": call.model,
+            "messages": [{"role": "user", "content": RESPONSES_PROMPT}],
+        });
+        if let Some(cap) = call.max_output_tokens {
+            body["max_completion_tokens"] = json!(cap);
+        }
+        return body;
+    }
+    let mut body = json!({
+        "model": call.model,
+        "input": [{"role": "user", "content": RESPONSES_PROMPT}],
+        "store": false,
+        "stream": call.delivery == Delivery::Streamed,
+    });
+    if let Some(cap) = call.max_output_tokens {
+        body["max_output_tokens"] = json!(cap);
+    }
+    deep_merge(&mut body, &call.patch);
+    body["store"] = json!(false);
+    if let Some(object) = body.as_object_mut() {
+        for key in RESPONSES_FORBIDDEN_KEYS {
+            object.remove(key);
+        }
+    }
+    body
+}
+
+/// The RESP-09 spend ceiling: a plan above `max_calls` sends nothing; a plan equal to it runs.
+fn check_ceiling(planned: usize, max_calls: usize) -> Result<(), String> {
+    if planned > max_calls {
+        Err(format!(
+            "the plan has {planned} calls but --max-calls is {max_calls}; nothing was sent"
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+/// Apply one `--responses` value flag to `options`.
+fn set_responses_flag(options: &mut Options, flag: &str, value: &str) -> Result<(), String> {
+    match flag {
+        "--control-model" => {
+            if !valid_model_id(value) {
+                return Err(format!(
+                    "`--control-model`: `{value}` is not a plausible model id"
+                ));
+            }
+            options.control_model = Some(value.to_string());
+        }
+        "--max-calls" => options.max_calls = Some(positive("--max-calls", value)?),
+        "--long-call-cap" => options.long_call_cap = Some(positive("--long-call-cap", value)?),
+        "--abort-after-seconds" => {
+            options.abort_after_seconds = Some(positive("--abort-after-seconds", value)?);
+        }
+        "--optional" => {
+            for id in value.split(',') {
+                let id = id.trim().to_ascii_uppercase();
+                if !RESPONSES_OPTIONAL_ITEMS.contains(&id.as_str()) {
+                    return Err(format!(
+                        "`--optional` takes only {}, got `{id}`",
+                        RESPONSES_OPTIONAL_ITEMS.join(", ")
+                    ));
+                }
+                if !options.optional.contains(&id) {
+                    options.optional.push(id);
+                }
+            }
+        }
+        other => return Err(format!("unknown argument `{other}`")),
+    }
+    Ok(())
+}
+
+/// The candidate ids named with `--models openai=...`, without duplicates.
+fn responses_candidates(options: &Options) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for id in options.models.iter().flat_map(|(_, ids)| ids) {
+        if !out.contains(id) {
+            out.push(id.clone());
+        }
+    }
+    out
+}
+
+/// The cross-flag rules of `--responses`, run once after the arguments are parsed.
+fn validate_responses_options(options: &Options) -> Result<(), String> {
+    if !options.responses {
+        for (set, flag) in [
+            (options.control_model.is_some(), "--control-model"),
+            (options.max_calls.is_some(), "--max-calls"),
+            (options.long_call_cap.is_some(), "--long-call-cap"),
+            (!options.optional.is_empty(), "--optional"),
+            (
+                options.abort_after_seconds.is_some(),
+                "--abort-after-seconds",
+            ),
+        ] {
+            if set {
+                return Err(format!("`{flag}` has no effect without --responses"));
+            }
+        }
+        return Ok(());
+    }
+    if let Some((provider, _)) = options.models.iter().find(|(p, _)| p != "OpenAI") {
+        return Err(format!(
+            "`--responses` probes the OpenAI Responses wire only; `--models` names `{provider}`"
+        ));
+    }
+    if responses_candidates(options).is_empty() {
+        return Err(
+            "`--responses` needs `--models openai=<id>[,<id>...]` (the harness proposes no model \
+             id of its own)"
+                .to_string(),
+        );
+    }
+    if !options.dry_run && options.max_calls.is_none() {
+        return Err(
+            "a live `--responses` run needs `--max-calls <n>`, the call ceiling (or add --dry-run \
+             to print the plan)"
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
+/// Everything a `--responses` run needs, resolved from the options.
+struct ResponsesSettings {
+    candidates: Vec<String>,
+    control: Option<String>,
+    long_call_cap: Option<u32>,
+    optional: Vec<String>,
+    max_calls: Option<usize>,
+    timeout_secs: u64,
+    abort_after_secs: u64,
+}
+
+impl ResponsesSettings {
+    fn from_options(options: &Options) -> Self {
+        Self {
+            candidates: responses_candidates(options),
+            control: options.control_model.clone(),
+            long_call_cap: options.long_call_cap,
+            optional: options.optional.clone(),
+            max_calls: options.max_calls,
+            timeout_secs: options
+                .timeout_seconds
+                .unwrap_or(RESPONSES_PROBE_TIMEOUT_SECS),
+            abort_after_secs: options
+                .abort_after_seconds
+                .unwrap_or(RESPONSES_DEFAULT_ABORT_SECS),
+        }
+    }
+
+    fn plan(&self) -> Vec<ResponsesCall> {
+        let optional: Vec<&str> = self.optional.iter().map(String::as_str).collect();
+        responses_plan(
+            &self.candidates,
+            self.control.as_deref(),
+            self.long_call_cap,
+            &optional,
+        )
+    }
+
+    /// Why `item` sends no call in this plan, or `None` when it does (or should).
+    fn left_out(&self, item: &str) -> Option<&'static str> {
+        let opted = self.optional.iter().any(|o| o == item);
+        match item {
+            "P-06" | "P-12" | "P-18" => Some("derived from other rows, no call of its own"),
+            "P-13" if self.long_call_cap.is_none() => {
+                Some("left out: no `--long-call-cap <n>` was given")
+            }
+            "P-14" if !opted => Some("left out: optional, not in `--optional`"),
+            "P-16" if self.control.is_none() => Some("left out: no `--control-model` was given"),
+            "P-17" | "P-19" if !opted => Some("left out: optional, not in `--optional`"),
+            "P-17" | "P-19" if self.control.is_none() => Some("left out: needs `--control-model`"),
+            _ => None,
+        }
+    }
+}
+
+/// `--responses --dry-run`: every planned call, the count per item and the total, with no network
+/// access and no credential read.
+fn render_responses_dry_run(settings: &ResponsesSettings) -> String {
+    let plan = settings.plan();
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "# Live vendor Responses-wire probe plan (--responses --dry-run)\n"
+    );
+    let _ = writeln!(
+        out,
+        "- no network access was made and no credential was read"
+    );
+    let _ = writeln!(
+        out,
+        "- candidates (the ids named with `--models openai=`): {}",
+        settings
+            .candidates
+            .iter()
+            .map(|m| format!("`{m}`"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    let _ = writeln!(
+        out,
+        "- control model: {}",
+        settings
+            .control
+            .as_deref()
+            .map_or_else(|| "none".to_string(), |m| format!("`{m}`"))
+    );
+    let _ = writeln!(
+        out,
+        "- per-call client timeout: {} s",
+        settings.timeout_secs
+    );
+    let _ = writeln!(
+        out,
+        "- every `/responses` body carries `store: false` and never `previous_response_id`, \
+         `conversation`, `tools` or `tool_choice`"
+    );
+    let _ = writeln!(out, "\n## Planned calls\n");
+    let _ = writeln!(
+        out,
+        "| # | item | model | delivery | endpoint | output cap | body mutation |\n\
+         |---|---|---|---|---|---|---|"
+    );
+    for (i, call) in plan.iter().enumerate() {
+        let _ = writeln!(
+            out,
+            "| {} | {} | `{}` | {} | `{}` | {} | {} |",
+            i + 1,
+            call.item,
+            cell(&call.model),
+            call.delivery.label(),
+            call.endpoint,
+            call.max_output_tokens
+                .map_or_else(|| "-".to_string(), |c| c.to_string()),
+            cell(&call.label),
+        );
+    }
+    let _ = writeln!(out, "\n## Calls per item\n");
+    let _ = writeln!(out, "| item | calls | measures |\n|---|---|---|");
+    for (item, measures) in RESPONSES_ITEMS {
+        let count = plan.iter().filter(|c| c.item == item).count();
+        if count > 0 {
+            let _ = writeln!(out, "| {item} | {count} | {measures} |");
+        }
+    }
+    let left_out: Vec<String> = RESPONSES_ITEMS
+        .iter()
+        .filter_map(|(item, measures)| {
+            settings
+                .left_out(item)
+                .map(|why| format!("- {item} ({measures}): {why}"))
+        })
+        .collect();
+    if !left_out.is_empty() {
+        let _ = writeln!(out, "\n## Items with no call in this plan\n");
+        for line in left_out {
+            let _ = writeln!(out, "{line}");
+        }
+    }
+    let _ = writeln!(out, "\n- total planned calls: {}", plan.len());
+    match settings.max_calls {
+        Some(max) => match check_ceiling(plan.len(), max) {
+            Ok(()) => {
+                let _ = writeln!(
+                    out,
+                    "- call ceiling `--max-calls {max}`: the plan is within it and would run"
+                );
+            }
+            Err(why) => {
+                let _ = writeln!(
+                    out,
+                    "- call ceiling `--max-calls {max}`: WOULD REFUSE ({why})"
+                );
+            }
+        },
+        None => {
+            let _ = writeln!(
+                out,
+                "- call ceiling: not set (a live run requires `--max-calls <n>`)"
+            );
+        }
+    }
+    out
+}
+
+/// A vendor-supplied short identifier (a status, an event or item type, a model id) as a printable
+/// token: at most 64 characters, anything outside `[A-Za-z0-9_.:-]` replaced. Never a free text
+/// field.
+fn token(text: &str) -> String {
+    text.chars()
+        .take(64)
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':') {
+                c
+            } else {
+                '?'
+            }
+        })
+        .collect()
+}
+
+/// The `usage` object of a `Response`, integers only.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct UsageFacts {
+    input: Option<i64>,
+    output: Option<i64>,
+    total: Option<i64>,
+    cached: Option<i64>,
+    cache_write: Option<i64>,
+    reasoning: Option<i64>,
+}
+
+/// Whether and how a `Response` carried `usage`.
+#[derive(Debug, Default, PartialEq, Eq)]
+enum UsageState {
+    #[default]
+    Absent,
+    Null,
+    Populated(UsageFacts),
+}
+
+/// What a `Response` object says, as numbers, verdicts and short vendor tokens. By construction
+/// no text field (output text, reasoning summary, `encrypted_content`) is ever stored here: only
+/// presence and length.
+#[derive(Debug, Default)]
+struct ResponseFacts {
+    /// The response id, kept only to compare two P-17 responses; never printed.
+    id: Option<String>,
+    status: Option<String>,
+    model: Option<String>,
+    item_types: Vec<String>,
+    incomplete_reason: Option<String>,
+    error_code: Option<String>,
+    usage: UsageState,
+    reasoning_items: usize,
+    encrypted_len: usize,
+    summary_len: usize,
+    visible_text: bool,
+    refusal: bool,
+    phases: Vec<String>,
+    /// Whether the visible text parses as JSON; `None` when there is no text.
+    output_is_json: Option<bool>,
+}
+
+fn int_at(value: &Value, path: &[&str]) -> Option<i64> {
+    path.iter().try_fold(value, |v, key| v.get(*key))?.as_i64()
+}
+
+fn str_at(value: &Value, key: &str) -> Option<String> {
+    value.get(key).and_then(Value::as_str).map(token)
+}
+
+/// Read the facts off one `Response` object (a buffered body, or a terminal event's `response`).
+fn response_facts(value: &Value) -> ResponseFacts {
+    let usage = match value.get("usage") {
+        None => UsageState::Absent,
+        Some(Value::Null) => UsageState::Null,
+        Some(u) => UsageState::Populated(UsageFacts {
+            input: int_at(u, &["input_tokens"]),
+            output: int_at(u, &["output_tokens"]),
+            total: int_at(u, &["total_tokens"]),
+            cached: int_at(u, &["input_tokens_details", "cached_tokens"]),
+            cache_write: int_at(u, &["input_tokens_details", "cache_write_tokens"]),
+            reasoning: int_at(u, &["output_tokens_details", "reasoning_tokens"]),
+        }),
+    };
+    let (mut item_types, mut phases) = (Vec::new(), Vec::new());
+    let (mut reasoning_items, mut encrypted_len, mut summary_len) = (0usize, 0usize, 0usize);
+    let (mut text, mut refusal) = (String::new(), false);
+    for item in value
+        .get("output")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let kind = item
+            .get("type")
+            .and_then(Value::as_str)
+            .unwrap_or("untyped");
+        item_types.push(token(kind));
+        match kind {
+            "reasoning" => {
+                reasoning_items += 1;
+                encrypted_len += item
+                    .get("encrypted_content")
+                    .and_then(Value::as_str)
+                    .map_or(0, str::len);
+                summary_len += item
+                    .get("summary")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|part| part.get("text").and_then(Value::as_str))
+                    .map(|t| t.chars().count())
+                    .sum::<usize>();
+            }
+            "message" => {
+                if let Some(phase) = str_at(item, "phase") {
+                    phases.push(phase);
+                }
+                for part in item
+                    .get("content")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                {
+                    match part.get("type").and_then(Value::as_str) {
+                        Some("output_text") => {
+                            text.push_str(part.get("text").and_then(Value::as_str).unwrap_or(""));
+                        }
+                        Some("refusal") => refusal = true,
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let trimmed = text.trim();
+    ResponseFacts {
+        id: value.get("id").and_then(Value::as_str).map(str::to_string),
+        status: str_at(value, "status"),
+        model: str_at(value, "model"),
+        item_types,
+        incomplete_reason: value
+            .get("incomplete_details")
+            .and_then(|d| str_at(d, "reason")),
+        error_code: value.get("error").and_then(|e| str_at(e, "code")),
+        usage,
+        reasoning_items,
+        encrypted_len,
+        summary_len,
+        visible_text: !trimmed.is_empty(),
+        refusal,
+        phases,
+        output_is_json: (!trimmed.is_empty())
+            .then(|| serde_json::from_str::<Value>(trimmed).is_ok()),
+    }
+}
+
+fn opt_cell(value: Option<i64>) -> String {
+    value.map_or_else(|| "absent".to_string(), |n| n.to_string())
+}
+
+fn yes_no(flag: bool) -> &'static str {
+    if flag { "yes" } else { "no" }
+}
+
+/// The printed facts of one `Response`: numbers and verdicts only. `cap` is the output cap the
+/// call sent, so the row can show `output_tokens` against it (P-04, P-18).
+fn facts_cells(facts: &ResponseFacts, cap: Option<u32>) -> Vec<String> {
+    let mut cells = vec![
+        format!("status={}", facts.status.as_deref().unwrap_or("absent")),
+        format!(
+            "served_model={}",
+            facts.model.as_deref().unwrap_or("absent")
+        ),
+        format!(
+            "output_items={}",
+            if facts.item_types.is_empty() {
+                "none".to_string()
+            } else {
+                facts.item_types.join(",")
+            }
+        ),
+    ];
+    if let Some(reason) = &facts.incomplete_reason {
+        cells.push(format!("incomplete_reason={reason}"));
+    }
+    if let Some(code) = &facts.error_code {
+        cells.push(format!("error_code={code}"));
+    }
+    match &facts.usage {
+        UsageState::Absent => cells.push("usage=absent".to_string()),
+        UsageState::Null => cells.push("usage=null".to_string()),
+        UsageState::Populated(u) => {
+            cells.push(format!(
+                "usage{{input={}, output={}, total={}, cached={}, cache_write={}, reasoning={}}}",
+                opt_cell(u.input),
+                opt_cell(u.output),
+                opt_cell(u.total),
+                opt_cell(u.cached),
+                opt_cell(u.cache_write),
+                opt_cell(u.reasoning),
+            ));
+            if let (Some(i), Some(o), Some(t)) = (u.input, u.output, u.total) {
+                cells.push(format!("total_minus_input_output={}", t - (i + o)));
+                if let Some(w) = u.cache_write {
+                    cells.push(format!(
+                        "total_minus_input_cache_write_output={}",
+                        t - (i + w + o)
+                    ));
+                }
+            }
+            if let (Some(o), Some(c)) = (u.output, cap) {
+                cells.push(format!(
+                    "output_tokens_vs_cap={o}/{c} ({})",
+                    if o > i64::from(c) { "over" } else { "within" }
+                ));
+            }
+            if let (Some(r), Some(o)) = (u.reasoning, u.output)
+                && o > 0
+            {
+                cells.push(format!("reasoning_share_pct={}", r * 100 / o));
+            }
+        }
+    }
+    cells.push(format!(
+        "reasoning_item={}",
+        yes_no(facts.reasoning_items > 0)
+    ));
+    cells.push(format!("encrypted_content_len={}", facts.encrypted_len));
+    cells.push(format!("summary_len={}", facts.summary_len));
+    cells.push(format!("visible_text={}", yes_no(facts.visible_text)));
+    cells.push(format!("refusal={}", yes_no(facts.refusal)));
+    if !facts.phases.is_empty() {
+        cells.push(format!("phase={}", facts.phases.join(",")));
+    }
+    if let Some(json) = facts.output_is_json {
+        cells.push(format!("output_parses_as_json={}", yes_no(json)));
+    }
+    cells
+}
+
+/// One finished call, ready to print as a table row.
+struct ResponsesRow {
+    /// The HTTP status, or `-` when no response arrived.
+    http: String,
+    /// `; `-joined numbers and verdicts.
+    detail: String,
+    /// Message `phase` values seen (P-12).
+    phases: Vec<String>,
+    /// The response id (P-17 comparison only; never printed).
+    response_id: Option<String>,
+    /// Whether an HTTP exchange completed.
+    reached: bool,
+}
+
+impl ResponsesRow {
+    fn unreachable(error: &str, elapsed_ms: u128) -> Self {
+        Self {
+            http: "-".to_string(),
+            detail: format!("unreachable: {}; ms={elapsed_ms}", cell(error)),
+            phases: Vec::new(),
+            response_id: None,
+            reached: false,
+        }
+    }
+
+    /// A non-2xx reply: the body only ever through [`excerpt`] (redact, then bound).
+    fn rejected(reply: &Reply, api_key: &str, elapsed_ms: u128) -> Self {
+        let mut detail = excerpt(&reply.body, api_key);
+        if (300..400).contains(&reply.status) {
+            // The client never follows a redirect, so the credential header cannot be forwarded
+            // to the `Location` host.
+            detail = format!("redirect not followed {detail}")
+                .trim_end()
+                .to_string();
+        }
+        Self {
+            http: reply.status.to_string(),
+            detail: format!("error: {detail}; ms={elapsed_ms}"),
+            phases: Vec::new(),
+            response_id: None,
+            reached: true,
+        }
+    }
+}
+
+/// The table row of one call. The whole line is redacted against the credential as a last guard.
+fn render_responses_row(call: &ResponsesCall, row: &ResponsesRow, api_key: &str) -> String {
+    paladin_llm::redaction::redact_credentials(
+        &format!(
+            "| {} | {} | {} | {} | {} |",
+            call.item,
+            cell(&call.label),
+            call.delivery.label(),
+            row.http,
+            row.detail
+        ),
+        api_key,
+    )
+}
+
+/// Run one buffered call (`/responses` or the chat endpoint) and reduce its reply to a row.
+async fn buffered_row(
+    request: reqwest::RequestBuilder,
+    call: &ResponsesCall,
+    api_key: &str,
+    started: Instant,
+) -> ResponsesRow {
+    let reply = exchange(request, api_key).await;
+    let elapsed = started.elapsed().as_millis();
+    let reply = match reply {
+        Ok(reply) => reply,
+        Err(e) => return ResponsesRow::unreachable(&e, elapsed),
+    };
+    if !(200..300).contains(&reply.status) {
+        return ResponsesRow::rejected(&reply, api_key, elapsed);
+    }
+    let parsed = serde_json::from_str::<Value>(&reply.body);
+    let (mut cells, phases, response_id) = match parsed {
+        Ok(_) if call.delivery == Delivery::ChatEndpoint => (
+            vec!["accepted on the chat endpoint".to_string()],
+            Vec::new(),
+            None,
+        ),
+        Ok(value) => {
+            let facts = response_facts(&value);
+            (
+                facts_cells(&facts, call.max_output_tokens),
+                facts.phases.clone(),
+                facts.id.clone(),
+            )
+        }
+        Err(_) => (vec!["body is not JSON".to_string()], Vec::new(), None),
+    };
+    cells.push(format!("body_bytes={}", reply.body.len()));
+    cells.push(format!("ms={elapsed}"));
+    ResponsesRow {
+        http: reply.status.to_string(),
+        detail: cells.join("; "),
+        phases,
+        response_id,
+        reached: true,
+    }
+}
+
+/// The most bytes the stream recorder holds for one line. Deliberately generous: the adapters'
+/// own reader bounds a line, but this recorder exists to MEASURE the largest `data:` line (the
+/// terminal event carries the whole `Response`), so a line past the limit is counted by its size
+/// and not parsed, never dropped silently.
+const RECORDER_LINE_LIMIT: usize = 64 * 1024 * 1024;
+/// The event `type` values that end a Responses stream.
+const RECORDER_TERMINAL_TYPES: [&str; 4] = [
+    "response.completed",
+    "response.incomplete",
+    "response.failed",
+    "error",
+];
+
+/// What a raw Responses SSE body looked like. By construction no text value (delta, output text,
+/// summary, `encrypted_content`) is stored here: only event types, counts, sizes, timings, and
+/// the terminal `Response`'s [`ResponseFacts`].
+#[derive(Debug, Default)]
+struct StreamRecord {
+    /// Distinct event `type` values in first-seen order, with counts.
+    types: Vec<(String, usize)>,
+    /// The first terminal event's type, or `None` when the stream never produced one.
+    terminal: Option<String>,
+    /// Whether the terminal event's `response.usage` was null or absent; `None` without a
+    /// terminal `response` object.
+    terminal_usage_null: Option<bool>,
+    /// The `code` of a terminal `error` event.
+    terminal_error_code: Option<String>,
+    /// The terminal `response`, reduced to facts.
+    terminal_facts: Option<ResponseFacts>,
+    first_frame_ms: Option<u128>,
+    first_delta_ms: Option<u128>,
+    max_gap_ms: u128,
+    /// The largest `data:` line, in bytes, terminator excluded.
+    max_data_line_bytes: usize,
+    /// The terminal event's own `data:` line, in bytes.
+    terminal_line_bytes: Option<usize>,
+    done_line: bool,
+    event_lines: bool,
+    obfuscation: bool,
+    summary_delta: bool,
+    frames: usize,
+    frames_after_terminal: usize,
+    /// Frames whose payload was not JSON.
+    non_json_frames: usize,
+    /// Lines longer than the recorder's own limit, counted by size and not parsed.
+    oversize_lines: usize,
+}
+
+/// Reassembles SSE lines from raw reads (split reads, `\r\n`, a final unterminated line, as
+/// `sse.rs` does) and folds each `data:` frame into a [`StreamRecord`]. Time is supplied by the
+/// caller as milliseconds since the request started, which keeps the recorder deterministic.
+#[derive(Debug)]
+struct StreamRecorder {
+    pending: Vec<u8>,
+    /// Bytes of the line in progress, including any already past the limit.
+    pending_len: usize,
+    skipping: bool,
+    limit: usize,
+    last_frame_ms: Option<u128>,
+    record: StreamRecord,
+}
+
+impl StreamRecorder {
+    fn new() -> Self {
+        Self::with_limit(RECORDER_LINE_LIMIT)
+    }
+
+    fn with_limit(limit: usize) -> Self {
+        Self {
+            pending: Vec::new(),
+            pending_len: 0,
+            skipping: false,
+            limit,
+            last_frame_ms: None,
+            record: StreamRecord::default(),
+        }
+    }
+
+    /// Feed one network read that arrived `at_ms` milliseconds after the request was sent.
+    fn push(&mut self, chunk: &[u8], at_ms: u128) {
+        let mut rest = chunk;
+        while let Some(newline) = rest.iter().position(|byte| *byte == b'\n') {
+            self.extend_pending(&rest[..newline]);
+            self.finish_line(at_ms);
+            rest = &rest[newline + 1..];
+        }
+        self.extend_pending(rest);
+    }
+
+    /// The stream ended: handle a final line that had no trailing newline, then return the record.
+    fn finish(mut self, at_ms: u128) -> StreamRecord {
+        if self.pending_len > 0 {
+            self.finish_line(at_ms);
+        }
+        self.record
+    }
+
+    fn extend_pending(&mut self, bytes: &[u8]) {
+        self.pending_len += bytes.len();
+        if self.skipping {
+            return;
+        }
+        if self.pending.len() + bytes.len() > self.limit {
+            self.skipping = true;
+            self.pending.clear();
+            return;
+        }
+        self.pending.extend_from_slice(bytes);
+    }
+
+    fn finish_line(&mut self, at_ms: u128) {
+        let skipped = std::mem::take(&mut self.skipping);
+        let total = std::mem::take(&mut self.pending_len);
+        let mut line = std::mem::take(&mut self.pending);
+        if skipped {
+            self.record.oversize_lines += 1;
+            self.record.max_data_line_bytes = self.record.max_data_line_bytes.max(total);
+            return;
+        }
+        while line.last() == Some(&b'\r') {
+            line.pop();
+        }
+        self.handle_line(&line, at_ms);
+    }
+
+    fn bump_type(&mut self, kind: &str) {
+        match self.record.types.iter_mut().find(|(seen, _)| seen == kind) {
+            Some((_, count)) => *count += 1,
+            None => self.record.types.push((kind.to_string(), 1)),
+        }
+    }
+
+    fn handle_line(&mut self, line: &[u8], at_ms: u128) {
+        let text = String::from_utf8_lossy(line);
+        if text.starts_with("event:") {
+            self.record.event_lines = true;
+            return;
+        }
+        let Some(payload) = text.strip_prefix("data:") else {
+            return;
+        };
+        let payload = payload.strip_prefix(' ').unwrap_or(payload);
+        let record = &mut self.record;
+        record.frames += 1;
+        record.max_data_line_bytes = record.max_data_line_bytes.max(line.len());
+        record.first_frame_ms.get_or_insert(at_ms);
+        if let Some(last) = self.last_frame_ms {
+            record.max_gap_ms = record.max_gap_ms.max(at_ms.saturating_sub(last));
+        }
+        self.last_frame_ms = Some(at_ms);
+        if payload.trim() == "[DONE]" {
+            record.done_line = true;
+            return;
+        }
+        let Ok(value) = serde_json::from_str::<Value>(payload) else {
+            record.non_json_frames += 1;
+            self.bump_type("non-json");
+            return;
+        };
+        let kind = value
+            .get("type")
+            .and_then(Value::as_str)
+            .map_or_else(|| "untyped".to_string(), token);
+        if kind.ends_with(".delta") {
+            record.first_delta_ms.get_or_insert(at_ms);
+            record.obfuscation |= value.get("obfuscation").is_some();
+        }
+        record.summary_delta |= kind == "response.reasoning_summary_text.delta";
+        if record.terminal.is_some() {
+            record.frames_after_terminal += 1;
+        } else if RECORDER_TERMINAL_TYPES.contains(&kind.as_str()) {
+            record.terminal = Some(kind.clone());
+            record.terminal_line_bytes = Some(line.len());
+            record.terminal_error_code =
+                (kind == "error").then(|| str_at(&value, "code")).flatten();
+            if let Some(response) = value.get("response").filter(|r| r.is_object()) {
+                record.terminal_usage_null = Some(response.get("usage").is_none_or(Value::is_null));
+                record.terminal_facts = Some(response_facts(response));
+            }
+        }
+        self.bump_type(&kind);
+    }
+}
+
+/// Record a whole scripted stream: `(milliseconds since the request, raw bytes)` per read. Only
+/// the tests script a stream; a live run feeds [`StreamRecorder`] read by read.
+#[cfg(test)]
+fn record_stream<B: AsRef<[u8]>>(chunks: impl IntoIterator<Item = (u128, B)>) -> StreamRecord {
+    let mut recorder = StreamRecorder::new();
+    let mut last = 0;
+    for (at_ms, chunk) in chunks {
+        recorder.push(chunk.as_ref(), at_ms);
+        last = at_ms;
+    }
+    recorder.finish(last)
+}
+
+/// The printed form of a [`StreamRecord`]: event types and counts, the terminal, sizes, timings
+/// and flags. Numbers and verdicts only.
+fn stream_cells(record: &StreamRecord) -> Vec<String> {
+    let ms = |value: Option<u128>| value.map_or_else(|| "none".to_string(), |v| v.to_string());
+    let mut cells = vec![
+        format!(
+            "event_types={}",
+            if record.types.is_empty() {
+                "none".to_string()
+            } else {
+                record
+                    .types
+                    .iter()
+                    .map(|(kind, count)| format!("{kind} x{count}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            }
+        ),
+        format!(
+            "terminal={}",
+            record.terminal.as_deref().unwrap_or("no terminal event")
+        ),
+        format!(
+            "terminal_usage={}",
+            match record.terminal_usage_null {
+                Some(true) => "null",
+                Some(false) => "populated",
+                None => "n/a",
+            }
+        ),
+        format!("first_frame_ms={}", ms(record.first_frame_ms)),
+        format!("first_delta_ms={}", ms(record.first_delta_ms)),
+        format!("max_gap_ms={}", record.max_gap_ms),
+        format!("max_data_line_bytes={}", record.max_data_line_bytes),
+        format!(
+            "terminal_line_bytes={}",
+            record
+                .terminal_line_bytes
+                .map_or_else(|| "none".to_string(), |b| b.to_string())
+        ),
+        format!("done_line={}", yes_no(record.done_line)),
+        format!("event_lines={}", yes_no(record.event_lines)),
+        format!("obfuscation={}", yes_no(record.obfuscation)),
+        format!("summary_text_delta={}", yes_no(record.summary_delta)),
+    ];
+    if let Some(code) = &record.terminal_error_code {
+        cells.push(format!("terminal_error_code={code}"));
+    }
+    for (count, name) in [
+        (record.frames_after_terminal, "frames_after_terminal"),
+        (record.non_json_frames, "non_json_frames"),
+        (record.oversize_lines, "oversize_lines"),
+    ] {
+        if count > 0 {
+            cells.push(format!("{name}={count}"));
+        }
+    }
+    cells
+}
+
+/// Run one streamed call and reduce the raw SSE bytes to a row. `abort_after` is the client
+/// timeout of the aborting item (P-14); other streamed items run under the client's own timeout.
+async fn streamed_row(
+    request: reqwest::RequestBuilder,
+    call: &ResponsesCall,
+    api_key: &str,
+    started: Instant,
+    abort_after: Duration,
+) -> ResponsesRow {
+    use futures::StreamExt;
+    let request = if call.abort {
+        request.timeout(abort_after)
+    } else {
+        request
+    };
+    let response = match request.send().await {
+        Ok(response) => response,
+        Err(e) => {
+            let is_timeout = e.is_timeout();
+            let mut row = ResponsesRow::unreachable(
+                &diagnostic_excerpt(&e.without_url().to_string(), api_key),
+                started.elapsed().as_millis(),
+            );
+            row.detail
+                .push_str(&format!("; is_timeout={}", yes_no(is_timeout)));
+            return row;
+        }
+    };
+    let status = response.status().as_u16();
+    if !(200..300).contains(&status) {
+        let body = response.text().await.unwrap_or_default();
+        return ResponsesRow::rejected(
+            &Reply { status, body },
+            api_key,
+            started.elapsed().as_millis(),
+        );
+    }
+    let mut recorder = StreamRecorder::new();
+    let mut stream_error: Option<(bool, String)> = None;
+    let mut bytes = response.bytes_stream();
+    while let Some(item) = bytes.next().await {
+        match item {
+            Ok(chunk) => recorder.push(&chunk, started.elapsed().as_millis()),
+            Err(e) => {
+                stream_error = Some((
+                    e.is_timeout(),
+                    diagnostic_excerpt(&e.without_url().to_string(), api_key),
+                ));
+                break;
+            }
+        }
+    }
+    let elapsed = started.elapsed().as_millis();
+    let record = recorder.finish(elapsed);
+    let mut cells = stream_cells(&record);
+    if let Some(facts) = &record.terminal_facts {
+        cells.extend(facts_cells(facts, call.max_output_tokens));
+    }
+    cells.push(format!("ms={elapsed}"));
+    if let Some((is_timeout, text)) = &stream_error {
+        cells.push(format!(
+            "stream_error={}; is_timeout={}",
+            cell(text),
+            yes_no(*is_timeout)
+        ));
+    }
+    if call.item == "P-13" {
+        cells.push(format!("exceeded_300s={}", yes_no(elapsed > 300_000)));
+    }
+    if call.abort {
+        cells.push(format!(
+            "abort_after_s={}; billing is owner-attested from the usage dashboard",
+            abort_after.as_secs()
+        ));
+    }
+    ResponsesRow {
+        http: status.to_string(),
+        detail: cells.join("; "),
+        phases: record
+            .terminal_facts
+            .as_ref()
+            .map(|f| f.phases.clone())
+            .unwrap_or_default(),
+        response_id: record.terminal_facts.as_ref().and_then(|f| f.id.clone()),
+        reached: true,
+    }
+}
+
+/// The P-17 verdict cell: whether the two same-key calls answered with the same response id.
+fn same_response_id_cell(first: Option<&str>, second: Option<&str>) -> String {
+    match (first, second) {
+        (Some(a), Some(b)) => format!("same_response_id={}", yes_no(a == b)),
+        _ => "same_response_id=unknown".to_string(),
+    }
+}
+
+/// The credentialed client of a `--responses` run: no redirect is ever followed (so the
+/// credential header cannot be forwarded to another host) and the per-call timeout is the
+/// run's own, not [`PROBE_TIMEOUT_SECS`].
+fn build_responses_client(timeout_secs: u64) -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(timeout_secs))
+        .build()
+        .map_err(|e| format!("could not build the HTTP client: {}", e.without_url()))
+}
+
+/// Send one planned call against `base_url` and reduce the reply to a row of numbers and
+/// verdicts. Taking the base URL (rather than reading the environment) lets a test point it at a
+/// scripted server.
+async fn run_responses_call(
+    client: &reqwest::Client,
+    base_url: &str,
+    api_key: &str,
+    call: &ResponsesCall,
+    abort_after: Duration,
+) -> ResponsesRow {
+    let url = format!("{}{}", trim_base(base_url), call.endpoint);
+    let mut request = client
+        .post(&url)
+        .bearer_auth(api_key)
+        .json(&responses_body(call));
+    if let Some(key) = call.idempotency_key {
+        request = request.header("Idempotency-Key", key);
+    }
+    let started = Instant::now();
+    match call.delivery {
+        Delivery::Streamed => streamed_row(request, call, api_key, started, abort_after).await,
+        Delivery::Buffered | Delivery::ChatEndpoint => {
+            buffered_row(request, call, api_key, started).await
+        }
+    }
+}
+
+/// P-12, derived: the distinct message `phase` values seen across one model's rows.
+fn print_phase_line(model: &str, phases: &mut Vec<String>) {
+    phases.sort_unstable();
+    phases.dedup();
+    println!(
+        "\nP-12 (derived from `{}`'s rows): message phase values seen: {}",
+        cell(model),
+        if phases.is_empty() {
+            "none".to_string()
+        } else {
+            phases.join(", ")
+        }
+    );
+    phases.clear();
+}
+
+/// `--responses` live: check the ceiling, resolve the credential, then send the plan.
+async fn run_responses(options: &Options) -> i32 {
+    let settings = ResponsesSettings::from_options(options);
+    let plan = settings.plan();
+    // `parse_args` guarantees `--max-calls` for a live run. The ceiling is checked before the
+    // credential is read and before any client exists, so a refused plan sends nothing.
+    if let Some(max) = settings.max_calls
+        && let Err(why) = check_ceiling(plan.len(), max)
+    {
+        eprintln!("error: {why}");
+        return 1;
+    }
+    let lookup = |name: &str| std::env::var(name).ok();
+    let Some(spec) = PROVIDERS.iter().find(|p| p.name == "OpenAI") else {
+        eprintln!("error: the provider table has no OpenAI row");
+        return 1;
+    };
+    print_run_header("Live vendor Responses-wire probe", &lookup);
+    if let Some(var) = missing_credential(spec, &lookup) {
+        println!("\nSKIPPED ({var} not set)");
+        eprintln!("no provider was configured -- nothing was tested");
+        return 1;
+    }
+    let config = match OpenAIConfig::from_env() {
+        Ok(c) => c,
+        Err(e) => {
+            println!("\nNOT MEASURED: {}", excerpt(&e, ""));
+            return 1;
+        }
+    };
+    let client = match build_responses_client(settings.timeout_secs) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return 1;
+        }
+    };
+    println!(
+        "- planned calls: {} (ceiling `--max-calls {}`); per-call timeout {} s; every `/responses` \
+         body carries `store: false`",
+        plan.len(),
+        settings
+            .max_calls
+            .map_or_else(|| "-".to_string(), |m| m.to_string()),
+        settings.timeout_secs
+    );
+    println!("- response content is never printed: numbers and verdicts only");
+    let abort_after = Duration::from_secs(settings.abort_after_secs);
+    let mut reached = 0usize;
+    let mut current: Option<&str> = None;
+    let mut phases_seen: Vec<String> = Vec::new();
+    let mut p17_first: Option<Option<String>> = None;
+    for call in &plan {
+        if current != Some(call.model.as_str()) {
+            if let Some(model) = current {
+                print_phase_line(model, &mut phases_seen);
+            }
+            current = Some(call.model.as_str());
+            p17_first = None;
+            println!("\n## {}\n", cell(&call.model));
+            println!(
+                "| item | variant | delivery | HTTP | numbers and verdicts |\n|---|---|---|---|---|"
+            );
+        }
+        let mut row = run_responses_call(
+            &client,
+            &config.base_url,
+            &config.api_key,
+            call,
+            abort_after,
+        )
+        .await;
+        if call.item == "P-17" {
+            match p17_first.take() {
+                None => p17_first = Some(row.response_id.clone()),
+                Some(first) => {
+                    let verdict =
+                        same_response_id_cell(first.as_deref(), row.response_id.as_deref());
+                    row.detail.push_str(&format!("; {verdict}"));
+                }
+            }
+        }
+        phases_seen.extend(row.phases.iter().cloned());
+        println!("{}", render_responses_row(call, &row, &config.api_key));
+        reached += usize::from(row.reached);
+    }
+    if let Some(model) = current {
+        print_phase_line(model, &mut phases_seen);
+    }
+    println!("\n---\n");
+    println!(
+        "{reached} of {} planned calls completed an HTTP exchange",
+        plan.len()
+    );
+    smoke_exit_code(1, usize::from(reached == 0))
+}
+
 #[tokio::main]
 async fn main() {
     // `set_logger` (not `set_boxed_logger`) is used deliberately: the latter requires `log`'s
@@ -3739,6 +5502,12 @@ async fn main() {
     };
     match command {
         Command::Help => println!("{USAGE}"),
+        Command::Run(options) if options.dry_run && options.responses => {
+            print!(
+                "{}",
+                render_responses_dry_run(&ResponsesSettings::from_options(&options))
+            );
+        }
         Command::Run(options) if options.dry_run && options.effort_smoke => {
             print!(
                 "{}",
@@ -3757,6 +5526,9 @@ async fn main() {
         }
         Command::Run(options) if options.dry_run => {
             print!("{}", render_dry_run(&options.models));
+        }
+        Command::Run(options) if options.responses => {
+            std::process::exit(run_responses(&options).await)
         }
         Command::Run(options) if options.effort => std::process::exit(run_effort(&options).await),
         Command::Run(options) if options.effort_smoke => {
@@ -4047,6 +5819,51 @@ mod tests {
     }
 
     #[test]
+    fn probe_plan_lists_stop_counts_one_two_four_five_in_order() {
+        for name in ["Z.ai", "Qwen"] {
+            let labels: Vec<String> = probe_plan(spec(name))
+                .iter()
+                .filter(|x| x.label.starts_with("stop sequences:"))
+                .map(|x| x.label.clone())
+                .collect();
+            assert_eq!(
+                labels,
+                [
+                    "stop sequences: 1",
+                    "stop sequences: 2",
+                    "stop sequences: 4",
+                    "stop sequences: 5"
+                ],
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn request_bodies_carry_two_and_four_stop_sequences_on_each_wire() {
+        let two = json!(["ZQX1", "END"]);
+        let four = json!(["ZQX1", "ZQX2", "ZQX3", "END"]);
+        for (name, path) in [
+            ("Qwen", vec!["stop"]),
+            ("Anthropic", vec!["stop_sequences"]),
+            ("Gemini", vec!["generationConfig", "stopSequences"]),
+        ] {
+            for (kind, expected) in [(ProbeKind::StopTwo, &two), (ProbeKind::StopFour, &four)] {
+                let body = request_body(spec(name), "m", kind);
+                let mut cursor = &body;
+                for key in &path {
+                    cursor = &cursor[*key];
+                }
+                assert_eq!(cursor, expected, "{name} {kind:?}");
+                assert!(
+                    body.to_string().contains(STOP_PROBE_PROMPT),
+                    "{name} {kind:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn the_max_tokens_probe_replaces_the_baseline_cap_instead_of_doubling_it() {
         let body = request_body(spec("OpenAI"), "m", ProbeKind::MaxTokens);
         assert_eq!(body["max_tokens"], json!(64));
@@ -4120,6 +5937,87 @@ mod tests {
         assert!(error_shape(403, r#"{"error":{"code":"insufficient_balance"}}"#).quota_shaped);
         assert!(!error_shape(400, r#"{"error":{"type":"invalid_request_error"}}"#).quota_shaped);
         assert!(!error_shape(500, "not json").quota_shaped);
+    }
+
+    #[test]
+    fn stop_check_classifies_honoured_ignored_and_inconclusive() {
+        assert_eq!(stop_check("ping "), StopCheck::Honoured);
+        assert_eq!(stop_check("ping END pong"), StopCheck::Ignored);
+        assert_eq!(stop_check("ping END"), StopCheck::Ignored);
+        // No `END`, but the text after it is present: the stop word cut nothing and nothing says
+        // the model followed the prompt, so the call proves neither way.
+        assert_eq!(stop_check("pong ping"), StopCheck::Inconclusive);
+        assert_eq!(stop_check(""), StopCheck::Inconclusive);
+        assert_eq!(stop_check("hello"), StopCheck::Inconclusive);
+    }
+
+    #[test]
+    fn stop_check_cell_never_echoes_response_text() {
+        let check = stop_check("ping END pong-secret-marker");
+        let cell = stop_check_cell(check);
+        for forbidden in ["ping", "pong", "secret"] {
+            assert!(
+                !cell.contains(forbidden),
+                "cell `{cell}` echoes `{forbidden}`"
+            );
+        }
+        // The same holds for the whole rendered outcome cell of an accepted stop probe.
+        let outcome = Outcome::Accepted {
+            status: 200,
+            parsed: Parsed {
+                stop_check: Some(check),
+                ..Parsed::default()
+            },
+        };
+        let first = &render_outcome_cells(&outcome)[0];
+        assert!(first.contains("stop ignored"), "{first}");
+        for forbidden in ["ping", "pong", "secret"] {
+            assert!(
+                !first.contains(forbidden),
+                "cell `{first}` echoes `{forbidden}`"
+            );
+        }
+        assert_eq!(stop_check_cell(StopCheck::Honoured), "stop honoured");
+        assert_eq!(
+            stop_check_cell(StopCheck::Inconclusive),
+            "stop inconclusive"
+        );
+    }
+
+    #[test]
+    fn response_text_is_read_from_each_wire_without_reasoning_parts() {
+        let chat = r#"{"choices":[{"message":{"content":"ping ","reasoning_content":"END"}}]}"#;
+        assert_eq!(response_text(Wire::OpenAiChat, chat), "ping ");
+        let anthropic =
+            r#"{"content":[{"type":"thinking","thinking":"END"},{"type":"text","text":"ping"}]}"#;
+        assert_eq!(response_text(Wire::AnthropicMessages, anthropic), "ping");
+        let gemini = r#"{"candidates":[{"content":{"parts":[{"text":"END","thought":true},{"text":"ping"}]}}]}"#;
+        assert_eq!(response_text(Wire::GeminiGenerate, gemini), "ping");
+        assert_eq!(response_text(Wire::OpenAiChat, "not json"), "");
+    }
+
+    #[test]
+    fn error_shape_reads_a_top_level_code_as_string_or_number() {
+        let nested = error_shape(429, r#"{"error":{"code":"1113","message":"m"}}"#);
+        assert_eq!(nested.code.as_deref(), Some("1113"));
+        let flat_number = error_shape(429, r#"{"code":1113,"message":"m"}"#);
+        assert_eq!(flat_number.code.as_deref(), Some("1113"));
+        let flat_string = error_shape(429, r#"{"code":"1302"}"#);
+        assert_eq!(flat_string.code.as_deref(), Some("1302"));
+        // A flat body has no `error.type`, so no kind is invented for it.
+        assert_eq!(flat_number.kind, None);
+        // A non-object, non-string, non-number code is no code.
+        assert_eq!(error_shape(400, r#"{"code":{"a":1}}"#).code, None);
+    }
+
+    #[test]
+    fn error_shape_prefers_the_nested_error_code() {
+        let both = error_shape(429, r#"{"code":"1302","error":{"code":"1113"}}"#);
+        assert_eq!(both.code.as_deref(), Some("1113"));
+        // An `error` object without a code does not fall back to a top-level one: the nested
+        // shape is the documented one whenever an `error` object exists.
+        let nested_no_code = error_shape(400, r#"{"code":"1302","error":{"message":"m"}}"#);
+        assert_eq!(nested_no_code.code, None);
     }
 
     #[test]
@@ -5401,5 +7299,772 @@ mod tests {
             let _ = build_smoke_port(p.name, knobs);
         }
         assert!(build_smoke_port("Nope", knobs).is_err());
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // `--responses` (Phase 66, plan 66-01)
+    // -----------------------------------------------------------------------------------------
+
+    /// A string planted in every text-bearing field of a scripted `/responses` reply; no printed
+    /// row may ever contain it.
+    const CONTENT_MARKER: &str = "PALADIN-PROBE-CONTENT-MARKER";
+
+    fn responses_options(extra: &[&str]) -> Result<Options, String> {
+        let mut list = vec!["--responses", "--models", "openai=gpt-5.5-pro"];
+        list.extend_from_slice(extra);
+        match parse_args(args(&list))? {
+            Command::Run(options) => Ok(options),
+            Command::Help => Err("help".to_string()),
+        }
+    }
+
+    fn one_candidate() -> Vec<String> {
+        vec!["gpt-5.5-pro".to_string()]
+    }
+
+    #[test]
+    fn responses_arguments_parse_in_both_value_forms() {
+        let options = responses_options(&[
+            "--dry-run",
+            "--control-model",
+            "gpt-5.4-nano",
+            "--max-calls=40",
+            "--long-call-cap",
+            "4096",
+            "--optional=P-14,p-17",
+            "--timeout-seconds",
+            "900",
+            "--abort-after-seconds=30",
+        ])
+        .unwrap();
+        assert!(options.responses && options.dry_run);
+        assert_eq!(options.control_model.as_deref(), Some("gpt-5.4-nano"));
+        assert_eq!(options.max_calls, Some(40));
+        assert_eq!(options.long_call_cap, Some(4096));
+        assert_eq!(
+            options.optional,
+            vec!["P-14".to_string(), "P-17".to_string()]
+        );
+        assert_eq!(options.timeout_seconds, Some(900));
+        assert_eq!(options.abort_after_seconds, Some(30));
+        let settings = ResponsesSettings::from_options(&options);
+        assert_eq!(settings.timeout_secs, 900);
+        assert_eq!(settings.candidates, one_candidate());
+    }
+
+    #[test]
+    fn a_live_responses_run_without_a_call_ceiling_is_a_usage_error() {
+        let err = responses_options(&[]).unwrap_err();
+        assert!(err.contains("--max-calls"), "{err}");
+        // With the ceiling, or as a dry run, the same arguments parse.
+        assert!(responses_options(&["--max-calls", "3"]).is_ok());
+        assert!(responses_options(&["--dry-run"]).is_ok());
+    }
+
+    #[test]
+    fn responses_rejects_the_bad_forms() {
+        let err =
+            parse_args(args(&["--responses", "--probe", "--models", "openai=a"])).unwrap_err();
+        assert!(
+            err.contains("--responses") && err.contains("--probe"),
+            "{err}"
+        );
+        assert!(err.contains("mutually exclusive"), "{err}");
+        for other in ["--usage", "--effort", "--effort-smoke"] {
+            let err =
+                parse_args(args(&["--responses", other, "--models", "openai=a"])).unwrap_err();
+            assert!(err.contains("mutually exclusive"), "{other}: {err}");
+        }
+        let err =
+            parse_args(args(&["--responses", "--dry-run", "--models", "gemini=g"])).unwrap_err();
+        assert!(err.contains("Gemini"), "{err}");
+        let err = responses_options(&["--dry-run", "--optional", "P-14,P-99"]).unwrap_err();
+        assert!(err.contains("P-99"), "{err}");
+        let err = responses_options(&["--dry-run", "--max-calls", "0"]).unwrap_err();
+        assert!(err.contains("--max-calls"), "{err}");
+        let err = parse_args(args(&["--responses", "--dry-run"])).unwrap_err();
+        assert!(err.contains("--models"), "{err}");
+        // The mode's flags mean nothing without it.
+        let err = parse_args(args(&["--probe", "--max-calls", "3"])).unwrap_err();
+        assert!(err.contains("--responses"), "{err}");
+    }
+
+    #[test]
+    fn responses_plan_for_one_candidate_lists_the_expected_items_and_count() {
+        let plan = responses_plan(&one_candidate(), None, None, &[]);
+        let mut items: Vec<&str> = plan.iter().map(|c| c.item).collect();
+        items.dedup();
+        assert_eq!(
+            items,
+            [
+                "P-01", "P-02", "P-03", "P-04", "P-05", "P-07", "P-08", "P-09", "P-10", "P-11",
+                "P-15"
+            ]
+        );
+        let count = |item: &str| plan.iter().filter(|c| c.item == item).count();
+        assert_eq!(
+            [
+                count("P-01"),
+                count("P-02"),
+                count("P-03"),
+                count("P-04"),
+                count("P-05")
+            ],
+            [1, 2, 1, 2, 8]
+        );
+        assert_eq!(
+            [
+                count("P-07"),
+                count("P-08"),
+                count("P-09"),
+                count("P-10"),
+                count("P-11")
+            ],
+            [2, 5, 8, 2, 2]
+        );
+        assert_eq!(plan.len(), 34);
+        assert!(
+            plan.iter().all(|c| c.model == "gpt-5.5-pro"),
+            "no id of its own"
+        );
+    }
+
+    #[test]
+    fn the_plan_adds_no_model_id_of_its_own() {
+        let plan = responses_plan(&one_candidate(), Some("ctl-model"), Some(2048), &["P-14"]);
+        let mut models: Vec<&str> = plan.iter().map(|c| c.model.as_str()).collect();
+        models.dedup();
+        assert_eq!(models, ["gpt-5.5-pro", "ctl-model"]);
+    }
+
+    #[test]
+    fn the_call_ceiling_runs_at_the_limit_and_refuses_one_over() {
+        let planned = responses_plan(&one_candidate(), None, None, &[]).len();
+        assert!(check_ceiling(planned, planned).is_ok());
+        let err = check_ceiling(planned + 1, planned).unwrap_err();
+        assert!(
+            err.contains(&(planned + 1).to_string()) && err.contains(&planned.to_string()),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn every_responses_body_stores_nothing_and_chains_nothing() {
+        let plan = responses_plan(
+            &["gpt-5.5-pro".to_string(), "gpt-5.4-pro".to_string()],
+            Some("ctl-model"),
+            Some(4096),
+            &RESPONSES_OPTIONAL_ITEMS,
+        );
+        let mut responses_bodies = 0;
+        for call in &plan {
+            let body = responses_body(call);
+            if call.delivery == Delivery::ChatEndpoint {
+                continue;
+            }
+            responses_bodies += 1;
+            assert_eq!(body["store"], json!(false), "{} {}", call.item, call.label);
+            for key in RESPONSES_FORBIDDEN_KEYS {
+                assert!(body.get(key).is_none(), "{} sends `{key}`", call.item);
+                // The plan itself never asks for one either; the builder's strip is only a guard.
+                assert!(
+                    call.patch.get(key).is_none(),
+                    "{} patches `{key}`",
+                    call.item
+                );
+            }
+            assert_eq!(
+                body["stream"],
+                json!(call.delivery == Delivery::Streamed),
+                "{}",
+                call.item
+            );
+        }
+        assert!(responses_bodies > 40, "{responses_bodies}");
+    }
+
+    #[test]
+    fn a_hostile_patch_cannot_switch_retention_on_or_chain_a_response() {
+        let mut call = responses_plan(&one_candidate(), None, None, &[]).remove(0);
+        call.patch = json!({
+            "store": true, "previous_response_id": "resp_x", "conversation": "c",
+            "tools": [], "tool_choice": "auto",
+        });
+        let body = responses_body(&call);
+        assert_eq!(body["store"], json!(false));
+        for key in RESPONSES_FORBIDDEN_KEYS {
+            assert!(body.get(key).is_none(), "{key}");
+        }
+    }
+
+    #[test]
+    fn item_mutations_land_in_the_body() {
+        let plan = responses_plan(&one_candidate(), None, Some(4096), &[]);
+        let body_of = |item: &str, label: &str| {
+            let call = plan
+                .iter()
+                .find(|c| c.item == item && c.label.contains(label))
+                .unwrap_or_else(|| panic!("no {item} call with `{label}`"));
+            responses_body(call)
+        };
+        assert_eq!(body_of("P-02", "cap 16")["max_output_tokens"], json!(16));
+        assert_eq!(
+            body_of("P-05", "xhigh")["reasoning"]["effort"],
+            json!("xhigh")
+        );
+        assert_eq!(
+            body_of("P-09", "summary=concise")["reasoning"]["summary"],
+            json!("concise")
+        );
+        assert_eq!(body_of("P-08", "top_p")["top_p"], json!(0.5));
+        assert_eq!(
+            body_of("P-08", "temperature=1.01")["temperature"],
+            json!(1.01)
+        );
+        assert_eq!(body_of("P-13", "long")["max_output_tokens"], json!(4096));
+        let schema = body_of("P-10", "json_schema");
+        assert_eq!(schema["text"]["format"]["type"], json!("json_schema"));
+        assert_eq!(schema["text"]["format"]["strict"], json!(true));
+        assert!(
+            schema["text"]["format"].get("json_schema").is_none(),
+            "flat, not nested"
+        );
+        let image = body_of("P-11", "detail=low");
+        assert_eq!(image["input"][0]["content"][1]["detail"], json!("low"));
+        let chat = body_of("P-15", "chat");
+        assert!(chat.get("messages").is_some() && chat.get("input").is_none());
+    }
+
+    fn marker_response_body() -> String {
+        json!({
+            "id": "resp_scripted",
+            "status": "completed",
+            "model": "gpt-test-pro",
+            "instructions": CONTENT_MARKER,
+            "output": [
+                {"type": "reasoning", "encrypted_content": CONTENT_MARKER,
+                 "summary": [{"type": "summary_text", "text": CONTENT_MARKER}]},
+                {"type": "message", "phase": "final_answer", "content": [
+                    {"type": "output_text", "text": CONTENT_MARKER}]},
+            ],
+            "usage": {
+                "input_tokens": 10, "output_tokens": 20, "total_tokens": 30,
+                "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 4},
+                "output_tokens_details": {"reasoning_tokens": 12},
+            },
+        })
+        .to_string()
+    }
+
+    #[tokio::test]
+    async fn the_p01_row_records_numbers_and_never_the_content() {
+        let mut server = mockito::Server::new_async().await;
+        let mock = server
+            .mock("POST", "/responses")
+            .match_body(mockito::Matcher::PartialJson(
+                json!({"model": "gpt-test-pro", "store": false, "stream": false}),
+            ))
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body(marker_response_body())
+            .create_async()
+            .await;
+        let client = build_responses_client(30).unwrap();
+        let call = responses_plan(&["gpt-test-pro".to_string()], None, None, &[]).remove(0);
+        assert_eq!(call.item, "P-01");
+        let row = run_responses_call(
+            &client,
+            &server.url(),
+            "sk-test-key",
+            &call,
+            Duration::from_secs(20),
+        )
+        .await;
+        let line = render_responses_row(&call, &row, "sk-test-key");
+        mock.assert_async().await;
+        assert!(!line.contains(CONTENT_MARKER), "{line}");
+        for expected in [
+            "| 200 |",
+            "status=completed",
+            "served_model=gpt-test-pro",
+            "output_items=reasoning,message",
+            "usage{input=10, output=20, total=30, cached=0, cache_write=4, reasoning=12}",
+            "total_minus_input_output=0",
+            "reasoning_item=yes",
+            "encrypted_content_len=28",
+            "summary_len=28",
+            "phase=final_answer",
+            "body_bytes=",
+        ] {
+            assert!(line.contains(expected), "missing `{expected}` in {line}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_rejected_call_prints_only_the_redacted_bounded_body() {
+        let mut server = mockito::Server::new_async().await;
+        let _mock = server
+            .mock("POST", "/responses")
+            .with_status(400)
+            .with_body(r#"{"error":{"message":"bad value, key sk-test-key echoed"}}"#)
+            .create_async()
+            .await;
+        let client = build_responses_client(30).unwrap();
+        let call = responses_plan(&["m".to_string()], None, None, &[]).remove(0);
+        let row = run_responses_call(
+            &client,
+            &server.url(),
+            "sk-test-key",
+            &call,
+            Duration::from_secs(20),
+        )
+        .await;
+        let line = render_responses_row(&call, &row, "sk-test-key");
+        assert!(
+            line.contains("| 400 |") && line.contains("error:"),
+            "{line}"
+        );
+        assert!(!line.contains("sk-test-key"), "{line}");
+    }
+
+    #[test]
+    fn the_dry_run_prints_every_call_and_the_counts_with_no_credential() {
+        let options = responses_options(&["--dry-run", "--max-calls", "34"]).unwrap();
+        let out = render_responses_dry_run(&ResponsesSettings::from_options(&options));
+        assert!(out.contains("no credential was read"), "{out}");
+        assert!(out.contains("P-01"), "{out}");
+        assert!(out.contains("total planned calls: 34"), "{out}");
+        assert!(out.contains("within it and would run"), "{out}");
+        assert!(out.contains("P-13") && out.contains("left out"), "{out}");
+        let options = responses_options(&["--dry-run", "--max-calls", "33"]).unwrap();
+        let out = render_responses_dry_run(&ResponsesSettings::from_options(&options));
+        assert!(out.contains("WOULD REFUSE"), "{out}");
+        assert!(
+            out.contains("34") && out.contains("33"),
+            "both numbers are named: {out}"
+        );
+    }
+
+    #[test]
+    fn the_responses_timeout_is_its_own_default() {
+        assert!(RESPONSES_PROBE_TIMEOUT_SECS > PROBE_TIMEOUT_SECS);
+        let options = responses_options(&["--dry-run"]).unwrap();
+        let settings = ResponsesSettings::from_options(&options);
+        assert_eq!(settings.timeout_secs, RESPONSES_PROBE_TIMEOUT_SECS);
+        assert_eq!(settings.abort_after_secs, RESPONSES_DEFAULT_ABORT_SECS);
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The streaming recorder and the P-02..P-19 plan (plan 66-01, task 2)
+    // -----------------------------------------------------------------------------------------
+
+    fn delta_frame(text: &str) -> String {
+        format!(
+            "event: response.output_text.delta\ndata: {}\n\n",
+            json!({"type": "response.output_text.delta", "delta": text, "obfuscation": "xx"})
+        )
+    }
+
+    fn terminal_frame(kind: &str, usage: Value, text: &str) -> String {
+        format!(
+            "event: {kind}\ndata: {}\n\n",
+            json!({"type": kind, "response": {
+                "id": "resp_s", "status": "completed", "model": "gpt-test-pro",
+                "output": [{"type": "message", "content": [
+                    {"type": "output_text", "text": text}]}],
+                "usage": usage,
+            }})
+        )
+    }
+
+    fn count_of(record: &StreamRecord, kind: &str) -> usize {
+        record
+            .types
+            .iter()
+            .find(|(seen, _)| seen == kind)
+            .map_or(0, |(_, n)| *n)
+    }
+
+    #[test]
+    fn the_recorder_reads_split_reads_crlf_and_event_lines_into_types_counts_and_a_terminal() {
+        let created = format!(
+            "event: response.created\r\ndata: {}\r\n\r\n",
+            json!({"type": "response.created", "response": {"usage": null}})
+        );
+        let delta = delta_frame(CONTENT_MARKER);
+        let done = terminal_frame(
+            "response.completed",
+            json!({"input_tokens": 3, "output_tokens": 5, "total_tokens": 8}),
+            CONTENT_MARKER,
+        );
+        let wire = format!("{created}{delta}{delta}{done}");
+        let bytes = wire.as_bytes();
+        // Cut inside a `data:` line's JSON, inside the CRLF pair, and mid-way through the last
+        // frame, at distinct arrival times.
+        let first_cut = created.find("\"type\"").unwrap() + 4;
+        let second_cut = created.len() - 2;
+        let third_cut = bytes.len() - 10;
+        let record = record_stream([
+            (5, &bytes[..first_cut]),
+            (7, &bytes[first_cut..second_cut]),
+            (12, &bytes[second_cut..third_cut]),
+            (400, &bytes[third_cut..]),
+        ]);
+        assert_eq!(count_of(&record, "response.created"), 1);
+        assert_eq!(count_of(&record, "response.output_text.delta"), 2);
+        assert_eq!(count_of(&record, "response.completed"), 1);
+        assert_eq!(record.terminal.as_deref(), Some("response.completed"));
+        assert_eq!(record.terminal_usage_null, Some(false));
+        assert!(record.event_lines && record.obfuscation);
+        assert!(!record.done_line, "the scripted body has no [DONE] line");
+        assert_eq!(record.frames, 4);
+        assert_eq!(
+            record.first_frame_ms,
+            Some(7),
+            "the created frame's line completed in the second read"
+        );
+        assert_eq!(record.first_delta_ms, Some(12));
+        assert_eq!(
+            record.max_gap_ms, 388,
+            "the terminal frame arrived 388 ms after the deltas"
+        );
+        let facts = record.terminal_facts.as_ref().unwrap();
+        assert_eq!(facts.status.as_deref(), Some("completed"));
+        assert!(facts.visible_text);
+        let cells = stream_cells(&record).join("; ");
+        assert!(!cells.contains(CONTENT_MARKER), "{cells}");
+        for expected in [
+            "response.created x1, response.output_text.delta x2, response.completed x1",
+            "terminal=response.completed",
+            "terminal_usage=populated",
+            "done_line=no",
+            "event_lines=yes",
+            "obfuscation=yes",
+        ] {
+            assert!(cells.contains(expected), "missing `{expected}` in {cells}");
+        }
+    }
+
+    #[test]
+    fn a_stream_with_no_terminal_event_says_so_and_a_null_usage_terminal_is_reported() {
+        let record = record_stream([(
+            1,
+            format!("{}{}", delta_frame("a"), delta_frame("b")).into_bytes(),
+        )]);
+        assert_eq!(record.terminal, None);
+        assert_eq!(record.terminal_line_bytes, None);
+        let cells = stream_cells(&record).join("; ");
+        assert!(cells.contains("terminal=no terminal event"), "{cells}");
+        assert!(cells.contains("terminal_usage=n/a"), "{cells}");
+        assert!(cells.contains("terminal_line_bytes=none"), "{cells}");
+
+        let incomplete = terminal_frame("response.incomplete", Value::Null, "partial");
+        let record = record_stream([(1, incomplete.into_bytes())]);
+        assert_eq!(record.terminal.as_deref(), Some("response.incomplete"));
+        assert_eq!(record.terminal_usage_null, Some(true));
+        assert!(
+            stream_cells(&record)
+                .join("; ")
+                .contains("terminal_usage=null")
+        );
+    }
+
+    #[test]
+    fn a_done_line_an_error_terminal_and_frames_after_it_are_all_recorded() {
+        let wire = format!(
+            "data: {{\"type\":\"error\",\"code\":\"server_error\",\"message\":\"{CONTENT_MARKER}\"}}\n\n\
+             data: {{\"type\":\"response.output_text.delta\",\"delta\":\"x\"}}\n\n\
+             data: [DONE]\n\n"
+        );
+        let record = record_stream([(3, wire.into_bytes())]);
+        assert_eq!(record.terminal.as_deref(), Some("error"));
+        assert_eq!(record.terminal_error_code.as_deref(), Some("server_error"));
+        assert!(record.done_line);
+        assert_eq!(record.frames_after_terminal, 1);
+        assert!(!record.event_lines);
+        let cells = stream_cells(&record).join("; ");
+        assert!(!cells.contains(CONTENT_MARKER), "{cells}");
+        assert!(
+            cells.contains("terminal_error_code=server_error"),
+            "{cells}"
+        );
+    }
+
+    #[test]
+    fn a_five_mebibyte_data_line_is_recorded_with_its_size_not_dropped() {
+        let big = "x".repeat(5 * 1024 * 1024);
+        let line = format!(
+            "data: {}",
+            json!({"type": "response.output_text.delta", "delta": big})
+        );
+        let size = line.len();
+        let wire = format!("{line}\n\n");
+        let half = wire.len() / 2;
+        let record = record_stream([(1, &wire.as_bytes()[..half]), (2, &wire.as_bytes()[half..])]);
+        assert_eq!(record.max_data_line_bytes, size);
+        assert_eq!(count_of(&record, "response.output_text.delta"), 1);
+        assert_eq!(record.oversize_lines, 0);
+        assert!(
+            stream_cells(&record)
+                .iter()
+                .any(|c| c == &format!("max_data_line_bytes={size}"))
+        );
+    }
+
+    #[test]
+    fn a_line_past_the_recorders_own_limit_is_counted_by_size() {
+        let mut recorder = StreamRecorder::with_limit(64);
+        let line = format!("data: {}\n", "y".repeat(500));
+        recorder.push(&line.as_bytes()[..100], 1);
+        recorder.push(&line.as_bytes()[100..], 2);
+        let record = recorder.finish(3);
+        assert_eq!(record.oversize_lines, 1);
+        assert_eq!(record.max_data_line_bytes, line.len() - 1);
+        assert_eq!(record.frames, 0);
+    }
+
+    #[test]
+    fn a_terminal_larger_than_every_delta_is_both_the_largest_line_and_the_terminal_line() {
+        let delta = delta_frame("small");
+        let big_text = "z".repeat(20_000);
+        let terminal = terminal_frame(
+            "response.completed",
+            json!({"input_tokens": 1, "output_tokens": 2, "total_tokens": 3}),
+            &big_text,
+        );
+        let terminal_line = terminal
+            .lines()
+            .find(|l| l.starts_with("data:"))
+            .unwrap()
+            .len();
+        let record = record_stream([(1, delta.into_bytes()), (2, terminal.into_bytes())]);
+        assert_eq!(record.terminal_line_bytes, Some(terminal_line));
+        assert_eq!(record.max_data_line_bytes, terminal_line);
+        let cells = stream_cells(&record);
+        assert!(cells.contains(&format!("terminal_line_bytes={terminal_line}")));
+        assert!(cells.contains(&format!("max_data_line_bytes={terminal_line}")));
+    }
+
+    #[test]
+    fn a_final_unterminated_line_is_still_recorded() {
+        let wire = "data: {\"type\":\"response.completed\",\"response\":{\"usage\":null}}";
+        let record = record_stream([(9, wire.as_bytes())]);
+        assert_eq!(record.terminal.as_deref(), Some("response.completed"));
+        assert_eq!(record.terminal_usage_null, Some(true));
+    }
+
+    #[tokio::test]
+    async fn a_streamed_row_records_the_recorder_fields_and_never_the_content() {
+        let wire = format!(
+            "{}{}{}",
+            delta_frame(CONTENT_MARKER),
+            delta_frame(CONTENT_MARKER),
+            terminal_frame(
+                "response.incomplete",
+                json!({"input_tokens": 4, "output_tokens": 16, "total_tokens": 20,
+                       "output_tokens_details": {"reasoning_tokens": 16}}),
+                CONTENT_MARKER,
+            )
+        );
+        let mut server = mockito::Server::new_async().await;
+        let mock = server
+            .mock("POST", "/responses")
+            .match_body(mockito::Matcher::PartialJson(
+                json!({"store": false, "stream": true}),
+            ))
+            .with_status(200)
+            .with_header("content-type", "text/event-stream")
+            .with_body(wire)
+            .create_async()
+            .await;
+        let client = build_responses_client(30).unwrap();
+        let plan = responses_plan(&["gpt-test-pro".to_string()], None, None, &[]);
+        let call = plan
+            .iter()
+            .find(|c| c.item == "P-04" && c.delivery == Delivery::Streamed)
+            .unwrap();
+        let row = run_responses_call(
+            &client,
+            &server.url(),
+            "sk-test-key",
+            call,
+            Duration::from_secs(20),
+        )
+        .await;
+        mock.assert_async().await;
+        let line = render_responses_row(call, &row, "sk-test-key");
+        assert!(!line.contains(CONTENT_MARKER), "{line}");
+        for expected in [
+            "| streamed | 200 |",
+            "terminal=response.incomplete",
+            "response.output_text.delta x2",
+            "usage{input=4, output=16, total=20",
+            "output_tokens_vs_cap=16/16 (within)",
+            "reasoning_share_pct=100",
+        ] {
+            assert!(line.contains(expected), "missing `{expected}` in {line}");
+        }
+        assert!(row.reached);
+    }
+
+    #[tokio::test]
+    async fn a_refused_streamed_call_is_a_redacted_excerpt_not_a_stream() {
+        let mut server = mockito::Server::new_async().await;
+        let _mock = server
+            .mock("POST", "/responses")
+            .with_status(400)
+            .with_body(
+                r#"{"error":{"message":"summary level refused","param":"reasoning.summary"}}"#,
+            )
+            .create_async()
+            .await;
+        let client = build_responses_client(30).unwrap();
+        let plan = responses_plan(&["m".to_string()], None, None, &[]);
+        let call = plan
+            .iter()
+            .find(|c| c.item == "P-09" && c.delivery == Delivery::Streamed)
+            .unwrap();
+        let row = run_responses_call(
+            &client,
+            &server.url(),
+            "sk-test-key",
+            call,
+            Duration::from_secs(20),
+        )
+        .await;
+        let line = render_responses_row(call, &row, "sk-test-key");
+        assert!(
+            line.contains("| 400 |") && line.contains("summary level refused"),
+            "{line}"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_chat_endpoint_item_records_the_vendor_refusal_text() {
+        let mut server = mockito::Server::new_async().await;
+        let mock = server
+            .mock("POST", "/chat/completions")
+            .with_status(404)
+            .with_body(r#"{"error":{"message":"This model is only supported in v1/responses"}}"#)
+            .create_async()
+            .await;
+        let client = build_responses_client(30).unwrap();
+        let plan = responses_plan(&["m".to_string()], None, None, &[]);
+        let call = plan.iter().find(|c| c.item == "P-15").unwrap();
+        let row = run_responses_call(
+            &client,
+            &server.url(),
+            "sk-test-key",
+            call,
+            Duration::from_secs(20),
+        )
+        .await;
+        mock.assert_async().await;
+        let line = render_responses_row(call, &row, "sk-test-key");
+        assert!(
+            line.contains("| 404 |") && line.contains("only supported in v1/responses"),
+            "{line}"
+        );
+    }
+
+    #[test]
+    fn the_optional_items_and_the_control_model_add_exactly_their_own_calls() {
+        let base = responses_plan(&one_candidate(), None, None, &[]);
+        let with_optional = responses_plan(
+            &one_candidate(),
+            Some("ctl-model"),
+            Some(4096),
+            &RESPONSES_OPTIONAL_ITEMS,
+        );
+        let count =
+            |plan: &[ResponsesCall], item: &str| plan.iter().filter(|c| c.item == item).count();
+        for (item, expected) in [
+            ("P-13", 1),
+            ("P-14", 1),
+            ("P-16", 1),
+            ("P-17", 2),
+            ("P-19", 1),
+        ] {
+            assert_eq!(count(&base, item), 0, "{item}");
+            assert_eq!(count(&with_optional, item), expected, "{item}");
+        }
+        assert_eq!(with_optional.len(), base.len() + 6);
+        // The control model's items never run on a candidate, and vice versa.
+        assert!(
+            with_optional
+                .iter()
+                .filter(|c| ["P-16", "P-17", "P-19"].contains(&c.item))
+                .all(|c| c.model == "ctl-model")
+        );
+        // Opting in without a control model adds P-14 only: P-17 and P-19 need one.
+        let no_control = responses_plan(&one_candidate(), None, None, &RESPONSES_OPTIONAL_ITEMS);
+        assert_eq!(no_control.len(), base.len() + 1);
+        assert_eq!(count(&no_control, "P-14"), 1);
+        let aborting: Vec<&str> = with_optional
+            .iter()
+            .filter(|c| c.abort)
+            .map(|c| c.item)
+            .collect();
+        assert_eq!(aborting, ["P-14"]);
+        let keyed: Vec<&str> = with_optional
+            .iter()
+            .filter(|c| c.idempotency_key.is_some())
+            .map(|c| c.item)
+            .collect();
+        assert_eq!(keyed, ["P-17", "P-17"]);
+    }
+
+    #[test]
+    fn the_full_dry_run_lists_every_item_and_the_long_call_is_left_out_without_its_cap() {
+        let full = responses_options(&[
+            "--dry-run",
+            "--control-model",
+            "ctl",
+            "--long-call-cap",
+            "4096",
+            "--optional",
+            "P-14,P-17,P-19",
+        ])
+        .unwrap();
+        let out = render_responses_dry_run(&ResponsesSettings::from_options(&full));
+        for n in 1..=19 {
+            let id = format!("P-{n:02}");
+            assert!(out.contains(&id), "{id} missing from {out}");
+        }
+        let bare = responses_options(&["--dry-run"]).unwrap();
+        let out = render_responses_dry_run(&ResponsesSettings::from_options(&bare));
+        let p13: Vec<&str> = out.lines().filter(|l| l.starts_with("- P-13")).collect();
+        assert_eq!(p13.len(), 1, "{p13:?}");
+        assert!(p13[0].contains("left out"), "{}", p13[0]);
+        assert!(
+            !out.lines()
+                .any(|l| l.starts_with("| ") && l.contains("| P-13 |"))
+        );
+    }
+
+    #[test]
+    fn two_p17_responses_are_compared_by_id_without_printing_it() {
+        assert_eq!(
+            same_response_id_cell(Some("a"), Some("a")),
+            "same_response_id=yes"
+        );
+        assert_eq!(
+            same_response_id_cell(Some("a"), Some("b")),
+            "same_response_id=no"
+        );
+        assert_eq!(
+            same_response_id_cell(None, Some("b")),
+            "same_response_id=unknown"
+        );
+    }
+
+    #[test]
+    fn vendor_tokens_are_bounded_and_stripped_of_free_text() {
+        assert_eq!(
+            token("response.output_text.delta"),
+            "response.output_text.delta"
+        );
+        assert_eq!(token("a b|c\nd"), "a?b?c?d");
+        assert_eq!(token(&"q".repeat(200)).len(), 64);
     }
 }

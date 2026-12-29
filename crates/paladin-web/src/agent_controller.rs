@@ -1105,7 +1105,7 @@ mod tests {
         let data = PaladinData {
             system_prompt: "You are a test agent.".to_string(),
             name: name.to_string(),
-            model: "gpt-4".to_string(),
+            model: "gpt-4o-mini".to_string(),
             ..Default::default()
         };
         Arc::new(Paladin::new(data, Some(name.to_string())))
@@ -2696,7 +2696,7 @@ mod tests {
         AgentSpec {
             id: id.to_string(),
             name: "Researcher".to_string(),
-            model: "gpt-4".to_string(),
+            model: "gpt-4o-mini".to_string(),
             system_prompt: "You research topics.".to_string(),
             temperature: None,
             stop_words: vec![],
@@ -2967,7 +2967,7 @@ mod tests {
         let data = PaladinData {
             system_prompt: "Public first line.\nLEAK_CANARY second line.".to_string(),
             name: name.to_string(),
-            model: "gpt-4".to_string(),
+            model: "gpt-4o-mini".to_string(),
             ..Default::default()
         };
         Arc::new(Paladin::new(data, Some(name.to_string())))
@@ -3030,7 +3030,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["id"], "r");
         assert_eq!(body["name"], "Researcher");
-        assert_eq!(body["model"], "gpt-4");
+        assert_eq!(body["model"], "gpt-4o-mini");
         assert_eq!(body["description"], "Public first line.");
         assert!(!body.to_string().contains("LEAK_CANARY"));
     }
@@ -3145,7 +3145,7 @@ mod tests {
         let data = paladin_core::platform::container::paladin::PaladinData {
             system_prompt: "First line of behavior.\nSecret second line.".to_string(),
             name: "Researcher".to_string(),
-            model: "gpt-4".to_string(),
+            model: "gpt-4o-mini".to_string(),
             ..Default::default()
         };
         let paladin = Paladin::new(data, Some("researcher".to_string()));
@@ -3153,7 +3153,7 @@ mod tests {
 
         assert_eq!(summary.id, "researcher");
         assert_eq!(summary.name, "Researcher");
-        assert_eq!(summary.model, "gpt-4");
+        assert_eq!(summary.model, "gpt-4o-mini");
         // Only the first line is previewed; the second line is not exposed.
         assert_eq!(summary.description, "First line of behavior.");
         assert!(!summary.description.contains("Secret second line"));
@@ -3386,7 +3386,7 @@ mod tests {
             assert_eq!(err.retry_after(), None);
             let body = err.to_body();
             assert_eq!(body["error"]["code"], "model_unpriced");
-            assert_eq!(body["error"]["details"]["model"], "gpt-4");
+            assert_eq!(body["error"]["details"]["model"], "gpt-4o-mini");
 
             let response = execute_agent_stream(
                 State(state.clone()),
@@ -3400,7 +3400,7 @@ mod tests {
             let raw = read_body(response).await;
             let body: serde_json::Value = serde_json::from_str(&raw).expect("json body");
             assert_eq!(body["error"]["code"], "model_unpriced");
-            assert_eq!(body["error"]["details"]["model"], "gpt-4");
+            assert_eq!(body["error"]["details"]["model"], "gpt-4o-mini");
             assert!(!raw.contains("svc-a"), "no key id in the body: {raw}");
             assert!(!raw.contains("acme"), "no tenant in the body: {raw}");
 
@@ -3423,7 +3423,7 @@ mod tests {
         }
         let seen = admission.seen_models.lock().expect("mutex poisoned");
         assert!(
-            seen.iter().all(|model| model == "gpt-4"),
+            seen.iter().all(|model| model == "gpt-4o-mini"),
             "admission is asked about the registered agent's model: {seen:?}"
         );
         assert_eq!(seen.len(), 6, "three routes x two registrations");

@@ -11,8 +11,8 @@
 //! `WHERE tenant_id = ?` by every `RunRepositoryPort::list` adapter), the single-run
 //! path (`paladin-web`'s `load_visible_run` helper, which calls [`RunReadScope::permits`]),
 //! and the thread-visibility rule [`RunReadScope::permits_thread`] (a thread belongs to the
-//! tenant of its latest run), used by `paladin-web`'s thread gate and by
-//! `RunSubmissionService::ensure_thread_visible`.
+//! tenant of its owner run, its earliest attributed run), used by `paladin-web`'s thread gate and
+//! by `RunSubmissionService::ensure_thread_visible`.
 //!
 //! [`TenantId::OPEN_ACCESS`] and `LedgerScope::UNATTRIBUTED`
 //! (`crate::platform::container::treasury_ledger::LedgerScope`) are deliberately different

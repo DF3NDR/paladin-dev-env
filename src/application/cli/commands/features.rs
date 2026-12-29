@@ -401,8 +401,8 @@ pub async fn run_features(
                 "  --format json     Output as JSON",
                 "",
                 "Examples:",
-                "  paladin features --category battalion",
-                "  paladin features --format json",
+                "  paladin-cli features --category battalion",
+                "  paladin-cli features --format json",
             ]);
         }
         OutputFormat::Json => {

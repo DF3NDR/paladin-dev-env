@@ -1,0 +1,61 @@
+---
+status: testing
+phase: 70-ci-evidence-documentation-currency
+source: [70-VERIFICATION.md]
+started: 2026-12-27T22:10:00Z
+updated: 2026-12-27T22:10:00Z
+---
+
+## Current Test
+
+number: 1
+name: Row 28 of CODEQL-DISMISSALS.md is on main before 2027-01-01
+expected: |
+  `git show origin/main:CODEQL-DISMISSALS.md` shows no review_date in 2026.
+  Merging is a maintainer action, by either route in 70-01-SUMMARY.md.
+awaiting: user response
+
+## Tests
+
+### 1. Row 28 of CODEQL-DISMISSALS.md is on main before 2027-01-01 (urgent)
+expected: `git show origin/main:CODEQL-DISMISSALS.md` shows no review_date in 2026. On 2026-12-27 origin/main (d7b3bcbb) still had 2026-12-31 and no pull request was open.
+result: [pending]
+
+### 2. Accept or reject CIREL-12 as met by the recorded bare-host walk
+expected: Accept (keep Complete), or reopen and repeat runbook steps 1-6 on the current head with cargo-llvm-cov 0.8.7. The walk gave no coverage figure, ran on c3621020 (which does not contain the runbook) and used cargo-llvm-cov 0.7.1 (CI pins 0.8.7).
+result: [pending]
+
+### 3. Decide the 70-11 truth "guide, coverage.sh text and make help name the sequence that worked on that host"
+expected: Accept that the test-stack service steps are that sequence although `make coverage` still failed there, or require a completed bare-host run. The cause of the two SQLite failures is not established.
+result: [pending]
+
+### 4. Confirm the Codecov report on codecov.io
+expected: For commit 189830c1f79e66889cb1f3963c666b0861ad0d40 (or 461fb4b2, a later upload), a report exists and was built from one file, lcov.info. Needs the maintainer's login.
+result: [pending]
+
+### 5. FA-70-10-b: two uploads of one commit do not turn each other red
+expected: With a push run and a pull-request run of one commit, or a cancel and re-run, each Coverage job's result depends only on its own upload.
+result: [pending]
+
+### 6. A fork pull request skips the Codecov upload
+expected: The upload step is skipped and the 82% floor still gates; or the `if:` condition is accepted as read (it is evaluated by tests/scripts/coverage_test.sh, not exercised by GitHub).
+result: [pending]
+
+### 7. Review the 31 judgment-tier prohibitions
+expected: Each prohibition listed under "Prohibitions" in 70-VERIFICATION.md is confirmed held, or raised. The verifier's verdicts are not authoritative.
+result: [pending]
+
+### 8. Decide the review findings judged outside this phase's criteria
+expected: CR-01 (onboarding Merge deletes API keys), WR-03 (garrison YAML does not load), WR-05 (REDIS_PASSWORD in k8s), WR-06 (troubleshooting kubectl commands) and WR-08 (onboarding page describes resume and non-interactive modes that do not exist) each have a pending todo or a fix before Phase 71, or are accepted. Only CR-01 has a pending todo today. If the goal sentence covers product behaviour and YAML schema, not only Cargo features and environment variables, then WR-03, WR-08 and the CR-01 merge claim are gaps.
+result: [pending]
+
+## Summary
+
+total: 8
+passed: 0
+issues: 0
+pending: 8
+skipped: 0
+blocked: 0
+
+## Gaps

@@ -220,12 +220,12 @@ mod qdrant_rag_tests {
             let magnitude: f32 = vec.iter().map(|x| x * x).sum::<f32>().sqrt();
             let normalized: Vec<f32> = vec.iter().map(|x| x / magnitude).collect();
 
-            Ok(paladin_ports::output::embedding_port::Embedding {
-                vector: normalized,
-                model: "mock-embedding".to_string(),
-                dimension: 1536,
-                token_count: Some(10),
-            })
+            Ok(paladin_ports::output::embedding_port::Embedding::new(
+                normalized,
+                "mock-embedding",
+                1536,
+            )
+            .with_token_count(10))
         }
 
         async fn embed_batch(

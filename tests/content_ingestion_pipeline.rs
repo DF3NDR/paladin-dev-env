@@ -70,7 +70,7 @@ async fn mock_processor(response: &str) -> PaladinContentProcessor {
     let paladin = PaladinBuilder::new(llm_port.clone())
         .system_prompt("You summarize technical articles")
         .name("Summarizer")
-        .model("gpt-4")
+        .model("gpt-4o-mini")
         .build()
         .await
         .expect("failed to build paladin");

@@ -35,7 +35,9 @@
 //! tenant or have no run store to enforce against (D-11). The webhook `secret` is the one
 //! credential-shaped field in this tree: it is redacted from `Debug`, skipped by `Serialize`,
 //! and supplied through `APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET` (a `${VAR}` placeholder in a
-//! YAML file is not expanded by the loader).
+//! YAML file is not expanded by the loader and is refused at boot: [`AllowanceConfig::resolve`]
+//! rejects any secret containing `${` after the environment overlay, so the supported patterns
+//! are a literal value or that variable; an empty variable is ignored).
 //!
 //! Phase 43 adds the `cadence` subtree (PACE-02, D-08, D-10): rate pacing, **on by default**.
 //! After a provider answers `429`, later calls to that provider and model wait out a gate
@@ -56,7 +58,7 @@ use serde::de::{self, Deserializer, Visitor};
 use serde::{Deserialize, Serialize};
 
 use crate::application::services::treasurer::{AllowancePolicy, ScopeAllowance};
-use crate::config::env_utils::{EnvOverridable, read_env};
+use crate::config::env_utils::{EnvLookup, EnvOverridable, process_env, read_env_from};
 use paladin_core::platform::container::cost::{CurrencyCode, PriceRow, PriceTable};
 use paladin_core::platform::container::principal::TenantId;
 use paladin_llm::cadence::CadenceSettings;
@@ -168,6 +170,32 @@ impl CadenceConfig {
     /// is below 1.0, or a `backend.redis.url_env` that is empty or names an unset environment
     /// variable (the same rule as `RunQueueConfig::validate`).
     pub fn validate(&self) -> Result<(), String> {
+        self.validate_from(&process_env)
+    }
+
+    /// [`CadenceConfig::validate`] with the `backend.redis.url_env` variable resolved through
+    /// `env` instead of the process environment (HYG-07).
+    ///
+    /// Only whether the named variable is set is checked; its value is never read into an error.
+    /// Equals [`CadenceConfig::validate`] when `env` is [`process_env`].
+    ///
+    /// # Errors
+    ///
+    /// As [`CadenceConfig::validate`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use paladin::config::treasurer::{CadenceBackend, CadenceConfig};
+    ///
+    /// let config = CadenceConfig {
+    ///     backend: CadenceBackend::Redis { url_env: "CADENCE_REDIS_URL".to_string() },
+    ///     ..CadenceConfig::default()
+    /// };
+    /// assert!(config.validate_from(&|_| None).is_err());
+    /// assert!(config.validate_from(&|_| Some("set".to_string())).is_ok());
+    /// ```
+    pub fn validate_from(&self, env: EnvLookup<'_>) -> Result<(), String> {
         for (key, value) in [
             ("base_backoff_ms", self.base_backoff_ms),
             ("max_backoff_ms", self.max_backoff_ms),
@@ -205,7 +233,7 @@ impl CadenceConfig {
                         .to_string(),
                 );
             }
-            if std::env::var_os(url_env).is_none() {
+            if env(url_env).is_none() {
                 return Err(format!(
                     "treasurer.cadence.backend.redis.url_env names env var '{url_env}', which is \
                      not set"
@@ -221,7 +249,16 @@ impl CadenceConfig {
     ///
     /// A `String` naming the offending key, as [`CadenceConfig::validate`].
     pub fn policy(&self) -> Result<CadencePolicy, String> {
-        self.validate()?;
+        self.policy_from(&process_env)
+    }
+
+    /// [`CadenceConfig::policy`] with the validation's `backend.redis.url_env` check resolved
+    /// through `env` instead of the process environment (HYG-07).
+    ///
+    /// Crate-private: its one caller is `build_cadence_with_env`, whose lookup must reach every
+    /// step that re-validates, or a variable supplied only by the lookup would be refused here.
+    pub(crate) fn policy_from(&self, env: EnvLookup<'_>) -> Result<CadencePolicy, String> {
+        self.validate_from(env)?;
         CadencePolicy::new(
             std::time::Duration::from_millis(self.base_backoff_ms),
             std::time::Duration::from_millis(self.max_backoff_ms),
@@ -254,26 +291,28 @@ impl CadenceConfig {
 /// | `APP_TREASURER_CADENCE_FALLBACK_PACE_BUDGET_SECS` | `fallback_pace_budget_secs` |
 /// | `APP_TREASURER_CADENCE_LOCK_TTL_SECS` | `lock_ttl_secs` |
 impl EnvOverridable for CadenceConfig {
-    fn apply_env_overrides(&mut self) {
-        if let Some(v) = read_env::<bool>("APP_TREASURER_CADENCE_ENABLED") {
+    fn apply_env_overrides_from(&mut self, env: EnvLookup<'_>) {
+        if let Some(v) = read_env_from::<bool>(env, "APP_TREASURER_CADENCE_ENABLED") {
             self.enabled = v;
         }
-        if let Some(v) = read_env::<u64>("APP_TREASURER_CADENCE_BASE_BACKOFF_MS") {
+        if let Some(v) = read_env_from::<u64>(env, "APP_TREASURER_CADENCE_BASE_BACKOFF_MS") {
             self.base_backoff_ms = v;
         }
-        if let Some(v) = read_env::<u64>("APP_TREASURER_CADENCE_MAX_BACKOFF_MS") {
+        if let Some(v) = read_env_from::<u64>(env, "APP_TREASURER_CADENCE_MAX_BACKOFF_MS") {
             self.max_backoff_ms = v;
         }
-        if let Some(v) = read_env::<u64>("APP_TREASURER_CADENCE_MAX_WAIT_SECS") {
+        if let Some(v) = read_env_from::<u64>(env, "APP_TREASURER_CADENCE_MAX_WAIT_SECS") {
             self.max_wait_secs = v;
         }
-        if let Some(v) = read_env::<f64>("APP_TREASURER_CADENCE_DEGRADED_MULTIPLIER") {
+        if let Some(v) = read_env_from::<f64>(env, "APP_TREASURER_CADENCE_DEGRADED_MULTIPLIER") {
             self.degraded_multiplier = v;
         }
-        if let Some(v) = read_env::<u64>("APP_TREASURER_CADENCE_FALLBACK_PACE_BUDGET_SECS") {
+        if let Some(v) =
+            read_env_from::<u64>(env, "APP_TREASURER_CADENCE_FALLBACK_PACE_BUDGET_SECS")
+        {
             self.fallback_pace_budget_secs = v;
         }
-        if let Some(v) = read_env::<u64>("APP_TREASURER_CADENCE_LOCK_TTL_SECS") {
+        if let Some(v) = read_env_from::<u64>(env, "APP_TREASURER_CADENCE_LOCK_TTL_SECS") {
             self.lock_ttl_secs = v;
         }
     }
@@ -435,7 +474,9 @@ pub struct AllowanceEntryConfig {
 /// The `secret` is credential-shaped: it is never rendered by [`std::fmt::Debug`] (the manual
 /// impl prints `[redacted]`), never serialised outward (`skip_serializing`), and never echoed in
 /// a validation error. A `${VAR}` placeholder in a YAML file is **not** expanded by the config
-/// loader, so supply the secret through `APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET`.
+/// loader and is refused at boot (a secret containing `${` fails
+/// [`AllowanceConfig::resolve`]), so supply the literal value or the secret through
+/// `APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET`, which wins over the file and is ignored when empty.
 ///
 /// # Examples
 ///
@@ -537,7 +578,8 @@ impl AllowanceConfig {
     ///
     /// A `String` naming the full config path and raw value of the first invalid item: a
     /// `warn_at` above 100, an invalid map key, a malformed or zero `amount` or `lifetime`, a
-    /// malformed or out-of-range `period`, or an empty webhook `url`. A webhook secret is never
+    /// malformed or out-of-range `period`, an empty webhook `url`, or a webhook `secret` that
+    /// contains `${` (an unexpanded placeholder, refused at boot). A webhook secret is never
     /// echoed.
     pub fn resolve(&self, currency: &CurrencyCode) -> Result<AllowancePolicy, String> {
         if self.warn_at > 100 {
@@ -547,6 +589,23 @@ impl AllowanceConfig {
             && webhook.url.trim().is_empty()
         {
             return Err("treasurer.allowance.webhook.url must be a non-empty http(s) URL".into());
+        }
+        // FIRST-01/HYG-02, D-02: any `${` marks an unexpanded placeholder -- the server expands
+        // nothing in this secret, so a placeholder would become the literal HMAC key. Judged on
+        // the FINAL value (after the env overlay, D-03) and mirroring `config/agents.rs`; the
+        // message names the key and the variable and never the value.
+        if let Some(webhook) = &self.webhook
+            && webhook
+                .secret
+                .as_deref()
+                .is_some_and(|secret| secret.contains("${"))
+        {
+            return Err(
+                "treasurer.allowance.webhook.secret is an unexpanded '${…}' placeholder -- \
+                 the server does not expand environment variables in it; set the literal \
+                 value or supply APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET"
+                    .into(),
+            );
         }
 
         let mut policy = AllowancePolicy::new(currency.clone(), self.warn_at);
@@ -809,7 +868,7 @@ pub struct PriceRowConfig {
 /// assert!(config.price_table().unwrap().is_empty());
 ///
 /// config.pricing.insert(
-///     "gpt-4".to_string(),
+///     "gpt-4o-mini".to_string(),
 ///     PriceRowConfig {
 ///         prompt: "2.50".to_string(),
 ///         completion: "10.00".to_string(),
@@ -948,9 +1007,29 @@ impl TreasurerConfig {
     /// See [`TreasurerConfig::price_table`], [`TreasurerConfig::allowance_policy`] and
     /// [`CadenceConfig::validate`].
     pub fn validate(&self) -> Result<(), String> {
+        self.validate_from(&process_env)
+    }
+
+    /// [`TreasurerConfig::validate`] with the cadence `backend.redis.url_env` variable resolved
+    /// through `env` instead of the process environment (HYG-07).
+    ///
+    /// Equals [`TreasurerConfig::validate`] when `env` is [`process_env`].
+    ///
+    /// # Errors
+    ///
+    /// As [`TreasurerConfig::validate`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use paladin::config::treasurer::TreasurerConfig;
+    ///
+    /// assert!(TreasurerConfig::default().validate_from(&|_| None).is_ok());
+    /// ```
+    pub fn validate_from(&self, env: EnvLookup<'_>) -> Result<(), String> {
         self.price_table()?;
         self.allowance_policy().map(|_| ())?;
-        self.cadence.validate()
+        self.cadence.validate_from(env)
     }
 
     fn parse_axis(model: &str, axis: &str, raw: &str) -> Result<i64, String> {
@@ -972,24 +1051,27 @@ impl TreasurerConfig {
 }
 
 impl EnvOverridable for TreasurerConfig {
-    fn apply_env_overrides(&mut self) {
-        if let Some(v) = read_env::<String>("APP_TREASURER_CURRENCY") {
+    fn apply_env_overrides_from(&mut self, env: EnvLookup<'_>) {
+        if let Some(v) = read_env_from::<String>(env, "APP_TREASURER_CURRENCY") {
             self.currency = v;
         }
         // `pricing` and the allowance maps are config-file only (see module docs) -- no env var
         // reads into a collection.
-        if let Some(v) = read_env::<u8>("APP_TREASURER_ALLOWANCE_WARN_AT") {
+        if let Some(v) = read_env_from::<u8>(env, "APP_TREASURER_ALLOWANCE_WARN_AT") {
             self.allowance.warn_at = v;
         }
         // A secret without a url delivers nothing, so it is applied only to an existing webhook.
-        // An empty value is treated as absent (41-REVIEW WR-05): `Some("")` would look like a
-        // configured secret while signing with the empty key, so it clears the secret instead.
+        // An empty value is treated as not set (D-01, 41-REVIEW WR-05): it is filtered out BEFORE
+        // the assignment, so it neither stores `Some("")` (a configured-looking secret that signs
+        // with the empty key) nor erases a secret the YAML file supplied (which would silently
+        // downgrade signed delivery to unsigned).
         if let Some(webhook) = self.allowance.webhook.as_mut()
-            && let Some(v) = read_env::<String>("APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET")
+            && let Some(v) = read_env_from::<String>(env, "APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET")
+                .filter(|s| !s.is_empty())
         {
-            webhook.secret = Some(v).filter(|secret| !secret.is_empty());
+            webhook.secret = Some(v);
         }
-        self.cadence.apply_env_overrides();
+        self.cadence.apply_env_overrides_from(env);
     }
 }
 
@@ -998,7 +1080,6 @@ mod tests {
     use super::*;
     use config::{Config, File, FileFormat};
     use serial_test::serial;
-    use std::env;
 
     fn row(prompt: &str, completion: &str) -> PriceRowConfig {
         PriceRowConfig {
@@ -1008,6 +1089,16 @@ mod tests {
             cache_write: None,
             reasoning: None,
         }
+    }
+
+    /// Apply `pairs` as the WHOLE environment: nothing is read from, or written to, the process
+    /// environment (HYG-07).
+    fn overlay(config: &mut TreasurerConfig, pairs: &[(&str, &str)]) {
+        let map: std::collections::HashMap<String, String> = pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect();
+        config.apply_env_overrides_from(&|name| map.get(name).cloned());
     }
 
     #[derive(Debug, Deserialize)]
@@ -1237,7 +1328,7 @@ mod tests {
         ] {
             let config = TreasurerConfig {
                 currency: "USD".to_string(),
-                pricing: BTreeMap::from([("gpt-4".to_string(), row(bad, "1.00"))]),
+                pricing: BTreeMap::from([("gpt-4o-mini".to_string(), row(bad, "1.00"))]),
                 allowance: AllowanceConfig::default(),
                 cadence: CadenceConfig::default(),
             };
@@ -1245,7 +1336,7 @@ mod tests {
                 .price_table()
                 .expect_err(&format!("{bad:?} should be rejected"));
             assert!(
-                err.contains("treasurer.pricing.gpt-4.prompt"),
+                err.contains("treasurer.pricing.gpt-4o-mini.prompt"),
                 "error for {bad:?} should name the axis: {err}"
             );
             assert!(
@@ -1259,7 +1350,7 @@ mod tests {
     fn validate_rejects_too_fine_and_overflowing_prices() {
         let too_fine = TreasurerConfig {
             currency: "USD".to_string(),
-            pricing: BTreeMap::from([("gpt-4".to_string(), row("0.0000000001", "1.00"))]),
+            pricing: BTreeMap::from([("gpt-4o-mini".to_string(), row("0.0000000001", "1.00"))]),
             allowance: AllowanceConfig::default(),
             cadence: CadenceConfig::default(),
         };
@@ -1268,7 +1359,10 @@ mod tests {
 
         let overflow = TreasurerConfig {
             currency: "USD".to_string(),
-            pricing: BTreeMap::from([("gpt-4".to_string(), row("9223372036.854775808", "1.00"))]),
+            pricing: BTreeMap::from([(
+                "gpt-4o-mini".to_string(),
+                row("9223372036.854775808", "1.00"),
+            )]),
             allowance: AllowanceConfig::default(),
             cadence: CadenceConfig::default(),
         };
@@ -1318,30 +1412,31 @@ mod tests {
         with_cache.cache_read = Some("0.25".to_string());
         let config = TreasurerConfig {
             currency: "USD".to_string(),
-            pricing: BTreeMap::from([("gpt-4".to_string(), with_cache)]),
+            pricing: BTreeMap::from([("gpt-4o-mini".to_string(), with_cache)]),
             allowance: AllowanceConfig::default(),
             cadence: CadenceConfig::default(),
         };
         let table = config.price_table().expect("should build");
-        let price_row = table.row("gpt-4").expect("row should exist");
+        let price_row = table.row("gpt-4o-mini").expect("row should exist");
         assert_eq!(price_row.cache_read(), Some(250_000_000));
         assert_eq!(price_row.reasoning(), None);
 
         let plain = TreasurerConfig {
             currency: "USD".to_string(),
-            pricing: BTreeMap::from([("gpt-4".to_string(), row("2.00", "5.00"))]),
+            pricing: BTreeMap::from([("gpt-4o-mini".to_string(), row("2.00", "5.00"))]),
             allowance: AllowanceConfig::default(),
             cadence: CadenceConfig::default(),
         };
         let table = plain.price_table().expect("should build");
-        let price_row = table.row("gpt-4").expect("row should exist");
+        let price_row = table.row("gpt-4o-mini").expect("row should exist");
         assert_eq!(price_row.cache_read(), None);
         assert_eq!(price_row.reasoning(), None);
     }
 
     #[test]
     fn missing_required_axis_or_unknown_axis_fails_to_load() {
-        let missing_completion = "treasurer:\n  pricing:\n    gpt-4:\n      prompt: \"1.00\"\n";
+        let missing_completion =
+            "treasurer:\n  pricing:\n    gpt-4o-mini:\n      prompt: \"1.00\"\n";
         let result: Result<Wrapper, _> = Config::builder()
             .add_source(File::from_str(missing_completion, FileFormat::Yaml))
             .build()
@@ -1349,7 +1444,7 @@ mod tests {
             .try_deserialize();
         assert!(result.is_err(), "missing completion should fail to load");
 
-        let unknown_axis = "treasurer:\n  pricing:\n    gpt-4:\n      prompt: \"1.00\"\n      completion: \"2.00\"\n      cache_reads: \"0.10\"\n";
+        let unknown_axis = "treasurer:\n  pricing:\n    gpt-4o-mini:\n      prompt: \"1.00\"\n      completion: \"2.00\"\n      cache_reads: \"0.10\"\n";
         let result: Result<Wrapper, _> = Config::builder()
             .add_source(File::from_str(unknown_axis, FileFormat::Yaml))
             .build()
@@ -1367,27 +1462,14 @@ mod tests {
     }
 
     #[test]
-    #[serial]
     fn env_override_currency() {
-        unsafe {
-            env::set_var("APP_TREASURER_CURRENCY", "EUR");
-        }
         let mut config = TreasurerConfig::default();
-        config.apply_env_overrides();
+        overlay(&mut config, &[("APP_TREASURER_CURRENCY", "EUR")]);
         assert_eq!(config.currency, "EUR");
-        unsafe {
-            env::remove_var("APP_TREASURER_CURRENCY");
-        }
 
-        unsafe {
-            env::set_var("APP_TREASURER_CURRENCY", "eur");
-        }
         let mut config = TreasurerConfig::default();
-        config.apply_env_overrides();
+        overlay(&mut config, &[("APP_TREASURER_CURRENCY", "eur")]);
         assert!(config.validate().is_err());
-        unsafe {
-            env::remove_var("APP_TREASURER_CURRENCY");
-        }
     }
 
     fn allowance_config(entries: &[(&str, &str, &str)]) -> TreasurerConfig {
@@ -1762,43 +1844,111 @@ mod tests {
         assert!(!json.contains("s3cr3t-value"), "{json}");
     }
 
+    /// The YAML loader performs no `${VAR}` expansion (C7), so a placeholder arrives literally; it
+    /// is then refused at boot (D-02) unless the env variable supplies a real value (D-03).
     #[test]
     fn yaml_env_placeholder_is_not_expanded() {
-        // C7: the loader performs no ${VAR} expansion, so the placeholder arrives literally.
-        let wrapper = deserialize_wrapper(
-            "treasurer:\n  allowance:\n    webhook:\n      url: \"https://ops.example.com/hook\"\n      secret: \"${ALLOWANCE_WEBHOOK_SECRET}\"\n",
-        );
+        let yaml = "treasurer:\n  allowance:\n    webhook:\n      url: \"https://ops.example.com/hook\"\n      secret: \"${HOOK_KEY_PLACEHOLDER_NAME}\"\n";
+        let wrapper = deserialize_wrapper(yaml);
         let secret = wrapper
             .treasurer
             .allowance
             .webhook
             .and_then(|w| w.secret)
             .expect("secret loads");
-        assert_eq!(secret, "${ALLOWANCE_WEBHOOK_SECRET}");
+        assert_eq!(secret, "${HOOK_KEY_PLACEHOLDER_NAME}");
+
+        // No env override: the literal placeholder survives to validate(), which refuses it
+        // naming the key and the variable, never the value.
+        let mut config = deserialize_wrapper(yaml).treasurer;
+        overlay(&mut config, &[]);
+        let err = config
+            .validate()
+            .expect_err("a placeholder secret is refused");
+        assert!(err.contains("treasurer.allowance.webhook.secret"), "{err}");
+        assert!(
+            err.contains("APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET"),
+            "{err}"
+        );
+        assert!(!err.contains("HOOK_KEY_PLACEHOLDER_NAME"), "{err}");
+
+        // D-03: the placeholder-in-file, secret-in-env pattern boots, judged on the final value.
+        let mut config = deserialize_wrapper(yaml).treasurer;
+        overlay(
+            &mut config,
+            &[("APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET", "real-value")],
+        );
+        assert!(config.validate().is_ok());
+        assert_eq!(
+            config.allowance.webhook.and_then(|w| w.secret).as_deref(),
+            Some("real-value")
+        );
+    }
+
+    /// A webhook config carrying `secret` as the final value, as a YAML-only treasurer.
+    fn config_with_webhook_secret(secret: &str) -> TreasurerConfig {
+        let mut config = TreasurerConfig::default();
+        config.allowance.webhook = Some(AllowanceWebhookConfig {
+            url: "https://ops.example.com/hook".to_string(),
+            secret: Some(secret.to_string()),
+        });
+        config
+    }
+
+    /// D-02 / FA-69-10-a: `${` anywhere refuses (exact, embedded, partial); a lone `$` or `{`
+    /// does not; the refusal never echoes the value.
+    #[test]
+    fn webhook_secret_refuses_a_dollar_brace_anywhere_and_never_echoes_it() {
+        for refused in ["${QXV}", "pre${QXV}post", "ab${QXV", "head${"] {
+            let err = config_with_webhook_secret(refused)
+                .validate()
+                .expect_err("a `${` secret is refused");
+            assert!(err.contains("treasurer.allowance.webhook.secret"), "{err}");
+            assert!(
+                err.contains("APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET"),
+                "{err}"
+            );
+            assert!(!err.contains("QXV"), "{err}");
+            assert!(!err.contains("head"), "{err}");
+            assert!(!err.contains("pre"), "{err}");
+        }
+        for accepted in ["$", "{", "a$b{c", "{$", "pa$ss{w}rd", "s3cret"] {
+            assert!(
+                config_with_webhook_secret(accepted).validate().is_ok(),
+                "{accepted:?} holds no `${{` and must validate"
+            );
+        }
+    }
+
+    /// D-03: a placeholder that ARRIVES from the env variable is refused too, even over a real
+    /// YAML value, and the refusal does not echo it.
+    #[test]
+    fn env_sourced_placeholder_webhook_secret_is_refused() {
+        let mut config = config_with_webhook_secret("real-value");
+        overlay(
+            &mut config,
+            &[("APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET", "pre${QXV}post")],
+        );
+        let err = config
+            .validate()
+            .expect_err("an env placeholder is refused");
+        assert!(err.contains("treasurer.allowance.webhook.secret"), "{err}");
+        assert!(!err.contains("QXV"), "{err}");
+        assert!(!err.contains("real-value"), "{err}");
     }
 
     #[test]
-    #[serial]
     fn env_override_allowance_warn_at() {
-        unsafe {
-            env::set_var("APP_TREASURER_ALLOWANCE_WARN_AT", "70");
-        }
         let mut config = TreasurerConfig::default();
-        config.apply_env_overrides();
-        unsafe {
-            env::remove_var("APP_TREASURER_ALLOWANCE_WARN_AT");
-        }
+        overlay(&mut config, &[("APP_TREASURER_ALLOWANCE_WARN_AT", "70")]);
         assert_eq!(config.allowance.warn_at, 70);
     }
 
     #[test]
-    #[serial]
     fn env_override_allowance_webhook_secret_only_with_a_webhook() {
-        unsafe {
-            env::set_var("APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET", "from-env");
-        }
+        let env = [("APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET", "from-env")];
         let mut without = TreasurerConfig::default();
-        without.apply_env_overrides();
+        overlay(&mut without, &env);
         assert!(without.allowance.webhook.is_none());
 
         let mut with = TreasurerConfig::default();
@@ -1806,46 +1956,51 @@ mod tests {
             url: "https://ops.example.com/hook".to_string(),
             secret: None,
         });
-        with.apply_env_overrides();
-        unsafe {
-            env::remove_var("APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET");
-        }
+        overlay(&mut with, &env);
         assert_eq!(
             with.allowance.webhook.and_then(|w| w.secret).as_deref(),
             Some("from-env")
         );
     }
 
-    /// 41-REVIEW WR-05 (D-14): an empty `APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET` must not
-    /// shadow a configured secret with `Some("")`, which would look configured while signing
-    /// with the empty key. Empty is absent; a non-empty value is unchanged behaviour.
+    /// 41-REVIEW WR-05 (D-14), tightened by D-01 (HYG-03): an empty
+    /// `APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET` is treated as not set. It must neither shadow a
+    /// configured secret with `Some("")` (which would sign with the empty key) nor erase a YAML
+    /// secret (which would silently downgrade signed delivery to unsigned).
     #[test]
-    #[serial]
     fn empty_env_operator_webhook_secret_is_treated_as_absent() {
         let yaml = "treasurer:\n  allowance:\n    webhook:\n      url: \"https://ops.example.com/hook\"\n      secret: \"from-yaml\"\n";
+        let empty = [("APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET", "")];
 
-        unsafe {
-            env::set_var("APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET", "");
-        }
+        // A YAML secret survives an empty env value.
         let mut config = deserialize_wrapper(yaml).treasurer;
-        config.apply_env_overrides();
-        unsafe {
-            env::remove_var("APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET");
-        }
+        overlay(&mut config, &empty);
         assert_eq!(
-            config.allowance.webhook.and_then(|w| w.secret),
-            None,
-            "an empty env value is treated as absent"
+            config.allowance.webhook.and_then(|w| w.secret).as_deref(),
+            Some("from-yaml"),
+            "an empty env value leaves the YAML secret in place"
         );
 
-        unsafe {
-            env::set_var("APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET", "from-env");
-        }
+        // No YAML secret: stays None, never Some("").
+        let mut config = TreasurerConfig::default();
+        config.allowance.webhook = Some(AllowanceWebhookConfig {
+            url: "https://ops.example.com/hook".to_string(),
+            secret: None,
+        });
+        overlay(&mut config, &empty);
+        assert_eq!(config.allowance.webhook.and_then(|w| w.secret), None);
+
+        // No webhook at all: an empty value creates nothing.
+        let mut config = TreasurerConfig::default();
+        overlay(&mut config, &empty);
+        assert!(config.allowance.webhook.is_none());
+
+        // A non-empty env value still overrides the file (unchanged behaviour).
         let mut config = deserialize_wrapper(yaml).treasurer;
-        config.apply_env_overrides();
-        unsafe {
-            env::remove_var("APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET");
-        }
+        overlay(
+            &mut config,
+            &[("APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET", "from-env")],
+        );
         assert_eq!(
             config.allowance.webhook.and_then(|w| w.secret).as_deref(),
             Some("from-env"),
@@ -2040,24 +2195,6 @@ mod tests {
 
     // ── Phase 43 plan 09 (D-10): the `redis` backend and the scalar env overrides ────────────
 
-    const CADENCE_ENV_VARS: [&str; 7] = [
-        "APP_TREASURER_CADENCE_ENABLED",
-        "APP_TREASURER_CADENCE_BASE_BACKOFF_MS",
-        "APP_TREASURER_CADENCE_MAX_BACKOFF_MS",
-        "APP_TREASURER_CADENCE_MAX_WAIT_SECS",
-        "APP_TREASURER_CADENCE_DEGRADED_MULTIPLIER",
-        "APP_TREASURER_CADENCE_FALLBACK_PACE_BUDGET_SECS",
-        "APP_TREASURER_CADENCE_LOCK_TTL_SECS",
-    ];
-
-    fn clear_cadence_env() {
-        for var in CADENCE_ENV_VARS {
-            unsafe {
-                env::remove_var(var);
-            }
-        }
-    }
-
     #[test]
     fn redis_backend_deserializes_from_the_documented_yaml() {
         let wrapper = deserialize_wrapper(
@@ -2106,37 +2243,61 @@ mod tests {
     }
 
     #[test]
-    #[serial]
     fn validate_rejects_an_unset_url_env_naming_the_variable() {
-        let unset_var = "APP_TREASURER_CADENCE_TEST_UNSET_VAR";
-        unsafe {
-            env::remove_var(unset_var);
-        }
+        let absent_name = "APP_TREASURER_CADENCE_TEST_UNSET_VAR";
         let config = CadenceConfig {
             backend: CadenceBackend::Redis {
-                url_env: unset_var.to_string(),
+                url_env: absent_name.to_string(),
             },
             ..CadenceConfig::default()
         };
         let err = config
-            .validate()
+            .validate_from(&|_| None)
             .expect_err("an unset variable is rejected");
         assert!(
             err.contains("treasurer.cadence.backend.redis.url_env"),
             "{err}"
         );
-        assert!(err.contains(unset_var), "{err}");
+        assert!(err.contains(absent_name), "{err}");
 
         // Once the variable is set the config is valid, and the value never appears in an error.
-        unsafe {
-            env::set_var(unset_var, "redis://:hunter2@127.0.0.1:1/0");
-        }
-        assert!(config.validate().is_ok());
-        unsafe {
-            env::remove_var(unset_var);
-        }
-        let err = config.validate().expect_err("unset again");
+        let set = |name: &str| {
+            (name == absent_name).then(|| "redis://:hunter2@127.0.0.1:1/0".to_string())
+        };
+        assert!(config.validate_from(&set).is_ok());
+        let other = |name: &str| (name == "SOME_OTHER_VAR").then(|| "x".to_string());
+        let err = config.validate_from(&other).expect_err("unset again");
         assert!(!err.contains("hunter2"), "{err}");
+
+        // `TreasurerConfig::validate_from` threads the same lookup to the cadence subtree.
+        let treasurer = TreasurerConfig {
+            cadence: config,
+            ..TreasurerConfig::default()
+        };
+        assert!(treasurer.validate_from(&set).is_ok());
+        let err = treasurer
+            .validate_from(&|_| None)
+            .expect_err("an unset variable is rejected through the treasurer");
+        assert!(err.contains(absent_name), "{err}");
+    }
+
+    /// `policy_from` re-validates through the lookup it is given, not the process: a `url_env`
+    /// variable the lookup holds is enough, and one it lacks is refused naming the variable.
+    #[test]
+    fn policy_from_resolves_the_url_env_through_the_lookup() {
+        let name = "APP_TREASURER_CADENCE_TEST_POLICY_VAR";
+        let config = CadenceConfig {
+            backend: CadenceBackend::Redis {
+                url_env: name.to_string(),
+            },
+            ..CadenceConfig::default()
+        };
+        let set = |asked: &str| (asked == name).then(|| "unused-url".to_string());
+        assert!(config.policy_from(&set).is_ok());
+        let err = config
+            .policy_from(&|_: &str| None)
+            .expect_err("a variable the lookup lacks is refused");
+        assert!(err.contains(name), "{err}");
     }
 
     #[test]
@@ -2151,21 +2312,20 @@ mod tests {
     }
 
     #[test]
-    #[serial]
     fn each_scalar_env_override_applies() {
-        clear_cadence_env();
-        unsafe {
-            env::set_var("APP_TREASURER_CADENCE_ENABLED", "false");
-            env::set_var("APP_TREASURER_CADENCE_BASE_BACKOFF_MS", "111");
-            env::set_var("APP_TREASURER_CADENCE_MAX_BACKOFF_MS", "2222");
-            env::set_var("APP_TREASURER_CADENCE_MAX_WAIT_SECS", "33");
-            env::set_var("APP_TREASURER_CADENCE_DEGRADED_MULTIPLIER", "3.5");
-            env::set_var("APP_TREASURER_CADENCE_FALLBACK_PACE_BUDGET_SECS", "44");
-            env::set_var("APP_TREASURER_CADENCE_LOCK_TTL_SECS", "55");
-        }
         let mut config = TreasurerConfig::default();
-        config.apply_env_overrides();
-        clear_cadence_env();
+        overlay(
+            &mut config,
+            &[
+                ("APP_TREASURER_CADENCE_ENABLED", "false"),
+                ("APP_TREASURER_CADENCE_BASE_BACKOFF_MS", "111"),
+                ("APP_TREASURER_CADENCE_MAX_BACKOFF_MS", "2222"),
+                ("APP_TREASURER_CADENCE_MAX_WAIT_SECS", "33"),
+                ("APP_TREASURER_CADENCE_DEGRADED_MULTIPLIER", "3.5"),
+                ("APP_TREASURER_CADENCE_FALLBACK_PACE_BUDGET_SECS", "44"),
+                ("APP_TREASURER_CADENCE_LOCK_TTL_SECS", "55"),
+            ],
+        );
 
         assert!(!config.cadence.enabled);
         assert_eq!(config.cadence.base_backoff_ms, 111);
@@ -2177,48 +2337,167 @@ mod tests {
     }
 
     #[test]
-    #[serial]
     fn an_unparseable_override_leaves_the_field() {
-        clear_cadence_env();
-        unsafe {
-            env::set_var("APP_TREASURER_CADENCE_ENABLED", "maybe");
-            env::set_var("APP_TREASURER_CADENCE_BASE_BACKOFF_MS", "fast");
-            env::set_var("APP_TREASURER_CADENCE_MAX_BACKOFF_MS", "-5");
-            env::set_var("APP_TREASURER_CADENCE_MAX_WAIT_SECS", "");
-            env::set_var("APP_TREASURER_CADENCE_DEGRADED_MULTIPLIER", "twice");
-            env::set_var("APP_TREASURER_CADENCE_FALLBACK_PACE_BUDGET_SECS", "1.5");
-            env::set_var("APP_TREASURER_CADENCE_LOCK_TTL_SECS", "0x10");
-        }
         let mut config = TreasurerConfig::default();
-        config.apply_env_overrides();
-        clear_cadence_env();
+        overlay(
+            &mut config,
+            &[
+                ("APP_TREASURER_CADENCE_ENABLED", "maybe"),
+                ("APP_TREASURER_CADENCE_BASE_BACKOFF_MS", "fast"),
+                ("APP_TREASURER_CADENCE_MAX_BACKOFF_MS", "-5"),
+                ("APP_TREASURER_CADENCE_MAX_WAIT_SECS", ""),
+                ("APP_TREASURER_CADENCE_DEGRADED_MULTIPLIER", "twice"),
+                ("APP_TREASURER_CADENCE_FALLBACK_PACE_BUDGET_SECS", "1.5"),
+                ("APP_TREASURER_CADENCE_LOCK_TTL_SECS", "0x10"),
+            ],
+        );
         assert_eq!(config.cadence, CadenceConfig::default());
     }
 
     #[test]
-    #[serial]
     fn backend_has_no_env_override() {
-        clear_cadence_env();
-        for var in [
-            "APP_TREASURER_CADENCE_BACKEND",
-            "APP_TREASURER_CADENCE_URL_ENV",
-            "APP_TREASURER_CADENCE_REDIS_URL_ENV",
-        ] {
-            unsafe {
-                env::set_var(var, "redis");
-            }
-        }
         let mut config = TreasurerConfig::default();
-        config.apply_env_overrides();
-        for var in [
-            "APP_TREASURER_CADENCE_BACKEND",
-            "APP_TREASURER_CADENCE_URL_ENV",
-            "APP_TREASURER_CADENCE_REDIS_URL_ENV",
-        ] {
-            unsafe {
-                env::remove_var(var);
-            }
-        }
+        overlay(
+            &mut config,
+            &[
+                ("APP_TREASURER_CADENCE_BACKEND", "redis"),
+                ("APP_TREASURER_CADENCE_URL_ENV", "redis"),
+                ("APP_TREASURER_CADENCE_REDIS_URL_ENV", "redis"),
+            ],
+        );
         assert_eq!(config.cadence.backend, CadenceBackend::InProcess);
+    }
+
+    /// The overlay reads only the injected lookup: with an empty lookup nothing changes, whatever
+    /// the real process environment holds.
+    #[test]
+    fn an_empty_lookup_changes_nothing() {
+        let mut config = TreasurerConfig::default();
+        config.allowance.webhook = Some(AllowanceWebhookConfig {
+            url: "https://ops.example.com/hook".to_string(),
+            secret: Some("from-yaml".to_string()),
+        });
+        let before = config.clone();
+        overlay(&mut config, &[]);
+        assert_eq!(config, before);
+    }
+
+    // ---- Phase 66 plan 21 (D-22): an operator's own pro row settles a dated served call ----
+
+    /// Gap 1 on the operator's own path: a `treasurer.pricing` row keyed by the id a caller
+    /// REQUESTS (`gpt-5.5-pro`), loaded by the real configuration loader, prices a buffered call
+    /// that a real `OpenAIAdapter` reports as served by the provider-dated snapshot
+    /// (`gpt-5.5-pro-2026-04-23`, 66-SEED-PROBE.md P-01). Plan 66-18 proved the rule inside
+    /// `paladin-llm` with a hand-built table; this proves it through `TreasurerConfig`.
+    ///
+    /// The two figures in the YAML are synthetic test fixtures, NOT prices: real prices are
+    /// owner-attested only and never compiled in (D-07, D-08). They are deliberately odd values
+    /// so nobody mistakes them for a vendor rate.
+    #[cfg(feature = "llm-openai")]
+    #[tokio::test]
+    async fn a_pricing_row_keyed_by_the_requested_pro_id_settles_a_dated_served_call() {
+        use paladin_core::platform::container::prompt::{PromptItem, PromptType, UserPrompt};
+        use paladin_llm::openai::{OpenAIAdapter, OpenAIConfig};
+        use paladin_llm::pricing::with_pricing;
+        use paladin_ports::output::llm_port::{LlmPort, LlmRequest};
+        use serde_json::json;
+        use std::sync::Arc;
+
+        const REQUESTED: &str = "gpt-5.5-pro";
+        const SERVED: &str = "gpt-5.5-pro-2026-04-23";
+
+        // Synthetic fixture rates, not prices (D-08). Only the requested id has a row.
+        let wrapper = deserialize_wrapper(
+            r#"
+treasurer:
+  currency: USD
+  pricing:
+    gpt-5.5-pro:
+      prompt: "1.000000001"
+      completion: "2.000000002"
+"#,
+        );
+        let table = Arc::new(
+            wrapper
+                .treasurer
+                .price_table()
+                .expect("the loaded pricing block builds a table"),
+        );
+        assert!(
+            table.row(REQUESTED).is_some(),
+            "the operator row is keyed by the requested id"
+        );
+        assert!(
+            table.row(SERVED).is_none(),
+            "no row is keyed by the dated served id"
+        );
+
+        let mut server = mockito::Server::new_async().await;
+        let responses = server
+            .mock("POST", "/responses")
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body(
+                json!({
+                    "id": "resp_1",
+                    "object": "response",
+                    "status": "completed",
+                    "model": SERVED,
+                    "output": [
+                        {"type": "reasoning", "summary": []},
+                        {"type": "message", "role": "assistant", "content": [
+                            {"type": "output_text", "text": "Hello"}
+                        ]}
+                    ],
+                    "usage": {
+                        "input_tokens": 81,
+                        "output_tokens": 1035,
+                        "output_tokens_details": {"reasoning_tokens": 832},
+                        "total_tokens": 1116
+                    }
+                })
+                .to_string(),
+            )
+            .expect(1)
+            .create_async()
+            .await;
+
+        let mut openai = OpenAIConfig::new("sk-test-key".to_string(), REQUESTED.to_string());
+        openai.base_url = server.url();
+        openai.timeout_seconds = 5;
+        openai.max_retries = 0;
+        let inner: Arc<dyn LlmPort> =
+            Arc::new(OpenAIAdapter::new(openai).expect("the test config builds an adapter"));
+        let adapter = with_pricing(inner, &table);
+
+        let prompt = PromptItem::new(PromptType::User(UserPrompt {
+            query: "quest".to_string(),
+            context: None,
+        }))
+        .unwrap();
+        let response = adapter
+            .generate(LlmRequest::new(REQUESTED, prompt))
+            .await
+            .expect("the pro call is answered");
+
+        responses.assert_async().await;
+        assert_eq!(
+            response.model, SERVED,
+            "the response still names the dated snapshot"
+        );
+        let cost = response
+            .cost
+            .as_ref()
+            .expect("a row keyed by the requested id settles the dated served call");
+        assert_eq!(
+            Some(cost),
+            table.price(REQUESTED, &response.usage).as_ref(),
+            "the cost is the loaded table's price of the usage, reasoning counted once"
+        );
+        assert_eq!(cost.currency().as_str(), "USD");
+        assert!(
+            cost.nanos() > 0,
+            "a priced non-empty call is not a zero cost"
+        );
     }
 }

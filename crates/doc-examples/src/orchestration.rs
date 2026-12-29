@@ -184,6 +184,9 @@ use paladin_core::platform::container::trigger::{TimeCondition, TriggerCondition
 use paladin_ports::output::orchestrator_port::{FireEventRequest, OrchestratorPort};
 
 /// Build a trigger condition and fire a matching event.
+///
+/// Payload conditions and cooldowns are not implemented: `TriggerCondition::validate` refuses a
+/// condition that sets either, so this example leaves them empty.
 pub async fn run_events() -> Result<(), Box<dyn std::error::Error>> {
     let condition = TriggerCondition {
         event_type_pattern: "critical_finding".to_string(),
@@ -193,7 +196,7 @@ pub async fn run_events() -> Result<(), Box<dyn std::error::Error>> {
         time_conditions: Some(TimeCondition {
             active_hours: Some((9, 17)),            // only 09:00–17:00
             active_days: Some(vec![1, 2, 3, 4, 5]), // Mon–Fri
-            cooldown_seconds: Some(300),            // at most once per 5 min
+            cooldown_seconds: None,
         }),
     };
 

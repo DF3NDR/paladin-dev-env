@@ -379,7 +379,7 @@ impl Default for WebHttpConfig {
 /// agents:
 ///   - id: "researcher"
 ///     provider: "openai"      # optional; defaults to llm.default_provider
-///     model: "gpt-4"
+///     model: "gpt-4o-mini"
 ///     system_prompt: "You research topics thoroughly."
 ///     temperature: 0.7
 ///     reasoning_effort: low   # optional; see `reasoning_effort` below
@@ -389,7 +389,7 @@ pub struct AgentDefinition {
     /// Unique registry id — the `{id}` path segment in `/agents/{id}/…`.
     pub id: String,
 
-    /// LLM model identifier (e.g. `"gpt-4"`).
+    /// LLM model identifier (e.g. `"gpt-4o-mini"`).
     pub model: String,
 
     /// System prompt defining the agent's behavior.
@@ -551,7 +551,7 @@ mod tests {
     fn deserializes_full_definition() {
         let json = serde_json::json!({
             "id": "researcher",
-            "model": "gpt-4",
+            "model": "gpt-4o-mini",
             "system_prompt": "You research topics.",
             "provider": "openai",
             "temperature": 0.7,
@@ -560,7 +560,7 @@ mod tests {
         });
         let def: AgentDefinition = serde_json::from_value(json).expect("parses");
         assert_eq!(def.id, "researcher");
-        assert_eq!(def.model, "gpt-4");
+        assert_eq!(def.model, "gpt-4o-mini");
         assert_eq!(def.system_prompt, "You research topics.");
         assert_eq!(def.provider.as_deref(), Some("openai"));
         assert_eq!(def.temperature, Some(0.7));
@@ -573,7 +573,7 @@ mod tests {
         // Only the three required fields are present.
         let json = serde_json::json!({
             "id": "summarizer",
-            "model": "gpt-4",
+            "model": "gpt-4o-mini",
             "system_prompt": "You summarize."
         });
         let def: AgentDefinition = serde_json::from_value(json).expect("parses");
@@ -587,7 +587,7 @@ mod tests {
     #[test]
     fn missing_required_field_fails() {
         // No `system_prompt` → must not deserialize.
-        let json = serde_json::json!({ "id": "x", "model": "gpt-4" });
+        let json = serde_json::json!({ "id": "x", "model": "gpt-4o-mini" });
         let result: Result<AgentDefinition, _> = serde_json::from_value(json);
         assert!(result.is_err(), "missing required field must fail");
     }
@@ -595,7 +595,7 @@ mod tests {
     #[test]
     fn definition_parses_allowed_roles() {
         let json = serde_json::json!({
-            "id": "x", "model": "gpt-4", "system_prompt": "p",
+            "id": "x", "model": "gpt-4o-mini", "system_prompt": "p",
             "allowed_roles": ["admin", "user"]
         });
         let def: AgentDefinition = serde_json::from_value(json).expect("parses");

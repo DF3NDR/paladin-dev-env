@@ -13,6 +13,9 @@ mod helpers;
 // mod garrison_config_test;
 // mod integration_tests;
 
+#[cfg(unix)]
+mod arsenal_list_env_test;
+mod command_name_test;
 mod error_handling_test;
 mod eval_run_test;
 mod formation_execution_test;
@@ -20,6 +23,7 @@ mod graph_export_test;
 mod paladin_execution_test;
 mod phalanx_execution_test;
 mod run_export_test;
+mod setup_check_test;
 mod tool_integration_test;
 
 // CLI output snapshot tests (Task 4.0 - Epic 24)
@@ -37,6 +41,14 @@ static NO_COLOR_INIT: Once = Once::new();
 /// parallel test threads.
 pub fn ensure_no_color() {
     NO_COLOR_INIT.call_once(|| {
+        // HYG-07 / plan 69-14: this write stays. `OutputFormatter` (emoji
+        // fallback, output.rs) and `TableFormatter` (colour switch, table.rs)
+        // read `NO_COLOR` straight from the process environment, so
+        // `colored::control::set_override(false)` alone is not enough:
+        // deleting the write fails `error_output_test::test_emoji_fallback`
+        // (measured with `env -u NO_COLOR`). It is a once-only, value-constant
+        // write under `Once`, and a 69-16 allowlist candidate.
+        //
         // SAFETY: Called exactly once before any formatter reads this env var.
         // All snapshot tests in this module require colorless output for
         // deterministic comparisons regardless of terminal capabilities.

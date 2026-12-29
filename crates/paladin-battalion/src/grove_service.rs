@@ -807,12 +807,8 @@ mod tests {
         ) -> Result<Embedding, paladin_ports::output::embedding_port::EmbeddingError> {
             // Simple mock: return embedding based on text length
             let vector = vec![text.len() as f32 / 100.0; 128];
-            Ok(Embedding {
-                vector,
-                model: "mock-model".to_string(),
-                dimension: 128,
-                token_count: Some(text.split_whitespace().count() as u32),
-            })
+            Ok(Embedding::new(vector, "mock-model", 128)
+                .with_token_count(text.split_whitespace().count() as u32))
         }
 
         async fn embed_batch(
@@ -951,7 +947,7 @@ mod tests {
                 system_prompt: "Backend expert".to_string(),
                 name: "backend_expert".to_string(),
                 user_name: "User".to_string(),
-                model: "gpt-4".to_string(),
+                model: "gpt-4o-mini".to_string(),
                 temperature: 0.7,
                 max_loops: MaxLoops::Fixed(3),
                 stop_words: vec![],

@@ -228,10 +228,10 @@ impl AllowanceRefusal {
 /// assert_eq!(reason.as_str(), "ledger_unavailable");
 /// assert_eq!(serde_json::to_string(&reason)?, r#"{"reason":"ledger_unavailable"}"#);
 ///
-/// let unpriced = HaltReason::ModelUnpriced { model: "gpt-4".to_owned() };
+/// let unpriced = HaltReason::ModelUnpriced { model: "gpt-4o-mini".to_owned() };
 /// assert_eq!(
 ///     serde_json::to_string(&unpriced)?,
-///     r#"{"reason":"model_unpriced","model":"gpt-4"}"#
+///     r#"{"reason":"model_unpriced","model":"gpt-4o-mini"}"#
 /// );
 /// # Ok::<(), serde_json::Error>(())
 /// ```
@@ -271,7 +271,7 @@ impl HaltReason {
     ///
     /// assert_eq!(HaltReason::LedgerUnavailable.as_str(), "ledger_unavailable");
     /// assert_eq!(
-    ///     HaltReason::ModelUnpriced { model: "gpt-4".to_owned() }.as_str(),
+    ///     HaltReason::ModelUnpriced { model: "gpt-4o-mini".to_owned() }.as_str(),
     ///     "model_unpriced"
     /// );
     /// ```
@@ -287,7 +287,7 @@ impl HaltReason {
     /// `⛔ halted: allowance exhausted — 25.0000 of 25.0000 USD (api_key, window resets
     /// 2026-10-06T00:00:00Z)` for a window ceiling, `... (tenant, lifetime cap)` for a lifetime
     /// one, `⛔ halted: allowance could not be evaluated (ledger unavailable)` for a ledger
-    /// outage, and `⛔ halted: model gpt-4 has no treasurer.pricing row` for an unpriced model.
+    /// outage, and `⛔ halted: model gpt-4o-mini has no treasurer.pricing row` for an unpriced model.
     ///
     /// It mirrors [`AllowanceWarning::herald_line`]: the line names the scope kind, never the
     /// tenant id or the key name, and never a key value (D-00g). Both figures go through
@@ -324,8 +324,8 @@ impl HaltReason {
     ///     "\u{26D4} halted: allowance could not be evaluated (ledger unavailable)"
     /// );
     /// assert_eq!(
-    ///     HaltReason::ModelUnpriced { model: "gpt-4".to_owned() }.herald_line(),
-    ///     "\u{26D4} halted: model gpt-4 has no treasurer.pricing row"
+    ///     HaltReason::ModelUnpriced { model: "gpt-4o-mini".to_owned() }.herald_line(),
+    ///     "\u{26D4} halted: model gpt-4o-mini has no treasurer.pricing row"
     /// );
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
@@ -373,10 +373,10 @@ impl HaltReason {
     /// let wire = HaltReason::LedgerUnavailable.wire_json();
     /// assert_eq!(wire, serde_json::json!({"reason": "ledger_unavailable"}));
     ///
-    /// let unpriced = HaltReason::ModelUnpriced { model: "gpt-4".to_owned() }.wire_json();
+    /// let unpriced = HaltReason::ModelUnpriced { model: "gpt-4o-mini".to_owned() }.wire_json();
     /// assert_eq!(
     ///     unpriced,
-    ///     serde_json::json!({"reason": "model_unpriced", "model": "gpt-4"})
+    ///     serde_json::json!({"reason": "model_unpriced", "model": "gpt-4o-mini"})
     /// );
     /// ```
     pub fn wire_json(&self) -> serde_json::Value {
@@ -1425,7 +1425,7 @@ mod tests {
 
     fn model_unpriced() -> HaltReason {
         HaltReason::ModelUnpriced {
-            model: "gpt-4".into(),
+            model: "gpt-4o-mini".into(),
         }
     }
 
@@ -1436,7 +1436,7 @@ mod tests {
         let json = serde_json::to_value(&reason).unwrap();
         assert_eq!(
             json,
-            serde_json::json!({"reason": "model_unpriced", "model": "gpt-4"})
+            serde_json::json!({"reason": "model_unpriced", "model": "gpt-4o-mini"})
         );
         assert_eq!(json.as_object().unwrap().len(), 2, "{json}");
         let back: HaltReason = serde_json::from_value(json).unwrap();
@@ -1448,7 +1448,7 @@ mod tests {
     fn model_unpriced_herald_line_names_the_model() {
         assert_eq!(
             model_unpriced().herald_line(),
-            "\u{26D4} halted: model gpt-4 has no treasurer.pricing row"
+            "\u{26D4} halted: model gpt-4o-mini has no treasurer.pricing row"
         );
     }
 
@@ -1458,7 +1458,7 @@ mod tests {
         assert_eq!(reason.wire_json(), serde_json::to_value(&reason).unwrap());
         assert_eq!(
             reason.wire_json(),
-            serde_json::json!({"reason": "model_unpriced", "model": "gpt-4"})
+            serde_json::json!({"reason": "model_unpriced", "model": "gpt-4o-mini"})
         );
     }
 }

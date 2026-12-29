@@ -78,7 +78,7 @@ fn create_specialist_paladin(name: &str, expertise: &str, _keywords: Vec<&str>) 
         ),
         name: name.to_string(),
         user_name: "User".to_string(),
-        model: "gpt-4".to_string(),
+        model: "gpt-4o-mini".to_string(),
         temperature: 0.7,
         max_loops: MaxLoops::Fixed(3),
         stop_words: vec![],
@@ -824,7 +824,7 @@ async fn test_grove_llm_routing_end_to_end() {
         }
 
         async fn get_available_models(&self) -> Result<Vec<String>, LlmError> {
-            Ok(vec!["gpt-4".to_string()])
+            Ok(vec!["gpt-4o-mini".to_string()])
         }
 
         fn get_provider_name(&self) -> &'static str {
@@ -867,7 +867,7 @@ async fn test_grove_llm_routing_end_to_end() {
         .name("LLMRoutingGrove")
         .add_tree(tree)
         .routing_strategy(RoutingStrategy::LlmRouting)
-        .routing_model("gpt-4")
+        .routing_model("gpt-4o-mini")
         .min_confidence(0.5)
         .routing_fallback("error")
         .build()

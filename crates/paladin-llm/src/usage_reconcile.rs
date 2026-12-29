@@ -62,20 +62,27 @@ use paladin_core::platform::container::token_usage::TokenUsage;
 /// The response-metadata key under which an adapter records that a call's mapped usage did not
 /// reconcile with what the vendor reported (G-50-5a).
 ///
-/// The value lists one finding per failed check, in fixed order `total`, `reasoning`, `cache`,
-/// joined by `;`:
+/// The value lists one finding per failed check, in fixed order `total`, `reasoning`, `cache`
+/// (then `cache_write`, when the adapter reports an unplaced count), joined by `;`:
 ///
 /// - `total:vendor=<n>,mapped=<m>` -- the vendor's own `total_tokens` (`n`) differs from the
 ///   mapped `prompt_tokens + completion_tokens` (`m`);
 /// - `reasoning:reasoning=<n>,completion=<m>` -- the reasoning sub-count exceeds
 ///   `completion_tokens`;
-/// - `cache:cache=<n>,prompt=<m>` -- cache read plus cache write exceed `prompt_tokens`.
+/// - `cache:cache=<n>,prompt=<m>` -- cache read plus cache write exceed `prompt_tokens`;
+/// - `cache_write:reported=<n>,placement=unmeasured` -- the vendor reported `n` cache-write
+///   tokens and where they sit relative to the input count is not measured, so they were
+///   neither folded into `prompt_tokens` nor set as a cache-write sub-count. Appended after the
+///   findings above, and emitted only by the OpenAI Responses wire (66-SEED-PROBE.md P-04).
 ///
 /// The value carries token counts only, never content, a URL or a credential. Absent -- never
 /// empty -- when every check holds, including when the vendor reported no total at all. Set on
 /// `LlmResponse.metadata` for a buffered call and on the terminal chunk's
 /// `StreamingResponse.metadata` for a streamed one; an error terminal item carries none.
 pub const USAGE_UNRECONCILED_METADATA_KEY: &str = "paladin.usage_unreconciled";
+
+/// The name of the finding for a reported cache-write count whose placement is unmeasured.
+const CACHE_WRITE_FINDING: &str = "cache_write";
 
 /// The checks [`reconcile`] runs, in the fixed order their findings are listed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -170,7 +177,39 @@ impl UsageLog {
         mapped: &TokenUsage,
         vendor_total: Option<u32>,
     ) -> Option<String> {
-        let value = reconcile(mapped, vendor_total)?;
+        self.record_with_unplaced(provider, model, mapped, vendor_total, None)
+    }
+
+    /// [`UsageLog::record`], plus a finding for a cache-write count the mapper could not place.
+    ///
+    /// `unplaced_cache_write` is the vendor-reported cache-write token count of an adapter that
+    /// has not measured where those tokens sit relative to the input count. When it is
+    /// `Some(n)` with `n > 0`, the value gains `cache_write:reported=<n>,placement=unmeasured`
+    /// after the fixed-order findings of [`reconcile`], and the first sighting of a
+    /// (model, `cache_write`) pair warns once. The count is flagged and never folded: an
+    /// unexplained residual is not attributed to a side it may not belong to (A1-50-21). `None`
+    /// or `Some(0)` adds nothing, so `None` returns exactly what [`UsageLog::record`] returns.
+    ///
+    /// Warn text and value carry provider, model, check name and counts only.
+    pub(crate) fn record_with_unplaced(
+        &self,
+        provider: &str,
+        model: &str,
+        mapped: &TokenUsage,
+        vendor_total: Option<u32>,
+        unplaced_cache_write: Option<u32>,
+    ) -> Option<String> {
+        let mut found: Vec<String> = reconcile(mapped, vendor_total)
+            .map(|value| value.split(';').map(str::to_string).collect())
+            .unwrap_or_default();
+        if let Some(reported) = unplaced_cache_write.filter(|reported| *reported > 0) {
+            found.push(format!(
+                "{CACHE_WRITE_FINDING}:reported={reported},placement=unmeasured"
+            ));
+        }
+        if found.is_empty() {
+            return None;
+        }
 
         // A poisoned lock only means another thread panicked while holding it; the set it guards
         // is still a valid set of "already warned" keys, so recover it rather than panic.
@@ -178,8 +217,10 @@ impl UsageLog {
             .warned
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        for finding in value.split(';') {
-            let check = finding.split_once(':').map_or(finding, |(name, _)| name);
+        for finding in &found {
+            let check = finding
+                .split_once(':')
+                .map_or(finding.as_str(), |(name, _)| name);
             if warned.insert((model.to_string(), check.to_string())) {
                 log::warn!(
                     target: "paladin::usage",
@@ -192,7 +233,7 @@ impl UsageLog {
         }
         drop(warned);
 
-        Some(value)
+        Some(found.join(";"))
     }
 }
 
@@ -319,5 +360,74 @@ mod tests {
             None
         );
         assert_eq!(log.warned.lock().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn record_with_unplaced_none_is_exactly_record() {
+        let log = UsageLog::new();
+        for (mapped, total) in [
+            (TokenUsage::new(1234, 567), Some(1801)),
+            (TokenUsage::new(1234, 567), Some(9999)),
+            (TokenUsage::new(663, 50).with_reasoning(124), None),
+        ] {
+            assert_eq!(
+                log.record_with_unplaced("openai", "m", &mapped, total, None),
+                UsageLog::new().record("openai", "m", &mapped, total)
+            );
+        }
+        // Zero is not a finding either.
+        assert_eq!(
+            log.record_with_unplaced("openai", "m", &TokenUsage::new(1, 1), Some(2), Some(0)),
+            None
+        );
+    }
+
+    #[test]
+    fn an_unplaced_cache_write_is_appended_after_the_fixed_order_findings() {
+        let log = UsageLog::new();
+        let mapped = TokenUsage::new(100, 10)
+            .with_cache_read(90)
+            .with_cache_write(20)
+            .with_reasoning(15);
+        assert_eq!(
+            log.record_with_unplaced("openai", "m", &mapped, Some(500), Some(12)),
+            Some(
+                "total:vendor=500,mapped=110;reasoning:reasoning=15,completion=10;\
+                 cache:cache=110,prompt=100;cache_write:reported=12,placement=unmeasured"
+                    .to_string()
+            )
+        );
+
+        // Alone, it is the whole value.
+        assert_eq!(
+            log.record_with_unplaced(
+                "openai",
+                "m2",
+                &TokenUsage::new(100, 20),
+                Some(120),
+                Some(12)
+            ),
+            Some("cache_write:reported=12,placement=unmeasured".to_string())
+        );
+    }
+
+    #[test]
+    fn an_unplaced_cache_write_warns_once_per_model() {
+        let log = UsageLog::new();
+        let mapped = TokenUsage::new(100, 20);
+        for _ in 0..3 {
+            assert!(
+                log.record_with_unplaced("openai", "m1", &mapped, Some(120), Some(12))
+                    .is_some(),
+                "the metadata value is returned every time"
+            );
+        }
+        assert_eq!(
+            log.warned.lock().unwrap().len(),
+            1,
+            "three calls for one (model, cache_write) are one logged key"
+        );
+        let _ = log.record_with_unplaced("openai", "m2", &mapped, Some(120), Some(12));
+        assert_eq!(log.warned.lock().unwrap().len(), 2, "a second model warns");
     }
 }

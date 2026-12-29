@@ -58,7 +58,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::env_utils::{EnvOverridable, read_env};
+use crate::config::env_utils::{EnvLookup, EnvOverridable, read_env_from};
 
 /// Configuration for the Run webhook delivery subsystem (PLAT-05, D-40
 /// through D-43, D-50, X-09). See the module-level documentation for the
@@ -131,14 +131,14 @@ impl WebhooksConfig {
 }
 
 impl EnvOverridable for WebhooksConfig {
-    fn apply_env_overrides(&mut self) {
-        if let Some(v) = read_env::<bool>("APP_WEBHOOKS_ALLOW_PRIVATE") {
+    fn apply_env_overrides_from(&mut self, env: EnvLookup<'_>) {
+        if let Some(v) = read_env_from::<bool>(env, "APP_WEBHOOKS_ALLOW_PRIVATE") {
             self.allow_private = v;
         }
-        if let Some(v) = read_env::<u32>("APP_WEBHOOKS_MAX_ATTEMPTS") {
+        if let Some(v) = read_env_from::<u32>(env, "APP_WEBHOOKS_MAX_ATTEMPTS") {
             self.max_attempts = v;
         }
-        if let Some(v) = read_env::<u64>("APP_WEBHOOKS_TIMEOUT_SECS") {
+        if let Some(v) = read_env_from::<u64>(env, "APP_WEBHOOKS_TIMEOUT_SECS") {
             self.timeout_secs = v;
         }
     }
@@ -147,8 +147,16 @@ impl EnvOverridable for WebhooksConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serial_test::serial;
-    use std::env;
+    use std::collections::HashMap;
+
+    /// Applies the overlay to `config` through a lookup over `vars` only.
+    fn overlay(config: &mut WebhooksConfig, vars: &[(&str, &str)]) {
+        let map: HashMap<String, String> = vars
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect();
+        config.apply_env_overrides_from(&|name: &str| map.get(name).cloned());
+    }
 
     /// Test 1: the default config keeps the SSRF guard fully engaged and
     /// validates cleanly.
@@ -164,26 +172,40 @@ mod tests {
     /// Test 2: `APP_WEBHOOKS_*` variables override their fields, including
     /// deliberately widening the SSRF guard.
     #[test]
-    #[serial]
     fn env_overrides_apply_for_every_field() {
-        unsafe {
-            env::set_var("APP_WEBHOOKS_ALLOW_PRIVATE", "true");
-            env::set_var("APP_WEBHOOKS_MAX_ATTEMPTS", "3");
-            env::set_var("APP_WEBHOOKS_TIMEOUT_SECS", "30");
-        }
-
         let mut config = WebhooksConfig::default();
-        config.apply_env_overrides();
+        overlay(
+            &mut config,
+            &[
+                ("APP_WEBHOOKS_ALLOW_PRIVATE", "true"),
+                ("APP_WEBHOOKS_MAX_ATTEMPTS", "3"),
+                ("APP_WEBHOOKS_TIMEOUT_SECS", "30"),
+            ],
+        );
 
         assert!(config.allow_private);
         assert_eq!(config.max_attempts, 3);
         assert_eq!(config.timeout_secs, 30);
+    }
 
-        unsafe {
-            env::remove_var("APP_WEBHOOKS_ALLOW_PRIVATE");
-            env::remove_var("APP_WEBHOOKS_MAX_ATTEMPTS");
-            env::remove_var("APP_WEBHOOKS_TIMEOUT_SECS");
-        }
+    /// An empty lookup keeps the SSRF guard engaged, and unparseable values (including a
+    /// non-boolean `allow_private`) leave every field at its prior value.
+    #[test]
+    fn empty_and_unparseable_lookups_keep_the_ssrf_guard_engaged() {
+        let mut config = WebhooksConfig::default();
+        overlay(&mut config, &[]);
+        assert_eq!(config, WebhooksConfig::default());
+
+        overlay(
+            &mut config,
+            &[
+                ("APP_WEBHOOKS_ALLOW_PRIVATE", "maybe"),
+                ("APP_WEBHOOKS_MAX_ATTEMPTS", "many"),
+                ("APP_WEBHOOKS_TIMEOUT_SECS", "-5"),
+            ],
+        );
+        assert_eq!(config, WebhooksConfig::default());
+        assert!(!config.allow_private);
     }
 
     /// Test 3: a zero `max_attempts` and a zero `timeout_secs` are each

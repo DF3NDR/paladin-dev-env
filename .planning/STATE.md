@@ -2,30 +2,30 @@
 gsd_state_version: 1.0
 milestone: v0.12.0
 milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-71) — in progress
-current_phase: 64
-current_phase_name: utoipa Trio & Advisory Register Close-Out
+current_phase: 70
+current_phase_name: ci-evidence-documentation-currency
 status: verifying
-stopped_at: Completed 64-07-PLAN.md
-last_updated: "2026-12-09T01:30:42.783Z"
-last_activity: 2026-12-08
-last_activity_desc: Phase 64 execution started
+stopped_at: Completed 70-14-PLAN.md
+last_updated: "2026-12-27T21:39:21.175Z"
+last_activity: 2026-12-27
+last_activity_desc: Phase 70 execution started
 progress:
-  total_phases: 6
-  completed_phases: 6
-  total_plans: 46
-  completed_plans: 46
+  total_phases: 12
+  completed_phases: 12
+  total_plans: 143
+  completed_plans: 143
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-07 after Phase 61)
+See: .planning/PROJECT.md (updated 2026-12-15 after Phase 68)
 
 **Core value:** A Rust developer can compose and run multi-agent workflows against any supported
 LLM provider through stable port abstractions — without their own domain code depending on a
 provider, transport, or storage implementation.
-**Current focus:** Phase 64 — utoipa Trio & Advisory Register Close-Out
+**Current focus:** Phase 70 — ci-evidence-documentation-currency
 created from the 47 pending todos, PR #68 and `.planning/research/SUMMARY.md`: 13 phases (59-71),
 92/92 requirements mapped. Next: Phase 59 (Owner Decisions & Gate Repair). Owner decisions at
 scoping: MSRV 1.94, base-layer Option C, PR #68 Linux-only with the researched gaps closed.
@@ -53,10 +53,10 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 ## Current Position
 
-Phase: 64 (utoipa Trio & Advisory Register Close-Out) — EXECUTING
-Plan: 7 of 7
+Phase: 70 (ci-evidence-documentation-currency) — EXECUTING
+Plan: 14 of 14
 Status: Phase complete — ready for verification
-Last activity: 2026-12-08 — Phase 64 execution started
+Last activity: 2026-12-27 — Phase 70 execution started
 
 Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete
 
@@ -64,7 +64,7 @@ Progress: [████████████████████] 25/25 p
 
 **Velocity:**
 
-- Total plans completed: 712
+- Total plans completed: 802
 - Average duration: —
 - Total execution time: —
 
@@ -137,6 +137,12 @@ Progress: [████████████████████] 25/25 p
 | 61 | 9 | - | - |
 | 62 | 8 | - | - |
 | 63 | 6 | - | - |
+| 64 | 7 | - | - |
+| 65 | 12 | - | - |
+| 66 | 23 | - | - |
+| 67 | 19 | - | - |
+| 68 | 9 | - | - |
+| 69 | 20 | - | - |
 
 *Updated after each plan completion*
 
@@ -498,6 +504,103 @@ Progress: [████████████████████] 25/25 p
 | Phase 64 P05 | 20min | 2 tasks | 3 files |
 | Phase 64 P06 | about 1h | 3 tasks | 5 files |
 | Phase 64 P07 | 22min | 3 tasks | 2 files |
+| Phase 65 P01 | 15min | 2 tasks | 7 files |
+| Phase 65 P02 | 25min | 2 tasks | 3 files |
+| Phase 65 P03 | 22min | 2 tasks | 2 files |
+| Phase 65 P04 | 25min | 3 tasks | 2 files |
+| Phase 65 P05 | 30min | 2 tasks | 1 files |
+| Phase 65 P06 | 25min | 2 tasks | 5 files |
+| Phase 65 P07 | 40min | 2 tasks | 3 files |
+| Phase 65 P08 | 35min | 3 tasks | 8 files |
+| Phase 65 P09 | 30min | 3 tasks | 1 files |
+| Phase 65 P10 | 62min | 2 tasks | 6 files |
+| Phase 65 P11 | n/a | 2 tasks | 10 files |
+| Phase 65 P12 | ~1h | 2 tasks | 9 files |
+| Phase 66 P01 | 17min | 3 tasks | 2 files |
+| Phase 66 P02 | 20min | 2 tasks | 4 files |
+| Phase 66 P03 | 30min | 2 tasks | 7 files |
+| Phase 66 P04 | 25min | 2 tasks | 4 files |
+| Phase 66 P05 | 70min | 2 tasks | 6 files |
+| Phase 66 P06 | 45min | 3 tasks | 2 files |
+| Phase 66 P07 | 15min | 3 tasks | 3 files |
+| Phase 66 P08 | 50min | 2 tasks | 6 files |
+| Phase 66 P09 | 35min | 2 tasks | 2 files |
+| Phase 66 P10 | 55min | 2 tasks | 5 files |
+| Phase 66 P11 | 40min | 2 tasks | 4 files |
+| Phase 66 P12 | 30min | 2 tasks | 8 files |
+| Phase 66 P13 | owner-gated | 3 tasks | 1 files |
+| Phase 66 P14 | owner-gated | 2 tasks | 10 files |
+| Phase 66 P15 | 25min | 4 tasks | 16 files |
+| Phase 66 P16 | 90min | 3 tasks | 8 files |
+| Phase 66 P17 | 65min | 3 tasks | 5 files |
+| Phase 66 P18 | 70min | 3 tasks | 7 files |
+| Phase 66 P19 | two runs | 3 tasks | 9 files |
+| Phase 66 P20 | 35min | 3 tasks | 12 files |
+| Phase 66 P21 | 10min | 3 tasks | 5 files |
+| Phase 66 P22 | ~25min | 3 tasks | 10 files |
+| Phase 66 P23 | 35min | 2 tasks | 1 files |
+| Phase 67 P01 | ~35min | 2 tasks | 12 files |
+| Phase 67 P02 | continuation | 2 tasks | 6 files |
+| Phase 67 P04 | tracer+continuation | 3 tasks | 20 files |
+| Phase 67 P19 | tracer+continuation | 2 tasks | 17 files |
+| Phase 67 P03 | n/a | 3 tasks | 30 files |
+| Phase 67 P05 | 45min | 3 tasks | 14 files |
+| Phase 67 P06 | ~1h | 2 tasks | 8 files |
+| Phase 67 P07 | ~25min | 2 tasks | 25 files |
+| Phase 67 P08 | 15min | 2 tasks | 20 files |
+| Phase 67 P09 | 35min | 3 tasks | 25 files |
+| Phase 67 P10 | 35min | 3 tasks | 22 files |
+| Phase 67 P11 | short | 3 tasks | 26 files |
+| Phase 67 P12 | 50min | 2 tasks | 11 files |
+| Phase 67 P13 | 45min | 2 tasks | 14 files |
+| Phase 67 P14 | 40min | 2 tasks | 8 files |
+| Phase 67 P15 | 70min | 2 tasks | 13 files |
+| Phase 67 P16 | 40min | 2 tasks | 13 files |
+| Phase 67 P17 | 45min | 2 tasks | 8 files |
+| Phase 67 P18 | continuation | 3 tasks | 12 files |
+| Phase 68 P01 | n/a | 3 tasks | 14 files |
+| Phase 68 P02 | n/a | 2 tasks | 4 files |
+| Phase 68 P03 | n/a | 2 tasks | 6 files |
+| Phase 68 P04 | 15min | 2 tasks | 4 files |
+| Phase 68 P05 | n/a | 2 tasks | 7 files |
+| Phase 68 P06 | n/a | 3 tasks | 2 files |
+| Phase 68 P07 | n/a | 2 tasks | 2 files |
+| Phase 68 P08 | n/a | 2 tasks | 1 files |
+| Phase 68 P09 | 25min | 3 tasks | 8 files |
+| Phase 69 P01 | n/a | 2 tasks | 3 files |
+| Phase 69 P02 | n/a | 2 tasks | 3 files |
+| Phase 69 P03 | n/a | 2 tasks | 5 files |
+| Phase 69 P04 | n/a | 2 tasks | 5 files |
+| Phase 69 P05 | 15min | 2 tasks | 3 files |
+| Phase 69 P06 | 35 min | 2 tasks | 2 files |
+| Phase 69 P07 | n/a | 2 tasks | 6 files |
+| Phase 69 P08 | n/a | 3 tasks | 11 files |
+| Phase 69 P09 | n/a | 3 tasks | 6 files |
+| Phase 69 P10 | n/a | 3 tasks | 6 files |
+| Phase 69 P11 | 45 min | 2 tasks | 1 files |
+| Phase 69 P12 | ~1h | 4 tasks | 8 files |
+| Phase 69 P13 | n/a | 3 tasks | 8 files |
+| Phase 69 P14 | 50min | 2 tasks | 9 files |
+| Phase 69 P15 | n/a | 2 tasks | 9 files |
+| Phase 69 P16 | n/a | 2 tasks | 4 files |
+| Phase 69 P17 | 1h | 2 tasks | 4 files |
+| Phase 69 P18 | 18min | 2 tasks | 5 files |
+| Phase 69 P19 | 19 min | 3 tasks | 9 files |
+| Phase 69 P20 | 100min | 2 tasks | 6 files |
+| Phase 70 P01 | 9min | 2 tasks | 4 files |
+| Phase 70 P03 | 12min | 3 tasks | 12 files |
+| Phase 70 P02 | 8min | 2 tasks | 11 files |
+| Phase 70 P04 | 7min | 2 tasks | 4 files |
+| Phase 70 P05 | 17min | 2 tasks | 4 files |
+| Phase 70 P06 | 9min | 3 tasks | 51 files |
+| Phase 70 P07 | 15min | 2 tasks | 12 files |
+| Phase 70 P08 | 11min | 2 tasks | 4 files |
+| Phase 70 P09 | 25min (continuation session) | 2 tasks | 5 files |
+| Phase 70 P10 | 36min | 3 tasks | 7 files |
+| Phase 70 P11 | 8 min | 2 tasks | 8 files |
+| Phase 70 P12 | 12 min | 3 tasks | 11 files |
+| Phase 70 P13 | 10min | 2 tasks | 9 files |
+| Phase 70 P14 | 16min | 2 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -621,6 +724,110 @@ kept here:
 - [Phase 64]: 64-06: D-17 sweep found 47 paladin-web ToSchema derive impls (utoipa trait impls) not covered by signature rows; closed with a third MIGRATION 12.2 N row at line 51
 - [Phase ?]: 64-07: chrono and chrono-tz count as converted to long-term governed exceptions; the other five 2026-11-20 interim rows are deleted
 - [Phase ?]: 64-07: OSV alerts 23, 24, 25 recorded as open (owner replied pending-merge 2026-12-09); fixes 65d8252 and bae2cdb await merge to main and a later OSV-Scanner run
+- [Phase ?]: Phase 65-01: z.ai configured through llm.zai block; per-field layering unchanged (block, ZAI_*, compiled default); LlmConfig stays exhaustive; validate drops the z.ai feature-aware branch
+- [Phase ?]: 65-02: z.ai finish values mapped in the shared engine (Option A): sensitive -> ContentFilter; model_context_window_exceeded and network_error -> named Error finish on an Ok response, never Length; exact-match only; no public-API change
+- [Phase ?]: 65-03: stop kinds 2 and 4 added to every provider's probe plan; honoured check via END-last stop array; flat z.ai error code read only when no error object exists
+- [Phase ?]: 65-04: facade paladin-ai LlmConfig recorded as a manual N row (facade run measured clean, 223 checks 0 fail); no allowlist entry, no manifest allow; owner chose to amend the ROADMAP/REQUIREMENTS 'both' wording (orchestrator applies)
+- [Phase ?]: 65-05: z.ai 429 with a business code on the closed 14-code balance/plan list maps to UsageLimitExceeded via the preset error_override (no new variant, no engine change); all other 429s stay paced RateLimitExceeded; inferred from vendor docs and scripted-tested, re-verified at plan 65-10
+- [Phase ?]: Phase 65-10: z.ai default model switches to glm-5.4 (owner choice); effort wire option B (measured levels plus auto, off refused); stop floor 1 for glm-5.3/5.4; quota mapping unverified, regain_hint None; applied by 65-11
+- [Phase ?]: Phase 65-11: z.ai default model is glm-5.4 (owner ruling 1); fallback list keeps all five probed ids; effort via TopLevelEffort with measured levels plus auto, off refused
+- [Phase ?]: 66-01: --responses probe plans no model id of its own; body builder forces store:false and strips chaining keys; ceiling checked before credential read
+- [Phase 66]: 66-02: chat request bytes pinned by 42 golden files (commit db54525) before the shared OpenAI plumbing moved to openai/http.rs
+- [Phase ?]: 66-03: LlmError::PostSendFailure is Permanent and bill-carrying, so Aegis retry and FallbackLlmAdapter never re-send a possibly-billed call; billed None is the unreconciled-usage flag
+- [Phase ?]: 66-04: OpenAiWire and ReasoningSummary deserialize by hand so a misspelling names the valid spellings through the config crate; the probe-accepted summary list ships empty (FA-04)
+- [Phase ?]: 66-05: finish() takes the request id; a connect timeout counts as possibly sent (PostSendFailure); Responses timeout is max(adapter-wide, 1800 s unmeasured placeholder) unless the model overrides it
+- [Phase ?]: 66-06: no Responses-specific sampling mask before the probe (FA-02); sampling follows the chat profile chain, operator uses models.<id>.temperature: not_sent on a vendor refusal
+- [Phase ?]: 66-06: Responses max_output_tokens below 16 refused before HTTP with UnsupportedParameter (D-20, FA-11); stop omitted and recorded (FA-05); function-role turns refused, never remapped
+- [Phase ?]: 66-07: an incomplete/content_filter body with no text stays Ok(ContentFilter) via the shared guard; every other empty incomplete is EmptyCompletion with the bill
+- [Phase ?]: 66-07: a reported cache_write_tokens count is flagged (cache_write:reported=<n>,placement=unmeasured), never placed, until probe P-04 and the owner ruling (FA-08)
+- [Phase ?]: 66-07: absent usage on an Ok Responses body still maps to all-zero unflagged; owner decision needed on a new usage_unreconciled finding
+- [Phase ?]: 66-08: explicit wire: chat is honoured on the wire (D-17); the Responses-only 404 becomes UnsupportedParameter(wire) and is never retried by the chat loop
+- [Phase ?]: 66-08: vision on a Responses-wire model settles only through responses::finish; the shared Responses sender takes any serializable body; VisionPort::is_vision_model left on the chat allowlist
+- [Phase ?]: 66-09: pro-tier fail-closed pricing proved by tests only: Treasurer admission refuses an unpriced pro id (listed or override-moved) under a ceiling; adapter-direct callers get cost None plus a one-time warning; no production change (D-05, D-19)
+- [Phase ?]: 66-10: a Responses stream is Ok only if a terminal event arrived; every other end (no terminal, error event, malformed frame, read failure, stall, over-long line) is a non-retried PostSendFailure
+- [Phase ?]: 66-10: RESPONSES_MAX_LINE_BYTES is a pinned 32 MiB UNMEASURED placeholder (FA-03); an over-long line errors and is never dropped; re-ruled by 66-14 item 9 and 66-15
+- [Phase ?]: 66-10: a stream with no reported usage ends with a usage-less terminal item (no fabricated zero); absent-usage flagging stays an owner decision for 66-14
+- [Phase ?]: 66-11: per-wire conformance expectations are stated as branches on Wire, never skipped (post-send statuses Permanent, frame past terminal ignored, effort at reasoning.effort); the suite request and unprofiled ids are overridden onto the Responses wire so cases do not re-measure chat
+- [Phase ?]: 66-12: pricing statement never says the adapter fails closed; refusal is at Treasurer admission keyed on model id; Phase 67 is a graph-registration report, not a refusal
+- [Phase ?]: 66-12: docs state default max_output_tokens 1000 (PromptParameters default) as an open owner decision, and the 1800 s timeout as an unmeasured placeholder
+- [Phase ?]: 66-13: owner approved the three-candidate Responses-wire probe (gpt-5.5-pro, gpt-5.4-pro, gpt-5.2-pro; ceiling 105); ran 105 of 105 calls at commit 4b6daf44; exit status not captured; raw transcript stays outside the repo for 66-14
+- [Phase ?]: 66-14: owner approved the recommended answers to all 18 post-probe items on 2026-12-10 (no prices supplied; 1800 s timeout kept; levels auto/concise/detailed; seed auto effort on the pro rows and fix sse.rs dead code in 66-15)
+- [Phase ?]: 66-15: owner rulings applied; items 14 (auto effort on pro rows) and 18 (sse.rs dead-code allow) added as owner-ruled scope; unprofiled Responses ids mask temperature/top_p (P-08)
+- [Phase ?]: 66-17: no-re-send guards count requests at arrival on CountingServer, not via mockito hit record (WR-04)
+- [Phase ?]: 66-17: SseLines::push_checked returns (lines, Option<LineTooLong>) so lines read before an over-long line are never dropped (WR-05)
+- [Phase ?]: 66-18: dated served snapshot priced from its undated row (add-alongside; requested id never used, so a fallback hop is not mis-charged); stream terminal still priced against request model (accepted debt)
+- [Phase ?]: 66-19: a send cut in flight is carried on the ATTEMPT_SPEND scope (SendInFlight guard); aegis_attempt reads a per-attempt child scope, a cut Responses send is Permanent and not retried (D-21)
+- [Phase 66]: 66-20: Aegis bounds on the engine and the max_loops*60s wall clock refuse to re-send a Responses call cut in flight (Permanent; wall clock returns LlmFailure); EngineRun cut unchanged (D-21)
+- [Phase ?]: D-22 (owner, 2026-12-12): fail-closed until an operator adds a row satisfies RESP-09; no pro-tier price supplied
+- [Phase ?]: D-23 (owner, 2026-12-12): variant-non-exhaustive - VisionError::PostSendFailure(String) plus #[non_exhaustive] on VisionError (plan 66-22)
+- [Phase ?]: [Phase 66-23]: Coverage matrix capability cells reworded to the post-probe rulings (13, 10) within gate limits; no INTEGRATE/OPT-OUT decision changed; all local gates green on the final tree
+- [Phase ?]: [67-01] Unset reasoning_budget_policy resolves to warn; unset floor makes every policy inert; raise logs every call, warn deduplicated per (model, cap) per adapter
+- [Phase ?]: 67-02: workflow admission refuses the first unpriced node model (sorted) for capped principals on submit, schedule and fork; uncapped principals unaffected
+- [Phase ?]: 67-04: gpt-4o-mini is the single served default model id for entity, builder, services, doc-examples and deployable configs; Garrison tokenizer gpt-4 kept as tiktoken selector (D-23)
+- [Phase ?]: 67-19: examples use gpt-4o-mini (default/vision) and gpt-5.4-mini (second distinct model); comments keep original recommendation shape
+- [Phase ?]: 67-03: unseeded OpenAI ids in docs/src become gpt-4o-mini (second id gpt-5.4-mini); gpt-5-pro lines allowlisted per owner decision 2026-12-10
+- [Phase ?]: 67-05: with_reasoning_budget lives once in the config_knob_builders! @common arm; per-model reasoning-budget load checks run for every provider; a per-model floor above max_output_tokens is refused at load under every policy
+- [Phase ?]: 67-06: boot pricing check is one async fn (check_boot_pricing); D-10 refusal and D-13 report share PricingCoverage with create/update (67-14)
+- [Phase ?]: 67-07: CLI generators and tests name gpt-4o-mini; a second distinct id is gpt-5.4-mini; no D-22 tests needed
+- [Phase ?]: 67-08: second distinct served id in a snippet is gpt-5.4-mini (CadenceKey doc test); sweep found conclave.rs:476 gpt-4o fixture outside plan scope
+- [Phase ?]: 67-09: second distinct ledger/engine test id is gpt-5.4-mini; cache_key pinned literal re-pinned for gpt-4o-mini; v0.9 OpenAPI golden gets narrow Phase 67 exception for AgentSpec.model example text
+- [Phase ?]: 67-12: Responses-wire minimum-16 check runs on the effective cap after the reasoning-budget judge; BudgetLog::apply is the shared seam for DeepSeek, Anthropic and Gemini
+- [Phase ?]: 67-13: compat engine judges the effective cap with BudgetLog::apply; per-model budgets read via registry::budgets_by_model before overrides move into the registry
+- [Phase ?]: 67-14: AssistantAdminError::ModelUnpriced is declared after Backend so Backend's discriminant is unchanged (semver gate); coverage enforcing iff Treasurer built
+- [Phase ?]: 67-15: effort and output cap travel on RequestNotes (new crate-private output_cap); CompletionFacts reports absent values by value ('not set (vendor default)', 'not reported', 'none sent')
+- [Phase ?]: 67-16: run admission 422 carries details.model only; details.models exists only on assistant create/publish
+- [Phase ?]: 67-16: reasoning-budget MIGRATION/CHANGELOG rows were written in 67-16 per orchestrator brief; 67-18 extends them, no duplicates
+- [Phase ?]: 67-17: the model-id gate lexes non-test Rust (strings and comments only) and cuts test code only at a test-guarded mod; test code is not gated on membership; allowlist matches the raw source line
+- [Phase 68]: 68-01: Embedding::new keeps dimension explicit (never derived from vector.len()); fields unchanged until 68-05 adds truncated and non_exhaustive
+- [Phase 68]: 68-02: fastembed/ort pin comment states the verifiable reasons (ort 2.0 has only release candidates, no stable 2.x line); no-security-patch-commitment claim not asserted (unverifiable)
+- [Phase 68]: 68-04: D-09 enforced by feature-list scope plus lcov tripwire in Coverage summary; no #[coverage(off)] (E0658); 82% floor unchanged
+- [Phase 68]: 68-05: Embedding.truncated + #[non_exhaustive] registered with only the measured lint struct_marked_non_exhaustive; facade api-surface baseline unchanged (Embedding not in it)
+- [Phase 68]: 68-06: Worker (setup-task join failure) is the one constructor error not classified permanent; platform check runs after model files and before the runtime library; runtime pin re-verified against GitHub release 1.31.0 (glibc 2.28 floor)
+- [Phase 68]: 68-07: token_count comes from a count-only second tokenization (clone of fastembed's public tokenizer, truncation and padding off); truncated == (count > max_length); u32 overflow is an Inference error
+- [Phase 68]: 68-08: local-embedder recipe states the TOCTOU (library hashed by path then loaded by path) and requires a directory writable only by the service account; Sanctum identity enforcement documented as not implemented (D-07)
+- [Phase 68]: 68-09: EMBED-01 closed on re-run evidence (68-EMBED01-EVIDENCE.md), not a rebase; EMBED-02, -04, -05, -10 stay Pending until the human real-weights run is recorded in 68-HUMAN-EVIDENCE.md
+- [Phase ?]: [69-01] EnvLookup is a plain dyn Fn alias; EnvOverridable methods are mutually-delegating provided methods (additive, D-09/D-11); Settings::new_with takes the full config::Map
+- [Phase ?]: [69-02] check-env-mutation scans src/tests/crates (+benches), excludes examples/, allowlist is per-line per-path with STALE_ALLOW; gate not wired until 69-16
+- [Phase 69]: 69-03: NewsApiFetcher key in sensitive X-Api-Key header on a Policy::none() client; s3_error_code drops non-conforming tokens whole (never truncates); A1 (News API accepts X-Api-Key) unconfirmed
+- [Phase ?]: [69-04] Trigger payload conditions and cooldowns are refused (TriggerCondition::validate); matches_event fails closed, start_processing returns Err, registration names the condition index
+- [Phase 69]: 69-06: worker role is deny-all (enabled true, no keys) selected by PALADIN_SERVER_ROLE=worker; exact match, unset means api — D-18/D-19: worker boots without http.auth, /v1 answers 401, allowance still enforced at admission
+- [Phase ?]: 69-07: AgentRuntimeConfig passes one injected lookup to all 12 children; 10 provider-credential env writes stay in agent_runtime.rs tests because LlmProviderFactory::create takes no lookup (deferred)
+- [Phase ?]: [69-08] Added additive validate_from(EnvLookup) on RunStoreConfig, RunQueueConfig, WaypointStoreConfig so the named url_env resolves through the lookup; validate() delegates with process_env
+- [Phase ?]: 69-09: only an explicit notifications opt-in (file enabled: true or APP_NOTIFICATIONS_ENABLED=true, env wins over file) is refused with NotificationSetupError::ChannelAdaptersNotWired; no block or enabled: false boots as today (D-15/D-20)
+- [Phase ?]: 69-10: webhook secret containing ${ refused in AllowanceConfig::resolve on the post-overlay value; empty APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET ignored before assignment
+- [Phase ?]: 69-11: a literal llm.openai key plus an explicit default provider in test Settings builds the real provider port with no process env (RESEARCH A2 settled); EnginePortSource carries an EnvLookup for the url_env store builders, public builders pass process_env
+- [Phase ?]: 69-12: effective logger filter is process RUST_LOG when set, else the configured level, read at the outermost call; the adapter never writes RUST_LOG (D-10)
+- [Phase ?]: 69-12: LlmProviderFactory gained public create_with_env, list_available_providers_with_env, get_default_provider_with_env; paladin-ai build_chain_with_env/resolve_chain_with_env are pub(crate) (69-07 carried gap closed, route b)
+- [Phase ?]: 69-13: FacadeProvisioner carries a crate-private env lookup (process_env default, cfg(test) with_env); build_cadence_with_env is additive public; CadenceConfig::policy_from is pub(crate)
+- [Phase ?]: 69-15: worker example omits the http block entirely; gate scans parsed scalars for the exact API Secret name so comments are silent
+- [Phase ?]: 69-16: env-mutation allowlist holds two reasoned entries (RUST_BACKTRACE in tests/lib.rs, NO_COLOR in tests/cli/mod.rs); both Phase 69 gates wired into check-gates and named CI steps
+- [Phase ?]: 69-17: check-semver reports 0 failures at --release-type patch, so the EnvOverridable change is not breaking; no Y row or allowlist entry
+- [Phase ?]: 69-17: 12.8 checklist items for Phase 69 start at 36 because item 35 was already taken
+- [Phase 69]: 69-18: G-69-3(B) fixed test-side; a shipped config may be absent only in the Docker test image's tree shape and only for the three files that image lacks, and CI still has to confirm the Docker job
+- [Phase 69]: 69-19: D-22 - Settings::default() carries notifications: None, so a programmatic default is not an opt-in; an explicit opt-in is still refused. The ordering half of WR-02 (refusal after live services start) stays open
+- [Phase 69]: 69-20: CR-01 closed - Settings::new() reads vars_os() and keeps only APP_* names (any case); a non-Unicode APP_* value is refused by name only, never skipped or quoted. WR-05 stays open for an owner decision
+- [Phase 70]: 70-01: CodeQL dismissal rows carry a required anchor; CI fails when line N of path no longer holds it (D-20, D-21)
+- [Phase 70]: 70-01: row 28 re-reviewed 2026-12-24, review_date 2027-06-30; due on main before 2027-01-01 by a maintainer merge
+- [Phase 70]: 70-03: the retry-header rustdoc states three divergences from OpenAI's guide (header precedence, unread x-should-retry, reset-header fallback); no parser line changed (D-24)
+- [Phase 70]: 70-02: docs CI examples for setup-check pass only exit codes 0 and 2; every other code fails the job
+- [Phase 70]: 70-02: DOCS-11 stays open until plans 70-06 to 70-08 finish the paladin-cli rename and its guards
+- [Phase 70]: 70-04: the migration guide is exempt from the version classes only; both Cargo feature classes (9 and 10) of check-version-strings.sh read it
+- [Phase 70]: 70-04: class 9 also reads features arrays under a [dependencies.<name>] header and in commented-out snippets; prose with no crate to belong to is not read
+- [Phase 70]: [70-05] Ignored-test inventory Needs cells follow the test body, not the ignore message: some rows say no setup makes the test pass, or that it passes today
+- [Phase 70]: [70-05] check-ignore-inventory.sh fails closed (UNATTACHED_IGNORE, AMBIGUOUS_TEST, UNREADABLE_FILE, empty scans); 70-08 wires it into Make and CI
+- [Phase 70]: 70-06: check-cli-name.sh fails ZERO_FILES when docs/src, examples or src/application/cli yields no file
+- [Phase 70]: 70-06: pre-existing invalid documented commands were fixed only where --help gives the form; battalion run -i lines are listed in deferred-items
+- [Phase 70]: 70-07: a documented environment variable needs a reader in the code or a reasoned allowlist line (scripts/check-doc-env.sh); autonomous features are documented as agent YAML, CLI flags or PaladinBuilder settings, not config.yml
+- [Phase 70]: 70-07: QDRANT_API_KEY removed from the docs, not allowlisted, because Paladin's Qdrant adapter sends no API key; adding one is a feature, logged in deferred-items.md
+- [Phase 70]: 70-08: the ignored-test, CLI-name and environment-name guards run unconditionally in the required cargo-deny job and in make check-gates; 70-10 may edit only the Codecov step
+- [Phase 70]: 70-09: CONCERNS.md and TESTING.md re-mapped at 948302af by gsd-codebase-mapper (spawned by the orchestrator), corrected against the tree; the local phase gate passed on e88440f2 before 70-10's ci.yml change
+- [Phase 70]: CIREL-11: the Codecov upload stays, authenticated with CODECOV_TOKEN, failing the required Coverage job on error; fork and Dependabot runs skip it; Codecov statuses stay informational and the 82% floor alone gates coverage
+- [Phase 70]: CIREL-12 is met by a recorded walk with no coverage figure; the walk on c3621020, which predates the runbook, is accepted as a recorded deviation (walked path unchanged at HEAD)
+- [Phase 70]: 70-12: a variable name read only under a tests/ directory satisfies the testing guide and no other docs page without a reasoned allowlist entry (reverses FA-70-07-a)
+- [Phase 70]: 70-12: REDIS_URL and QDRANT_URL stay labelled as setup-check inputs; the Kubernetes Secret keys keep their names and only the container variables gain the APP_ prefix
+- [Phase 70]: 70-13: the Codecov upload runs on !cancelled() and hashFiles('lcov.info') != '', so a floor failure still uploads its own report and a run that wrote none skips the step
+- [Phase 70]: 70-13: scripts/coverage.sh removes lcov.info before the service probes; lcov.info is untracked and history is not rewritten
+- [Phase 70]: 70-14: the unread Redis names in k8s/deployment.yaml are recorded in CONCERNS.md and not fixed
 
 ### Pending Todos
 
@@ -636,6 +843,18 @@ Treasurer price losing digits, the DeepSeek reasoning-budget hint). By owner: 33
 `todos/completed/`.
 
 ### Blockers/Concerns
+
+- ⚠️ [Phase 65] Review warnings accepted at UAT, not fixed (65-REVIEW.md): WR-01 — an empty
+  `model_context_window_exceeded` / `network_error` finish loses its name in the `EmptyCompletion`
+  detail, and whether an empty `network_error` should be retried is undecided; WR-02 — the
+  `config.example.yml` z.ai billing sentence says more than docs.z.ai. The 14-code z.ai quota
+  mapping remains owner-accepted unverified (no 429 drawn by the 2026-12-09 probe).
+
+- ⚠️ [Phase 64] 13 CodeQL alerts raised on PR #71 are open on `main` (7 `rust/cleartext-logging` in
+  `src/config/treasurer.rs` tests, 2 deserialization in `crates/paladin-web/src/thread_controller.rs`,
+  4 deserialization in `tests/integration/mcp_streamable_http_test.rs`). Triaged as false positives;
+  advisory-only. Follow-up: the owner dismisses them and their rows are added to
+  `CODEQL-DISMISSALS.md` (alert numbers needed; 134-136 known).
 
 - ⚠️ [Phase 60] `MCPStreamableHttpAdapter` derives `Debug` over `custom_headers`, so `{:?}` would
   print header values (T-60-13, transferred; no current call site). Follow-up: a redacting `Debug`
@@ -765,7 +984,7 @@ Treasurer price losing digits, the DeepSeek reasoning-budget hint). By owner: 33
 
 - **News API key travels in the URL and `reqwest` error text can echo it** (`D-52-03-01`,
   `news_api_fetcher.rs`; CodeQL alert 54 itself is a false positive) — a Phase 55 correctness candidate:
-  header-carried key, URL stripped from the mapped error, `Policy::none()`.
+  header-carried key, URL stripped from the mapped error, `Policy::()`.
 
 - **Label events re-run the whole `ci.yml`** including the ~63-minute Docker build (PD-06-3) — documented,
   not engineered around; apply the `release` label once.
@@ -903,6 +1122,9 @@ close notes this section carried for Phases 38-51 are archived with their phases
 - Phase 58: 7 crate changelogs lack an [Unreleased] anchor or [0.11.1] section before finalize; the check-version-strings gate must go green in the bump commit -- see 54-FIRST-EVIDENCE.md Carry-forward to Phase 58
 - Pre-existing, environment-specific: infrastructure::web::run_api_wiring::tests::build_run_api_persists_no_run_traces_by_default and build_run_api_persists_run_traces_when_trace_persist_is_set fail in this container (run never reached a terminal status, run_api_wiring.rs:3036; make test reports 1479 passed, 2 failed), identically on base 8b23cb4c5; cause undiagnosed, a later phase should diagnose -- see 54-FIRST-EVIDENCE.md Known residuals
 - Phase 55 carry-forward: 6 crate changelogs still lack an [Unreleased] anchor before the 0.11.1 finalize; WINDOWS row 56 can close on the recorded rustdoc measurement (Phase 57); rows 85-87 await a 56.x phase -- see 55-CORRECTNESS-EVIDENCE.md Carry-forward. **Update 2026-11-05:** row 56 and rows 85-87 closed in Phase 57 (57-02/57-03 fixes, 57-11 seal); the changelog anchors remain Phase 58's
+- Phase 66 seal: make security fails on 5 lettre 0.11.24 advisories (RUSTSEC-2026-0665..0669, published 2026-12-09); needs a lockfile bump to >=0.11.26 (deferred-items.md item 2 of phase 66). **Resolved 2026-12-11:** lettre bumped to 0.11.26 (commit 50f7289); make security passes
+- 70-01 maintainer action before 2027-01-01: merge 185c7444 and 999da4fc to main with this branch, or a main-based PR changing only row 28 review_date and scope (see 70-01-SUMMARY.md)
+- No bare-host coverage run has completed (two sqlite_writer_contract tests, database is locked), and lcov.info is tracked in git; todos dated 2026-12-26
 
 ### Quick Tasks Completed
 
@@ -1145,8 +1367,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-09T01:30:42.764Z
-Stopped at: Completed 64-07-PLAN.md
+Last session: 2026-12-27T21:39:21.143Z
+Stopped at: Completed 70-14-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

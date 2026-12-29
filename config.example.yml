@@ -40,6 +40,30 @@ llm:
     default_temperature: 0.7
     timeout_seconds: 300
     max_retries: 3
+    # Optional provider-wide reasoning budget (commented out so this file behaves exactly as its
+    # defaults); the same two keys can be set per model below. Docs: user-guides/reasoning-effort.md.
+    #   reasoning_budget_policy: warn   # `ignore`, `warn` (the default), `refuse` or `raise`
+    #   reasoning_budget_floor: 3000    # your own number, not Paladin's advice: Paladin ships no
+    #                                   # floor, and with none set no policy has any effect
+    # Optional per-model keys (commented out so this file behaves exactly as its defaults).
+    # `gpt-5.5-pro`, `gpt-5.4-pro`, `gpt-5.2-pro` and `gpt-5-pro` are served over OpenAI's
+    # Responses wire by default; a Responses call has its own timeout and is never re-sent once
+    # it may have been sent (docs: user-guides/switching-providers.md, "OpenAI Responses wire").
+    #   models:
+    #     gpt-5.5-pro:
+    #       timeout_seconds: 1800    # per-request timeout; the built-in 1800 s is an unmeasured
+    #                                # placeholder, so choose your own
+    #       reasoning_summary: auto  # opt in to reasoning summaries: `auto`, `concise` or
+    #                                # `detailed` (each answered 200 in the dated 2026-12-10
+    #                                # probe); unset sends none
+    #       reasoning_budget_policy: raise  # what to do when a request's output cap is below
+    #                                       # the floor: `ignore`, `warn` (the default), `refuse`
+    #                                       # or `raise`; this per-model value wins over the
+    #                                       # provider-level one
+    #       reasoning_budget_floor: 3000    # your own number, not Paladin's advice: Paladin ships
+    #                                       # no floor, and with none set nothing fires
+    #     gpt-5.5-pro-2026-04-23:    # a dated snapshot is not on the built-in list: name it to
+    #       wire: responses          # send it to the Responses wire (`chat` forces chat)
 
   anthropic:
     api_key: "${ANTHROPIC_API_KEY}"
@@ -97,16 +121,26 @@ llm:
     default_model: "qwen3.8-flash"
     timeout_seconds: 60
 
-  # Z.ai (Zhipu AI, GLM). Deliberately NO `zai:` block: this release has no `llm.zai` config
-  # field, and `LlmConfig` ignores keys it does not know, so a `zai:` section placed here would
-  # load without error and be silently NOT read. Configure Z.ai through the environment:
-  #   ZAI_API_KEY             required
-  #   ZAI_BASE_URL            optional (default https://api.z.ai/api/paas/v4)
-  #   ZAI_MODEL               optional (default glm-5.3)
-  #   ZAI_TIMEOUT_SECONDS     optional (default 300)
-  # `default_provider: "zai"` and `model_fallback` hops to "zai" work with those variables set.
-  # An `llm.zai` block is planned for a later release. NOT live-verified; the endpoint and model
-  # facts come from docs.z.ai, accessed 2026-11-17.
+  # Z.ai (Zhipu AI, GLM). Each field below falls back to its environment variable when it is
+  # left unset, and a value written in this block wins over the variable:
+  #   api_key          ZAI_API_KEY
+  #   base_url         ZAI_BASE_URL
+  #   default_model    ZAI_MODEL
+  #   timeout_seconds  ZAI_TIMEOUT_SECONDS
+  # The type of the key decides how a call is billed, not the endpoint alone. This
+  # general endpoint draws on the API balance (pay-as-you-go or usage bundles); a Coding Plan
+  # key is billed against that plan only on the separate Coding Plan endpoint, whose recipe
+  # is a later release.
+  # default_model is glm-5.4, the owner's choice on the dated operator probe of 2026-12-09
+  # (ADR-0061); glm-5, glm-5.1, glm-5.2, glm-5.3 and glm-5.4 are profiled from that probe, and
+  # any other model id runs on the adapter-wide fallback profile and says so on every response.
+  # The endpoint is vendor-documented (docs.z.ai, accessed 2026-11-17); the quota mapping is
+  # owner-accepted unverified.
+  zai:
+    api_key: "${ZAI_API_KEY}"
+    base_url: "https://api.z.ai/api/paas/v4"
+    default_model: "glm-5.4"
+    timeout_seconds: 300
 
   # Grok (xAI). Live-verified 2026-08-22 (plan 17-18, closing G-17-4a): a live GET
   # /models call and a generate() round trip both succeeded against api.x.ai using the
@@ -300,11 +334,18 @@ agent_runtime:
 # `currency` is an ISO 4217 three-letter code, exactly three ASCII uppercase letters (e.g.
 # "USD", "EUR") -- overridable via APP_TREASURER_CURRENCY; `pricing` is config-file only, no
 # environment-variable form.
+#
+# The OpenAI pro-tier ids (gpt-5.5-pro, gpt-5.4-pro, gpt-5.2-pro) have a seeded model profile
+# from the 2026-12-10 live probe (66-SEED-PROBE.md) but NO price row anywhere: no owner-attested
+# price was supplied on 2026-12-10, so none is written here, in the full fixture or in any crate.
+# Add a row copied from OpenAI's own price sheet to `pricing` to meter one of them; until you do,
+# a principal with an allowance ceiling is refused on that id (`422 model_unpriced`).
 treasurer:
   currency: "USD"
   pricing: {}
+  # These prices are illustrative, not re-priced (Phase 67 D-18); copy yours from the price sheet.
   # pricing:
-  #   gpt-4:
+  #   gpt-4o-mini:
   #     prompt: "2.50"
   #     completion: "10.00"
   #     cache_read: "0.25"
@@ -332,8 +373,9 @@ treasurer:
   #   and `tenants.open-access`.
   # - Admin keys are bound like any other key.
   # - The webhook `secret` is NOT read from a `${...}` placeholder (this loader does not expand
-  #   them, like `http.auth.api_keys`): set it with APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET. A private-address `url` also
-  #   needs `webhooks.allow_private: true`.
+  #   them, like `http.auth.api_keys`), and a secret containing `${` is refused at boot. Write
+  #   the literal value, or set APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET, which wins over the file
+  #   and is ignored when empty. A private-address `url` also needs `webhooks.allow_private: true`.
   # allowance:
   #   warn_at: 80
   #   webhook:

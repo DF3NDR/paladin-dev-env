@@ -67,12 +67,7 @@ impl FixedEmbedder {
 #[async_trait]
 impl EmbeddingPort for FixedEmbedder {
     async fn embed_text(&self, text: &str) -> Result<Embedding, EmbeddingError> {
-        Ok(Embedding {
-            vector: Self::vector_for(text),
-            model: "fixed-demo-embedder".to_string(),
-            dimension: 4,
-            token_count: Some(1),
-        })
+        Ok(Embedding::new(Self::vector_for(text), "fixed-demo-embedder", 4).with_token_count(1))
     }
 
     async fn embed_batch(&self, texts: &[&str]) -> Result<Vec<Embedding>, EmbeddingError> {

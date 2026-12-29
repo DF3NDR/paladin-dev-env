@@ -21,7 +21,7 @@ pub async fn build_agent() -> Result<Paladin, Box<dyn std::error::Error>> {
     let paladin = PaladinBuilder::new(llm_port)
         .system_prompt("You are a helpful assistant.")
         .name("Assistant")
-        .model("gpt-4o")
+        .model("gpt-4o-mini")
         .temperature(0.7)
         .max_loops(3)
         .timeout_seconds(120)

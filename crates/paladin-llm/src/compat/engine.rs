@@ -20,6 +20,7 @@ use reqwest::{
     Client,
     header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue},
 };
+use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime};
 use tokio::sync::OnceCell;
 
@@ -39,9 +40,10 @@ use crate::backoff::exponential_backoff;
 use crate::http_status::map_http_status_with_hints;
 use crate::rate_limit_headers::{RateLimitHeaderFamily, hints_from_headers};
 use crate::reasoning::{self, ReasoningWire, SubstitutionLog, WireCaps, mask_effort};
+use crate::reasoning_budget::{BudgetLog, ReasoningBudget};
 use crate::redaction::diagnostic_excerpt as redact_and_bound;
 use crate::registry::{ModelRegistry, fallback_from_compat};
-use crate::response_guards::{StreamCompletion, bill, classify_completion};
+use crate::response_guards::{CompletionFacts, StreamCompletion, bill, classify_completion};
 use crate::sampling::{self, FormatLog, OmissionLog, RequestNotes};
 use crate::sse::SseLines;
 use crate::usage_reconcile::{USAGE_UNRECONCILED_METADATA_KEY, UsageLog};
@@ -483,6 +485,14 @@ pub struct CompatEngine {
     /// ([`CompatEngine::with_default_reasoning`], Phase 51 D-00e). Private and **not** a field of
     /// the public [`CompatEngineConfig`]. `None` sends nothing for a request that sets none.
     default_reasoning: (Option<ReasoningEffort>, Option<ReasoningFallback>),
+    /// The provider-level reasoning-budget statement from the preset's config, and the per-model
+    /// statements read from its `model_overrides` before they moved into the registry, which keeps
+    /// profile fields only ([`CompatEngine::with_reasoning_budget`], Phase 67 REASON-08). Private
+    /// and **not** a field of the public [`CompatEngineConfig`]. Inert by default: no floor, so
+    /// nothing fires.
+    reasoning_budget: (ReasoningBudget, BTreeMap<String, ReasoningBudget>),
+    /// Which (model, cap) reasoning-budget `warn` verdicts this instance has already logged.
+    budget_log: BudgetLog,
     /// Which (model, parameter) omissions this instance has already warned about.
     omissions: OmissionLog,
     /// Which (model, adjustment) `response_format` changes this instance has already warned
@@ -667,6 +677,8 @@ impl CompatEngine {
             model_registry: None,
             default_max_tokens: None,
             default_reasoning: (None, None),
+            reasoning_budget: (ReasoningBudget::default(), BTreeMap::new()),
+            budget_log: BudgetLog::new(),
             omissions: OmissionLog::new(),
             format_log: FormatLog::new(),
             usage_semantics: CompatUsageSemantics::default(),
@@ -721,6 +733,23 @@ impl CompatEngine {
         fallback: Option<ReasoningFallback>,
     ) -> Self {
         self.default_reasoning = (effort, fallback);
+        self
+    }
+
+    /// Set the operator's reasoning-budget statement (Phase 67, REASON-08): `provider_level` is the
+    /// preset config's `reasoning_budget` and `per_model` the per-model values read from its
+    /// `model_overrides` (see [`budgets_by_model`](crate::registry::budgets_by_model)). Per field,
+    /// a per-model value wins over the provider-level one.
+    ///
+    /// Judged per request on the effective output cap, before [`sampling::check_max_tokens`]. With
+    /// no floor in force, or with no effective cap, nothing fires under any policy value.
+    #[must_use]
+    pub(crate) fn with_reasoning_budget(
+        mut self,
+        provider_level: ReasoningBudget,
+        per_model: BTreeMap<String, ReasoningBudget>,
+    ) -> Self {
+        self.reasoning_budget = (provider_level, per_model);
         self
     }
 
@@ -843,6 +872,24 @@ impl CompatEngine {
             .max_tokens
             .or(self.default_max_tokens)
             .filter(|_| self.config.request_parameters.max_tokens);
+
+        // Phase 67 (REASON-08): the operator's reasoning floor is judged on that effective cap
+        // before the profile's maximum is checked, so a `raise` is itself held to that maximum.
+        // A per-model value overrides the provider-level one field by field; an absent cap never
+        // gains one, and with no floor in force nothing fires.
+        let budget = self.budget_log.apply(
+            self.provider_name,
+            &request.model,
+            self.reasoning_budget.0,
+            self.reasoning_budget
+                .1
+                .get(&request.model)
+                .copied()
+                .unwrap_or_default(),
+            &profile,
+            max_tokens,
+        )?;
+        let max_tokens = budget.cap;
         sampling::check_max_tokens(self.provider_name, &request.model, &profile, max_tokens)?;
         if params.max_tokens.is_some() && max_tokens.is_none() {
             log::warn!(
@@ -942,6 +989,9 @@ impl CompatEngine {
             unprofiled_model,
             reasoning_requested: resolved.map(|r| r.requested.to_string()),
             reasoning_effective: resolved.map(|r| r.effective.to_string()),
+            max_tokens_requested: budget.requested,
+            max_tokens_effective: budget.effective,
+            output_cap: max_tokens,
         };
         Ok((body, notes))
     }
@@ -1070,8 +1120,19 @@ impl CompatEngine {
         match reason.as_deref() {
             Some("stop") => FinishReason::Stop,
             Some("length") => FinishReason::Length,
-            Some("content_filter") => FinishReason::ContentFilter,
+            // `sensitive` is z.ai's documented content-policy finish (docs.z.ai chat-completion
+            // reference, accessed 2026-12-09).
+            Some("content_filter") | Some("sensitive") => FinishReason::ContentFilter,
             Some("function_call") => FinishReason::FunctionCall,
+            // z.ai's documented context-window and transport finishes (docs.z.ai chat-completion
+            // reference, accessed 2026-12-09). Deliberately NOT `Length`: `Length` with empty
+            // text advises a larger `max_tokens`, which is wrong advice for a context-window
+            // failure. They stay an `Error` finish on an `Ok` response so the partial text and
+            // the billed usage still settle through the ledger.
+            Some("model_context_window_exceeded") => {
+                FinishReason::Error("model_context_window_exceeded".to_string())
+            }
+            Some("network_error") => FinishReason::Error("network_error".to_string()),
             Some(other) => FinishReason::Error(format!("Unknown finish reason: {}", other)),
             None => FinishReason::Stop,
         }
@@ -1225,6 +1286,8 @@ impl CompatEngine {
         let (api_request, notes) = self.build_request(&request)?;
         // ADR-0061 visibility rule: whatever the filter omitted or adjusted is stamped on every
         // response this request yields, built once and cloned per retry attempt.
+        // REASON-09: the request-side facts a length-truncated empty answer reports.
+        let request_facts = CompletionFacts::for_request(&notes);
         let metadata = notes.into_metadata();
         let url = format!("{}/chat/completions", self.config.base_url);
 
@@ -1314,6 +1377,11 @@ impl CompatEngine {
                 &finish_reason,
                 choice.message.refusal.as_deref(),
                 &self.config.api_key,
+                &request_facts.with_reasoning_tokens(
+                    mapped
+                        .as_ref()
+                        .and_then(|(usage, _)| usage.reasoning_tokens),
+                ),
             )
             .map_err(|err| {
                 bill(
@@ -1419,6 +1487,8 @@ impl CompatEngine {
         // terminal chunk (and only that chunk), exactly as the buffered path stamps them on
         // `LlmResponse.metadata`.
         let (mut api_request, notes) = self.build_request(&request)?;
+        // REASON-09: the request-side facts a length-truncated empty answer reports.
+        let request_facts = CompletionFacts::for_request(&notes);
         let stream_metadata = notes.into_metadata();
         api_request.stream = true;
         api_request.stream_options = Some(CompatStreamOptions {
@@ -1526,8 +1596,16 @@ impl CompatEngine {
                             if json_str.trim() == "[DONE]" {
                                 let finish_reason =
                                     held_finish_reason.take().unwrap_or(FinishReason::Stop);
-                                match completion.finish(provider, &model, &finish_reason, &api_key)
-                                {
+                                let facts = request_facts.with_reasoning_tokens(
+                                    held_usage.as_ref().and_then(|u| u.reasoning_tokens),
+                                );
+                                match completion.finish(
+                                    provider,
+                                    &model,
+                                    &finish_reason,
+                                    &api_key,
+                                    &facts,
+                                ) {
                                     Ok(()) => {
                                         let mut terminal =
                                             StreamingResponse::terminal(finish_reason);
@@ -1842,6 +1920,55 @@ mod tests {
     fn map_finish_reason_unknown_string_maps_to_error_never_silently_to_stop() {
         let result = CompatEngine::map_finish_reason(Some("bogus".to_string()));
         assert!(matches!(result, FinishReason::Error(_)));
+    }
+
+    /// z.ai's documented `sensitive` finish is a content-policy stop, the same class as
+    /// `content_filter` (docs.z.ai chat-completion reference, accessed 2026-12-09).
+    #[test]
+    fn map_finish_reason_maps_sensitive_to_content_filter() {
+        assert!(matches!(
+            CompatEngine::map_finish_reason(Some("sensitive".to_string())),
+            FinishReason::ContentFilter
+        ));
+    }
+
+    /// Context-window exhaustion is a named error, never `Length`: `Length` with empty text
+    /// advises a larger `max_tokens`, which is wrong advice for a context-window failure.
+    #[test]
+    fn map_finish_reason_maps_context_window_exhaustion_to_a_named_error_not_length() {
+        let result =
+            CompatEngine::map_finish_reason(Some("model_context_window_exceeded".to_string()));
+        assert!(
+            !matches!(result, FinishReason::Length),
+            "must never be Length: {result:?}"
+        );
+        match result {
+            FinishReason::Error(text) => assert_eq!(text, "model_context_window_exceeded"),
+            other => panic!("expected a named Error finish, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn map_finish_reason_maps_network_error_to_a_named_error() {
+        match CompatEngine::map_finish_reason(Some("network_error".to_string())) {
+            FinishReason::Error(text) => assert_eq!(text, "network_error"),
+            other => panic!("expected a named Error finish, got {other:?}"),
+        }
+    }
+
+    /// The arms match exact, case-sensitive wire strings: any other spelling stays on the
+    /// unknown-string arm (T-65-07).
+    #[test]
+    fn map_finish_reason_matches_exact_wire_strings_only() {
+        for spelling in ["Sensitive", "SENSITIVE", " sensitive", "sensitive "] {
+            match CompatEngine::map_finish_reason(Some(spelling.to_string())) {
+                FinishReason::Error(text) => assert!(
+                    text.starts_with("Unknown finish reason:"),
+                    "{spelling:?} -> {text:?}"
+                ),
+                other => panic!("{spelling:?} must be an unknown-finish Error, got {other:?}"),
+            }
+        }
     }
 
     #[test]

@@ -489,6 +489,39 @@ mod tests {
         );
     }
 
+    /// Phase 66 D-03/D-04, T-66-08: a call that failed after its request was sent may have been
+    /// billed, so the Aegis retry middleware must not send it again, even under the widest
+    /// predicate (`TransientAndUnknown`) and a policy with attempts to spare.
+    #[tokio::test(start_paused = true)]
+    async fn a_post_send_failure_reaches_the_llm_once_through_the_retry_middleware() {
+        let llm = Arc::new(
+            MockLlmAdapter::new().with_error(LlmError::post_send_failure(
+                "openai",
+                "gpt-5.5-pro",
+                "stream cut mid-body",
+            )),
+        );
+        let policy = RetryPolicy {
+            max_attempts: 5,
+            jitter: false,
+            retry_on: RetryPredicate::TransientAndUnknown,
+            ..RetryPolicy::default()
+        };
+        let middleware = Arc::new(ModelRetryMiddleware::new(policy));
+        let service = make_service(llm.clone()).with_middleware(middleware);
+        let mut paladin = make_paladin(1);
+        paladin.data.max_loops = MaxLoops::Fixed(5);
+
+        let result = service.execute(&paladin, "hi").await;
+
+        assert!(result.is_err(), "the possibly-billed call fails the run");
+        assert_eq!(
+            llm.call_count(),
+            1,
+            "a possibly-billed call is never re-sent"
+        );
+    }
+
     /// Test 4: with no resilience middleware installed, a transiently
     /// failing mock produces exactly `max_loops.min(10)` attempts with
     /// `100ms * 2^n` delays, and a Permanent error short-circuits after

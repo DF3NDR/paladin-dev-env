@@ -15,6 +15,18 @@
 # adapter code, and could not have caught a regression in any of them.
 # With llm-all: 85.01% over 54326 lines, all nine adapters counted.
 #
+# WHY local-embeddings IS NOT IN THE FEATURE LIST
+# -----------------------------------------------
+# The offline local embedder (crates/paladin-llm/src/local/) needs model weights
+# and an ONNX Runtime library that CI does not have, so it is never compiled here
+# and contributes no instrumented lines. Its hermetic unit tests run in the
+# all-features CI legs but are not counted by this gate; its real-weights tests
+# (crates/paladin-llm/tests/local_embedding_real.rs) are #[ignore]. The
+# `#[coverage(off)]` attribute is unstable (error[E0658] on stable rustc), so the
+# exclusion is this feature list plus the tripwire in ci.yml's `Coverage summary`
+# step, which fails CI if lcov.info names a path under paladin-llm/src/local/.
+# See the ADR-0006 Phase 68 amendment (D-09).
+#
 # SERVICE ENDPOINTS
 # -----------------
 # Resolution is VALIDATE-THEN-FALL-BACK, not "pre-set always wins". A configured
@@ -31,6 +43,11 @@
 # stale pair aimed at the other stack.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+# lcov.info must exist afterwards only if this run wrote it: CI uploads it and a
+# contributor reads a figure from it. So an earlier report goes first, before any
+# probe can end the run.
+rm -f lcov.info
 
 FLOOR="${COVERAGE_FLOOR:-82}"
 
@@ -68,7 +85,9 @@ elif probe_redis localhost 6380; then
     TEST_REDIS_HOST=localhost TEST_REDIS_PORT=6380
 else
     echo "ERROR: Redis unreachable at ${TEST_REDIS_HOST:-<unset>}:${TEST_REDIS_PORT:-?}," >&2
-    echo "       redis:6379, or localhost:6380. Start services with 'make services-up'." >&2
+    echo "       redis:6379, or localhost:6380. On a bare host, start the test services with" >&2
+    echo "       'docker compose -f docker/docker-compose.test.yml up -d redis-test rustfs-test'." >&2
+    echo "       In the devcontainer they are sibling services: check that 'redis' and 'rustfs' are up." >&2
     exit 1
 fi
 export TEST_REDIS_HOST TEST_REDIS_PORT
@@ -87,7 +106,9 @@ elif probe_object_store localhost:9010; then
     TEST_MINIO_ACCESS_KEY=testuser TEST_MINIO_SECRET_KEY=testpass123
 else
     echo "ERROR: object store (RustFS) unreachable at ${TEST_MINIO_ENDPOINT:-<unset>}, rustfs:9000," >&2
-    echo "       or localhost:9010. Start services with 'make services-up'." >&2
+    echo "       or localhost:9010. On a bare host, start the test services with" >&2
+    echo "       'docker compose -f docker/docker-compose.test.yml up -d redis-test rustfs-test'." >&2
+    echo "       In the devcontainer they are sibling services: check that 'redis' and 'rustfs' are up." >&2
     exit 1
 fi
 export TEST_MINIO_ENDPOINT TEST_MINIO_ACCESS_KEY TEST_MINIO_SECRET_KEY

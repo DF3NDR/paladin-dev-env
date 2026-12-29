@@ -170,6 +170,7 @@ fn openai_config(layered: Layered, organization: Option<String>) -> OpenAIConfig
         model_overrides: layered.model_overrides,
         reasoning_effort: layered.reasoning_effort,
         reasoning_fallback: layered.reasoning_fallback,
+        reasoning_budget: layered.reasoning_budget,
     }
 }
 
@@ -251,6 +252,7 @@ fn anthropic_config(layered: Layered) -> AnthropicConfig {
         model_overrides: layered.model_overrides,
         reasoning_effort: layered.reasoning_effort,
         reasoning_fallback: layered.reasoning_fallback,
+        reasoning_budget: layered.reasoning_budget,
     }
 }
 
@@ -353,6 +355,7 @@ fn deepseek_config(layered: Layered) -> DeepSeekConfig {
         model_overrides: layered.model_overrides,
         reasoning_effort: layered.reasoning_effort,
         reasoning_fallback: layered.reasoning_fallback,
+        reasoning_budget: layered.reasoning_budget,
     }
 }
 
@@ -435,6 +438,7 @@ fn kimi_config(layered: Layered) -> KimiConfig {
         model_overrides: layered.model_overrides,
         reasoning_effort: layered.reasoning_effort,
         reasoning_fallback: layered.reasoning_fallback,
+        reasoning_budget: layered.reasoning_budget,
     }
 }
 
@@ -505,6 +509,7 @@ fn qwen_config(layered: Layered) -> QwenConfig {
         model_overrides: layered.model_overrides,
         reasoning_effort: layered.reasoning_effort,
         reasoning_fallback: layered.reasoning_fallback,
+        reasoning_budget: layered.reasoning_budget,
     }
 }
 
@@ -541,8 +546,8 @@ impl From<&LlmProviderConfig> for QwenConfig {
 
 // ── Z.ai (Zhipu AI, GLM) ─────────────────────────────────────────────────────
 
-// Env-only in this release: there is no `llm.zai` block, so the layers see `None` for the block
-// from `create` / `create_from_config` and read these four variables (quick task 261117-t5c).
+// The layers see the `llm.zai` block when one is present, then these four variables per field,
+// then the compiled defaults (D-13; Phase 65, ZAI-01).
 #[cfg(feature = "zai")]
 const ZAI_ENV: ProviderEnv = ProviderEnv {
     provider: "zai",
@@ -580,6 +585,7 @@ fn zai_config(layered: Layered) -> ZaiConfig {
         model_overrides: layered.model_overrides,
         reasoning_effort: layered.reasoning_effort,
         reasoning_fallback: layered.reasoning_fallback,
+        reasoning_budget: layered.reasoning_budget,
     }
 }
 
@@ -650,6 +656,7 @@ fn grok_config(layered: Layered) -> GrokConfig {
         model_overrides: layered.model_overrides,
         reasoning_effort: layered.reasoning_effort,
         reasoning_fallback: layered.reasoning_fallback,
+        reasoning_budget: layered.reasoning_budget,
     }
 }
 
@@ -720,6 +727,7 @@ fn gemini_config(layered: Layered) -> GeminiConfig {
         model_overrides: layered.model_overrides,
         reasoning_effort: layered.reasoning_effort,
         reasoning_fallback: layered.reasoning_fallback,
+        reasoning_budget: layered.reasoning_budget,
     }
 }
 
@@ -798,6 +806,7 @@ fn ollama_config(layered: Layered) -> OllamaConfig {
         model_overrides: layered.model_overrides,
         reasoning_effort: layered.reasoning_effort,
         reasoning_fallback: layered.reasoning_fallback,
+        reasoning_budget: layered.reasoning_budget,
         // `llm.ollama.reasoning_wire` (D-10): the operator's declaration, `Unsupported` unless set.
         reasoning_wire: layered
             .reasoning_wire
@@ -920,6 +929,7 @@ pub(crate) fn openai_compatible_from_layers(
         model_overrides: layered.model_overrides,
         reasoning_effort: layered.reasoning_effort,
         reasoning_fallback: layered.reasoning_fallback,
+        reasoning_budget: layered.reasoning_budget,
         // `llm.openai-compatible.reasoning_wire` (D-10): the operator's declaration,
         // `Unsupported` unless set.
         reasoning_wire: layered
@@ -991,6 +1001,59 @@ mod tests {
                 .find(|(k, _)| *k == name)
                 .map(|(_, v)| (*v).to_string())
         }
+    }
+
+    /// Plan 67-05 (D-02, REASON-08): the provider-level `reasoning_budget_policy` and
+    /// `reasoning_budget_floor` reach every one of the ten adapter configs, and a block that sets
+    /// neither leaves each at the inert default (D-01).
+    #[test]
+    fn every_provider_carries_the_reasoning_budget() {
+        use crate::reasoning_budget::{ReasoningBudget, ReasoningBudgetPolicy};
+
+        let expected = ReasoningBudget::new(Some(ReasoningBudgetPolicy::Raise), Some(2048));
+        let set = LlmProviderConfig::new("sk-block")
+            .with_base_url("https://block.example/v1")
+            .with_default_model("some-model")
+            .with_reasoning_budget_policy(ReasoningBudgetPolicy::Raise)
+            .with_reasoning_budget_floor(2048);
+        let unset = LlmProviderConfig::new("sk-block")
+            .with_base_url("https://block.example/v1")
+            .with_default_model("some-model");
+        let env = env_of(&[]);
+
+        macro_rules! carries {
+            ($feature:literal, $name:literal, $from_layers:ident) => {
+                #[cfg(feature = $feature)]
+                {
+                    let config = $from_layers(Some(&set), None, &env)
+                        .unwrap_or_else(|error| panic!("{}: {error}", $name));
+                    assert_eq!(config.reasoning_budget, expected, "{}", $name);
+                    let config = $from_layers(Some(&unset), None, &env)
+                        .unwrap_or_else(|error| panic!("{}: {error}", $name));
+                    assert_eq!(
+                        config.reasoning_budget,
+                        ReasoningBudget::default(),
+                        "{}: unset stays unset",
+                        $name
+                    );
+                }
+            };
+        }
+
+        carries!("openai", "openai", openai_from_layers);
+        carries!("anthropic", "anthropic", anthropic_from_layers);
+        carries!("deepseek", "deepseek", deepseek_from_layers);
+        carries!("gemini", "gemini", gemini_from_layers);
+        carries!("kimi", "kimi", kimi_from_layers);
+        carries!("qwen", "qwen", qwen_from_layers);
+        carries!("zai", "zai", zai_from_layers);
+        carries!("grok", "grok", grok_from_layers);
+        carries!("ollama", "ollama", ollama_from_layers);
+        carries!(
+            "openai-compatible",
+            "openai-compatible",
+            openai_compatible_from_layers
+        );
     }
 
     // ── Anthropic: the provider with every env-backed field except retries ──
@@ -1117,6 +1180,83 @@ mod tests {
             assert_eq!(config.max_retries, 0);
             assert_eq!(config.max_tokens, Some(321));
             assert_eq!(config.context_window, Some(9_999));
+        }
+
+        /// Phase 66 (D-01, D-09): the per-model `wire` and `timeout_seconds` keys written under
+        /// `llm.openai.models.<id>` reach `OpenAIConfig.model_overrides` unchanged, typed.
+        /// `reasoning_summary` is absent here: its accepted levels (D-14) are covered by the
+        /// `config::layers` tests and by `a_yaml_summary_level_loads_and_reaches_the_wire` in
+        /// the OpenAI adapter tests, which load each level through `openai_from_layers`.
+        #[test]
+        fn openai_model_override_keys_reach_the_adapter_config() {
+            use crate::registry::OpenAiWire;
+
+            let yaml = r#"
+llm:
+  openai:
+    api_key: "sk-block"
+    models:
+      gpt-5.5-pro-2026-04-23:
+        wire: responses
+        timeout_seconds: 1200
+      gpt-5.5-pro:
+        wire: chat
+"#;
+            let llm = config::Config::builder()
+                .add_source(config::File::from_str(yaml, config::FileFormat::Yaml))
+                .build()
+                .expect("the YAML must parse")
+                .get::<crate::config::llm::LlmConfig>("llm")
+                .expect("the llm section must deserialize");
+            let block = llm.openai.expect("the openai block");
+            let config = openai_from_layers(Some(&block), None, &env_of(&[])).unwrap();
+
+            let dated = config
+                .model_overrides
+                .get("gpt-5.5-pro-2026-04-23")
+                .expect("the dated override");
+            assert_eq!(dated.wire, Some(OpenAiWire::Responses));
+            assert_eq!(dated.timeout_seconds, Some(1200));
+            assert_eq!(dated.reasoning_summary, None);
+
+            let alias = config
+                .model_overrides
+                .get("gpt-5.5-pro")
+                .expect("the alias override");
+            assert_eq!(alias.wire, Some(OpenAiWire::Chat));
+            assert_eq!(alias.timeout_seconds, None);
+        }
+
+        /// Plan 67-05 (D-02, REASON-08): the provider-level `reasoning_budget_policy` and
+        /// `reasoning_budget_floor` reach `OpenAIConfig.reasoning_budget`, and a block that sets
+        /// neither leaves it at the inert default (D-01).
+        #[test]
+        fn openai_reasoning_budget_keys_reach_the_adapter_config() {
+            use crate::reasoning_budget::{ReasoningBudget, ReasoningBudgetPolicy};
+
+            let yaml = r#"
+llm:
+  openai:
+    api_key: "sk-block"
+    reasoning_budget_policy: refuse
+    reasoning_budget_floor: 2048
+"#;
+            let llm = config::Config::builder()
+                .add_source(config::File::from_str(yaml, config::FileFormat::Yaml))
+                .build()
+                .expect("the YAML must parse")
+                .get::<crate::config::llm::LlmConfig>("llm")
+                .expect("the llm section must deserialize");
+            let block = llm.openai.expect("the openai block");
+            let config = openai_from_layers(Some(&block), None, &env_of(&[])).unwrap();
+            assert_eq!(
+                config.reasoning_budget,
+                ReasoningBudget::new(Some(ReasoningBudgetPolicy::Refuse), Some(2048))
+            );
+
+            let bare = LlmProviderConfig::new("sk-block");
+            let config = openai_from_layers(Some(&bare), None, &env_of(&[])).unwrap();
+            assert_eq!(config.reasoning_budget, ReasoningBudget::default());
         }
 
         #[test]

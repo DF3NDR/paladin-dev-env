@@ -55,7 +55,7 @@ fn test_command_help_with_examples() {
         "{}\n",
         formatter.style("OPTIONS:", OutputStyle::Info)
     ));
-    output.push_str("    -m, --model <MODEL>      LLM model to use [default: gpt-4]\n");
+    output.push_str("    -m, --model <MODEL>      LLM model to use [default: gpt-4o-mini]\n");
     output.push_str("    -t, --temperature <T>    Temperature (0.0-2.0) [default: 0.7]\n");
     output.push_str("    -v, --verbose            Enable verbose output\n\n");
     output.push_str(&format!(
@@ -65,7 +65,7 @@ fn test_command_help_with_examples() {
     output.push_str("    # Execute with default settings\n");
     output.push_str("    paladin execute \"Analyze this data\"\n\n");
     output.push_str("    # Use specific model and temperature\n");
-    output.push_str("    paladin execute -m gpt-3.5-turbo -t 0.3 \"Write a poem\"\n\n");
+    output.push_str("    paladin execute -m gpt-5.4-mini -t 0.3 \"Write a poem\"\n\n");
     output.push_str("    # Verbose mode for debugging\n");
     output.push_str("    paladin execute -v \"Complex task\"\n");
 
@@ -342,7 +342,7 @@ fn test_configuration_help() {
     output.push_str("Example configuration:\n\n");
     output.push_str(&formatter.style("```yaml\n", OutputStyle::Default));
     output.push_str("paladin:\n");
-    output.push_str("  default_model: gpt-4\n");
+    output.push_str("  default_model: gpt-4o-mini\n");
     output.push_str("  default_temperature: 0.7\n");
     output.push_str("  max_loops: 5\n\n");
     output.push_str("llm:\n");

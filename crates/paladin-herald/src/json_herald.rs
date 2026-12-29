@@ -578,7 +578,7 @@ mod tests {
         let metadata = ExecutionMetadata::builder()
             .execution_id(uuid::Uuid::new_v4())
             .start_time(chrono::Utc::now())
-            .model_used("gpt-4".to_string())
+            .model_used("gpt-4o-mini".to_string())
             .token_usage(TokenUsage::new(300, 200))
             .duration_ms(1234)
             .build()
@@ -761,7 +761,7 @@ mod tests {
         let metadata = ExecutionMetadata::builder()
             .execution_id(uuid::Uuid::new_v4())
             .start_time(chrono::Utc::now())
-            .model_used("gpt-4".to_string())
+            .model_used("gpt-4o-mini".to_string())
             .token_usage(TokenUsage::new(90, 60))
             .duration_ms(500)
             .build()
@@ -816,7 +816,7 @@ mod tests {
         let metadata = ExecutionMetadata::builder()
             .execution_id(uuid::Uuid::new_v4())
             .start_time(chrono::Utc::now())
-            .model_used("gpt-4".to_string())
+            .model_used("gpt-4o-mini".to_string())
             .token_usage(TokenUsage::new(1_000, 2_000))
             .cost(&cost)
             .build()
@@ -837,7 +837,7 @@ mod tests {
         let metadata = ExecutionMetadata::builder()
             .execution_id(uuid::Uuid::new_v4())
             .start_time(chrono::Utc::now())
-            .model_used("gpt-4".to_string())
+            .model_used("gpt-4o-mini".to_string())
             .token_usage(TokenUsage::new(300, 200))
             .duration_ms(1234)
             .build()
@@ -853,7 +853,7 @@ mod tests {
         assert_eq!(parsed["type"], "metadata");
         assert!(parsed["execution_id"].is_string());
         assert_eq!(parsed["duration_ms"], 1234);
-        assert_eq!(parsed["model_used"], "gpt-4");
+        assert_eq!(parsed["model_used"], "gpt-4o-mini");
         assert!(parsed["usage"].is_object());
         assert_eq!(parsed["total_tokens"], 500);
         assert!(parsed["timestamp"].is_string());
@@ -989,7 +989,7 @@ mod tests {
         let mut metadata = ExecutionMetadata::builder()
             .execution_id(uuid::Uuid::nil())
             .start_time(chrono::DateTime::UNIX_EPOCH)
-            .model_used("gpt-4".to_string())
+            .model_used("gpt-4o-mini".to_string())
             .token_usage(TokenUsage::new(300, 200))
             .cost(&cost)
             .build()

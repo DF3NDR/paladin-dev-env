@@ -46,6 +46,16 @@ llm:
     default_temperature: 0.7
     timeout_seconds: 300
     max_retries: 3
+    reasoning_budget_policy: warn
+    reasoning_budget_floor: 3000
+    models:
+      gpt-5.5-pro:
+        timeout_seconds: 1800
+        reasoning_summary: auto
+        reasoning_budget_policy: raise
+        reasoning_budget_floor: 3000
+      gpt-5.5-pro-2026-04-23:
+        wire: responses
 
   anthropic:
     api_key: "test-key-not-a-secret-anthropic"
@@ -140,6 +150,12 @@ llm:
     base_url: "https://generativelanguage.googleapis.com/v1beta"
     default_model: "gemini-3.5-flash-lite"
     timeout_seconds: 60
+
+  zai:
+    api_key: "${ZAI_API_KEY}"
+    base_url: "https://api.z.ai/api/paas/v4"
+    default_model: "glm-5.4"
+    timeout_seconds: 300
 
   # Generic operator-configured OpenAI-compatible provider — points Paladin at ANY
   # OpenAI-compatible endpoint not already named above (self-hosted vLLM/LiteLLM, Groq,
@@ -305,8 +321,9 @@ agent_runtime:
 # environment-variable form.
 treasurer:
   currency: "USD"
+  # These prices are illustrative, not re-priced (Phase 67 D-18); copy yours from the price sheet.
   pricing:
-    gpt-4:
+    gpt-4o-mini:
       prompt: "2.50"
       completion: "10.00"
       cache_read: "0.25"
@@ -341,8 +358,9 @@ treasurer:
   #   and `tenants.open-access`.
   # - Admin keys are bound like any other key.
   # - The webhook `secret` is NOT read from a `<placeholder>` placeholder (this loader does not expand
-  #   them, like `http.auth.api_keys`): set it with APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET. A private-address `url` also
-  #   needs `webhooks.allow_private: true`.
+  #   them, like `http.auth.api_keys`), and a secret containing `${` is refused at boot. Write
+  #   the literal value, or set APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET, which wins over the file
+  #   and is ignored when empty. A private-address `url` also needs `webhooks.allow_private: true`.
   allowance:
     warn_at: 80
     webhook:

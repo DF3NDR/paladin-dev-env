@@ -1,6 +1,6 @@
 //! Configuration for MinIO file storage.
 
-use crate::config::env_utils::EnvOverridable;
+use crate::config::env_utils::{EnvLookup, EnvOverridable, read_env_from};
 use crate::config::redaction::RedactedSecret;
 use serde::{Deserialize, Serialize};
 
@@ -81,53 +81,41 @@ impl Default for FileStorageConfig {
 }
 
 impl EnvOverridable for FileStorageConfig {
-    fn apply_env_overrides(&mut self) {
-        if let Ok(v) = std::env::var("APP_MINIO_ENDPOINT") {
+    fn apply_env_overrides_from(&mut self, env: EnvLookup<'_>) {
+        if let Some(v) = env("APP_MINIO_ENDPOINT") {
             self.minio_endpoint = v;
         }
-        if let Ok(v) = std::env::var("APP_MINIO_ACCESS_KEY") {
+        if let Some(v) = env("APP_MINIO_ACCESS_KEY") {
             self.minio_access_key = v;
         }
-        if let Ok(v) = std::env::var("APP_MINIO_SECRET_KEY") {
+        if let Some(v) = env("APP_MINIO_SECRET_KEY") {
             self.minio_secret_key = v;
         }
-        if let Ok(v) = std::env::var("APP_MINIO_BUCKET") {
+        if let Some(v) = env("APP_MINIO_BUCKET") {
             self.minio_bucket = v;
         }
-        if let Ok(v) = std::env::var("APP_MINIO_REGION") {
+        if let Some(v) = env("APP_MINIO_REGION") {
             self.minio_region = Some(v);
         }
-        if let Ok(v) = std::env::var("APP_MINIO_SECURE")
-            && let Ok(b) = v.parse::<bool>()
-        {
+        if let Some(b) = read_env_from::<bool>(env, "APP_MINIO_SECURE") {
             self.minio_secure = Some(b);
         }
-        if let Ok(v) = std::env::var("APP_MINIO_PATH_STYLE")
-            && let Ok(b) = v.parse::<bool>()
-        {
+        if let Some(b) = read_env_from::<bool>(env, "APP_MINIO_PATH_STYLE") {
             self.minio_path_style = Some(b);
         }
-        if let Ok(v) = std::env::var("APP_MINIO_CONNECTION_TIMEOUT")
-            && let Ok(t) = v.parse::<u64>()
-        {
+        if let Some(t) = read_env_from::<u64>(env, "APP_MINIO_CONNECTION_TIMEOUT") {
             self.connection_timeout = Some(t);
         }
-        if let Ok(v) = std::env::var("APP_MINIO_REQUEST_TIMEOUT")
-            && let Ok(t) = v.parse::<u64>()
-        {
+        if let Some(t) = read_env_from::<u64>(env, "APP_MINIO_REQUEST_TIMEOUT") {
             self.request_timeout = Some(t);
         }
-        if let Ok(v) = std::env::var("APP_MINIO_MAX_IDLE_CONNS")
-            && let Ok(n) = v.parse::<u32>()
-        {
+        if let Some(n) = read_env_from::<u32>(env, "APP_MINIO_MAX_IDLE_CONNS") {
             self.max_idle_conns = Some(n);
         }
-        if let Ok(v) = std::env::var("APP_MINIO_MAX_FILE_SIZE")
-            && let Ok(n) = v.parse::<u64>()
-        {
+        if let Some(n) = read_env_from::<u64>(env, "APP_MINIO_MAX_FILE_SIZE") {
             self.max_file_size = Some(n);
         }
-        if let Ok(v) = std::env::var("APP_MINIO_ALLOWED_EXTENSIONS") {
+        if let Some(v) = env("APP_MINIO_ALLOWED_EXTENSIONS") {
             let exts: Vec<String> = v.split(',').map(|s| s.trim().to_lowercase()).collect();
             if !exts.is_empty() {
                 self.allowed_extensions = Some(exts);
@@ -139,8 +127,16 @@ impl EnvOverridable for FileStorageConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serial_test::serial;
-    use std::env;
+    use std::collections::HashMap;
+
+    /// Applies the overlay to `config` through a lookup over `vars` only.
+    fn overlay(config: &mut FileStorageConfig, vars: &[(&str, &str)]) {
+        let map: HashMap<String, String> = vars
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect();
+        config.apply_env_overrides_from(&|name: &str| map.get(name).cloned());
+    }
 
     #[test]
     fn test_default_file_storage_config() {
@@ -159,25 +155,25 @@ mod tests {
     }
 
     #[test]
-    #[serial]
     fn test_file_storage_config_env_override() {
-        unsafe {
-            env::set_var("APP_MINIO_ENDPOINT", "minio-server:9000");
-            env::set_var("APP_MINIO_ACCESS_KEY", "testuser");
-            env::set_var("APP_MINIO_SECRET_KEY", "testpass");
-            env::set_var("APP_MINIO_BUCKET", "test-bucket");
-            env::set_var("APP_MINIO_REGION", "us-east-1");
-            env::set_var("APP_MINIO_SECURE", "true");
-            env::set_var("APP_MINIO_PATH_STYLE", "false");
-            env::set_var("APP_MINIO_CONNECTION_TIMEOUT", "60");
-            env::set_var("APP_MINIO_REQUEST_TIMEOUT", "600");
-            env::set_var("APP_MINIO_MAX_IDLE_CONNS", "20");
-            env::set_var("APP_MINIO_MAX_FILE_SIZE", "209715200");
-            env::set_var("APP_MINIO_ALLOWED_EXTENSIONS", "pdf,doc,docx,jpg,png");
-        }
-
         let mut config = FileStorageConfig::default();
-        config.apply_env_overrides();
+        overlay(
+            &mut config,
+            &[
+                ("APP_MINIO_ENDPOINT", "minio-server:9000"),
+                ("APP_MINIO_ACCESS_KEY", "testuser"),
+                ("APP_MINIO_SECRET_KEY", "testpass"),
+                ("APP_MINIO_BUCKET", "test-bucket"),
+                ("APP_MINIO_REGION", "us-east-1"),
+                ("APP_MINIO_SECURE", "true"),
+                ("APP_MINIO_PATH_STYLE", "false"),
+                ("APP_MINIO_CONNECTION_TIMEOUT", "60"),
+                ("APP_MINIO_REQUEST_TIMEOUT", "600"),
+                ("APP_MINIO_MAX_IDLE_CONNS", "20"),
+                ("APP_MINIO_MAX_FILE_SIZE", "209715200"),
+                ("APP_MINIO_ALLOWED_EXTENSIONS", "pdf,doc,docx,jpg,png"),
+            ],
+        );
 
         assert_eq!(config.minio_endpoint, "minio-server:9000");
         assert_eq!(config.minio_access_key, "testuser");
@@ -200,21 +196,52 @@ mod tests {
                 "png".to_string()
             ])
         );
+    }
 
-        unsafe {
-            env::remove_var("APP_MINIO_ENDPOINT");
-            env::remove_var("APP_MINIO_ACCESS_KEY");
-            env::remove_var("APP_MINIO_SECRET_KEY");
-            env::remove_var("APP_MINIO_BUCKET");
-            env::remove_var("APP_MINIO_REGION");
-            env::remove_var("APP_MINIO_SECURE");
-            env::remove_var("APP_MINIO_PATH_STYLE");
-            env::remove_var("APP_MINIO_CONNECTION_TIMEOUT");
-            env::remove_var("APP_MINIO_REQUEST_TIMEOUT");
-            env::remove_var("APP_MINIO_MAX_IDLE_CONNS");
-            env::remove_var("APP_MINIO_MAX_FILE_SIZE");
-            env::remove_var("APP_MINIO_ALLOWED_EXTENSIONS");
-        }
+    #[test]
+    fn an_empty_lookup_leaves_the_defaults() {
+        let mut config = FileStorageConfig::default();
+        overlay(&mut config, &[]);
+        let defaults = FileStorageConfig::default();
+        assert_eq!(config.minio_endpoint, defaults.minio_endpoint);
+        assert_eq!(config.minio_bucket, defaults.minio_bucket);
+        assert_eq!(config.minio_secure, defaults.minio_secure);
+        assert_eq!(config.max_file_size, defaults.max_file_size);
+        assert_eq!(config.allowed_extensions, defaults.allowed_extensions);
+    }
+
+    #[test]
+    fn unparseable_values_are_ignored() {
+        let mut config = FileStorageConfig::default();
+        overlay(
+            &mut config,
+            &[
+                ("APP_MINIO_SECURE", "sometimes"),
+                ("APP_MINIO_CONNECTION_TIMEOUT", "soon"),
+                ("APP_MINIO_MAX_IDLE_CONNS", "-3"),
+            ],
+        );
+        let defaults = FileStorageConfig::default();
+        assert_eq!(config.minio_secure, defaults.minio_secure);
+        assert_eq!(config.connection_timeout, defaults.connection_timeout);
+        assert_eq!(config.max_idle_conns, defaults.max_idle_conns);
+    }
+
+    /// Credentials read from the lookup stay redacted in `Debug` (T-69-24).
+    #[test]
+    fn credentials_from_the_lookup_stay_redacted_in_debug() {
+        let mut config = FileStorageConfig::default();
+        overlay(
+            &mut config,
+            &[
+                ("APP_MINIO_ACCESS_KEY", "inert-access-value"),
+                ("APP_MINIO_SECRET_KEY", "inert-secret-value"),
+            ],
+        );
+        assert_eq!(config.minio_access_key, "inert-access-value");
+        let text = format!("{config:?}");
+        assert!(!text.contains("inert-access-value"));
+        assert!(!text.contains("inert-secret-value"));
     }
 
     #[test]

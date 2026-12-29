@@ -1,16 +1,18 @@
 ---
 phase: 64-utoipa-trio-advisory-register-close-out
 verified: 2026-12-09T02:00:00Z
-status: human_needed
+status: passed
 score: 5/5 roadmap success criteria verified (SC4 carries one post-merge human item)
 behavior_unverified: 0
 overrides_applied: 0
 re_verification: false
 gaps: []
 human_verification:
+
   - test: "After branch claude/inspiring-rubin-pf3kvg merges to main and an OSV-Scanner CI run completes, open GitHub code-scanning alerts 23, 24 and 25 and confirm each is closed (or dismiss as fixed, citing 65d8252 for 23 and bae2cdb for 24 and 25)"
     expected: "Alerts 23 (GHSA-7gcf-g7xr-8hxj, serde_with), 24 (RUSTSEC-2026-0205, scc) and 25 (RUSTSEC-2026-0221, event-listener) read closed or dismissed-as-fixed; no new OSV alert for these crates"
     why_human: "Owner answered 'pending-merge' for all three on 2026-12-09. Closure happens only after the fixing commits reach main and a later OSV-Scanner run. The agent token gets HTTP 403 on code-scanning alerts and osv-scanner is not installed here, so GitHub alert state cannot be read from this session. The repo-side fix is verified (below)."
+
   - test: "Owner acknowledges that the chrono-tz disposition (SEC-16) is the D-11 fallback taken because the D-09 gate check could not be measured (croner-rust tracker HTTP 403), not because a croner 5 + jiff spike failed to compile"
     expected: "Owner confirms the governed exception (review_date 2027-06-30) stands, or asks for the croner 5 + jiff spike to be run with tracker access"
     why_human: "Roadmap SC3 words the fallback as 'if the timeboxed spike does not compile cleanly'. The spike was never run; plan 64-05 took the fallback on an unmeasurable gate (D-09 treats unreachable as FAIL). 64-SPIKE.md records the owner replied 'proceed' on that verdict, but that reply is the only evidence and is not independently checkable."

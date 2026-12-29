@@ -41,7 +41,7 @@ impl LlmPort for MockLlmPort {
             id: uuid::Uuid::new_v4(),
             request_id: request.id,
             content: self.response_content.clone(),
-            model: "gpt-4".to_string(),
+            model: "gpt-4o-mini".to_string(),
             usage: TokenUsage::new(10, 20),
             cost: None,
             finish_reason: FinishReason::Stop,
@@ -65,7 +65,7 @@ impl LlmPort for MockLlmPort {
     }
 
     async fn get_available_models(&self) -> Result<Vec<String>, LlmError> {
-        Ok(vec!["gpt-4".to_string()])
+        Ok(vec!["gpt-4o-mini".to_string()])
     }
 
     fn get_provider_name(&self) -> &'static str {
@@ -89,7 +89,7 @@ async fn test_paladin_with_garrison_stores_conversation() {
     let paladin = PaladinBuilder::new(llm_port.clone())
         .system_prompt("You are a coding assistant")
         .name("TestPaladin")
-        .model("gpt-4")
+        .model("gpt-4o-mini")
         .with_garrison(garrison.clone())
         .build()
         .await
@@ -146,7 +146,7 @@ async fn test_paladin_without_garrison_single_turn() {
     let paladin = PaladinBuilder::new(llm_port.clone())
         .system_prompt("You are a helpful assistant")
         .name("SingleTurnPaladin")
-        .model("gpt-4")
+        .model("gpt-4o-mini")
         .build()
         .await
         .expect("Failed to build paladin");
@@ -176,7 +176,7 @@ async fn test_paladin_multi_turn_conversation() {
     let paladin = PaladinBuilder::new(llm_port.clone())
         .system_prompt("You are a conversational assistant")
         .name("ConversationalPaladin")
-        .model("gpt-4")
+        .model("gpt-4o-mini")
         .max_loops(1) // Single loop per turn
         .with_garrison(garrison.clone())
         .build()

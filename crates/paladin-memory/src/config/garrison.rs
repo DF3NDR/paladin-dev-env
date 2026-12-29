@@ -32,6 +32,8 @@ impl Default for GarrisonSettings {
             path: None,
             max_entries: 100,
             max_tokens: Some(4000),
+            // A tiktoken encoding selector (`cl100k_base`), not a served model id; kept so
+            // token counts do not change (Phase 67 D-23).
             tokenizer: "gpt-4".to_string(),
             eviction_strategy: "importance_based".to_string(),
             preserve_recent_count: 10,

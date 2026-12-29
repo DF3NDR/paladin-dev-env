@@ -198,12 +198,12 @@ impl ApiError {
     /// ```
     /// use paladin_web::error::ApiError;
     ///
-    /// let err = ApiError::model_unpriced("gpt-4");
+    /// let err = ApiError::model_unpriced("gpt-4o-mini");
     /// assert_eq!(err.status().as_u16(), 422);
     /// assert_eq!(err.retry_after(), None);
     /// let body = err.to_body();
     /// assert_eq!(body["error"]["code"], "model_unpriced");
-    /// assert_eq!(body["error"]["details"]["model"], "gpt-4");
+    /// assert_eq!(body["error"]["details"]["model"], "gpt-4o-mini");
     /// ```
     pub fn model_unpriced(model: &str) -> Self {
         Self::new(
@@ -215,6 +215,48 @@ impl ApiError {
             ),
         )
         .with_details(json!({ "model": model }))
+    }
+
+    /// `422 Unprocessable Entity` for a workflow definition that names models with no
+    /// `treasurer.pricing` row while an allowance is configured (`code = "model_unpriced"`,
+    /// Phase 67 D-11).
+    ///
+    /// The multi-model sibling of [`ApiError::model_unpriced`], returned when a workflow
+    /// assistant is created or a new version published. `error.details` is
+    /// `{ "model": <first of models>, "models": [<every model>] }`: `model` keeps the shape every
+    /// existing `model_unpriced` reader relies on, `models` lists them all. Like its sibling it
+    /// carries no `Retry-After` header and only model ids the caller submitted.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use paladin_web::error::ApiError;
+    ///
+    /// let models = vec!["alpha-model".to_string(), "zeta-model".to_string()];
+    /// let err = ApiError::models_unpriced(&models);
+    /// assert_eq!(err.status().as_u16(), 422);
+    /// assert_eq!(err.retry_after(), None);
+    /// let body = err.to_body();
+    /// assert_eq!(body["error"]["code"], "model_unpriced");
+    /// assert_eq!(body["error"]["details"]["model"], "alpha-model");
+    /// assert_eq!(body["error"]["details"]["models"][1], "zeta-model");
+    /// ```
+    pub fn models_unpriced(models: &[String]) -> Self {
+        let first = models.first().map(String::as_str).unwrap_or_default();
+        Self::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "model_unpriced",
+            format!(
+                "model(s) {} have no treasurer.pricing row, so their spend cannot be metered \
+                 under an allowance",
+                models
+                    .iter()
+                    .map(|model| format!("'{model}'"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        )
+        .with_details(json!({ "model": first, "models": models }))
     }
 
     /// `501 Not Implemented` (`code = "not_implemented"`).

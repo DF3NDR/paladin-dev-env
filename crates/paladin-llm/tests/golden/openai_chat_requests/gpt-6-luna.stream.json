@@ -1,0 +1,1 @@
+{"model":"gpt-6-luna","messages":[{"role":"user","content":"Summarise the garrison report.\n\nThe report covers three battalions."}],"max_completion_tokens":4096,"stream":true,"stream_options":{"include_usage":true}}

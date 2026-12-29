@@ -401,7 +401,7 @@ pub const HALT_REASON_METADATA_KEY: &str = "treasurer.halt_reason";
 /// * `start_time` - When execution started (UTC timezone)
 /// * `end_time` - When execution completed (None if still running)
 /// * `duration_ms` - Calculated execution duration in milliseconds
-/// * `model_used` - LLM model identifier (e.g., "gpt-4", "claude-3")
+/// * `model_used` - LLM model identifier (e.g., "gpt-4o-mini", "claude-3")
 /// * `token_usage` - Token consumption statistics (prompt, completion, total)
 /// * `cost_estimate` - produced by the Treasurer (per-call pricing at the `LlmPort` boundary,
 ///   D-09); the display-edge float derived from the authoritative `Cost` nano-unit figure (D-03)
@@ -429,7 +429,7 @@ pub const HALT_REASON_METADATA_KEY: &str = "treasurer.halt_reason";
 /// let metadata = ExecutionMetadata::builder()
 ///     .execution_id(Uuid::new_v4())
 ///     .start_time(Utc::now())
-///     .model_used("gpt-4".to_string())
+///     .model_used("gpt-4o-mini".to_string())
 ///     .token_usage(TokenUsage::new(100, 50))
 ///     .build()
 ///     .expect("Valid metadata");
@@ -451,7 +451,7 @@ pub const HALT_REASON_METADATA_KEY: &str = "treasurer.halt_reason";
 ///     .execution_id(Uuid::new_v4())
 ///     .start_time(start)
 ///     .end_time(Utc::now())
-///     .model_used("gpt-4".to_string())
+///     .model_used("gpt-4o-mini".to_string())
 ///     .token_usage(TokenUsage::new(250, 500))
 ///     .build()
 ///     .unwrap();
@@ -480,7 +480,7 @@ pub const HALT_REASON_METADATA_KEY: &str = "treasurer.halt_reason";
 ///     .start_time(Utc::now())
 ///     .end_time(Utc::now())
 ///     .duration_ms(2500)
-///     .model_used("gpt-4".to_string())
+///     .model_used("gpt-4o-mini".to_string())
 ///     .token_usage(TokenUsage::new(1000, 2000))
 ///     .cost(&cost)
 ///     .error_count(2)        // Encountered 2 retryable errors
@@ -504,7 +504,7 @@ pub const HALT_REASON_METADATA_KEY: &str = "treasurer.halt_reason";
 /// let metadata = ExecutionMetadata::builder()
 ///     .execution_id(Uuid::new_v4())
 ///     .start_time(Utc::now())
-///     .model_used("gpt-4".to_string())
+///     .model_used("gpt-4o-mini".to_string())
 ///     .token_usage(TokenUsage::new(150, 300))
 ///     .add_metadata("user_id".to_string(), json!("user_123"))
 ///     .add_metadata("request_source".to_string(), json!("api"))
@@ -600,7 +600,7 @@ impl ExecutionMetadata {
     /// let mut metadata = ExecutionMetadata::builder()
     ///     .execution_id(Uuid::new_v4())
     ///     .start_time(Utc::now())
-    ///     .model_used("gpt-4".to_string())
+    ///     .model_used("gpt-4o-mini".to_string())
     ///     .token_usage(TokenUsage::new(1, 1))
     ///     .build()?;
     /// metadata.with_allowance_warnings(&[]);
@@ -647,7 +647,7 @@ impl ExecutionMetadata {
     /// let mut metadata = ExecutionMetadata::builder()
     ///     .execution_id(Uuid::new_v4())
     ///     .start_time(Utc::now())
-    ///     .model_used("gpt-4".to_string())
+    ///     .model_used("gpt-4o-mini".to_string())
     ///     .token_usage(TokenUsage::new(1, 1))
     ///     .build()?;
     /// metadata.with_allowance_warnings(&[warning]);
@@ -689,7 +689,7 @@ impl ExecutionMetadata {
     /// let mut metadata = ExecutionMetadata::builder()
     ///     .execution_id(Uuid::new_v4())
     ///     .start_time(Utc::now())
-    ///     .model_used("gpt-4".to_string())
+    ///     .model_used("gpt-4o-mini".to_string())
     ///     .token_usage(TokenUsage::new(1, 1))
     ///     .build()?;
     /// assert_eq!(metadata.halt_reason_display(), None);
@@ -720,7 +720,7 @@ impl ExecutionMetadata {
     /// let mut metadata = ExecutionMetadata::builder()
     ///     .execution_id(Uuid::new_v4())
     ///     .start_time(Utc::now())
-    ///     .model_used("gpt-4".to_string())
+    ///     .model_used("gpt-4o-mini".to_string())
     ///     .token_usage(TokenUsage::new(1, 1))
     ///     .build()?;
     /// metadata.with_halt_reason(&HaltReason::LedgerUnavailable);
@@ -793,7 +793,7 @@ impl ExecutionMetadata {
     ///     },
     /// };
     ///
-    /// let metadata = ExecutionMetadata::from_run_finished(&record, "gpt-4")
+    /// let metadata = ExecutionMetadata::from_run_finished(&record, "gpt-4o-mini")
     ///     .expect("a RunFinished record always produces metadata");
     /// assert_eq!(metadata.cost_display().as_deref(), Some("0.0225 USD"));
     /// assert_eq!(metadata.duration_ms, Some(1_500));
@@ -941,7 +941,7 @@ impl ExecutionMetadataBuilder {
     /// let metadata = ExecutionMetadata::builder()
     ///     .execution_id(Uuid::new_v4())
     ///     .start_time(Utc::now())
-    ///     .model_used("gpt-4".to_string())
+    ///     .model_used("gpt-4o-mini".to_string())
     ///     .token_usage(TokenUsage::new(1_000, 2_000))
     ///     .cost(&cost)
     ///     .build()?;
@@ -1028,7 +1028,7 @@ mod tests {
         ExecutionMetadata::builder()
             .execution_id(Uuid::new_v4())
             .start_time(Utc::now())
-            .model_used("gpt-4".to_string())
+            .model_used("gpt-4o-mini".to_string())
             .token_usage(crate::platform::container::token_usage::TokenUsage::new(
                 1, 1,
             ))
@@ -1315,7 +1315,7 @@ mod tests {
                 1_500,
             );
 
-            let metadata = ExecutionMetadata::from_run_finished(&record, "gpt-4")
+            let metadata = ExecutionMetadata::from_run_finished(&record, "gpt-4o-mini")
                 .expect("RunFinished record produces metadata");
 
             let run_uuid = record.run_id.as_ref().unwrap().as_str();
@@ -1326,7 +1326,7 @@ mod tests {
                 record.at - chrono::Duration::milliseconds(1_500)
             );
             assert_eq!(metadata.duration_ms, Some(1_500));
-            assert_eq!(metadata.model_used, "gpt-4");
+            assert_eq!(metadata.model_used, "gpt-4o-mini");
             assert_eq!(metadata.cost_estimate, Some(0.0225));
             assert_eq!(metadata.cost_currency(), Some("USD"));
             assert_eq!(metadata.error_count, 0);
@@ -1341,7 +1341,7 @@ mod tests {
                 1_000,
             );
 
-            let metadata = ExecutionMetadata::from_run_finished(&record, "gpt-4")
+            let metadata = ExecutionMetadata::from_run_finished(&record, "gpt-4o-mini")
                 .expect("RunFinished record produces metadata");
 
             assert_eq!(metadata.cost_estimate, None);
@@ -1369,7 +1369,7 @@ mod tests {
                 },
             };
 
-            assert!(ExecutionMetadata::from_run_finished(&record, "gpt-4").is_none());
+            assert!(ExecutionMetadata::from_run_finished(&record, "gpt-4o-mini").is_none());
         }
 
         #[test]
@@ -1377,7 +1377,7 @@ mod tests {
             let record =
                 run_finished_record(RunFinishStatus::Failed, TokenUsage::default(), None, 500);
 
-            let metadata = ExecutionMetadata::from_run_finished(&record, "gpt-4")
+            let metadata = ExecutionMetadata::from_run_finished(&record, "gpt-4o-mini")
                 .expect("RunFinished record produces metadata");
 
             assert_eq!(metadata.error_count, 1);

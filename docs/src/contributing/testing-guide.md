@@ -33,6 +33,7 @@ cargo test --features "live-api-tests"   # requires real API keys
 - [Unit Testing](#unit-testing)
 - [Integration Testing](#integration-testing)
 - [Functional Testing](#functional-testing)
+- [Ignored tests](#ignored-tests)
 - [Test Coverage](#test-coverage)
 - [Mocking and Fixtures](#mocking-and-fixtures)
 - [CI Integration](#ci-integration)
@@ -449,6 +450,276 @@ async fn test_formation_sequential_execution() {
 }
 ```
 
+## Ignored tests
+
+A test marked `#[ignore]` is skipped by a plain `cargo test`, so a green run says nothing about it.
+CI opts in to one group only: the file storage suite, which the `integration-tests`,
+`docker-integration` and `e2e-tests` jobs of `ci.yml` run with `--ignored`. No CI job runs any other
+test listed here. This section lists every such test under `crates/`, `src/` and `tests/`, what it
+needs and the command that runs it. Every command takes `--list` after the `--` to print the test
+names without running them.
+
+`./scripts/check-ignore-inventory.sh` fails when these tables and the sources differ. When you add
+an ignored test it prints the row to paste: put it in the matching group and fill in **Needs** from
+what the test body does, not from its ignore message. When you remove a test or its attribute,
+delete the row. Rows are read only between the two inventory markers in this page's source. One
+ignored test has no row: the `integration_test!` macro in `tests/integration/mod.rs` generates
+`#[ignore]` tests, but nothing invokes it today. An invocation would need a row for the name it
+passes.
+
+<!-- BEGIN IGNORE INVENTORY -->
+
+### Provider API keys
+
+These call real provider APIs: they need network access and they spend money. A test whose key is
+missing fails unless its row says it returns early. Filter by module or test name to run one
+provider. The `llm_live_api_tests` and `openai_content_analysis` tests also read a `.env` file.
+
+```bash
+cargo test --test lib --features "integration-tests live-api-tests cli" -- --ignored \
+    integration::anthropic_provider_test integration::cli_real_providers_test \
+    integration::deepseek_provider_test integration::llm_live_api_tests \
+    integration::openai_content_analysis integration::openai_provider_test
+
+cargo test --features content-processing --test content_ingestion_pipeline -- --ignored
+```
+
+| File | Test | Needs |
+|------|------|-------|
+| `tests/content_ingestion_pipeline.rs` | `live_http_fetch_and_real_llm_enrichment` | `OPENAI_API_KEY` and network access to `example.com`; returns early and passes without the key |
+| `tests/integration/anthropic_provider_test.rs` | `test_anthropic_simple_completion` | `ANTHROPIC_API_KEY` |
+| `tests/integration/anthropic_provider_test.rs` | `test_anthropic_long_context` | `ANTHROPIC_API_KEY` |
+| `tests/integration/anthropic_provider_test.rs` | `test_anthropic_reasoning_quality` | `ANTHROPIC_API_KEY` |
+| `tests/integration/anthropic_provider_test.rs` | `test_anthropic_token_usage` | `ANTHROPIC_API_KEY` |
+| `tests/integration/anthropic_provider_test.rs` | `test_anthropic_with_system_message` | `ANTHROPIC_API_KEY` |
+| `tests/integration/anthropic_provider_test.rs` | `test_anthropic_model_variants` | `ANTHROPIC_API_KEY` |
+| `tests/integration/cli_real_providers_test.rs` | `test_openai_provider_connection` | `OPENAI_API_KEY` |
+| `tests/integration/cli_real_providers_test.rs` | `test_openai_agent_config_end_to_end` | `OPENAI_API_KEY` |
+| `tests/integration/cli_real_providers_test.rs` | `test_anthropic_provider_connection` | `ANTHROPIC_API_KEY` |
+| `tests/integration/cli_real_providers_test.rs` | `test_deepseek_provider_connection` | `DEEPSEEK_API_KEY` |
+| `tests/integration/cli_real_providers_test.rs` | `test_openai_streaming_response` | `OPENAI_API_KEY` |
+| `tests/integration/deepseek_provider_test.rs` | `test_deepseek_simple_completion` | `DEEPSEEK_API_KEY` |
+| `tests/integration/deepseek_provider_test.rs` | `test_deepseek_reasoning_task` | `DEEPSEEK_API_KEY` |
+| `tests/integration/deepseek_provider_test.rs` | `test_deepseek_token_usage` | `DEEPSEEK_API_KEY` |
+| `tests/integration/deepseek_provider_test.rs` | `test_deepseek_with_temperature` | `DEEPSEEK_API_KEY` |
+| `tests/integration/deepseek_provider_test.rs` | `test_deepseek_cost_efficiency` | `DEEPSEEK_API_KEY` |
+| `tests/integration/llm_live_api_tests.rs` | `test_openai_basic_completion` | `OPENAI_API_KEY` |
+| `tests/integration/llm_live_api_tests.rs` | `test_openai_streaming_completion` | `OPENAI_API_KEY` |
+| `tests/integration/llm_live_api_tests.rs` | `test_openai_error_handling` | `OPENAI_API_KEY` |
+| `tests/integration/llm_live_api_tests.rs` | `test_openai_capabilities` | `OPENAI_API_KEY` set to any non-empty value; sends no request |
+| `tests/integration/llm_live_api_tests.rs` | `test_deepseek_basic_completion` | `DEEPSEEK_API_KEY` |
+| `tests/integration/llm_live_api_tests.rs` | `test_deepseek_streaming_completion` | `DEEPSEEK_API_KEY` |
+| `tests/integration/llm_live_api_tests.rs` | `test_deepseek_error_handling` | `DEEPSEEK_API_KEY` |
+| `tests/integration/llm_live_api_tests.rs` | `test_deepseek_capabilities` | `DEEPSEEK_API_KEY` set to any non-empty value; sends no request |
+| `tests/integration/llm_live_api_tests.rs` | `test_anthropic_basic_completion` | `ANTHROPIC_API_KEY` |
+| `tests/integration/llm_live_api_tests.rs` | `test_anthropic_streaming_completion` | `ANTHROPIC_API_KEY` |
+| `tests/integration/llm_live_api_tests.rs` | `test_anthropic_error_handling` | `ANTHROPIC_API_KEY` |
+| `tests/integration/llm_live_api_tests.rs` | `test_anthropic_capabilities` | `ANTHROPIC_API_KEY` set to any non-empty value; sends no request |
+| `tests/integration/openai_content_analysis_integration_test.rs` | `test_openai_integration` | `OPENAI_LLM_API_KEY` and `OPENAI_API_KEY`; returns early and passes without the first |
+| `tests/integration/openai_content_analysis_integration_test.rs` | `test_openai_models` | `OPENAI_LLM_API_KEY` and `OPENAI_API_KEY`; returns early and passes without the first |
+| `tests/integration/openai_provider_test.rs` | `test_openai_simple_completion` | `OPENAI_API_KEY` |
+| `tests/integration/openai_provider_test.rs` | `test_openai_function_calling` | `OPENAI_API_KEY` |
+| `tests/integration/openai_provider_test.rs` | `test_openai_token_usage` | `OPENAI_API_KEY` |
+| `tests/integration/openai_provider_test.rs` | `test_openai_model_validation` | `OPENAI_API_KEY` |
+| `tests/integration/openai_provider_test.rs` | `test_openai_with_system_message` | `OPENAI_API_KEY` |
+
+### Docker services (Redis, RustFS)
+
+The test compose file publishes Redis on `localhost:6380` and RustFS on `localhost:9010`, the ports
+these tests default to. `make services-up` starts the development stack on other ports. Without
+those two services the file storage suite starts its own RustFS container through `testcontainers`,
+which needs only a Docker daemon.
+
+Four of the CLI tests fail whatever is running: their helper `service_available` parses
+`localhost:<port>` as a socket address, which panics. Of the other two, one needs only RustFS and
+one needs nothing.
+
+```bash
+docker compose -f docker/docker-compose.test.yml up -d redis-test rustfs-test
+
+cargo test --test lib --features "cli s3-storage" -- --ignored \
+    integration::cli_real_services_test integration::file_storage_integration_tests
+```
+
+| File | Test | Needs |
+|------|------|-------|
+| `tests/integration/cli_real_services_test.rs` | `test_redis_service_reachable` | no setup makes it pass: `service_available` panics |
+| `tests/integration/cli_real_services_test.rs` | `test_setup_check_redis_connection` | no setup makes it pass: `service_available` panics |
+| `tests/integration/cli_real_services_test.rs` | `test_setup_check_minio_connection` | RustFS on `localhost:9010` (`MINIO_ENDPOINT` overrides) |
+| `tests/integration/cli_real_services_test.rs` | `test_all_services_health_check` | no setup makes it pass: `service_available` panics |
+| `tests/integration/cli_real_services_test.rs` | `test_connection_error_on_wrong_port` | nothing: expects the connection to port 59999 to fail |
+| `tests/integration/cli_real_services_test.rs` | `test_service_unavailable_detection` | no setup makes it pass: `service_available` panics |
+| `tests/integration/file_storage_integration_tests.rs` | `test_file_storage_health_check` | a Docker daemon, or RustFS on `localhost:9010` and Redis on `localhost:6380` |
+| `tests/integration/file_storage_integration_tests.rs` | `test_file_upload_download_lifecycle` | a Docker daemon, or RustFS on `localhost:9010` and Redis on `localhost:6380` |
+| `tests/integration/file_storage_integration_tests.rs` | `test_file_operations_full_cycle` | a Docker daemon, or RustFS on `localhost:9010` and Redis on `localhost:6380` |
+| `tests/integration/file_storage_integration_tests.rs` | `test_batch_operations` | a Docker daemon, or RustFS on `localhost:9010` and Redis on `localhost:6380` |
+| `tests/integration/file_storage_integration_tests.rs` | `test_presigned_urls` | a Docker daemon, or RustFS on `localhost:9010` and Redis on `localhost:6380` |
+| `tests/integration/file_storage_integration_tests.rs` | `test_multipart_upload_lifecycle` | a Docker daemon, or RustFS on `localhost:9010` and Redis on `localhost:6380` |
+| `tests/integration/file_storage_integration_tests.rs` | `test_multipart_abort_leaves_no_object` | a Docker daemon, or RustFS on `localhost:9010` and Redis on `localhost:6380` |
+| `tests/integration/file_storage_integration_tests.rs` | `test_etag_is_an_opaque_stable_token` | a Docker daemon, or RustFS on `localhost:9010` and Redis on `localhost:6380` |
+| `tests/integration/file_storage_integration_tests.rs` | `test_list_files_honours_limit_and_drops_no_keys` | a Docker daemon, or RustFS on `localhost:9010` and Redis on `localhost:6380` |
+| `tests/integration/file_storage_integration_tests.rs` | `test_storage_statistics` | a Docker daemon, or RustFS on `localhost:9010` and Redis on `localhost:6380` |
+| `tests/integration/file_storage_integration_tests.rs` | `test_error_handling` | a Docker daemon, or RustFS on `localhost:9010` and Redis on `localhost:6380` |
+| `tests/integration/file_storage_integration_tests.rs` | `test_end_to_end_security_audit_workflow` | a Docker daemon, or RustFS on `localhost:9010` and Redis on `localhost:6380` |
+
+### Qdrant
+
+Each test creates its own collection on a running Qdrant, reached over gRPC.
+
+```bash
+docker compose -f docker/docker-compose.yml --profile test up -d qdrant
+
+cargo test --features qdrant --test qdrant_sanctum_integration -- --ignored
+```
+
+| File | Test | Needs |
+|------|------|-------|
+| `tests/integration/qdrant_sanctum_tests.rs` | `test_qdrant_connection` | Qdrant on `localhost:6334` |
+| `tests/integration/qdrant_sanctum_tests.rs` | `test_store_and_retrieve` | Qdrant on `localhost:6334` |
+| `tests/integration/qdrant_sanctum_tests.rs` | `test_store_batch` | Qdrant on `localhost:6334` |
+| `tests/integration/qdrant_sanctum_tests.rs` | `test_semantic_search` | Qdrant on `localhost:6334` |
+| `tests/integration/qdrant_sanctum_tests.rs` | `test_search_with_top_k` | Qdrant on `localhost:6334` |
+| `tests/integration/qdrant_sanctum_tests.rs` | `test_search_with_min_score` | Qdrant on `localhost:6334` |
+| `tests/integration/qdrant_sanctum_tests.rs` | `test_search_with_paladin_filter` | Qdrant on `localhost:6334` |
+| `tests/integration/qdrant_sanctum_tests.rs` | `test_search_with_memory_type_filter` | Qdrant on `localhost:6334` |
+| `tests/integration/qdrant_sanctum_tests.rs` | `test_search_with_importance_filter` | Qdrant on `localhost:6334` |
+| `tests/integration/qdrant_sanctum_tests.rs` | `test_delete` | Qdrant on `localhost:6334` |
+| `tests/integration/qdrant_sanctum_tests.rs` | `test_update` | Qdrant on `localhost:6334` |
+| `tests/integration/qdrant_sanctum_tests.rs` | `test_count_with_filter` | Qdrant on `localhost:6334` |
+| `tests/integration/qdrant_sanctum_tests.rs` | `test_large_batch_performance` | Qdrant on `localhost:6334` |
+| `tests/integration/qdrant_sanctum_tests.rs` | `test_collection_auto_creation` | Qdrant on `localhost:6334` |
+| `tests/integration/qdrant_sanctum_tests.rs` | `test_dimension_mismatch` | Qdrant on `localhost:6334` |
+
+### MySQL
+
+No compose file in the repository starts MySQL; provide a server yourself. The connection string,
+including the password, is in the test source.
+
+```bash
+cargo test --features storage-mysql --test repository -- --ignored
+```
+
+| File | Test | Needs |
+|------|------|-------|
+| `tests/repository/mysql_content_repository_test.rs` | `test_full_repository_operations` | MySQL on `localhost:3306` with database `test_db` and user `test_user`; prints a skip message and passes without it |
+
+### Live MCP server
+
+The endpoint and its authentication scheme are assumptions recorded in the test file's module
+documentation; confirm them before you run it.
+
+```bash
+ETHERSCAN_API_KEY=<your-key> cargo test --test lib -- --ignored mcp_streamable_http_live
+```
+
+| File | Test | Needs |
+|------|------|-------|
+| `tests/integration/mcp_streamable_http_live_test.rs` | `mcp_streamable_http_live` | `ETHERSCAN_API_KEY` and network access to `mcp.etherscan.io` |
+
+### Local model weights and ONNX Runtime
+
+These load the offline embedder from the pinned `bge-small-en-v1.5` files and the pinned ONNX Runtime
+library on your disk. The adapter refuses to start unless `ORT_DISABLE_TELEMETRY=1` is set.
+
+```bash
+ORT_DISABLE_TELEMETRY=1 \
+PALADIN_LOCAL_EMBEDDER_DIR=/path/to/model-dir \
+PALADIN_LOCAL_ORT_PATH=/path/to/libonnxruntime.so.1.31.0 \
+    cargo test -p paladin-llm --features local-embeddings --test local_embedding_real -- --ignored
+```
+
+| File | Test | Needs |
+|------|------|-------|
+| `crates/paladin-llm/tests/local_embedding_real.rs` | `real_vectors_are_384_unit_and_stable` | model files, ONNX Runtime and the three variables above |
+| `crates/paladin-llm/tests/local_embedding_real.rs` | `related_text_outranks_unrelated` | model files, ONNX Runtime and the three variables above |
+| `crates/paladin-llm/tests/local_embedding_real.rs` | `holds_the_runtime_for_150_seconds` | model files, ONNX Runtime and the three variables above; sleeps for 150 seconds |
+| `crates/paladin-llm/tests/local_embedding_real.rs` | `token_count_and_truncation_on_real_weights` | model files, ONNX Runtime and the three variables above |
+| `crates/paladin-llm/tests/local_embedding_real.rs` | `dump_vectors_for_reference_comparison` | model files, ONNX Runtime and the three variables above; add `--nocapture` to see the vectors |
+
+### Network only
+
+Each sends a made-up key to a provider and expects a failure, so no real key is needed. A transport
+error satisfies the same assertion: without network access they pass without having tested anything.
+
+```bash
+cargo test --features cli --lib -- --ignored
+```
+
+| File | Test | Needs |
+|------|------|-------|
+| `src/application/cli/commands/onboarding.rs` | `test_validate_openai_key_invalid` | network access to `api.openai.com` |
+| `src/application/cli/commands/onboarding.rs` | `test_validate_anthropic_key_invalid` | network access to `api.anthropic.com` |
+| `src/application/cli/commands/onboarding.rs` | `test_validate_deepseek_key_invalid` | network access to `api.deepseek.com` |
+| `src/application/cli/commands/setup_check.rs` | `test_validate_openai_key_invalid` | network access to `api.openai.com` |
+| `src/application/cli/commands/setup_check.rs` | `test_validate_anthropic_key_invalid` | network access to `api.anthropic.com` |
+| `src/application/cli/commands/setup_check.rs` | `test_validate_deepseek_key_invalid` | network access to `api.deepseek.com` |
+
+### Multi-thread scheduler runtime
+
+These construct the real `tokio-cron-scheduler` engine, which hangs on a single-threaded runtime.
+Each test builds its own multi-thread runtime, so there is nothing to set up.
+
+```bash
+cargo test -p paladin-storage --features scheduler --lib -- --ignored
+```
+
+| File | Test | Needs |
+|------|------|-------|
+| `crates/paladin-storage/src/scheduler.rs` | `schedule_job_with_valid_cron_returns_job_id_and_scheduled_registration` | nothing external |
+| `crates/paladin-storage/src/scheduler.rs` | `schedule_job_with_five_field_cron_is_rejected_before_the_engine` | nothing external |
+| `crates/paladin-storage/src/scheduler.rs` | `get_job_status_for_unknown_id_returns_job_not_found` | nothing external |
+| `crates/paladin-storage/src/scheduler.rs` | `list_jobs_returns_one_entry_per_job_ordered_by_label` | nothing external |
+| `crates/paladin-storage/src/scheduler.rs` | `cancel_job_removes_registration_and_a_subsequent_lookup_is_not_found` | nothing external |
+| `crates/paladin-storage/src/scheduler.rs` | `cancel_job_for_unknown_id_returns_job_not_found` | nothing external |
+| `crates/paladin-storage/src/scheduler.rs` | `record_job_run_success_and_failure_are_reflected_through_get_job_status` | nothing external |
+| `crates/paladin-storage/src/scheduler.rs` | `is_running_is_false_before_start_and_true_after` | nothing external |
+| `crates/paladin-storage/src/scheduler.rs` | `two_schedule_calls_for_the_same_label_produce_distinct_job_ids` | nothing external |
+
+### Fixture generators
+
+These write the committed sqlx 0.8.6 database fixtures; they are not checks. Without
+`PALADIN_WRITE_SQLX_086_FIXTURES=1` each prints a skip message and passes. With it, each refuses to
+write unless `Cargo.lock` still locks sqlx 0.8.6 and the fixture file is absent. The workspace has
+moved to a later sqlx, so on the current tree they cannot write anything.
+
+```bash
+cargo test -p paladin-memory --features sqlite --test sqlx_08_upgrade -- --ignored
+
+cargo test -p paladin-storage --features sqlite --test sqlx_08_upgrade -- --ignored
+```
+
+| File | Test | Needs |
+|------|------|-------|
+| `crates/paladin-memory/tests/sqlx_08_upgrade.rs` | `generate_sqlx_086_fixture` | to write: `PALADIN_WRITE_SQLX_086_FIXTURES=1`, sqlx 0.8.6 locked and no existing fixture |
+| `crates/paladin-storage/tests/sqlx_08_upgrade.rs` | `generate_sqlx_086_migrator_fixture` | to write: `PALADIN_WRITE_SQLX_086_FIXTURES=1`, sqlx 0.8.6 locked and no existing fixture |
+| `crates/paladin-storage/tests/sqlx_08_upgrade.rs` | `generate_sqlx_086_inline_ddl_fixture` | to write: `PALADIN_WRITE_SQLX_086_FIXTURES=1`, sqlx 0.8.6 locked and no existing fixture |
+
+### Placeholders written ahead of the work
+
+These were written before the Herald types were consolidated and still carry "Will pass after ..."
+ignore messages. Most of that work has since landed. With the command below ten pass and one fails.
+No service, key or network is involved.
+
+```bash
+cargo test --features cli --test unit -- --ignored herald_consolidation_test
+```
+
+| File | Test | Needs |
+|------|------|-------|
+| `tests/unit/herald_consolidation_test.rs` | `test_stream_chunk_has_all_required_fields` | nothing: passes today, despite "Will pass after StreamChunk is fully defined" |
+| `tests/unit/herald_consolidation_test.rs` | `test_stream_chunk_serialization_round_trip` | nothing: passes today, despite "Will pass after StreamChunk serialization is implemented" |
+| `tests/unit/herald_consolidation_test.rs` | `test_stream_chunk_builder_pattern` | nothing: passes today, despite "Will pass after StreamChunkBuilder is implemented" |
+| `tests/unit/herald_consolidation_test.rs` | `test_execution_metadata_has_all_telemetry_fields` | nothing: passes today, despite "Will pass after ExecutionMetadata is fully defined" |
+| `tests/unit/herald_consolidation_test.rs` | `test_execution_metadata_calculate_duration` | nothing: passes today, despite "Will pass after calculate_duration method is implemented" |
+| `tests/unit/herald_consolidation_test.rs` | `test_execution_metadata_serialization_round_trip` | nothing: passes today, despite "Will pass after ExecutionMetadata serialization is implemented" |
+| `tests/unit/herald_consolidation_test.rs` | `test_execution_metadata_builder_pattern` | nothing: passes today, despite "Will pass after ExecutionMetadataBuilder is implemented" |
+| `tests/unit/herald_consolidation_test.rs` | `test_herald_registry_default_has_json_formatter` | nothing: passes today, despite "Will pass after auto-registration is implemented" |
+| `tests/unit/herald_consolidation_test.rs` | `test_herald_registry_default_has_markdown_formatter` | nothing: passes today, despite "Will pass after auto-registration is implemented" |
+| `tests/unit/herald_consolidation_test.rs` | `test_herald_registry_default_has_table_formatter` | the `cli` feature, which registers the table formatter; fails without it |
+| `tests/unit/herald_consolidation_test.rs` | `test_herald_pipeline_with_consolidated_types` | no setup makes it pass, despite "Will pass after all Herald consolidation is complete": the JSON formatter leaves a Battalion's final output out |
+
+<!-- END IGNORE INVENTORY -->
+
 ## Test Coverage
 
 This section is the single documented procedure for reproducing the coverage number CI's
@@ -488,7 +759,8 @@ hand under `/usr/local/cargo/bin` does not survive a container rebuild (only
 `error: no such command: llvm-cov`, run the pinned install above.
 
 The gated measurement runs against `--features integration-tests`, which needs live Redis and
-RustFS. **Start them first** — `make services-up` — or your local figure will not match CI's.
+RustFS. **Start them first.** On a bare host that means the test stack, the `redis-test` and
+`rustfs-test` services of `docker/docker-compose.test.yml` (step 1 below).
 
 **Inside the project devcontainer there is no Docker socket, so `make services-up` cannot run
 there, and it does not need to.** The devcontainer's compose file already starts Redis and RustFS
@@ -504,8 +776,8 @@ Two-step sequence — measuring does not implicitly start services (a Make depen
 containers as a side effect of reading a number would be surprising):
 
 ```bash
-# 1. Start Redis and RustFS (once per session)
-make services-up
+# 1. Bare host only: start the test Redis and RustFS (once per session)
+docker compose -f docker/docker-compose.test.yml up -d redis-test rustfs-test
 
 # 2. Measure coverage — LCOV report plus the fail-under-lines threshold check
 make coverage
@@ -513,6 +785,18 @@ make coverage
 # 3. Optional: browsable HTML report at target/coverage
 make coverage-html
 ```
+
+**`make services-up` does not serve here.** It starts the development stack: Redis on port 6379 with a
+password, and RustFS on port 9000. `scripts/coverage.sh` probes `redis:6379` or `localhost:6380`, and
+`rustfs:9000` or `localhost:9010`, so on a bare host it finds neither and stops with `Redis unreachable`.
+The test stack publishes 6380 and 9010 with the credentials CI uses. If the development stack is also
+running, Compose warns about orphan containers, because both files share a project name; leave them.
+When you are done, stop the test stack with
+`docker compose -f docker/docker-compose.test.yml down`.
+
+One bare-host walk is on record (2026-12-26). With the test stack up, `make coverage` found both
+services and ran tests, then stopped at two SQLite tests (see [Troubleshooting](#troubleshooting)).
+No bare-host coverage figure has been obtained yet.
 
 `make coverage` and the CI `coverage` job both delegate to `scripts/coverage.sh` — that script,
 not this page, not `make coverage`'s recipe body, and not the CI job's inline YAML, is the single
@@ -531,9 +815,10 @@ without the aggregate `llm-all` feature silently excludes the other six adapters
 the numerator and the denominator — see the full job table on
 [CI/CD Guide](../deployment/cicd.md) for where this invocation runs in CI.
 
-If `make coverage` fails with a Redis/RustFS connection error, that is `make coverage` itself
-telling you to run `make services-up` first — it fails loudly with a pointer rather than starting
-containers for you.
+If `make coverage` stops with `Redis unreachable` or `object store (RustFS) unreachable`, nothing
+answered at an address the script probes. On a bare host, run step 1; in the devcontainer, check that
+the sibling services are up. The script fails loudly with that pointer rather than starting containers
+for you.
 
 ### The scope, and why it is that scope
 
@@ -552,6 +837,20 @@ reporting-only exclusion for Codecov, not what the CI gate itself measures).
 `#[ignore]`-gated tests are **outside both the numerator and the denominator** — the measurement
 does not pass `--include-ignored`, which is `cargo test`'s default behavior, per ADR-0006's Phase
 15 amendment.
+
+The offline local embedder is outside the gated measurement too, by construction and by an explicit
+tripwire (Phase 68, D-09). `local-embeddings` is not in `integration-tests,llm-all`, so
+`crates/paladin-llm/src/local/` is neither compiled nor instrumented by the gate. Its hermetic unit
+tests (a fake backend and fixture files) still run in the all-features CI legs, but they are not
+counted in the gated figure. The five real-weights tests in
+`crates/paladin-llm/tests/local_embedding_real.rs` are `#[ignore]` and need the pinned model weights
+and the pinned ONNX Runtime library (see [Ignored tests](#ignored-tests)), so a person runs them and
+records the run (EMBED-10); they sit outside both numerator and denominator. The exclusion is deliberately not written as
+`#[coverage(off)]`, because that attribute is unstable and fails with `error[E0658]` on stable
+rustc. Instead the exclusion is the feature list plus a tripwire in CI's `Coverage summary` step,
+which fails the job if any `SF:` record in `lcov.info` names `paladin-llm/src/local/`. The 82% floor
+is unchanged, and the figure for the phase is read from its pull request's `Coverage` job (the
+`Lines:` line), not assumed.
 
 ### The threshold policy
 
@@ -572,7 +871,11 @@ amending the ADR in place with the new figure, command, and date — and it neve
 `make coverage` prints the test results and writes the LCOV report to `lcov.info`; **it does not
 print a coverage percentage** (`--lcov --output-path` writes a file and prints nothing, which is why
 CI computes its own figure in a separate summary step). To read the line figure from your run, sum
-the `LF:` (lines found) and `LH:` (lines hit) records of `lcov.info`, the same summation CI runs:
+the `LF:` (lines found) and `LH:` (lines hit) records of `lcov.info`, the same summation CI runs.
+
+The script deletes any earlier `lcov.info` before it starts, and git ignores the file, so it exists only
+if your last run wrote one. If it is missing, the run failed before it had a figure. A run that misses the
+floor still writes it.
 
 ```bash
 python3 - <<'PY'
@@ -600,11 +903,27 @@ percentage exclusively; region and function percentages are informational contex
 
 ### Codecov behaviour
 
-Codecov posts a PR comment with a diff view, but it **does not gate** — `.codecov.yml` sets both
-the `project` and `patch` status blocks to `informational: true`. This is deliberate: without
-`CODECOV_TOKEN` set, an upload can fail silently, especially on fork PRs, and a gate that silently
-does not run is worse than no gate at all. The actual threshold gate is `cargo llvm-cov
---fail-under-lines` inside the `coverage` job — the same flag `make coverage` runs.
+Codecov posts a PR comment with a diff view, and both are **informational** — `.codecov.yml` sets
+the `project` and `patch` status blocks to `informational: true`, so no Codecov status gates a
+merge. The only coverage threshold is `cargo llvm-cov --fail-under-lines` inside the `coverage` job —
+the same flag `make coverage` runs.
+
+The upload itself is a different matter: it must succeed. The last step of the `coverage` job,
+`Upload coverage to Codecov`, authenticates with the `CODECOV_TOKEN` repository secret and sets
+`fail_ci_if_error: true`, so a rejected or failed upload turns the required `Coverage` job red. It
+sends `lcov.info` and nothing else (`disable_search: true`, `plugins: noop`).
+
+- **Upload failure or floor failure?** Read the name of the first red step. `Measure coverage` is a
+  test or floor failure; `Upload coverage to Codecov` on its own is an upload failure. The upload
+  step also runs after a floor failure, because that run wrote its report. It is skipped when the run
+  wrote no report (a compile error, a failing test, an unreachable service) or was cancelled, and
+  Codecov then gets nothing for that run.
+- **Codecov outage** — re-run the `Coverage` job. Until it succeeds the required check stays red and
+  the pull request cannot merge.
+- **Rejected token** — re-running does not help. A repository admin replaces the `CODECOV_TOKEN`
+  Actions repository secret with the repository upload token from codecov.io.
+- **Fork pull requests** receive no repository secrets and skip the step; the 82% floor alone holds
+  them. A Dependabot-triggered run skips it for the same reason.
 
 ### Troubleshooting
 
@@ -612,19 +931,28 @@ does not run is worse than no gate at all. The actual threshold gate is `cargo l
 was skipped or targeted the wrong toolchain. Re-run it against the active toolchain
 (`rustup show`).
 
-**Local figure lower than CI's** — the services were not running. `--features integration-tests`
-exercises Redis- and RustFS-backed code paths; if `make services-up` was not run first, those tests
-skip or fail, and the lines they would have covered count as missed. Run `make services-up`, then
-re-run `make coverage`.
+**Local figure lower than CI's** — check the services. `--features integration-tests` exercises Redis-
+and RustFS-backed code paths, so keep both up for the whole run: on a bare host,
+`docker compose -f docker/docker-compose.test.yml up -d redis-test rustfs-test`, then re-run
+`make coverage`.
+
+**`Permission denied` creating `target/llvm-cov-target`** — your user cannot write to `target/`. Check
+its owner with `ls -ld target` and give your user ownership of the directory.
+
+**`database is locked` in `sqlite_writer_contract`** — seen on the one recorded bare-host walk, in the two
+WAL writer tests; the cause is not established. Run the file alone with
+`cargo test -p paladin-storage --features sqlite --test sqlite_writer_contract -- --test-threads=1`.
+The "to rerun" line cargo prints omits `--features sqlite` and runs no test.
 
 **Low patch coverage on a PR, overall coverage unaffected** — Codecov's patch view (informational
 only) can flag newly added lines with no covering test even when the workspace-wide `--fail-under-lines`
 gate still passes. Add a test for the flagged lines; it is not a CI failure, but it is a real gap.
 
-**Codecov upload fails or is silently skipped** — `CODECOV_TOKEN` is unset or invalid, most
-commonly on a fork PR where secrets are not available to the workflow. This is **not a build
-failure**: `.codecov.yml`'s informational status blocks mean the PR still passes. The actual gate
-(`--fail-under-lines`) is unaffected by a Codecov upload failure.
+**`Coverage` is red at `Upload coverage to Codecov`** — the upload was rejected or Codecov was
+unreachable. This **is a build failure**, although the `--fail-under-lines` floor may have passed.
+Re-run the job for an outage; replace the `CODECOV_TOKEN` secret if the step log says the token was
+rejected or missing. A step shown as **skipped** is expected on a fork or Dependabot run, and after a
+run that wrote no report (see [Codecov behaviour](#codecov-behaviour)).
 
 ## Mocking and Fixtures
 

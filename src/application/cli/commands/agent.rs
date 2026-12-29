@@ -8,10 +8,10 @@
 //!
 //! ```bash
 //! # Create a new agent template
-//! paladin agent new my-assistant --output agent.yaml --provider openai
+//! paladin-cli agent new --name my-assistant --output agent.yaml --provider openai
 //!
 //! # Run an agent from config
-//! paladin agent run --config agent.yaml --input "What is Rust?"
+//! paladin-cli agent run --config agent.yaml --input "What is Rust?"
 //! ```
 
 use crate::application::cli::config::loader::{instantiate_arsenal, instantiate_garrison};
@@ -115,7 +115,7 @@ pub struct AgentRunArgs {
     pub enable_handoffs: bool,
 }
 
-/// Handle the `paladin agent new` command
+/// Handle the `paladin-cli agent new` command
 ///
 /// Creates a new Paladin configuration template file with documented options
 pub fn handle_agent_new(args: AgentNewArgs) -> Result<(), CliError> {
@@ -167,7 +167,7 @@ pub fn handle_agent_new(args: AgentNewArgs) -> Result<(), CliError> {
     Ok(())
 }
 
-/// Handle the `paladin agent run` command
+/// Handle the `paladin-cli agent run` command
 ///
 /// Loads a Paladin configuration and executes it with the given input
 pub async fn handle_agent_run(args: AgentRunArgs) -> Result<(), CliError> {
@@ -665,7 +665,7 @@ mod tests {
         PaladinYamlConfig {
             name: "test-paladin".to_string(),
             system_prompt: "You are a helpful assistant".to_string(),
-            model: "gpt-4".to_string(),
+            model: "gpt-4o-mini".to_string(),
             temperature: 0.7,
             max_loops: MaxLoops::Fixed(3),
             timeout_seconds: 300,

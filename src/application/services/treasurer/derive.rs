@@ -95,7 +95,7 @@ impl Treasurer {
     /// let treasurer = Treasurer::new(policy, Arc::new(InMemoryTreasuryLedger::new()));
     /// let subject = RunAttribution::new(TenantId::new("acme")?, "svc-a");
     /// // No allowance configured: no ledger read and no budget.
-    /// assert!(treasurer.derive_budget(&subject, "gpt-4").await?.is_none());
+    /// assert!(treasurer.derive_budget(&subject, "gpt-4o-mini").await?.is_none());
     /// # Ok(())
     /// # }
     /// ```

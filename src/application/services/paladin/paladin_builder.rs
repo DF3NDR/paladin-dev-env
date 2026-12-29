@@ -16,7 +16,7 @@
 //!     .system_prompt("You are a helpful coding assistant")
 //!     .name("CodePaladin")
 //!     .user_name("Developer")
-//!     .model("gpt-4")
+//!     .model("gpt-4o-mini")
 //!     .temperature(0.7)
 //!     .max_loops(5)
 //!     .add_stop_word("STOP")
@@ -72,7 +72,7 @@ use uuid::Uuid;
 /// let paladin = PaladinBuilder::new(llm_port)
 ///     .system_prompt("You are an AI assistant")
 ///     .name("Assistant")
-///     .model("gpt-4")
+///     .model("gpt-4o-mini")
 ///     .temperature(0.8)
 ///     .build().await?;
 /// # Ok(())
@@ -220,7 +220,7 @@ impl PaladinBuilder {
     ///
     /// # Arguments
     ///
-    /// * `model` - The model identifier (e.g., "gpt-4", "gpt-3.5-turbo")
+    /// * `model` - The model identifier (e.g., "gpt-4o-mini")
     ///
     /// # Example
     ///
@@ -230,7 +230,7 @@ impl PaladinBuilder {
     /// # use std::sync::Arc;
     /// # fn example(llm_port: Arc<dyn LlmPort>) {
     /// let builder = PaladinBuilder::new(llm_port)
-    ///     .model("gpt-4");
+    ///     .model("gpt-4o-mini");
     /// # }
     /// ```
     pub fn model(mut self, model: impl Into<String>) -> Self {
@@ -1496,7 +1496,7 @@ impl PaladinBuilder {
     /// # async fn example(llm_port: Arc<dyn LlmPort>) -> Result<(), Box<dyn std::error::Error>> {
     /// let paladin = PaladinBuilder::new(llm_port)
     ///     .system_prompt("You are an AI assistant")
-    ///     .model("gpt-4")
+    ///     .model("gpt-4o-mini")
     ///     .build().await?;
     /// # Ok(())
     /// # }
@@ -1647,6 +1647,7 @@ fn llm_error_label(error: &LlmError) -> &'static str {
         LlmError::EmptyCompletion { .. } => "empty completion",
         LlmError::Refusal { .. } => "refusal",
         LlmError::UnsupportedParameter { .. } => "unsupported parameter",
+        LlmError::PostSendFailure { .. } => "post-send failure",
         LlmError::ProcessingError(_) => "processing error",
         LlmError::Timeout(_) => "timeout",
         LlmError::ProviderError { .. } => "provider error",
@@ -1661,6 +1662,14 @@ fn llm_error_label(error: &LlmError) -> &'static str {
 mod tests {
     use super::*;
     use futures::FutureExt;
+
+    /// Phase 66 D-04, T-66-10: a possibly-billed failure has its own fixed label, and the label
+    /// never carries the error's detail text.
+    #[test]
+    fn llm_error_label_names_a_post_send_failure_without_its_detail() {
+        let error = LlmError::post_send_failure("openai", "gpt-5.5-pro", "sensitive vendor text");
+        assert_eq!(llm_error_label(&error), "post-send failure");
+    }
 
     #[test]
     fn test_builder_validation_empty_prompt() {
@@ -2860,7 +2869,7 @@ mod tests {
         let restored_builder = result.unwrap();
         assert_eq!(restored_builder.data.system_prompt, "Restored prompt");
         assert_eq!(restored_builder.data.name, "RestoredPaladin");
-        assert_eq!(restored_builder.data.model, "gpt-4");
+        assert_eq!(restored_builder.data.model, "gpt-4o-mini");
     }
 
     // Mock for internal tests
@@ -3213,7 +3222,7 @@ mod tests {
                     system_prompt: "Restored prompt".to_string(),
                     name: "RestoredPaladin".to_string(),
                     user_name: "User".to_string(),
-                    model: "gpt-4".to_string(),
+                    model: "gpt-4o-mini".to_string(),
                     temperature: 0.8,
                     max_loops: MaxLoops::Fixed(5),
                     stop_words: vec![],
@@ -3330,12 +3339,12 @@ mod tests {
             paladin_ports::output::embedding_port::Embedding,
             paladin_ports::output::embedding_port::EmbeddingError,
         > {
-            Ok(paladin_ports::output::embedding_port::Embedding {
-                vector: vec![0.0; 1536],
-                model: "mock-model".to_string(),
-                dimension: 1536,
-                token_count: Some(10),
-            })
+            Ok(paladin_ports::output::embedding_port::Embedding::new(
+                vec![0.0; 1536],
+                "mock-model",
+                1536,
+            )
+            .with_token_count(10))
         }
 
         async fn embed_batch(
@@ -3347,11 +3356,13 @@ mod tests {
         > {
             Ok(texts
                 .iter()
-                .map(|_| paladin_ports::output::embedding_port::Embedding {
-                    vector: vec![0.0; 1536],
-                    model: "mock-model".to_string(),
-                    dimension: 1536,
-                    token_count: Some(10),
+                .map(|_| {
+                    paladin_ports::output::embedding_port::Embedding::new(
+                        vec![0.0; 1536],
+                        "mock-model",
+                        1536,
+                    )
+                    .with_token_count(10)
                 })
                 .collect())
         }

@@ -283,14 +283,14 @@ async fn vision_pipeline_example() -> Result<(), Box<dyn std::error::Error>> {
         .name("detector")
         .system_prompt("Detect all objects in the image")
         .enable_vision(true)
-        .model("gpt-4o")
+        .model("gpt-4o-mini")
         .build()?;
 
     let classifier = PaladinBuilder::new(llm_port.clone())
         .name("classifier")
         .system_prompt("Classify the detected objects")
         .enable_vision(true)
-        .model("gpt-4o")
+        .model("gpt-4o-mini")
         .build()?;
 
     let reporter = PaladinBuilder::new(llm_port.clone())

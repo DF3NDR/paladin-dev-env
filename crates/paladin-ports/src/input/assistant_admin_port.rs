@@ -104,6 +104,22 @@ pub enum AssistantAdminError {
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
+    // Appended after `Backend`, never before it: an enum's implicit discriminants follow
+    // declaration order, and `cargo semver-checks` flags a moved `Backend` as breaking.
+    /// A workflow definition names a model with no `treasurer.pricing` row, so an allowance
+    /// cannot meter it — nothing was persisted.
+    ///
+    /// Returned only while the Treasurer is active (an allowance is configured): without one
+    /// an unpriced model is reported once per process and the definition is stored (D-11,
+    /// D-13). `models` is sorted, de-duplicated and never empty.
+    #[error(
+        "workflow node model(s) {} have no treasurer.pricing row, so an allowance cannot meter them",
+        models.join(", ")
+    )]
+    ModelUnpriced {
+        /// Every unpriced node model of the submitted workflow, sorted and de-duplicated.
+        models: Vec<String>,
+    },
 }
 
 /// Port trait for validating and publishing [`Assistant`] definitions (D-28, D-31, D-46).

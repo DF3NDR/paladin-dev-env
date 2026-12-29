@@ -284,12 +284,12 @@ Phase artifacts: `milestones/v0.11.0-phases/`
 - [x] **Phase 61: Durable-Runtime Correctness** - Keep a run's outcome across a redelivery with at most one execution and one settlement, stop a dropped admission refunding a run that commits, settle the fence-marker TTL cap, de-flake the cancel and treasury tests, and add `RunStatusValue::Cancelled` (completed 2026-12-07)
 - [x] **Phase 62: Base-Layer Retirement** - Retire `Field` and `element` and the fenced content repositories (Option C), keep `CollectionType` / `Item` and the two versioning services, rename the entity-sense identifiers, and guard the retired names against return (completed 2026-12-07)
 - [x] **Phase 63: sqlx 0.9 & MSRV 1.94** - Raise the MSRV to 1.94 everywhere it is written and move `sqlx` to 0.9 with `libsqlite3-sys` floored, proving a SQLite database created on 0.8.6 still opens and migrates (completed 2026-12-08)
-- [ ] **Phase 64: utoipa Trio & Advisory Register Close-Out** - Land `utoipa` 6 / `utoipa-axum` 0.3 / `utoipa-swagger-ui` 10 with a reviewed spec diff, retire the `zip` rows, dispose of `chrono` and `chrono-tz`, clear the unsound-crate warnings and OSV alerts, and reach `make security` green with no interim exception
-- [ ] **Phase 65: z.ai Full Provider** - Configure z.ai through `llm.zai`, put it in the swap matrix, map its finish reasons and quota 429s, document it as a full provider, and seed its model table from a dated live probe (operator-gated)
-- [ ] **Phase 66: OpenAI Responses Wire** - Serve OpenAI pro-tier models through the existing adapter over the Responses wire (`generate` and `generate_stream`), charged exactly once and never retried after a timeout, with existing chat requests byte-identical and pro rows seeded from a dated live probe (operator-gated)
-- [ ] **Phase 67: Model Registry, Pricing & Reasoning Budget** - Sweep retired `gpt-4` ids and guard them with a registry-membership check, report unpriced node models at graph registration, and add an operator reasoning-budget policy whose default changes no request
-- [ ] **Phase 68: Local Embeddings (PR #68)** - Land the offline `LocalEmbeddingAdapter` on the settled lockfile behind an off-by-default feature, with typed permanent setup errors, a documented Linux-only setup recipe, `token_count` and truncation signalling, and a recorded real-weights run
-- [ ] **Phase 69: Credential & Config Hygiene** - Move the News API key out of the URL, refuse placeholder and wiped Treasurer webhook secrets, keep admin keys off worker pods, sanitise `s3_error_code`, correct the onboarding success message, and resolve the env-mutation test races and feature-stub TODOs
+- [x] **Phase 64: utoipa Trio & Advisory Register Close-Out** - Land `utoipa` 6 / `utoipa-axum` 0.3 / `utoipa-swagger-ui` 10 with a reviewed spec diff, retire the `zip` rows, dispose of `chrono` and `chrono-tz`, clear the unsound-crate warnings and OSV alerts, and reach `make security` green with no interim exception (completed 2026-12-09)
+- [x] **Phase 65: z.ai Full Provider** - Configure z.ai through `llm.zai`, put it in the swap matrix, map its finish reasons and quota 429s, document it as a full provider, and seed its model table from a dated live probe (operator-gated) (completed 2026-12-10)
+- [x] **Phase 66: OpenAI Responses Wire** - Serve OpenAI pro-tier models through the existing adapter over the Responses wire (`generate` and `generate_stream`), charged exactly once and never retried after a timeout, with existing chat requests byte-identical and pro rows seeded from a dated live probe (operator-gated) (completed 2026-12-12)
+- [x] **Phase 67: Model Registry, Pricing & Reasoning Budget** - Sweep retired `gpt-4` ids and guard them with a registry-membership check, report unpriced node models at graph registration, and add an operator reasoning-budget policy whose default changes no request (completed 2026-12-14)
+- [x] **Phase 68: Local Embeddings (PR #68)** - Land the offline `LocalEmbeddingAdapter` on the settled lockfile behind an off-by-default feature, with typed permanent setup errors, a documented Linux-only setup recipe, `token_count` and truncation signalling, and a recorded real-weights run (completed 2026-12-15)
+- [x] **Phase 69: Credential & Config Hygiene** - Move the News API key out of the URL, refuse placeholder and wiped Treasurer webhook secrets, keep admin keys off worker pods, sanitise `s3_error_code`, correct the onboarding success message, and resolve the env-mutation test races and feature-stub TODOs (completed 2026-12-24)
 - [ ] **Phase 70: CI Evidence & Documentation Currency** - Settle the Codecov upload and walk the bare-host coverage path, inventory every `#[ignore]`, and make the docs name only the features, variables and wording the code supports
 - [ ] **Phase 71: Crate Release** - Close or re-home every pending todo, rehearse on a `v0.12.0-rc.N` tag with all twelve crates publishing, then tag `v0.12.0` and read all twelve crates back from crates.io
 
@@ -595,13 +595,42 @@ Plans:
 **Requirements**: ZAI-01, ZAI-02, ZAI-03, ZAI-04, ZAI-05, ZAI-06
 **Success Criteria** (what must be TRUE):
 
-  1. An operator configures z.ai through an `llm.zai` YAML block with a `${ZAI_API_KEY}` placeholder and an environment fallback, and the deliberate `LlmConfig.zai` break has its `MIGRATION.md` 12.2 row and allowlist entries for both `paladin-llm` and the facade.
+  1. An operator configures z.ai through an `llm.zai` YAML block with a `${ZAI_API_KEY}` placeholder and an environment fallback, and the deliberate `LlmConfig.zai` break is registered in `MIGRATION.md` 12.2 for both `paladin-llm` (row and allowlist entry) and the facade (a manual `N` row with no allowlist entry: the facade's own semver run reports no lint, owner decision 2026-12-09 in plan 65-04).
   2. z.ai appears in `tests/provider_swap_matrix.rs` and the `config_example_roundtrip` fixtures, and the three `provider_factory` tests pass under `--no-default-features --features zai`.
   3. A z.ai `sensitive` finish maps to a content-filter result, `model_context_window_exceeded` maps to something other than `Length`, and a z.ai 429 for a balance or plan limit is distinguished from a transient rate limit so Cadence does not pace on a quota failure, each shown against a scripted vendor body.
   4. Docs, rustdoc, `config.example.yml` and the switching-providers and reasoning-effort tables describe z.ai as a full provider, and the test that pins the `llm.zai` block as unread is removed.
   5. Operator-gated: a dated live probe with a real `ZAI_API_KEY` is recorded (stop-sequence cap, quota-body shapes, the right default model) and the z.ai model table and effort profile are seeded from it (ADR-0061); until it is recorded the z.ai models stay unprofiled and explicit effort is refused rather than guessed.
 
-**Plans**: TBD
+**Plans**: 12 plans
+
+Plans:
+**Wave 1** *(disjoint files)*
+
+- [x] 65-01-PLAN.md — Tracer: `llm.zai` YAML block to the mock wire, `LlmConfig.zai` measured and registered for `paladin-llm` in the same commit; the three z.ai-only `provider_factory` vacuity guards (ZAI-01, ZAI-02, ZAI-06) (wave 1)
+- [x] 65-02-PLAN.md — Tracer: z.ai `sensitive` finish to `ContentFilter`, `model_context_window_exceeded` and `network_error` to named errors in the shared engine, buffered and stream (ZAI-03) (wave 1)
+- [x] 65-03-PLAN.md — Tracer: harness stop probes at 1, 2, 4, 5 with an honoured check, both z.ai error shapes, and the 65-SEED-PROBE.md template (ZAI-05 pre-gate) (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [x] 65-04-PLAN.md — Tracer: measure the facade `paladin-ai` semver result (A1), owner `checkpoint:decision` on the facade register row (ZAI-01) (wave 2)
+- [x] 65-05-PLAN.md — Tracer: z.ai balance/plan 429 to `UsageLimitExceeded` via `error_override` (no Cadence gate, no fallback hop), rate and unknown codes stay paced (ZAI-04) (wave 2)
+- [x] 65-06-PLAN.md — Tracer: shipped `llm.zai` example block builds a z.ai agent; roundtrip fixtures; ten-provider swap matrix (ZAI-02, ZAI-06) (wave 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [x] 65-07-PLAN.md — Tracer: z.ai rows on the switching-providers and reasoning-effort tables, ten-provider drift tests, pre-probe (ZAI-06) (wave 3)
+- [x] 65-08-PLAN.md — Tracer: configuration guide `### Z.ai`; MIGRATION 12.1/12.5/12.8 rows and both CHANGELOGs; README, appendix, feature-flag page and ADR-0045 amendment; pre-gate `make security` (ZAI-01, ZAI-03, ZAI-04, ZAI-06) (wave 3)
+
+**Wave 4** *(operator gate; blocked on Wave 3 completion)*
+
+- [x] 65-09-PLAN.md — Tracer: offline probe plan and call counts, owner `checkpoint:decision` on bounds, `checkpoint:human-action` live probe with `ZAI_API_KEY` (ZAI-05) (wave 4)
+
+**Wave 5-7** *(evidence-gated tail; each blocked on the previous)*
+
+- [x] 65-10-PLAN.md — Tracer: scrub and curate the transcript, seed `seeded::ZAI` rows from it with the widened probe-date pin, owner `checkpoint:decision` on default model, stop cap, effort wire, quota list (ZAI-05, ZAI-04) (wave 5)
+- [x] 65-11-PLAN.md — Tracer: apply the owner's rulings in the adapter and tests; propagate the default model if it changed (ZAI-05, ZAI-04, ZAI-06) (wave 6)
+- [x] 65-12-PLAN.md — Tracer: post-probe MIGRATION, CHANGELOG and status prose; every local phase gate on the final tree (ZAI-05, ZAI-06) (wave 7)
+
 **Scope notes**:
 
 - **Human gate (ZAI-05):** needs the owner's `ZAI_API_KEY`. Everything in criteria 1-4 builds against scripted vendor bodies without it; the probe and the seeded rows are a separate, evidence-gated tail plan, never seeded from vendor documentation. The 429 balance-versus-rate split is an inference from documentation until the probe captures real bodies, so criterion 3's mapping is re-verified then; the stop-sequence cap (4 versus 1) also needs the probe.
@@ -621,7 +650,56 @@ Plans:
   4. A developer can send vision inputs and a structured `response_format` over the Responses wire and opt in to reasoning summaries, and the switching-providers and reasoning-effort docs cover the wire, its `store` default and its timeout behaviour.
   5. Operator-gated: a dated live probe under a spend ceiling is recorded first, and the pro-tier model rows and price rows are seeded from it (ADR-0061); until then the pro ids fail closed on pricing.
 
-**Plans**: TBD
+**Plans**: 23 plans (16 executed, 7 gap closure)
+
+Plans:
+**Wave 1** *(disjoint files)*
+
+- [x] 66-01-PLAN.md — Tracer: offline probe plan: `live_vendor_smoke --responses` (dry-run counts, `--max-calls` ceiling, stream recorder, items P-01 to P-19) and the 66-SEED-PROBE.md template (RESP-09) (wave 1)
+- [x] 66-02-PLAN.md — Tracer: golden pin of every seeded OpenAI chat request, then the no-behaviour extraction into `openai/http.rs` (RESP-01) (wave 1)
+- [x] 66-03-PLAN.md — Tracer: `LlmError::PostSendFailure` (Permanent, bill-carrying) through the fallback chain, Aegis retry and labels (RESP-04, RESP-05) (wave 1)
+- [x] 66-04-PLAN.md — Tracer: `llm.openai.models.<id>.{wire, timeout_seconds, reasoning_summary}` to `OpenAIConfig`, with config-load refusals (RESP-01, RESP-05, RESP-08) (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [x] 66-05-PLAN.md — Tracer: pro-tier `generate` over `/responses`: selector, `store:false`, usage once, never re-sent after send, per-model timeout (PROV-05, RESP-01, RESP-03, RESP-05) (wave 2)
+
+**Wave 3** *(blocked on Wave 2 completion; disjoint files)*
+
+- [x] 66-06-PLAN.md — Tracer: request shaping: flat `text.format`, summary field, 16-token floor, sampling mask, no wire-level tools (RESP-03, RESP-07, RESP-08) (wave 3)
+- [x] 66-07-PLAN.md — Tracer: buffered outcomes for completed, incomplete and failed with usage once; summaries in `reasoning`; summary refusal names the setting (RESP-04, RESP-08) (wave 3)
+- [x] 66-08-PLAN.md — Tracer: `wire: chat` honoured and the Responses-only 404 named; vision over `/responses` (RESP-06, RESP-07, RESP-03) (wave 3)
+- [x] 66-09-PLAN.md — Tracer: prove Treasurer refusal of unpriced pro ids and adapter-direct `cost: None` (RESP-09, RESP-04) (wave 3)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+
+- [x] 66-10-PLAN.md — Tracer: `generate_stream` over `/responses`: one terminal item, every broken stream a post-send failure (RESP-02, RESP-04, RESP-08) (wave 4)
+
+**Wave 5** *(blocked on Wave 4 completion; disjoint files)*
+
+- [x] 66-11-PLAN.md — Tracer: the adapter conformance suite on the Responses wire, and composition tests (RESP-02 to RESP-05, RESP-08) (wave 5)
+- [x] 66-12-PLAN.md — Tracer: switching-providers and reasoning-effort docs, example config, MIGRATION and CHANGELOG rows (RESP-10, RESP-09) (wave 5)
+
+**Wave 6** *(operator gate; blocked on Wave 5 completion)*
+
+- [x] 66-13-PLAN.md — Tracer: planned runs and call counts, owner `checkpoint:decision` on candidates and spend ceiling, owner-run live probe with `OPENAI_API_KEY` (RESP-09) (wave 6)
+
+**Wave 7-9** *(evidence-gated tail; each blocked on the previous)*
+
+- [x] 66-14-PLAN.md — Tracer: scrub and curate the transcript, seed the pro rows from it, owner `checkpoint:decision` on timeout, summary levels, prices and the pre-probe readings (RESP-09) (wave 7)
+- [x] 66-15-PLAN.md — Tracer: apply the owner's rulings in code (RESP-09, RESP-05, RESP-08) (wave 8)
+- [x] 66-16-PLAN.md — Tracer: dated owner-attested price rows, post-probe docs and registers, every phase gate on the final tree (RESP-09, RESP-10) (wave 9)
+
+**Wave 10-15** *(gap closure after `66-VERIFICATION.md`; blocked on Wave 9; 66-18 and 66-19 share wave 11 with disjoint files)*
+
+- [x] 66-17-PLAN.md — Gap closure: deterministic no-re-send tests (WR-04), builder errors reported as not sent (WR-01), SSE reader keeps lines read before an over-long line (WR-05), streamed structured-output and timeout tests (IN-01, IN-02) (RESP-02, RESP-04, RESP-05, RESP-07) (wave 10)
+- [x] 66-18-PLAN.md — Gap closure: one price-key rule so a row keyed by the requested id settles a call served under the dated id, on `generate`, `generate_stream` and billed errors (gap 1, CR-02; RESP-04, RESP-10) (wave 11)
+- [x] 66-19-PLAN.md — Gap closure: send marker on the attempt spend scope, read by the legacy Aegis patterns, so a timeout that cuts an in-flight Responses-wire call is not retried (gap 2, D-21; RESP-05) (wave 11)
+- [x] 66-20-PLAN.md — Gap closure: the same rule in the superstep engine and the `max_loops * 60 s` wall clock, a timer-site audit, and the docs and MIGRATION corrections (gap 2, D-21; RESP-05, RESP-10) (wave 12)
+- [x] 66-21-PLAN.md — Gap closure: owner checkpoint on price rows, prices or a fail-closed ruling, then the write-up (gap 3, D-22; RESP-09, RESP-10) (wave 13)
+- [x] 66-22-PLAN.md — Gap closure: owner checkpoint on the `VisionError` change, then the typed do-not-re-send signal on the vision surface (WR-06, D-23; RESP-05, RESP-07) (wave 14)
+- [x] 66-23-PLAN.md — Gap closure: COVERAGE.md passes the API-coverage seal gate, then every phase gate on the final tree (RESP-04, RESP-09) (wave 15)
+
 **Scope notes**:
 
 - **Human gate (RESP-09):** needs an OpenAI key with pro-tier access and an owner-set spend ceiling. The probe is the first plan; the wire code, config and scripted-vendor tests proceed without it, unprofiled, and the seeded rows are a separate human-gated tail plan. Many Responses details are [M] or [L] confidence in research (streaming payloads for `response.incomplete` and `response.failed`, `incomplete_details.reason` values, usage fields beyond the OpenAPI snapshot, summary availability and organisation verification, idempotency-key honouring, whether `background:true` needs `store:true`, pro-tier efforts and whether pro calls exceed 300 s); none becomes an assumption before the probe runs.
@@ -642,7 +720,43 @@ Plans:
   4. An operator can set a reasoning-budget policy (`ignore`, `warn`, `refuse`, opt-in `raise`) whose default changes no existing request, shown by a golden request test, and an explicit `max_tokens` is never silently raised.
   5. An empty completion caused by reasoning spending the budget reports the effort and `reasoning_tokens` in its error, and the docs explain the OpenAI compiled 4096 default and how to budget for reasoning models.
 
-**Plans**: TBD
+**Plans**: 19 plans
+
+Plans:
+**Wave 1** *(disjoint files)*
+
+- [x] 67-01-PLAN.md — Tracer: per-model reasoning-budget policy and floor on the OpenAI chat wire, the pure judge, metadata keys, the conformance hook (REASON-08) (wave 1)
+- [x] 67-02-PLAN.md — Tracer: workflow runs on unpriced node models refused at admission for capped principals; `WarGraph::node_models`, `admit_for_models`; facade baseline refreshed (MODEL-04, MODEL-01) (wave 1)
+- [x] 67-04-PLAN.md — Tracer: every shipped default model id to `gpt-4o-mini` with its coupled tests; deployable configs; tokenizer kept (MODEL-01, MODEL-03) (wave 1)
+- [x] 67-19-PLAN.md — Tracer: examples/ swept to seeded OpenAI ids, including the four MODEL-02 example sites (MODEL-02, MODEL-03) (wave 1)
+
+**Wave 2** *(blocked on Wave 1; disjoint files)*
+
+- [x] 67-03-PLAN.md — Tracer: registry-membership rule in the model-id gate, planted-id fixtures, docs/src swept including the thirteen tokens; whole copyable set passes (MODEL-03, MODEL-02) (wave 2, after 67-19)
+- [x] 67-05-PLAN.md — Provider-level reasoning-budget keys, load-time refusals, the value on all ten adapter configs (REASON-08, MODEL-01) (wave 2)
+- [x] 67-06-PLAN.md — Shared warn-once `pub fn`, boot lists workflow node models, rewritten boot line, D-10 seam via `AssistantResolver::workflow_node_models` (MODEL-05, MODEL-04, MODEL-01) (wave 2)
+- [x] 67-07-PLAN.md — Retired-id sweep: CLI source, CLI tests and snapshots (MODEL-01, MODEL-03) (wave 2)
+- [x] 67-08-PLAN.md — Retired-id sweep: paladin-core, paladin-ports, paladin-herald, paladin-eval (MODEL-01, MODEL-03) (wave 2)
+- [x] 67-09-PLAN.md — Retired-id sweep: battalion, storage, memory, web (OpenAPI regen), the D-22 llm tests (MODEL-01, MODEL-03) (wave 2)
+- [x] 67-10-PLAN.md — Retired-id sweep: facade services, run engine, config, infrastructure (MODEL-01, MODEL-03) (wave 2)
+- [x] 67-11-PLAN.md — Retired-id sweep: facade unit and integration test trees (MODEL-01) (wave 2)
+
+**Wave 3** *(blocked on Wave 2; disjoint files)*
+
+- [x] 67-12-PLAN.md — Reasoning-budget policy on the Responses, DeepSeek, Anthropic and Gemini wires (REASON-08) (wave 3)
+- [x] 67-13-PLAN.md — Reasoning-budget policy in the compat engine for all six presets (REASON-08) (wave 3)
+- [x] 67-14-PLAN.md — Create/publish of an unpriced workflow assistant refused 422 under the Treasurer; OpenAPI (MODEL-04, MODEL-01) (wave 3)
+
+**Wave 4** *(blocked on Wave 3; disjoint files)*
+
+- [x] 67-15-PLAN.md — Enriched `EmptyCompletion` detail on every adapter; conformance hook made required (REASON-09, REASON-08) (wave 4)
+- [x] 67-16-PLAN.md — Workflow node pricing contract in the docs, MIGRATION and CHANGELOG rows, WINDOWS row 67 closed (MODEL-04, MODEL-05, MODEL-01) (wave 4)
+- [x] 67-17-PLAN.md — Model-id gate extended to non-test Rust; MODEL-01 end state shown (MODEL-03, MODEL-01) (wave 4)
+
+**Wave 5** *(human checkpoint; blocked on Wave 4)*
+
+- [x] 67-18-PLAN.md — Budgeting docs and example config, human checkpoint on vendor quotes, reasoning registers, folded todos closed, every phase gate (REASON-10, REASON-08, REASON-09, MODEL-03) (wave 5)
+
 **Scope notes**:
 
 - REG and REASON share a theme (what the framework knows about a model before it spends money on it) and the same crate, so they are one phase rather than two thin ones. REASON is the provider-adjacent work the research said to run alongside the provider phases: its plans may be written while Phases 65 and 66 run, and it merges after them because the registry checks need their rows.
@@ -656,7 +770,7 @@ Plans:
 **Requirements**: EMBED-01, EMBED-02, EMBED-03, EMBED-04, EMBED-05, EMBED-06, EMBED-07, EMBED-08, EMBED-09, EMBED-10
 **Success Criteria** (what must be TRUE):
 
-  1. `LocalEmbeddingAdapter` is on `main`, rebased with `Cargo.lock` regenerated from `main`'s lock rather than hand-merged and path-dependency versions corrected, and a developer can embed text offline behind the `local-embeddings` feature, which is off by default and not part of `full`.
+  1. `LocalEmbeddingAdapter` has been on `main` since merge commit `b5e7eb8` (PR #68, merged 2026-12-03), `Cargo.lock` is consistent with the manifests (`cargo metadata --locked` clean, resolved by cargo rather than hand-merged) and every path dependency carries the workspace version, as recorded in `68-EMBED01-EVIDENCE.md`; and a developer can embed text offline behind the `local-embeddings` feature, which is off by default and not part of `full`.
   2. Each setup failure (missing runtime library, missing model file, size or sha256 mismatch, telemetry guard) returns its own typed error that reads as permanent rather than transient, and the telemetry guard is either kept with a cited source or relaxed where ONNX Runtime has no telemetry.
   3. An operator can place the model files and the ONNX Runtime library by following a documented setup recipe that states the Linux-only platform scope, and the feature passes the `--all-features` clippy and `cargo doc -D warnings` bars with `feature-flags.md`, `installation.md` and the `paladin-llm` feature table listing it.
   4. The embedder reports `token_count` and signals when an input was truncated at 512 tokens, and the claim that a Sanctum snapshot is refused across embedders is verified against the code and the code or the docs corrected to match.
@@ -684,7 +798,50 @@ Plans:
   4. Tests that mutate the environment cannot race concurrent env readers, the config round-trip test no longer claims an `APP_*` independence it does not have, and `.devcontainer/Dockerfile.dev` pins the same `cargo-release` version the release process uses.
   5. Each feature-stub TODO in `trigger.rs` and `service_runner.rs` is implemented, refused with a typed error, or removed.
 
-**Plans**: TBD
+**Plans**: 20 plans (17 executed, 3 gap closure; all executed)
+
+Plans:
+**Wave 1** *(disjoint files)*
+
+- [x] 69-01-PLAN.md — Tracer: `EnvLookup`/`read_env_from`, additive `apply_env_overrides_from`, `Settings::new_with` and `get_*_config_from`; round-trip test made env-independent (HYG-07, D-09, D-11, D-12) (wave 1)
+- [x] 69-02-PLAN.md — Env-mutation gate, allowlist and fixture harness proven red; not wired yet (HYG-07, D-10) (wave 1)
+- [x] 69-03-PLAN.md — News API key in an `X-Api-Key` header on a no-redirect client; `s3_error_code` whole-token check; manual credential review recorded (HYG-01, HYG-05) (wave 1)
+- [x] 69-04-PLAN.md — `TriggerConditionError` and fail-closed trigger refusals at registration, matching and start; docs corrected (HYG-09, D-13, D-14, D-21) (wave 1)
+- [x] 69-05-PLAN.md — Honest onboarding validation summary; devcontainer `cargo-release` 1.1.7; stale council TODO removed (HYG-06, HYG-08, D-16) (wave 1)
+- [x] 69-06-PLAN.md — `PALADIN_SERVER_ROLE=worker`: deny-all auth without `http.auth`, allowance still enforced (HYG-04, D-18, D-19) (wave 1)
+
+**Wave 2** *(blocked on Wave 1; disjoint files)*
+
+- [x] 69-07-PLAN.md — Env injection: agent_runtime, trace, engine, node_cache (HYG-07) (wave 2)
+- [x] 69-08-PLAN.md — Env injection: run_store, run_queue, run_worker, waypoint, schedules, webhooks, assistants, run_stream, web_server (HYG-07) (wave 2)
+- [x] 69-09-PLAN.md — Typed refusal of an explicit notifications opt-in; env injection: notifications, service_runner, file_storage, herald, citadel, queue (HYG-09 D-15/D-20, HYG-07) (wave 2)
+- [x] 69-10-PLAN.md — Treasurer webhook secret: `${` refused on the final value, empty env keeps YAML; tests and prose (HYG-02, HYG-03, D-01..D-03) (wave 2)
+- [x] 69-11-PLAN.md — Env injection: run_api_wiring (A2 spike, lookup-fed store builders) (HYG-07) (wave 2)
+- [x] 69-12-PLAN.md — No production env write; system log, provider factory listing, eval flag, test bootstrap (HYG-07) (wave 2)
+
+**Wave 3** *(blocked on Wave 2; disjoint files)*
+
+- [x] 69-13-PLAN.md — `load_settings_with` replaces `OverlayEnvGuard`; `build_cadence_with_env`; e2e, v0.9 boot and settings tests (HYG-07) (wave 3)
+- [x] 69-14-PLAN.md — CLI export `_with_env`; CLI tests scope env to child processes (HYG-07) (wave 3)
+- [x] 69-15-PLAN.md — `paladin-worker-secrets`, worker Deployment, worker-secrets gate proven red, every shipped config boots clean (HYG-04, D-04..D-08) (wave 3)
+
+**Wave 4**
+
+- [x] 69-16-PLAN.md — Allowlist finalised, real tree clean; both gates wired into `check-gates` and CI (HYG-07, HYG-04, D-08, D-10) (wave 4)
+
+**Wave 5**
+
+- [x] 69-17-PLAN.md — MIGRATION and CHANGELOG record, API baseline refresh, A3 settled, full phase gate (HYG-01..HYG-09) (wave 5)
+
+**Wave 6-7** *(gap closure after `69-UAT.md`; blocked on Wave 5; 69-19 follows 69-18 because its final gate runs the rustdoc bar 69-18 repairs)*
+
+- [x] 69-18-PLAN.md — Gap closure: rustdoc links that fail the all-features bar, and `shipped_config_boot_test` in the Docker test image's tree shape (G-69-3; HYG-04, HYG-07) (wave 6)
+- [x] 69-19-PLAN.md — Gap closure: `Settings::default()` carries `notifications: None`, with MIGRATION, CHANGELOG and the closed owner decision FA-69-09-a (G-69-4; HYG-09) (wave 7)
+
+**Wave 8** *(gap closure after the 2026-12-22 re-verification; blocked on Wave 7: 69-19 also edits `src/config/settings.rs`)*
+
+- [x] 69-20-PLAN.md — Gap closure: `Settings::new()` reads only `APP_*` variables and reports a non-Unicode one by name, never by value (CR-01; HYG-07) (wave 8)
+
 **Scope notes**:
 
 - This is the credential-handling code the project's manual review exists for (no Rust SAST gates a merge): follow `.github/instructions/security.instructions.md` for HYG-01 (a header-borne credential means the client must not follow redirects) and HYG-05 (redact before bound), and record the review in the phase.
@@ -697,6 +854,7 @@ Plans:
 **Goal**: What a contributor or operator reads and runs is true: the coverage upload and the bare-host coverage path are settled and recorded, the testing guide inventories every ignored test, and the docs name only the features, variables and wording the code supports.
 **Depends on**: Phase 67, Phase 68 and Phase 69 (the docs describe z.ai, the Responses wire, local embeddings and the final configuration surface, so they are written against the finished code)
 **Requirements**: CIREL-11, CIREL-12, DOCS-09, DOCS-10, DOCS-11, DOCS-12, DOCS-13, DOCS-14, DOCS-15
+**UI hint**: no
 **Success Criteria** (what must be TRUE):
 
   1. The Codecov upload either authenticates and fails the job on error or is removed, and no longer sweeps non-coverage JSON files, and the bare-host coverage path (`make services-up`, password-protected Redis) has been walked and the result recorded.
@@ -704,7 +862,47 @@ Plans:
   3. The docs name no environment variable that no code reads, the `paladin-cli` rename is complete including the CLI's own messages, and `paladin-cli setup-check` prints its sections in a stable order with no bare headings on a keyless run.
   4. The `EmbeddingPort` literal backslash-n, the split doc comment in `worker.rs` and the stale "latest run" wording are fixed, `CODEQL-DISMISSALS.md` line anchors are current, `.planning/codebase/CONCERNS.md` and `TESTING.md` are refreshed, and the OpenAI 429 header-name evidence rests on a fetched quote or is recorded as attestation-only.
 
-**Plans**: TBD
+**Plans**: 14 plans
+
+Plans:
+**Wave 1** *(disjoint files)*
+
+- [x] 70-01-PLAN.md — CodeQL dismissal register: anchor clause proven red, 45 rows anchored, 19 stale lines refreshed, row 28 re-reviewed; due on `main` before 2027-01-01 by a maintainer merge, together with this branch's source (DOCS-14, D-20, D-21) (wave 1)
+- [x] 70-02-PLAN.md — `setup-check` ordered sections and a row per unconfigured variable, snapshot as the docs sample, page rewritten to match the code (DOCS-12, DOCS-11, D-12..D-15, D-23) (wave 1)
+- [x] 70-03-PLAN.md — Evidence file opened with the fetched OpenAI quote, retry-header rustdoc, the DOCS-13 doc comments, the bare-host runbook (DOCS-15, DOCS-13, CIREL-12, D-16, D-17, D-24) (wave 1)
+- [x] 70-04-PLAN.md — Feature names in docs snippets and tables checked against `cargo metadata`; crate map corrected (DOCS-10, D-07) (wave 1)
+- [x] 70-05-PLAN.md — `#[ignore]` inventory in the testing guide with a two-way gate (DOCS-09, D-09) (wave 1)
+
+**Wave 2** *(blocked on Wave 1: 70-02 also edits the CLI test module, CHANGELOG and MIGRATION)*
+
+- [x] 70-06-PLAN.md — `paladin-cli` rename finished in the binary, its messages, examples and docs, with a guard (DOCS-11, D-10, D-22) (wave 2)
+
+**Wave 3** *(blocked on Wave 2: shares the CLI docs pages)*
+
+- [x] 70-07-PLAN.md — Environment-name guard with a reasoned allowlist; unread variables removed from the docs (DOCS-11, D-08) (wave 3)
+
+**Wave 4**
+
+- [x] 70-08-PLAN.md — The three new guards wired into `check-gates` and the required CI job (DOCS-09, DOCS-10, DOCS-11, D-11) (wave 4)
+
+**Wave 5** *(disjoint files; 70-10 waits for the maintainer, 70-09 does not)*
+
+- [x] 70-09-PLAN.md — `CONCERNS.md` and `TESTING.md` re-mapped, full local gate and credential review (DOCS-14, D-19) (wave 5)
+- [x] 70-10-PLAN.md — Codecov upload authenticated, single-file, failing on error, skipped on forks; one green run recorded (CIREL-11, D-01..D-06; checkpoint: `CODECOV_TOKEN`) (wave 5)
+
+**Wave 6** *(blocked on Wave 5: shares the testing guide and the evidence file)*
+
+- [x] 70-11-PLAN.md — Bare-host coverage walk recorded and the guide corrected (CIREL-12, D-17, D-18; checkpoint: maintainer's walk) (wave 6)
+
+**Gap closure, wave 1** *(closes the gaps in 70-VERIFICATION.md; disjoint files)*
+
+- [x] 70-12-PLAN.md — Object-store names in the onboarding docs, the generated `.env` and the k8s manifest corrected to `APP_MINIO_*`; queue lines name `APP_REDIS_*`, and `REDIS_URL`/`QDRANT_URL` are labelled as `setup-check` inputs; environment-name guard no longer accepts test literals on operator docs (DOCS-11, D-08) (gap closure, wave 1)
+- [x] 70-13-PLAN.md — `lcov.info` untracked, removed before measuring, and uploaded only when the run wrote it, with a harness; guide simplified (CIREL-11) (gap closure, wave 1)
+
+**Gap closure, wave 2** *(blocked on gap-closure wave 1: describes the tree both plans leave)*
+
+- [x] 70-14-PLAN.md — Bare-host walk recorded in `CONCERNS.md`, guard descriptions restated, local gate run (DOCS-14, DOCS-11, D-19) (gap closure, wave 2)
+
 **Scope notes**:
 
 - **Human gates:** CIREL-11 needs the maintainer's decision (a `CODECOV_TOKEN` and `fail_ci_if_error`, or dropping the step), and CIREL-12 needs a bare host with Docker; they are checkpoints, not agent-run steps, and the documentation items do not wait on them.
@@ -758,12 +956,12 @@ Plans:
 | 61. Durable-Runtime Correctness | v0.12.0 | 9/9 | Complete    | 2026-12-07 |
 | 62. Base-Layer Retirement | v0.12.0 | 8/8 | Complete    | 2026-12-07 |
 | 63. sqlx 0.9 & MSRV 1.94 | v0.12.0 | 6/6 | Complete    | 2026-12-08 |
-| 64. utoipa Trio & Advisory Register Close-Out | v0.12.0 | 0/7 | Not started | - |
-| 65. z.ai Full Provider | v0.12.0 | 0/TBD | Not started | - |
-| 66. OpenAI Responses Wire | v0.12.0 | 0/TBD | Not started | - |
-| 67. Model Registry, Pricing & Reasoning Budget | v0.12.0 | 0/TBD | Not started | - |
-| 68. Local Embeddings (PR #68) | v0.12.0 | 0/TBD | Not started | - |
-| 69. Credential & Config Hygiene | v0.12.0 | 0/TBD | Not started | - |
+| 64. utoipa Trio & Advisory Register Close-Out | v0.12.0 | 7/7 | Complete    | 2026-12-09 |
+| 65. z.ai Full Provider | v0.12.0 | 12/12 | Complete    | 2026-12-10 |
+| 66. OpenAI Responses Wire | v0.12.0 | 23/23 | Complete    | 2026-12-12 |
+| 67. Model Registry, Pricing & Reasoning Budget | v0.12.0 | 19/19 | Complete    | 2026-12-14 |
+| 68. Local Embeddings (PR #68) | v0.12.0 | 9/9 | Complete    | 2026-12-15 |
+| 69. Credential & Config Hygiene | v0.12.0 | 20/20 | Complete    | 2026-12-24 |
 | 70. CI Evidence & Documentation Currency | v0.12.0 | 0/TBD | Not started | - |
 | 71. Crate Release | v0.12.0 | 0/TBD | Not started | - |
 

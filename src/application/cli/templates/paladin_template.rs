@@ -24,7 +24,7 @@ system_prompt: |
   Always be clear, concise, and considerate in your communication.
 
 # Required: Model to use for generation
-# Examples: "gpt-4", "gpt-4-turbo", "deepseek-chat", "claude-3-5-sonnet-20241022"
+# Examples: "gpt-4o-mini", "gpt-5.4-mini", "deepseek-chat", "claude-3-5-sonnet-20241022"
 model: "{default_model}"
 
 # Optional: Temperature for response generation (0.0 - 2.0)
@@ -114,10 +114,10 @@ provider:
         name = name,
         provider = provider,
         default_model = match provider {
-            "openai" => "gpt-4",
+            "openai" => "gpt-4o-mini",
             "deepseek" => "deepseek-chat",
             "anthropic" => "claude-3-5-sonnet-20241022",
-            _ => "gpt-4",
+            _ => "gpt-4o-mini",
         }
     )
 }
@@ -131,7 +131,7 @@ mod tests {
         let template = generate_paladin_template("test-agent", "openai");
         assert!(template.contains("name: \"test-agent\""));
         assert!(template.contains("type: openai"));
-        assert!(template.contains("model: \"gpt-4\""));
+        assert!(template.contains("model: \"gpt-4o-mini\""));
         assert!(template.contains("system_prompt"));
     }
 

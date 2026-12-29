@@ -322,7 +322,11 @@ durable run store and queue, not a config flag on this one:
 [`k8s/server/worker-deployment.yaml`](https://github.com/DF3NDR/paladin-dev-env/blob/main/k8s/server/worker-deployment.yaml)
 is the worked example — same image, `APP_RUN_STORE_BACKEND=postgres`,
 `APP_RUN_QUEUE_BACKEND=redis`, `APP_RUN_WORKER_CONCURRENCY` set, no separate Service (worker pods
-only consume work, they never serve inbound traffic). See
+only consume work, they never serve inbound traffic). The worker pods run the same image with
+`PALADIN_SERVER_ROLE=worker` and mount their own Secret, `paladin-worker-secrets`
+([`worker-secret.yaml.example`](https://github.com/DF3NDR/paladin-dev-env/blob/main/k8s/server/worker-secret.yaml.example)),
+whose `config.yml` has no `http.auth` block, so no admin API key reaches a worker; its `/v1` routes
+answer 401. See
 [Queue / Worker (Distributed)](../deployment-topologies/queue-worker.md#run-server-producer-api--worker-replicas)
 for the full producer/worker-replica writeup, including why scaling worker replicas does **not**
 change ADR-0041's single-replica scope for the in-process auth token store — that limitation

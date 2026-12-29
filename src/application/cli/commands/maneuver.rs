@@ -9,13 +9,13 @@
 //!
 //! ```bash
 //! # Visualize a flow expression
-//! paladin maneuver visualize -c maneuver.yaml --format ascii
+//! paladin-cli maneuver visualize -c maneuver.yaml --format ascii
 //!
 //! # Validate flow and configuration
-//! paladin maneuver validate -c maneuver.yaml
+//! paladin-cli maneuver validate -c maneuver.yaml
 //!
 //! # Execute a maneuver
-//! paladin maneuver execute -c maneuver.yaml -i "Process this input"
+//! paladin-cli maneuver execute -c maneuver.yaml -i "Process this input"
 //! ```
 
 use crate::application::cli::error::CliError;
@@ -68,7 +68,7 @@ pub async fn handle_maneuver_command(command: ManeuverCommands) -> Result<(), Cl
     }
 }
 
-/// Handle the `paladin maneuver visualize` command
+/// Handle the `paladin-cli maneuver visualize` command
 ///
 /// Displays the flow graph in the specified format (ASCII or Mermaid)
 fn handle_maneuver_visualize(args: ManeuverVisualizeArgs) -> Result<(), CliError> {
@@ -137,7 +137,7 @@ fn handle_maneuver_visualize(args: ManeuverVisualizeArgs) -> Result<(), CliError
     Ok(())
 }
 
-/// Handle the `paladin maneuver validate` command
+/// Handle the `paladin-cli maneuver validate` command
 ///
 /// Validates the flow expression syntax and configuration structure
 async fn handle_maneuver_validate(args: ManeuverValidateArgs) -> Result<(), CliError> {

@@ -1,4 +1,4 @@
-# paladin council - Quick Group Discussions
+# paladin-cli council - Quick Group Discussions
 
 Execute quick multi-agent discussions without writing configuration files. Get diverse perspectives from multiple AI Paladins on any topic.
 
@@ -34,7 +34,7 @@ The `council` command enables:
 
 ❌ **Don't use council when:**
 - Need precise control over agent configuration
-- Building production workflows (use `paladin run` instead)
+- Building production workflows (use `paladin-cli battalion run` instead)
 - Require state persistence across sessions
 - Need custom tools or memory systems
 
@@ -44,16 +44,16 @@ The `council` command enables:
 
 ```bash
 # Simple discussion with default agents
-paladin council --topic "What are the best practices for API design?"
+paladin-cli council --topic "What are the best practices for API design?"
 
 # Specify number of participants
-paladin council --topic "Should we migrate to microservices?" --participants 5
+paladin-cli council --topic "Should we migrate to microservices?" --participants 5
 
 # Bound the number of discussion rounds
-paladin council --topic "Analyze this business proposal..." --max-rounds 2
+paladin-cli council --topic "Analyze this business proposal..." --max-rounds 2
 
 # Save the transcript to a file
-paladin council --topic "Security implications of cloud migration" --save results.md
+paladin-cli council --topic "Security implications of cloud migration" --save results.md
 ```
 
 ## Command Syntax
@@ -98,16 +98,16 @@ When roles aren't specified, council uses diverse default perspectives:
 
 ```bash
 # Technical perspectives
-paladin council --topic "System design question" --roles "architect,security,devops,qa"
+paladin-cli council --topic "System design question" --roles "architect,security,devops,qa"
 
 # Business perspectives
-paladin council --topic "Product launch strategy" --roles "ceo,cfo,cmo,product"
+paladin-cli council --topic "Product launch strategy" --roles "ceo,cfo,cmo,product"
 
 # Creative perspectives
-paladin council --topic "Marketing campaign" --roles "creative,pragmatic,critic,synthesizer"
+paladin-cli council --topic "Marketing campaign" --roles "creative,pragmatic,critic,synthesizer"
 
 # Domain-specific
-paladin council --topic "Data governance policy" --roles "legal,compliance,privacy,security"
+paladin-cli council --topic "Data governance policy" --roles "legal,compliance,privacy,security"
 ```
 
 ### Role Examples
@@ -133,13 +133,13 @@ debate mode to select. Instead, `--participants` sets how many agents join the d
 
 ```bash
 # Fewer rounds for a quick read
-paladin council --topic "What are the pros and cons of NoSQL?" --max-rounds 2
+paladin-cli council --topic "What are the pros and cons of NoSQL?" --max-rounds 2
 
 # More rounds for a deeper discussion
-paladin council --topic "How should we approach this technical debt?" --max-rounds 8
+paladin-cli council --topic "How should we approach this technical debt?" --max-rounds 8
 
 # More participants for broader coverage
-paladin council --topic "Should we use serverless architecture?" --participants 6
+paladin-cli council --topic "Should we use serverless architecture?" --participants 6
 ```
 
 ## Output Options
@@ -149,7 +149,7 @@ transcript to a file. There is no `--format` flag — the live subcommand expose
 text output option.
 
 ```bash
-paladin council --topic "Cloud strategy" --save discussion.md
+paladin-cli council --topic "Cloud strategy" --save discussion.md
 ```
 
 ```markdown
@@ -212,7 +212,7 @@ What cloud strategy should we adopt?
 
 ✅ **Good:**
 ```bash
-paladin council --topic "
+paladin-cli council --topic "
 Should we adopt GraphQL for our public API?
 
 Context:
@@ -225,40 +225,40 @@ Context:
 
 ❌ **Avoid:**
 ```bash
-paladin council --topic "graphql?"
+paladin-cli council --topic "graphql?"
 ```
 
 ### 2. Choose Appropriate Roles
 
 ```bash
 # For technical decisions
-paladin council --topic "Kubernetes vs. ECS" --roles "architect,security,devops"
+paladin-cli council --topic "Kubernetes vs. ECS" --roles "architect,security,devops"
 
 # For product decisions
-paladin council --topic "Feature prioritization" --roles "product,ux,engineering,business"
+paladin-cli council --topic "Feature prioritization" --roles "product,ux,engineering,business"
 
 # For strategic decisions
-paladin council --topic "Market expansion strategy" --roles "ceo,cto,cfo,cmo"
+paladin-cli council --topic "Market expansion strategy" --roles "ceo,cto,cfo,cmo"
 ```
 
 ### 3. Tune Participants and Rounds
 
 ```bash
 # Quick diverse input → fewer participants, fewer rounds
-paladin council --topic "Initial thoughts on blockchain integration" --participants 3 --max-rounds 2
+paladin-cli council --topic "Initial thoughts on blockchain integration" --participants 3 --max-rounds 2
 
 # Building on ideas over more rounds
-paladin council --topic "Refine our architecture approach" --max-rounds 8
+paladin-cli council --topic "Refine our architecture approach" --max-rounds 8
 
 # Broader coverage for evaluating alternatives
-paladin council --topic "Build vs. buy for authentication" --participants 6
+paladin-cli council --topic "Build vs. buy for authentication" --participants 6
 ```
 
 ### 4. Save the Transcript
 
 ```bash
 # Save the discussion transcript
-paladin council --topic "Complex decision" --save results.md
+paladin-cli council --topic "Complex decision" --save results.md
 # Then review results.md for the discussion history
 ```
 
@@ -266,13 +266,13 @@ paladin council --topic "Complex decision" --save results.md
 
 ```bash
 # First pass - broad input
-paladin council --topic "App architecture options" --save round1.md
+paladin-cli council --topic "App architecture options" --save round1.md
 
 # Review results, then deep dive
-paladin council --topic "Microservices concerns from round 1" --save round2.md
+paladin-cli council --topic "Microservices concerns from round 1" --save round2.md
 
 # Final decision, more rounds for depth
-paladin council --topic "Final architecture decision" --max-rounds 8 --save final.md
+paladin-cli council --topic "Final architecture decision" --max-rounds 8 --save final.md
 ```
 
 ## Examples
@@ -280,7 +280,7 @@ paladin council --topic "Final architecture decision" --max-rounds 8 --save fina
 ### Example 1: Quick Technical Decision
 
 ```bash
-paladin council --participants 4 --topic "
+paladin-cli council --participants 4 --topic "
 Should we use TypeScript or JavaScript for our new service?
 
 Context:
@@ -294,7 +294,7 @@ Context:
 ### Example 2: Security Review
 
 ```bash
-paladin council --roles "security,privacy,compliance,devops" --max-rounds 6 --topic "
+paladin-cli council --roles "security,privacy,compliance,devops" --max-rounds 6 --topic "
 Review our authentication approach:
 
 Current:
@@ -313,7 +313,7 @@ Concerns:
 ### Example 3: Architecture Trade-off Discussion
 
 ```bash
-paladin council --roles "monolith-advocate,microservices-advocate" --max-rounds 6 --topic "
+paladin-cli council --roles "monolith-advocate,microservices-advocate" --max-rounds 6 --topic "
 Should we migrate from monolith to microservices?
 
 Current state:
@@ -328,7 +328,7 @@ Current state:
 ### Example 4: Product Strategy
 
 ```bash
-paladin council --roles "product,marketing,sales,engineering,support" --save strategy.md --topic "
+paladin-cli council --roles "product,marketing,sales,engineering,support" --save strategy.md --topic "
 Should we build a mobile app or focus on responsive web?
 
 Data:
@@ -342,7 +342,7 @@ Data:
 ### Example 5: Incident Post-Mortem
 
 ```bash
-paladin council --roles "sre,security,engineering,management" --topic "
+paladin-cli council --roles "sre,security,engineering,management" --topic "
 Post-mortem for database outage:
 
 Incident:
@@ -361,7 +361,7 @@ Questions:
 ### Example 6: Code Review Perspectives
 
 ```bash
-paladin council --roles "security,performance,maintainability,testing" --topic "
+paladin-cli council --roles "security,performance,maintainability,testing" --topic "
 Review this architecture decision:
 
 Plan to use Redis for:
@@ -383,13 +383,13 @@ Is this appropriate?
 **Solution:**
 ```bash
 # Provide more context
-paladin council --topic "Question with detailed context: ..."
+paladin-cli council --topic "Question with detailed context: ..."
 
 # Use more specific roles
-paladin council --roles "senior-architect,principal-engineer" --topic "..."
+paladin-cli council --roles "senior-architect,principal-engineer" --topic "..."
 
 # Increase rounds for depth
-paladin council --max-rounds 8 --topic "..."
+paladin-cli council --max-rounds 8 --topic "..."
 ```
 
 #### Issue: Conflicting perspectives without resolution
@@ -397,10 +397,10 @@ paladin council --max-rounds 8 --topic "..."
 **Solution:**
 ```bash
 # Increase participants for more coverage
-paladin council --participants 6 --topic "..."
+paladin-cli council --participants 6 --topic "..."
 
 # Do a follow-up round
-paladin council --topic "Based on previous discussion, recommend best approach"
+paladin-cli council --topic "Based on previous discussion, recommend best approach"
 ```
 
 #### Issue: Discussion runs too long
@@ -408,10 +408,10 @@ paladin council --topic "Based on previous discussion, recommend best approach"
 **Solution:**
 ```bash
 # Reduce the number of discussion rounds
-paladin council --max-rounds 2 --topic "complex question"
+paladin-cli council --max-rounds 2 --topic "complex question"
 
 # Reduce the number of participants
-paladin council --participants 2 --topic "..."
+paladin-cli council --participants 2 --topic "..."
 ```
 
 #### Issue: Not enough detail in responses
@@ -419,13 +419,13 @@ paladin council --participants 2 --topic "..."
 **Solution:**
 ```bash
 # Increase the number of discussion rounds
-paladin council --max-rounds 8 --topic "detailed analysis needed"
+paladin-cli council --max-rounds 8 --topic "detailed analysis needed"
 
 # Ask more specific topics
-paladin council --topic "Specific aspect of broader topic"
+paladin-cli council --topic "Specific aspect of broader topic"
 
 # Use higher temperature for creativity
-paladin council --temperature 1.0 --topic "creative problem-solving"
+paladin-cli council --temperature 1.0 --topic "creative problem-solving"
 ```
 
 #### Issue: Agent perspectives are too similar
@@ -433,23 +433,23 @@ paladin council --temperature 1.0 --topic "creative problem-solving"
 **Solution:**
 ```bash
 # Use more diverse roles
-paladin council --roles "conservative,progressive,radical,pragmatic" --topic "..."
+paladin-cli council --roles "conservative,progressive,radical,pragmatic" --topic "..."
 
 # Increase rounds so agents can diverge
-paladin council --max-rounds 6 --topic "..."
+paladin-cli council --max-rounds 6 --topic "..."
 
 # Increase temperature
-paladin council --temperature 1.2 --topic "diverse viewpoints needed"
+paladin-cli council --temperature 1.2 --topic "diverse viewpoints needed"
 ```
 
 ### Debugging
 
 ```bash
 # Enable verbose mode to see execution details
-paladin council --verbose --topic "..."
+paladin-cli council --verbose --topic "..."
 
 # Test with a simpler topic first
-paladin council --participants 2 --topic "Hello, how are you?"
+paladin-cli council --participants 2 --topic "Hello, how are you?"
 
 # Check provider configuration
 paladin-cli setup-check
@@ -461,13 +461,13 @@ paladin-cli setup-check
 
 ```bash
 # Generate config, then discuss it
-paladin muster --task "workflow" --output workflow.yaml
-paladin council --topic "Review this workflow config: $(cat workflow.yaml)"
+paladin-cli muster --task "workflow" --output workflow.yaml
+paladin-cli council --topic "Review this workflow config: $(cat workflow.yaml)"
 
 # Council for planning, then generate and execute the resulting config
-paladin council --topic "Best approach for task X" --save plan.md
+paladin-cli council --topic "Best approach for task X" --save plan.md
 # Review plan.md, then generate and run the battalion config in one step
-paladin muster --task "$(cat plan.md)" --execute
+paladin-cli muster --task "$(cat plan.md)" --execute
 ```
 
 ### Batch Processing
@@ -475,12 +475,12 @@ paladin muster --task "$(cat plan.md)" --execute
 ```bash
 # Multiple topics from file
 while IFS= read -r topic; do
-    paladin council --topic "$topic" --save "output_$(echo "$topic" | md5sum | cut -c1-8).md"
+    paladin-cli council --topic "$topic" --save "output_$(echo "$topic" | md5sum | cut -c1-8).md"
 done < topics.txt
 
 # Different role combinations
 for roles in "tech,security" "business,legal" "ux,product"; do
-    paladin council --roles "$roles" --topic "Same topic" --save "perspective_${roles}.md"
+    paladin-cli council --roles "$roles" --topic "Same topic" --save "perspective_${roles}.md"
 done
 ```
 
@@ -488,10 +488,10 @@ done
 
 ```bash
 # Save the transcript
-paladin council --topic "Complex decision" --save transcript.md
+paladin-cli council --topic "Complex decision" --save transcript.md
 
 # Feed it back for a follow-up discussion
-paladin council --topic "Follow up on this discussion: $(cat transcript.md)"
+paladin-cli council --topic "Follow up on this discussion: $(cat transcript.md)"
 ```
 
 ## Performance Tips
@@ -520,4 +520,4 @@ paladin council --topic "Follow up on this discussion: $(cat transcript.md)"
 
 ---
 
-*Council discussions are ephemeral and don't persist state. For production workflows with state management, use `paladin run` with configuration files.*
+*Council discussions are ephemeral and don't persist state. For production workflows with state management, use `paladin-cli battalion run` with configuration files.*

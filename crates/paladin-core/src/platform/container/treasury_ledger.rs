@@ -553,7 +553,7 @@ mod tests {
             let metadata = ExecutionMetadata::builder()
                 .execution_id(uuid::Uuid::new_v4())
                 .start_time(Utc::now())
-                .model_used("gpt-4".to_string())
+                .model_used("gpt-4o-mini".to_string())
                 .token_usage(TokenUsage::new(1_000, 2_000))
                 .cost(&cost)
                 .build()
@@ -568,7 +568,7 @@ mod tests {
             LedgerScope::unattributed(),
             SettlementKey::new(RunId::new_v7(), 1, 1),
             Cost::new(45_000_000, usd()),
-            BTreeMap::from([("gpt-4".to_string(), 45_000_000_i64)]),
+            BTreeMap::from([("gpt-4o-mini".to_string(), 45_000_000_i64)]),
         );
         let json = serde_json::to_string(&request).expect("SettleRequest serializes");
         let round_tripped: SettleRequest =

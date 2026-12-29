@@ -28,13 +28,18 @@ use crate::application::services::paladin::paladin_execution_service::{
 };
 use crate::config::agent_runtime::TokenBudgetConfig;
 use crate::config::agents::AgentDefinition;
+use crate::config::env_utils::process_env;
 use crate::config::settings::Settings;
 use crate::config::treasurer::TreasurerConfig;
-use crate::infrastructure::cadence::{build_cadence, compose_llm};
+use crate::infrastructure::cadence::{build_cadence, build_cadence_with_env, compose_llm};
 use crate::infrastructure::resilience::circuit_breaker::CircuitBreaker;
 use crate::infrastructure::web::agent_host::{
     HostBuildError, build_agent, default_circuit_breaker, default_provider_name,
 };
+
+/// The environment lookup a [`FacadeProvisioner`] resolves the Redis cadence URL variable
+/// through: [`process_env`] in production, a map in a test (HYG-07, D-09).
+type SharedEnv = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
 /// Builds agents at runtime from `POST /agents` request specs, using the facade's
 /// LLM provider factory and the shared agent-build path.
@@ -57,6 +62,10 @@ pub struct FacadeProvisioner {
     cadence_error: Option<String>,
     treasury_ledger: Option<Arc<dyn TreasuryLedgerPort>>,
     token_budget: TokenBudgetConfig,
+    /// Where `treasurer.cadence.backend.redis.url_env` is resolved: the process environment
+    /// unless a test installs a map with the `#[cfg(test)]` `with_env`. Crate-private, so the
+    /// public surface is unchanged.
+    env: SharedEnv,
 }
 
 impl FacadeProvisioner {
@@ -71,6 +80,7 @@ impl FacadeProvisioner {
         let treasurer = TreasurerConfig::default();
         // The default `treasurer.cadence` is valid by construction, so this is `Some`.
         let cadence = build_cadence(&treasurer.cadence).ok().flatten();
+        let env: SharedEnv = Arc::new(process_env);
         Self {
             factory: LlmProviderFactory::new(),
             llm_config: None,
@@ -81,7 +91,18 @@ impl FacadeProvisioner {
             cadence_error: None,
             treasury_ledger: None,
             token_budget: TokenBudgetConfig::default(),
+            env,
         }
+    }
+
+    /// Resolve the Redis cadence URL variable through `env` instead of the process environment.
+    ///
+    /// Call this before [`FacadeProvisioner::with_treasurer`], which builds the wiring. Test-only
+    /// (HYG-07): production always reads the process.
+    #[cfg(test)]
+    fn with_env(mut self, env: impl Fn(&str) -> Option<String> + Send + Sync + 'static) -> Self {
+        self.env = Arc::new(env);
+        self
     }
 
     /// Create a provisioner whose defaults match the config-load builder for `settings`,
@@ -146,7 +167,7 @@ impl FacadeProvisioner {
     /// server composing several ports should share one wiring across them with
     /// [`FacadeProvisioner::with_cadence`] after this call.
     pub fn with_treasurer(mut self, config: TreasurerConfig) -> Self {
-        match build_cadence(&config.cadence) {
+        match build_cadence_with_env(&config.cadence, &*self.env) {
             Ok(cadence) => {
                 self.cadence = cadence;
                 self.cadence_error = None;
@@ -437,9 +458,12 @@ impl AgentProvisioner for FacadeProvisioner {
         let price_table = Arc::new(self.treasurer.price_table().map_err(|reason| {
             ProvisionError::Failed(format!("invalid treasurer configuration: {reason}"))
         })?);
-        self.treasurer.cadence.validate().map_err(|reason| {
-            ProvisionError::Failed(format!("invalid treasurer configuration: {reason}"))
-        })?;
+        self.treasurer
+            .cadence
+            .validate_from(&*self.env)
+            .map_err(|reason| {
+                ProvisionError::Failed(format!("invalid treasurer configuration: {reason}"))
+            })?;
         if let Some(reason) = &self.cadence_error {
             return Err(ProvisionError::Failed(format!(
                 "invalid treasurer configuration: {reason}"
@@ -482,7 +506,7 @@ mod tests {
         AgentSpec {
             id: id.to_string(),
             name: "Researcher".to_string(),
-            model: "gpt-4".to_string(),
+            model: "gpt-4o-mini".to_string(),
             system_prompt: "You research topics.".to_string(),
             temperature: Some(0.5),
             stop_words: vec!["STOP".to_string()],
@@ -614,7 +638,7 @@ mod tests {
     fn spec_maps_onto_definition() {
         let def = spec_to_definition(&sample_spec("researcher"));
         assert_eq!(def.id, "researcher");
-        assert_eq!(def.model, "gpt-4");
+        assert_eq!(def.model, "gpt-4o-mini");
         assert_eq!(def.system_prompt, "You research topics.");
         assert_eq!(def.temperature, Some(0.5));
         assert_eq!(def.stop_words, vec!["STOP".to_string()]);
@@ -648,7 +672,7 @@ mod tests {
     fn invalid_treasurer() -> TreasurerConfig {
         let mut treasurer = TreasurerConfig::default();
         treasurer.pricing.insert(
-            "gpt-4".to_string(),
+            "gpt-4o-mini".to_string(),
             crate::config::PriceRowConfig {
                 prompt: "-1".to_string(),
                 completion: "1.00".to_string(),
@@ -674,7 +698,8 @@ mod tests {
             .expect("invalid treasurer price must error");
         assert!(matches!(err, HostBuildError::Build { .. }), "got {err:?}");
         assert!(
-            err.to_string().contains("treasurer.pricing.gpt-4.prompt"),
+            err.to_string()
+                .contains("treasurer.pricing.gpt-4o-mini.prompt"),
             "error must name the offending config path: {err}"
         );
     }
@@ -838,23 +863,20 @@ mod tests {
     /// `provision` instead.
     #[cfg(not(feature = "redis-cadence"))]
     #[tokio::test]
-    #[serial_test::serial]
     async fn provisioner_without_the_feature_rejects_a_redis_backend_instead_of_pacing_in_process()
     {
         const VAR: &str = "PALADIN_TEST_PROVISIONER_CADENCE_URL";
-        unsafe {
-            std::env::set_var(VAR, "redis://:hunter2@127.0.0.1:1/0");
-        }
         let mut treasurer = TreasurerConfig::default();
         treasurer.cadence.backend = crate::config::treasurer::CadenceBackend::Redis {
             url_env: VAR.to_string(),
         };
-        let provisioner =
-            FacadeProvisioner::new("openai", default_circuit_breaker()).with_treasurer(treasurer);
+        // The URL (with a password-shaped userinfo) comes from a map, never the process.
+        let provisioner = FacadeProvisioner::new("openai", default_circuit_breaker())
+            .with_env(|name: &str| {
+                (name == VAR).then(|| "redis://:hunter2@127.0.0.1:1/0".to_string())
+            })
+            .with_treasurer(treasurer);
         let result = provisioner.provision(&sample_spec("x")).await;
-        unsafe {
-            std::env::remove_var(VAR);
-        }
         match result {
             Err(ProvisionError::Failed(msg)) => {
                 assert!(msg.contains("redis-cadence"), "got {msg:?}");
@@ -862,6 +884,31 @@ mod tests {
             }
             Err(_) => panic!("expected ProvisionError::Failed"),
             Ok(_) => panic!("a redis backend without the feature must not provision"),
+        }
+    }
+
+    /// A `backend: redis` whose URL variable the provisioner's lookup does not resolve is rejected
+    /// naming the variable (fail closed) -- whatever the process environment holds -- and the
+    /// rejection never carries a URL, including one a lookup for a DIFFERENT variable holds.
+    #[tokio::test]
+    async fn provisioner_names_an_unresolved_redis_url_variable_and_never_echoes_a_url() {
+        const VAR: &str = "PALADIN_TEST_PROVISIONER_CADENCE_URL_ABSENT";
+        let mut treasurer = TreasurerConfig::default();
+        treasurer.cadence.backend = crate::config::treasurer::CadenceBackend::Redis {
+            url_env: VAR.to_string(),
+        };
+        let provisioner = FacadeProvisioner::new("openai", default_circuit_breaker())
+            .with_env(|name: &str| {
+                (name == "SOME_OTHER_VAR").then(|| "redis://:hunter2@127.0.0.1:1/0".to_string())
+            })
+            .with_treasurer(treasurer);
+        match provisioner.provision(&sample_spec("x")).await {
+            Err(ProvisionError::Failed(msg)) => {
+                assert!(msg.contains(VAR), "got {msg:?}");
+                assert!(!msg.contains("hunter2"), "got {msg:?}");
+            }
+            Err(_) => panic!("expected ProvisionError::Failed"),
+            Ok(_) => panic!("an unresolved url_env must not provision"),
         }
     }
 
@@ -884,7 +931,7 @@ mod tests {
 
         let data = PaladinData {
             system_prompt: "system".to_string(),
-            model: "gpt-4".to_string(),
+            model: "gpt-4o-mini".to_string(),
             max_loops: MaxLoops::Fixed(1),
             ..Default::default()
         };
@@ -905,7 +952,7 @@ mod tests {
         use paladin_storage::treasury::in_memory::InMemoryTreasuryLedger;
 
         let table = Arc::new(PriceTable::new(CurrencyCode::new("USD").unwrap()).with_row(
-            "gpt-4",
+            "gpt-4o-mini",
             PriceRow::new(2_500_000_000, 10_000_000_000).unwrap(),
         ));
         let mock: Arc<dyn paladin_ports::output::llm_port::LlmPort> = Arc::new(
@@ -963,7 +1010,7 @@ mod tests {
         Entity::new(
             PaladinData {
                 system_prompt: "system".to_string(),
-                model: "gpt-4".to_string(),
+                model: "gpt-4o-mini".to_string(),
                 max_loops: MaxLoops::Fixed(10),
                 ..Default::default()
             },

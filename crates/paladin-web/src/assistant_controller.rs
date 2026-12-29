@@ -292,6 +292,7 @@ fn map_admin_error(err: AssistantAdminError) -> ApiError {
             "version_conflict",
             format!("version conflict publishing assistant '{assistant_id}'"),
         ),
+        AssistantAdminError::ModelUnpriced { models } => ApiError::models_unpriced(&models),
         AssistantAdminError::Backend { source } => ApiError::internal(source.to_string()),
         other => ApiError::internal(other.to_string()),
     }
@@ -321,6 +322,7 @@ fn map_admin_error(err: AssistantAdminError) -> ApiError {
         (status = 401, description = "Missing/invalid credentials", body = ApiErrorBody),
         (status = 403, description = "Admin role required", body = ApiErrorBody),
         (status = 409, description = "already_exists, or code_registered_immutable if the id is code-registered", body = ApiErrorBody),
+        (status = 422, description = "Unpriced workflow model under an allowance (code model_unpriced): the Treasurer is active and a workflow node names a model with no `treasurer.pricing` row, so its spend cannot be metered; `details.model` names the first such model and `details.models` lists every one, sorted; nothing is stored; no Retry-After", body = ApiErrorBody),
         (status = 501, description = "No assistant admin backend configured", body = ApiErrorBody),
     ),
     security(("api_key" = []), ("bearer_token" = [])),
@@ -539,6 +541,7 @@ pub async fn delete_assistant(
         (status = 403, description = "Admin role required", body = ApiErrorBody),
         (status = 404, description = "Unknown assistant", body = ApiErrorBody),
         (status = 409, description = "code_registered_immutable, or version_conflict", body = ApiErrorBody),
+        (status = 422, description = "Unpriced workflow model under an allowance (code model_unpriced): the Treasurer is active and a workflow node names a model with no `treasurer.pricing` row, so its spend cannot be metered; `details.model` names the first such model and `details.models` lists every one, sorted; nothing is stored; no Retry-After", body = ApiErrorBody),
         (status = 501, description = "No assistant admin backend configured", body = ApiErrorBody),
     ),
     security(("api_key" = []), ("bearer_token" = [])),
@@ -945,7 +948,23 @@ mod tests {
     }
 
     fn agent_definition_body() -> serde_json::Value {
-        serde_json::json!({ "name": "R", "model": "gpt-4", "system_prompt": "hi" })
+        serde_json::json!({ "name": "R", "model": "gpt-4o-mini", "system_prompt": "hi" })
+    }
+
+    #[test]
+    fn model_unpriced_maps_to_422_with_model_and_models() {
+        let err = map_admin_error(AssistantAdminError::ModelUnpriced {
+            models: vec!["alpha-model".to_string(), "zeta-model".to_string()],
+        });
+        assert_eq!(err.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(err.retry_after(), None);
+        let body = err.to_body();
+        assert_eq!(body["error"]["code"], "model_unpriced");
+        assert_eq!(body["error"]["details"]["model"], "alpha-model");
+        assert_eq!(
+            body["error"]["details"]["models"],
+            serde_json::json!(["alpha-model", "zeta-model"])
+        );
     }
 
     async fn read_json(response: axum::response::Response) -> serde_json::Value {

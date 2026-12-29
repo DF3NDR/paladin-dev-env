@@ -13,11 +13,11 @@ use chrono::{DateTime, Utc};
 use log::{debug, error, info, trace, warn};
 use serde_json::json;
 use std::collections::HashMap;
-use std::env;
 use std::sync::Arc;
 use std::sync::Once;
 use tokio::sync::RwLock;
 
+use crate::config::env_utils::{EnvLookup, process_env};
 use crate::core::platform::container::log::{LogDestination, LogEntry, LogEntryExt, LogLevel};
 use paladin_ports::output::log_port::{
     BatchWriteRequest, LogDestinationConfig, LogError, LogFormat, LogHealthCheck, LogPort,
@@ -53,23 +53,48 @@ impl Default for SystemLogAdapterConfig {
 }
 
 impl SystemLogAdapterConfig {
-    /// Load configuration from environment variables
+    /// Load configuration from the process environment variables.
+    ///
+    /// Delegates to [`Self::from_lookup`] with [`process_env`].
     pub fn from_env() -> Self {
+        Self::from_lookup(&process_env)
+    }
+
+    /// Load configuration from an injected environment lookup.
+    ///
+    /// Reads `RUST_LOG` (falling back to `SYSTEM_LOG_LEVEL`, then `info`),
+    /// `SYSTEM_LOG_FORMAT` (`json`, `text` or a structured template, default `text`),
+    /// `SYSTEM_LOG_TARGET` (default `paladin`) and `SYSTEM_LOG_STRUCTURED` (default `true`)
+    /// through `env` only, so a test can drive it from a map without touching the process.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use paladin::infrastructure::adapters::logs::SystemLogAdapterConfig;
+    /// use std::collections::HashMap;
+    ///
+    /// let vars = HashMap::from([("SYSTEM_LOG_LEVEL", "warn"), ("SYSTEM_LOG_TARGET", "svc")]);
+    /// let lookup = |name: &str| vars.get(name).map(|value| (*value).to_string());
+    ///
+    /// let config = SystemLogAdapterConfig::from_lookup(&lookup);
+    /// assert_eq!(config.log_level, "warn");
+    /// assert_eq!(config.target, "svc");
+    /// ```
+    pub fn from_lookup(env: EnvLookup<'_>) -> Self {
         Self {
-            log_level: env::var("RUST_LOG").unwrap_or_else(|_| {
-                env::var("SYSTEM_LOG_LEVEL").unwrap_or_else(|_| "info".to_string())
-            }),
-            format: match env::var("SYSTEM_LOG_FORMAT")
-                .unwrap_or_else(|_| "text".to_string())
+            log_level: env("RUST_LOG")
+                .unwrap_or_else(|| env("SYSTEM_LOG_LEVEL").unwrap_or_else(|| "info".to_string())),
+            format: match env("SYSTEM_LOG_FORMAT")
+                .unwrap_or_else(|| "text".to_string())
                 .as_str()
             {
                 "json" => LogFormat::Json,
                 "text" => LogFormat::Text,
                 template => LogFormat::Structured(template.to_string()),
             },
-            target: env::var("SYSTEM_LOG_TARGET").unwrap_or_else(|_| "paladin".to_string()),
-            structured: env::var("SYSTEM_LOG_STRUCTURED")
-                .unwrap_or_else(|_| "true".to_string())
+            target: env("SYSTEM_LOG_TARGET").unwrap_or_else(|| "paladin".to_string()),
+            structured: env("SYSTEM_LOG_STRUCTURED")
+                .unwrap_or_else(|| "true".to_string())
                 .parse()
                 .unwrap_or(true),
         }
@@ -89,12 +114,20 @@ pub struct SystemLogAdapter {
 
 impl SystemLogAdapter {
     /// Create a new system log adapter
+    ///
+    /// The process `RUST_LOG`, when set, takes precedence over `config.log_level` for the
+    /// logger's filter (read here, at the outermost call; nothing is written to the process).
     pub fn new(config: SystemLogAdapterConfig) -> LogResult<Self> {
+        Self::new_with_env(config, &process_env)
+    }
+
+    /// Build the adapter, installing the logger from `env` (shared by `new` and `from_lookup`).
+    fn new_with_env(config: SystemLogAdapterConfig, env: EnvLookup<'_>) -> LogResult<Self> {
         let stats = Arc::new(RwLock::new(LogStats::default()));
         let destinations = Arc::new(RwLock::new(HashMap::new()));
 
         // Initialize env_logger once
-        Self::init_logger(&config)?;
+        Self::init_logger(&config, env)?;
 
         Ok(Self {
             config,
@@ -116,44 +149,71 @@ impl SystemLogAdapter {
         })
     }
 
-    /// Create with default configuration from environment
+    /// Create with default configuration from the process environment
+    ///
+    /// Delegates to [`Self::from_lookup`] with [`process_env`].
     pub fn from_env() -> LogResult<Self> {
-        let config = SystemLogAdapterConfig::from_env();
-        Self::new(config)
+        Self::from_lookup(&process_env)
+    }
+
+    /// Create with configuration and logger filter read from an injected environment lookup.
+    ///
+    /// The configuration comes from [`SystemLogAdapterConfig::from_lookup`], and the logger
+    /// filter is `RUST_LOG` from `env` when present, else the configured level.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use paladin::infrastructure::adapters::logs::SystemLogAdapter;
+    /// use paladin_ports::output::log_port::LogPort;
+    /// use std::collections::HashMap;
+    ///
+    /// let vars = HashMap::from([("SYSTEM_LOG_LEVEL", "warn")]);
+    /// let lookup = |name: &str| vars.get(name).map(|value| (*value).to_string());
+    ///
+    /// let adapter = SystemLogAdapter::from_lookup(&lookup)?;
+    /// assert_eq!(adapter.get_provider_name(), "SystemLogAdapter (log + env_logger)");
+    /// # Ok::<(), paladin_ports::output::log_port::LogError>(())
+    /// ```
+    pub fn from_lookup(env: EnvLookup<'_>) -> LogResult<Self> {
+        let config = SystemLogAdapterConfig::from_lookup(env);
+        Self::new_with_env(config, env)
     }
 
     /// Initialize env_logger (only once per process)
-    fn init_logger(config: &SystemLogAdapterConfig) -> LogResult<()> {
+    ///
+    /// The effective filter is `RUST_LOG` from `env` when set, else `config.log_level`. It is
+    /// handed to the builder with `parse_filters`; the process environment is never written.
+    fn init_logger(config: &SystemLogAdapterConfig, env: EnvLookup<'_>) -> LogResult<()> {
         INIT.call_once(|| {
-            // Set RUST_LOG if not already set (using unsafe block as required)
-            if env::var("RUST_LOG").is_err() {
-                unsafe {
-                    env::set_var("RUST_LOG", &config.log_level);
-                }
+            let filter = env("RUST_LOG").unwrap_or_else(|| config.log_level.clone());
+
+            let mut builder = env_logger::Builder::new();
+            builder.parse_filters(&filter);
+            if let Some(style) = env("RUST_LOG_STYLE") {
+                builder.parse_write_style(&style);
             }
 
             // Initialize env_logger with custom formatting if needed
             if config.structured && config.format == LogFormat::Json {
-                env_logger::Builder::from_default_env()
-                    .format(|buf, record| {
-                        use std::io::Write;
+                builder.format(|buf, record| {
+                    use std::io::Write;
 
-                        let json_log = json!({
-                            "timestamp": chrono::Utc::now().to_rfc3339(),
-                            "level": record.level().to_string(),
-                            "target": record.target(),
-                            "message": record.args().to_string(),
-                            "module": record.module_path().unwrap_or("unknown"),
-                            "file": record.file().unwrap_or("unknown"),
-                            "line": record.line().unwrap_or(0),
-                        });
+                    let json_log = json!({
+                        "timestamp": chrono::Utc::now().to_rfc3339(),
+                        "level": record.level().to_string(),
+                        "target": record.target(),
+                        "message": record.args().to_string(),
+                        "module": record.module_path().unwrap_or("unknown"),
+                        "file": record.file().unwrap_or("unknown"),
+                        "line": record.line().unwrap_or(0),
+                    });
 
-                        writeln!(buf, "{}", json_log)
-                    })
-                    .init();
-            } else {
-                env_logger::init();
+                    writeln!(buf, "{}", json_log)
+                });
             }
+
+            builder.init();
         });
 
         Ok(())

@@ -7,7 +7,7 @@ system_prompt: |
   Analyze images, process documents, and correlate information across multiple modalities.
   Provide comprehensive insights by combining visual and textual information.
 
-model: gpt-4o
+model: gpt-4o-mini
 temperature: 0.7
 max_loops: 5
 timeout_seconds: 600

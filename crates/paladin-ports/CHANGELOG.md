@@ -17,6 +17,41 @@ and this project follows lockstep workspace versioning.
   separate writes that lose a run's outcome when the second fails (57-REVIEW CR-01). Terminal rows
   written by v0.11.x with no outcome read back as they are, with every outcome field empty.
   Breaking for implementors of `RunRepositoryPort`; see MIGRATION 12.2 (FIXES-07).
+- `LlmError::PostSendFailure { provider, model, detail, billed }` and its constructor
+  `LlmError::post_send_failure(provider, model, detail)` (Phase 66, D-04): a call that failed after
+  its request was sent and may have been billed. It is `Transience::Permanent`, so neither the
+  Aegis retry policy nor `FallbackLlmAdapter` re-sends it, and it carries an optional
+  `BilledUsage` through `LlmError::with_billed_usage` / `LlmError::billed_usage` so the pricing
+  decorator and the spend scope settle the call once. `LlmError` is `#[non_exhaustive]`, so the
+  variant is additive; a caller that exhaustively labels errors gains a wildcard-covered arm.
+- The send-in-flight marker in `output::spend_scope` (Phase 66, D-21), so a retry layer above an
+  adapter never re-sends a Responses-wire call that its own timeout cut while the request may have
+  been billed, without importing the adapter:
+  - `SendInFlight`, a `#[must_use]` drop guard (`Debug`) with `SendInFlight::settle(self)`. An
+    adapter arms one immediately before a request may leave and settles it once the outcome is
+    known; a guard dropped armed is counted as a cut send.
+  - `mark_send_in_flight() -> SendInFlight`, which arms a guard on the current `ATTEMPT_SPEND`
+    scope and does nothing outside one.
+  - `SpendScope::sends_cut_in_flight(&self) -> u32`, which a retry layer reads after its own
+    timeout fired: the sends under that scope that were cut, plus those still in flight.
+  - `SpendScope::child_with_own_sends(&self) -> SpendScope`, a scope that shares the enclosing
+    scope's spend accumulator and owns fresh send counters linked upward, so concurrent attempts
+    that share one enclosing scope never decide each other's class while an enclosing reader still
+    sees every send under it.
+  - `cut_in_flight_failure(bound: Duration) -> PaladinError`, the `Transience::Permanent`
+    `PaladinError::LlmFailure` an attempt fails with when its bound cut a send; its fixed text names
+    no model, URL or key.
+  All five are additive.
+
+- `AllowanceAdmissionPort::admit_for_models(&self, subject, run_id, models: &[&str])`, a provided method whose default delegates to `admit` and derives no budget; the facade `Treasurer` overrides it so a workflow run naming a model with no price row is refused for a principal with a ceiling (MODEL-04). Additive; MIGRATION 12.2.
+- `AssistantAdminError::ModelUnpriced { models: Vec<String> }` (MODEL-04): returned by assistant create and publish for a workflow definition that names models with no `treasurer.pricing` row while an allowance is configured. Declared after `Backend`, so existing discriminants are unchanged; the enum is `#[non_exhaustive]`, so a downstream `match` already has a wildcard arm. MIGRATION 12.2.
+
+- `Embedding::new(vector, model, dimension)`, `Embedding::with_token_count(u32)` and `Embedding::with_truncated(bool)`, and the field `Embedding.truncated: bool` (`#[serde(default)]`, so JSON written before it existed reads `false`), true when the input exceeded the embedder's token window and was cut before embedding (EMBED-05, Phase 68, D-05). `Embedding::new` sets it to `false`, so every other embedder reports `false` unchanged.
+
+### Changed
+
+- `Embedding` is now `#[non_exhaustive]` (EMBED-05, Phase 68, D-05), so later fields are additive; build values with `Embedding::new` and the `with_*` builders, since a struct literal no longer compiles outside this crate. Breaking; see MIGRATION 12.2 (EMBED-05).
+- Rustdoc examples name `gpt-4o-mini` (and `gpt-5.4-mini` where a doc test needs a second id) instead of the retired `gpt-4` (MODEL-01, MODEL-03).
 
 ### Removed
 

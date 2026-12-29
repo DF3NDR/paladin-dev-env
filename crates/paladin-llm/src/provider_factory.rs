@@ -446,8 +446,44 @@ impl LlmProviderFactory {
     /// required environment variable is absent, or the adapter fails to
     /// initialise.
     pub fn create(&self, provider_name: &str) -> Result<Arc<dyn LlmPort>, ProviderFactoryError> {
+        self.create_with_env(provider_name, &process_env)
+    }
+
+    /// [`create`](Self::create) over an injected environment lookup.
+    ///
+    /// Behaves exactly as `create`, except every environment variable the provider's adapter
+    /// reads is looked up through `env` instead of the process environment. Production callers
+    /// use `create`, which passes the process; a test passes a closure over a map, so it needs
+    /// no `std::env::set_var` (`unsafe` under edition 2024, and shared by every thread).
+    ///
+    /// A pure function of `provider_name` and the snapshot `env` returns: it holds no lock and
+    /// writes no environment.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`create`](Self::create).
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use paladin_llm::provider_factory::{LlmProviderFactory, ProviderFactoryError};
+    ///
+    /// // An environment that holds nothing: a name no build registers is unknown, whatever the
+    /// // process holds.
+    /// let empty = |_: &str| None::<String>;
+    /// let result = LlmProviderFactory::new().create_with_env("no-such-provider", &empty);
+    /// assert!(matches!(
+    ///     result.err(),
+    ///     Some(ProviderFactoryError::UnknownProvider(_))
+    /// ));
+    /// ```
+    pub fn create_with_env(
+        &self,
+        provider_name: &str,
+        env: &dyn Fn(&str) -> Option<String>,
+    ) -> Result<Arc<dyn LlmPort>, ProviderFactoryError> {
         match find_row(provider_name) {
-            Some(row) => (row.construct_from_config)(None, None, &process_env),
+            Some(row) => (row.construct_from_config)(None, None, env),
             None => Err(ProviderFactoryError::UnknownProvider(
                 provider_name.to_string(),
             )),
@@ -617,12 +653,39 @@ impl LlmProviderFactory {
     /// Returns `None` when the table is empty (no provider feature
     /// compiled in) or no row's credential is present and non-blank.
     pub fn get_default_provider() -> Option<String> {
+        Self::get_default_provider_with_env(&process_env)
+    }
+
+    /// [`get_default_provider`](Self::get_default_provider) over an injected environment lookup.
+    ///
+    /// The same scan, with each row's credential variable looked up through `env` instead of
+    /// the process environment; a value that is empty or whitespace-only counts as unset.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use paladin_llm::provider_factory::LlmProviderFactory;
+    ///
+    /// // An environment that holds no credential at all.
+    /// let empty = |_: &str| None::<String>;
+    /// let default = LlmProviderFactory::get_default_provider_with_env(&empty);
+    /// // Only a credential-free row (Ollama, when compiled in) can be the default.
+    /// assert!(default.is_none() || default.as_deref() == Some("ollama"));
+    ///
+    /// # #[cfg(feature = "openai")]
+    /// # {
+    /// let vars = std::collections::HashMap::from([("OPENAI_API_KEY", "test-key")]);
+    /// let lookup = |name: &str| vars.get(name).map(|value| (*value).to_string());
+    /// assert_eq!(
+    ///     LlmProviderFactory::get_default_provider_with_env(&lookup),
+    ///     Some("openai".to_string())
+    /// );
+    /// # }
+    /// ```
+    pub fn get_default_provider_with_env(env: &dyn Fn(&str) -> Option<String>) -> Option<String> {
         provider_registry()
             .iter()
-            .find(|row| match row.env_var {
-                Some(var) => std::env::var(var).is_ok_and(|v| !v.trim().is_empty()),
-                None => true,
-            })
+            .find(|row| credential_available(row, env))
             .map(|row| row.name.to_string())
     }
 
@@ -636,14 +699,46 @@ impl LlmProviderFactory {
     /// [`create`](Self::create): a name reported here is always one
     /// `create()` can actually construct.
     pub fn list_available_providers() -> Vec<String> {
+        Self::list_available_providers_with_env(&process_env)
+    }
+
+    /// [`list_available_providers`](Self::list_available_providers) over an injected
+    /// environment lookup.
+    ///
+    /// The same filter, with each row's credential variable looked up through `env` instead of
+    /// the process environment; a value that is empty or whitespace-only counts as unset.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use paladin_llm::provider_factory::LlmProviderFactory;
+    ///
+    /// let empty = |_: &str| None::<String>;
+    /// let baseline = LlmProviderFactory::list_available_providers_with_env(&empty);
+    ///
+    /// # #[cfg(feature = "openai")]
+    /// # {
+    /// let vars = std::collections::HashMap::from([("OPENAI_API_KEY", "test-key")]);
+    /// let lookup = |name: &str| vars.get(name).map(|value| (*value).to_string());
+    /// let listed = LlmProviderFactory::list_available_providers_with_env(&lookup);
+    /// assert!(listed.contains(&"openai".to_string()));
+    /// assert_eq!(listed.len(), baseline.len() + 1);
+    /// # }
+    /// ```
+    pub fn list_available_providers_with_env(env: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
         provider_registry()
             .iter()
-            .filter(|row| match row.env_var {
-                Some(var) => std::env::var(var).is_ok_and(|v| !v.trim().is_empty()),
-                None => true,
-            })
+            .filter(|row| credential_available(row, env))
             .map(|row| row.name.to_string())
             .collect()
+    }
+}
+
+/// Whether a registry row's credential is present and non-blank in `env`, or the row needs none.
+fn credential_available(row: &ProviderRegistration, env: EnvLookup<'_>) -> bool {
+    match row.env_var {
+        Some(var) => env(var).is_some_and(|v| !v.trim().is_empty()),
+        None => true,
     }
 }
 
@@ -811,7 +906,7 @@ mod tests {
     /// class WR-01 belongs to.
     #[test]
     fn every_config_recognised_and_compiled_provider_name_resolves_through_create() {
-        const CONFIG_RECOGNISED_SPELLINGS: [&str; 10] = [
+        const CONFIG_RECOGNISED_SPELLINGS: [&str; 11] = [
             "openai",
             "deepseek",
             "anthropic",
@@ -820,6 +915,7 @@ mod tests {
             "grok",
             "ollama",
             "gemini",
+            "zai",
             "openai-compatible",
             "openai_compatible",
         ];
@@ -1272,15 +1368,11 @@ mod tests {
             None
         }
 
-        /// The compiled providers an `llm.<provider>` block can drive. Z.ai is env-configured
-        /// only until it gains a block (quick task 261117-t5c, Task 2), so `config_with` has no
-        /// arm for it and the block-driven cases below skip it; its env-driven construction and
-        /// error naming are covered by the `zai_*` tests in this module.
+        /// The compiled providers an `llm.<provider>` block can drive. Every compiled provider
+        /// is block-driven, Z.ai included (Phase 65, ZAI-01), so there is no exception list and
+        /// a provider registered without an `LlmConfig` field fails the invariant test below.
         fn block_driven_names() -> Vec<&'static str> {
             provider_names()
-                .into_iter()
-                .filter(|name| *name != "zai")
-                .collect()
         }
 
         /// A `LlmConfig` carrying `block` as the block for `provider`.
@@ -1298,6 +1390,7 @@ mod tests {
                 "grok" => config.grok = Some(block),
                 "ollama" => config.ollama = Some(block),
                 "gemini" => config.gemini = Some(block),
+                "zai" => config.zai = Some(block),
                 "openai-compatible" => config.openai_compatible = Some(block),
                 other => panic!("no block field for provider {other}"),
             }
@@ -1319,6 +1412,7 @@ mod tests {
             feature = "deepseek",
             feature = "kimi",
             feature = "qwen",
+            feature = "zai",
             feature = "grok",
             feature = "ollama",
             feature = "openai-compatible"
@@ -1347,6 +1441,7 @@ mod tests {
                 feature = "deepseek",
                 feature = "kimi",
                 feature = "qwen",
+                feature = "zai",
                 feature = "grok",
                 feature = "ollama",
                 feature = "openai-compatible"
@@ -1368,6 +1463,8 @@ mod tests {
             cases.push(chat("qwen", "qwen-block-model", true));
             #[cfg(feature = "grok")]
             cases.push(chat("grok", "grok-block-model", true));
+            #[cfg(feature = "zai")]
+            cases.push(chat("zai", "zai-block-model", true));
             #[cfg(feature = "ollama")]
             cases.push(chat("ollama", "ollama-block-model", false));
             #[cfg(feature = "openai-compatible")]
@@ -1631,6 +1728,185 @@ mod tests {
                 "{message}"
             );
             assert!(message.contains("ZAI_API_KEY"), "{message}");
+        }
+
+        /// Phase 65 (ZAI-01), the tracer: an operator's `llm.zai` YAML block travels YAML ->
+        /// `LlmConfig.zai` -> the factory -> `ZaiAdapter` -> the vendor wire. The block's key is
+        /// the exact `${ZAI_API_KEY}` placeholder, so the bearer credential is the variable's
+        /// value and the placeholder text never reaches the wire.
+        #[cfg(feature = "zai")]
+        #[tokio::test]
+        async fn zai_llm_block_from_yaml_builds_the_adapter_and_reaches_the_mock_wire() {
+            let mut vendor = server().await;
+            let mock = vendor
+                .mock("POST", "/chat/completions")
+                .match_header("authorization", "Bearer sk-zai-from-the-variable")
+                .with_status(200)
+                .with_header("content-type", "application/json")
+                .with_body(
+                    json!({
+                        "id": "cmpl-zai-block",
+                        "model": "glm-block-model",
+                        "choices": [{
+                            "index": 0,
+                            "message": {"role": "assistant", "content": "zai-block-ok"},
+                            "finish_reason": "stop"
+                        }],
+                        "usage": {"prompt_tokens": 4, "completion_tokens": 2, "total_tokens": 6}
+                    })
+                    .to_string(),
+                )
+                .expect(1)
+                .create_async()
+                .await;
+            let yaml = format!(
+                r#"
+llm:
+  zai:
+    api_key: "${{ZAI_API_KEY}}"
+    base_url: "{}"
+    default_model: "glm-block-model"
+    max_retries: 0
+"#,
+                vendor.url()
+            );
+            let config = ::config::Config::builder()
+                .add_source(::config::File::from_str(&yaml, ::config::FileFormat::Yaml))
+                .build()
+                .expect("the YAML must parse")
+                .get::<LlmConfig>("llm")
+                .expect("the llm section must deserialize");
+            // The field must exist and carry the placeholder verbatim before anything is built,
+            // so the RED is a compile error and no request can leave the process.
+            assert_eq!(
+                config.zai.as_ref().map(|block| block.api_key.as_str()),
+                Some("${ZAI_API_KEY}")
+            );
+
+            let env = env_of(&[("ZAI_API_KEY", "sk-zai-from-the-variable")]);
+            let port = LlmProviderFactory::new()
+                .create_from_config_with_env(&config, "zai", None, &env)
+                .expect("the llm.zai block builds the adapter");
+            assert_eq!(port.get_provider_name(), "zai");
+
+            let response = generate_once(port.as_ref(), "glm-block-model")
+                .await
+                .expect("the mock vendor answers a well-formed completion");
+            assert_eq!(response.content, "zai-block-ok");
+            mock.assert_async().await;
+        }
+
+        /// D-13 for Z.ai: the block's key and URL win over `ZAI_API_KEY` and `ZAI_BASE_URL`, so a
+        /// dead endpoint and a different key in the environment never reach the wire.
+        #[cfg(feature = "zai")]
+        #[tokio::test]
+        async fn zai_env_never_overrides_the_block_end_to_end() {
+            let mut vendor = server().await;
+            let mock = vendor
+                .mock("POST", "/chat/completions")
+                .match_header("authorization", "Bearer block-key")
+                .with_status(200)
+                .with_body(chat_response().to_string())
+                .expect(1)
+                .create_async()
+                .await;
+            let block = LlmProviderConfig::new("block-key")
+                .with_base_url(vendor.url())
+                .with_max_retries(0);
+            let config = config_with("zai", block);
+            let env = env_of(&[
+                ("ZAI_API_KEY", "env-key"),
+                ("ZAI_BASE_URL", "http://127.0.0.1:1/v1"),
+            ]);
+            let port = LlmProviderFactory::new()
+                .create_from_config_with_env(&config, "zai", None, &env)
+                .unwrap();
+            generate_once(port.as_ref(), "zai-block-model")
+                .await
+                .unwrap();
+            mock.assert_async().await;
+        }
+
+        /// A field the block leaves unset is filled from the environment: a block with a key and
+        /// no `base_url` reaches the URL in `ZAI_BASE_URL`.
+        #[cfg(feature = "zai")]
+        #[tokio::test]
+        async fn zai_block_without_base_url_reaches_the_zai_base_url_variable() {
+            let mut vendor = server().await;
+            let mock = vendor
+                .mock("POST", "/chat/completions")
+                .match_header("authorization", "Bearer block-key")
+                .with_status(200)
+                .with_body(chat_response().to_string())
+                .expect(1)
+                .create_async()
+                .await;
+            let block = LlmProviderConfig::new("block-key").with_max_retries(0);
+            let config = config_with("zai", block);
+            let url = vendor.url();
+            let pairs = [("ZAI_BASE_URL", url.as_str())];
+            let env = env_of(&pairs);
+            let port = LlmProviderFactory::new()
+                .create_from_config_with_env(&config, "zai", None, &env)
+                .unwrap();
+            generate_once(port.as_ref(), "zai-block-model")
+                .await
+                .unwrap();
+            mock.assert_async().await;
+        }
+
+        /// A `${ZAI_API_KEY}` block whose variable is unset builds nothing, names the provider,
+        /// the model and the variable, and is not configured; set the variable and it is.
+        #[cfg(feature = "zai")]
+        #[test]
+        fn zai_unset_placeholder_is_a_named_error_and_not_configured() {
+            let config = config_with("zai", LlmProviderConfig::new("${ZAI_API_KEY}"));
+            let Err(error) = LlmProviderFactory::new().create_from_config_with_env(
+                &config,
+                "zai",
+                Some("glm-named"),
+                &no_env,
+            ) else {
+                panic!("an unset placeholder variable must be a construction error");
+            };
+            let message = error.to_string();
+            assert!(
+                message.contains("provider 'zai' (model 'glm-named')"),
+                "{message}"
+            );
+            assert!(message.contains("ZAI_API_KEY"), "{message}");
+            assert!(!LlmProviderFactory::is_configured_with_env(
+                Some(&config),
+                "zai",
+                &no_env
+            ));
+
+            let env = env_of(&[("ZAI_API_KEY", "sk-from-the-variable")]);
+            assert!(LlmProviderFactory::is_configured_with_env(
+                Some(&config),
+                "zai",
+                &env
+            ));
+            // With no block at all, the variable alone still configures it.
+            assert!(LlmProviderFactory::is_configured_with_env(
+                Some(&LlmConfig::default()),
+                "zai",
+                &env
+            ));
+        }
+
+        /// Assumption-delta invariant (Phase 65): every provider name the factory registers in
+        /// this build has an `LlmConfig` block field it can be written to and read back from, so
+        /// an env-only provider cannot be added without this going red.
+        #[test]
+        fn every_compiled_provider_name_has_an_llm_block_field() {
+            for name in provider_names() {
+                let config = config_with(name, LlmProviderConfig::new("k"));
+                let block = config
+                    .get_provider_config(name)
+                    .unwrap_or_else(|| panic!("`{name}` has no LlmConfig block field"));
+                assert_eq!(block.api_key, "k", "{name}");
+            }
         }
 
         // ── model overrides ─────────────────────────────────────────────────

@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 0
-waived_count: 53
-fixed_count: 57
-total_count: 110
-last_updated: 2026-12-07T00:33:04.817Z
+open_count: 4
+waived_count: 52
+fixed_count: 58
+total_count: 114
+last_updated: 2026-12-22T20:14:21.543Z
 ---
 
 # Broken Windows Ledger
@@ -81,7 +81,7 @@ last_updated: 2026-12-07T00:33:04.817Z
 | 64 | 42 | deviation | src/application/services/run/worker.rs |  | D-08: worker-dispatched Runnable::Agent runs write no Waypoint, so a Treasurer-halted agent-kind run cannot be forked from a checkpoint; it is resumed by a fresh POST /v1/runs that re-executes from the start, and the HTTP agent routes have no run row at all. ALLOW-03 continue-from-checkpoint is met on the engine path and not applicable by construction on the agent loop. | waived | Re-homed: owner=Treasurer maintainers (next feature milestone roadmap), revisit=when worker-dispatched agent-kind runs gain a Waypoint or ALLOW-03 is re-scoped for the agent loop, basis=ADR-0057 D-08 (agent-loop no-Waypoint contract) and v0.11.1 inventory section H. Accepted contract under Phase 57 D-03 and D-00e: a halted agent-kind run resumes by a fresh POST /v1/runs. | 2026-10-07T00:52:04.918Z | 2026-11-04T22:34:11.831Z |
 | 65 | 42 | deviation | src/application/services/treasurer/guard.rs |  | D-01 (ADR-0057): the mid-run boundary check is a check-only balance read with no reservation, so runs admitted in the same instant can all start and each one halts at its first boundary after the allowance is exhausted; overshoot is bounded to one superstep's spend per run (not per principal). Owner: the Treasurer maintainers; rationale: a reservation hold per superstep would need an estimate rule ADR-0057 records as missing, so the race is accepted and bounded rather than prevented. Closing condition: the deferred per-superstep reservation hold ships, or an operator sizes each ceiling with headroom for concurrent runs times one superstep. | waived | Re-homed: owner=Treasurer maintainers (next feature milestone roadmap), revisit=a per-superstep reservation hold with an estimate rule is designed, basis=ADR-0057 D-01 (check-only mid-run boundary) and v0.11.1 inventory section H. Accepted contract under Phase 57 D-03 and D-00e: overshoot stays bounded to one superstep of spend per run. | 2026-10-07T02:02:07.590Z | 2026-11-04T22:34:12.091Z |
 | 66 | 42 | deviation | src/application/services/paladin/paladin_execution_service.rs |  | G2 (ADR-0057 group e, D-12, 42-01 option-b gate): a true streamed execute/stream call is one provider call with no after_model, so the derived budget cannot cut it mid-flight; admission (including the model_unpriced and zero-budget refusals) is its only gate and its overshoot is that one streamed call. Under the recorded option-b its terminal done carries an informational halt_reason when the terminal usage crossed the derived figure (a crossing report, not a halt: the call had already finished; implemented in 42-08), and is otherwise unchanged, so the done is NOT byte-identical in all cases; D-12's 'the agent stream's terminal done carries the same object' holds for the buffered fallback always and for a true stream when its terminal usage crossed the figure. Owner: the Treasurer maintainers; closing condition: mid-stream usage accounting that can cut a single streamed call. | waived | Re-homed: owner=Treasurer maintainers (next feature milestone roadmap), revisit=a provider streaming path reports usage mid-stream or ADR-0057 group e is reopened, basis=ADR-0057 group e (G2, D-12, 42-01 option-b) and v0.11.1 inventory section H. Accepted contract under Phase 57 D-03 and D-00e: the overshoot of a true streamed call is that one call. | 2026-10-07T02:02:07.736Z | 2026-11-04T22:34:12.187Z |
-| 67 | 42 | deviation | crates/paladin-battalion/src/engine/settlement.rs |  | G15: a graph Paladin node on a model with no treasurer.pricing row settles nothing (an unpriced call has no cost and nothing is fabricated, D-00c), so the superstep-boundary check cannot see that node's spend and an allowance cannot bound it; workflow assistants are not refused at admission for an unpriced model (only agent routes and agent-kind runs are, 422 model_unpriced). Owner: the operator; rationale: pricing is operator-supplied configuration and the engine has no source for a price it was not given. Operators must price every model a metered principal can reach; closing condition: a pricing-coverage check at graph registration, deferred. | waived | Waived by Phase 55 (FIXES-06, D-07, milestone decision B4): the operator contract stands -- price every model a metered principal can reach; boot now warns once per unpriced code-registered or stored agent-kind model (unpriced_reachable_models_table, plan 55-09) and workflow assistants are not refused; graph-node model pricing coverage is the accepted, documented contract (treasurer.md); a registration-time check needs a listing method on AssistantResolver and is a later minor. See 55-CORRECTNESS-EVIDENCE.md. | 2026-10-07T02:02:08.278Z | 2026-11-01T19:15:36.167Z |
+| 67 | 42 | deviation | crates/paladin-battalion/src/engine/settlement.rs |  | G15: a graph Paladin node on a model with no treasurer.pricing row settles nothing (an unpriced call has no cost and nothing is fabricated, D-00c), so the superstep-boundary check cannot see that node's spend and an allowance cannot bound it; workflow assistants are not refused at admission for an unpriced model (only agent routes and agent-kind runs are, 422 model_unpriced). Owner: the operator; rationale: pricing is operator-supplied configuration and the engine has no source for a price it was not given. Operators must price every model a metered principal can reach; closing condition: a pricing-coverage check at graph registration, deferred. | fixed | Fixed by Phase 67 (plans 67-02, 67-06, 67-14), superseding the Phase 55 waiver: workflow node models are checked at admission, create/publish and boot when the Treasurer is active and reported otherwise | 2026-10-07T02:02:08.278Z | 2026-12-14T14:01:32.752Z |
 | 68 | 48 | unrun-verify | Makefile |  | 48-09: make security (cargo-audit, cargo-deny) not run locally, tools absent; CI Security Audit and License & Dependency Policy jobs are red on the branch before and after Phase 48 with Cargo.lock unchanged | fixed | Closed by Phase 57 (57-01, 57-11, D-05): make security exits 0 on 4b115d511 after the RUSTSEC-2026-0429 row (both legs, advisories ok, bans ok, licenses ok, sources ok); CI Security Audit job 126917997616 and License & Dependency Policy job 126917997392 succeeded in run 41927940508 on 4b115d511; see 57-REGISTER-EVIDENCE.md | 2026-10-14T00:14:54.346Z | 2026-11-04T23:19:40.919Z |
 | 69 | 48 | unrun-verify | scripts/coverage.sh |  | 48-09: workspace coverage percentage not measured locally (no Docker daemon, no object store, 3 GB free); CI Coverage job passed the 82 percent gate on dcbcb63 but its figure was not retrievable (artifact download denied) | fixed | Closed by Phase 57 (57-11, D-05): CI Coverage job 126153522434 succeeded in run 41703614636 on d9a48cfc6 (after the 48-09 cause) and passed the 82 percent gate with 92.74 percent measured on 70657919 (47-CI-EVIDENCE.md) and 92.79 percent locally in Phase 56 (DOGF-05); pushed head 4b115d511: Coverage job 126917997573 succeeded in run 41927940508 and measured 92.86 percent (172187 of 185431 lines); see 57-REGISTER-EVIDENCE.md | 2026-10-14T00:14:54.479Z | 2026-11-04T22:38:20.907Z |
 | 70 | 50 | unrun-verify | Cargo.toml |  | 50-01: full 'cargo test --workspace' not run to completion: the workspace test build exhausted the sandbox disk quota (No space left on device while linking); targeted verifies all passed instead (provider_swap_matrix --features llm-all, paladin-llm --all-features --lib 651 tests, cargo clippy --all-targets --features llm-all -D warnings, cargo fmt --check, make check-consumer-surface, make api-surface) | fixed |  | 2026-10-15T14:44:02.279Z | 2026-10-16T21:57:01.717Z |
@@ -125,6 +125,10 @@ last_updated: 2026-12-07T00:33:04.817Z
 | 108 | 43 | deviation | crates/paladin-storage/src/node_cache/redis.rs | 160 | 43-REVIEW WR-07 (found live by the Phase 57 sweep, D-14): the node-cache fence marker key {entry key}:fence can collide with an entry key (unreachable from in-tree key producers) | waived | Re-homed: owner=owner (am0rfu5@protonmail.com), revisit=when a caller can hand-compose a NodeCacheKey, or the marker key is next changed, basis=43-REVIEW WR-07; ADR-0058 line 273 (marker location, unreachable from in-tree key producers). Class other, waived at the 57-10 triage (option-a, D-14) on 2026-11-04 and re-homed under Phase 57 D-03. | 2026-11-04T22:34:43.839Z | 2026-11-04T22:34:43.922Z |
 | 109 | 61 | unmet-truth | src/application/services/run/worker.rs | 1229 | Known defect (found by plan 61-07 fault matrix): a failed or errored AwaitingInput park write makes the redelivery run a plain engine resume on the AwaitingInput Waypoint, which the engine refuses, so record_engine_failure turns the parked run Failed (both fault modes, graph route). Pinned by known_defect_graph_awaiting_input_park_write_fault_fails_the_parked_run | fixed |  | 2026-12-04T22:19:33.122Z | 2026-12-07T00:33:04.722Z |
 | 110 | 61 | unmet-truth | src/application/services/run/worker.rs | 1438 | Known defect (found by plan 61-07 fault matrix): a clear_pending_responses write that changes nothing after resume_with already completed the thread makes the redelivery call resume_with on a Completed thread, the engine refuses, and a completed run is recorded Failed. Pinned by known_defect_graph_resume_clear_write_fault_before_apply_fails_a_completed_run | fixed |  | 2026-12-04T22:19:33.232Z | 2026-12-07T00:33:04.817Z |
+| 111 | 68 | unrun-verify | .planning/phases/68-local-embeddings-pr-68/68-HUMAN-RUNBOOK.md |  | EMBED-10 real-weights run, token/vector checks, outbound-connection check and CI coverage figure await a person (68-HUMAN-EVIDENCE.md absent) | open |  | 2026-12-15T02:00:33.096Z |  |
+| 112 | 69 | unrun-verify | .planning/phases/69-credential-config-hygiene/69-VALIDATION.md |  | A1: News API acceptance of the X-Api-Key header not checked against the provider (newsapi.org blocked) | open |  | 2026-12-16T22:45:42.170Z |  |
+| 113 | 69 | unrun-verify | k8s/server/worker-deployment.yaml |  | Worker manifests never rendered or applied to a cluster (no kubectl, helm or kustomize); HYG-04 rests on the structural gate | open |  | 2026-12-16T22:45:44.577Z |  |
+| 114 | 69 | unrun-verify | .github/workflows/ci.yml |  | 69-18 (G-69-3): CI jobs Code Quality and Docker Integration Tests not yet read on a commit containing cc4a8a3f (no Docker daemon in the execution environment); Docker Integration Tests is unconfirmed until that run is green | open |  | 2026-12-22T20:14:21.543Z |  |
 
 ````json
 [
@@ -927,10 +931,10 @@ last_updated: 2026-12-07T00:33:04.817Z
     "file": "crates/paladin-battalion/src/engine/settlement.rs",
     "line": null,
     "description": "G15: a graph Paladin node on a model with no treasurer.pricing row settles nothing (an unpriced call has no cost and nothing is fabricated, D-00c), so the superstep-boundary check cannot see that node's spend and an allowance cannot bound it; workflow assistants are not refused at admission for an unpriced model (only agent routes and agent-kind runs are, 422 model_unpriced). Owner: the operator; rationale: pricing is operator-supplied configuration and the engine has no source for a price it was not given. Operators must price every model a metered principal can reach; closing condition: a pricing-coverage check at graph registration, deferred.",
-    "status": "waived",
-    "reason": "Waived by Phase 55 (FIXES-06, D-07, milestone decision B4): the operator contract stands -- price every model a metered principal can reach; boot now warns once per unpriced code-registered or stored agent-kind model (unpriced_reachable_models_table, plan 55-09) and workflow assistants are not refused; graph-node model pricing coverage is the accepted, documented contract (treasurer.md); a registration-time check needs a listing method on AssistantResolver and is a later minor. See 55-CORRECTNESS-EVIDENCE.md.",
+    "status": "fixed",
+    "reason": "Fixed by Phase 67 (plans 67-02, 67-06, 67-14), superseding the Phase 55 waiver: workflow node models are checked at admission, create/publish and boot when the Treasurer is active and reported otherwise",
     "recorded_at": "2026-10-07T02:02:08.278Z",
-    "resolved_at": "2026-11-01T19:15:36.167Z"
+    "resolved_at": "2026-12-14T14:01:32.752Z"
   },
   {
     "id": 68,
@@ -1447,6 +1451,54 @@ last_updated: 2026-12-07T00:33:04.817Z
     "reason": "",
     "recorded_at": "2026-12-04T22:19:33.232Z",
     "resolved_at": "2026-12-07T00:33:04.817Z"
+  },
+  {
+    "id": 111,
+    "kind": "unrun-verify",
+    "phase": "68",
+    "file": ".planning/phases/68-local-embeddings-pr-68/68-HUMAN-RUNBOOK.md",
+    "line": null,
+    "description": "EMBED-10 real-weights run, token/vector checks, outbound-connection check and CI coverage figure await a person (68-HUMAN-EVIDENCE.md absent)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-15T02:00:33.096Z",
+    "resolved_at": null
+  },
+  {
+    "id": 112,
+    "kind": "unrun-verify",
+    "phase": "69",
+    "file": ".planning/phases/69-credential-config-hygiene/69-VALIDATION.md",
+    "line": null,
+    "description": "A1: News API acceptance of the X-Api-Key header not checked against the provider (newsapi.org blocked)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-16T22:45:42.170Z",
+    "resolved_at": null
+  },
+  {
+    "id": 113,
+    "kind": "unrun-verify",
+    "phase": "69",
+    "file": "k8s/server/worker-deployment.yaml",
+    "line": null,
+    "description": "Worker manifests never rendered or applied to a cluster (no kubectl, helm or kustomize); HYG-04 rests on the structural gate",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-16T22:45:44.577Z",
+    "resolved_at": null
+  },
+  {
+    "id": 114,
+    "kind": "unrun-verify",
+    "phase": "69",
+    "file": ".github/workflows/ci.yml",
+    "line": null,
+    "description": "69-18 (G-69-3): CI jobs Code Quality and Docker Integration Tests not yet read on a commit containing cc4a8a3f (no Docker daemon in the execution environment); Docker Integration Tests is unconfirmed until that run is green",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-22T20:14:21.543Z",
+    "resolved_at": null
   }
 ]
 ````

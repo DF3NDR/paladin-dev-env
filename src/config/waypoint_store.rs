@@ -18,7 +18,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::env_utils::{EnvOverridable, read_env};
+use crate::config::env_utils::{EnvLookup, EnvOverridable, process_env, read_env_from};
 
 /// Which durable Waypoint backend (if any) `paladin-server` wires (D-26).
 ///
@@ -103,6 +103,27 @@ impl WaypointStoreConfig {
     /// assert!(config.validate().is_err());
     /// ```
     pub fn validate(&self) -> Result<(), String> {
+        self.validate_from(&process_env)
+    }
+
+    /// Validates the waypoint store configuration, resolving the variable a
+    /// postgres backend names through `env` instead of the process
+    /// environment. [`validate`](Self::validate) is this with [`process_env`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use paladin::config::waypoint_store::{WaypointStoreBackend, WaypointStoreConfig};
+    ///
+    /// let config = WaypointStoreConfig {
+    ///     backend: WaypointStoreBackend::Postgres { url_env: "WAYPOINT_DATABASE_URL".to_string() },
+    /// };
+    /// assert!(config.validate_from(&|_: &str| None).is_err());
+    /// assert!(config
+    ///     .validate_from(&|_: &str| Some("postgres://example/db".to_string()))
+    ///     .is_ok());
+    /// ```
+    pub fn validate_from(&self, env: EnvLookup<'_>) -> Result<(), String> {
         match &self.backend {
             WaypointStoreBackend::Disabled => Ok(()),
             WaypointStoreBackend::Sqlite { path } => {
@@ -120,7 +141,7 @@ impl WaypointStoreConfig {
                             .to_string(),
                     );
                 }
-                if std::env::var(url_env).is_err() {
+                if env(url_env).is_none() {
                     return Err(format!(
                         "waypoint store postgres backend names env var '{url_env}', which is not \
                          set"
@@ -133,8 +154,8 @@ impl WaypointStoreConfig {
 }
 
 impl EnvOverridable for WaypointStoreConfig {
-    fn apply_env_overrides(&mut self) {
-        if let Some(v) = read_env::<String>("APP_WAYPOINT_STORE_BACKEND") {
+    fn apply_env_overrides_from(&mut self, env: EnvLookup<'_>) {
+        if let Some(v) = read_env_from::<String>(env, "APP_WAYPOINT_STORE_BACKEND") {
             match v.to_ascii_lowercase().as_str() {
                 "disabled" => self.backend = WaypointStoreBackend::Disabled,
                 "sqlite" => {
@@ -156,12 +177,12 @@ impl EnvOverridable for WaypointStoreConfig {
                 _ => {}
             }
         }
-        if let Some(v) = read_env::<String>("APP_WAYPOINT_STORE_SQLITE_PATH")
+        if let Some(v) = read_env_from::<String>(env, "APP_WAYPOINT_STORE_SQLITE_PATH")
             && let WaypointStoreBackend::Sqlite { path } = &mut self.backend
         {
             *path = v;
         }
-        if let Some(v) = read_env::<String>("APP_WAYPOINT_STORE_POSTGRES_URL_ENV")
+        if let Some(v) = read_env_from::<String>(env, "APP_WAYPOINT_STORE_POSTGRES_URL_ENV")
             && let WaypointStoreBackend::Postgres { url_env } = &mut self.backend
         {
             *url_env = v;
@@ -172,8 +193,16 @@ impl EnvOverridable for WaypointStoreConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serial_test::serial;
-    use std::env;
+    use std::collections::HashMap;
+
+    /// Applies the overlay to `config` through a lookup over `vars` only.
+    fn overlay(config: &mut WaypointStoreConfig, vars: &[(&str, &str)]) {
+        let map: HashMap<String, String> = vars
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect();
+        config.apply_env_overrides_from(&|name: &str| map.get(name).cloned());
+    }
 
     /// Test 1: the default backend is disabled.
     #[test]
@@ -186,100 +215,102 @@ mod tests {
     /// Test 2: the `APP_`-prefixed env vars select the sqlite and postgres
     /// backends and supply their parameters.
     #[test]
-    #[serial]
     fn waypoint_store_config_reads_env_overrides() {
-        unsafe {
-            env::set_var("APP_WAYPOINT_STORE_BACKEND", "sqlite");
-            env::set_var("APP_WAYPOINT_STORE_SQLITE_PATH", "sqlite://./data/wp.db");
-        }
         let mut config = WaypointStoreConfig::default();
-        config.apply_env_overrides();
+        overlay(
+            &mut config,
+            &[
+                ("APP_WAYPOINT_STORE_BACKEND", "sqlite"),
+                ("APP_WAYPOINT_STORE_SQLITE_PATH", "sqlite://./data/wp.db"),
+            ],
+        );
         assert_eq!(
             config.backend,
             WaypointStoreBackend::Sqlite {
                 path: "sqlite://./data/wp.db".to_string()
             }
         );
-        unsafe {
-            env::remove_var("APP_WAYPOINT_STORE_BACKEND");
-            env::remove_var("APP_WAYPOINT_STORE_SQLITE_PATH");
-        }
 
-        unsafe {
-            env::set_var("APP_WAYPOINT_STORE_BACKEND", "postgres");
-            env::set_var(
-                "APP_WAYPOINT_STORE_POSTGRES_URL_ENV",
-                "WAYPOINT_DATABASE_URL",
-            );
-        }
         let mut config = WaypointStoreConfig::default();
-        config.apply_env_overrides();
+        overlay(
+            &mut config,
+            &[
+                ("APP_WAYPOINT_STORE_BACKEND", "postgres"),
+                (
+                    "APP_WAYPOINT_STORE_POSTGRES_URL_ENV",
+                    "WAYPOINT_DATABASE_URL",
+                ),
+            ],
+        );
         assert_eq!(
             config.backend,
             WaypointStoreBackend::Postgres {
                 url_env: "WAYPOINT_DATABASE_URL".to_string()
             }
         );
-        unsafe {
-            env::remove_var("APP_WAYPOINT_STORE_BACKEND");
-            env::remove_var("APP_WAYPOINT_STORE_POSTGRES_URL_ENV");
-        }
 
-        unsafe {
-            env::set_var("APP_WAYPOINT_STORE_BACKEND", "disabled");
-        }
         let mut config = WaypointStoreConfig {
             backend: WaypointStoreBackend::Sqlite {
                 path: "x".to_string(),
             },
         };
-        config.apply_env_overrides();
+        overlay(&mut config, &[("APP_WAYPOINT_STORE_BACKEND", "disabled")]);
         assert_eq!(config.backend, WaypointStoreBackend::Disabled);
-        unsafe {
-            env::remove_var("APP_WAYPOINT_STORE_BACKEND");
-        }
+    }
+
+    /// An empty lookup leaves the default, an unknown backend name leaves the prior value, and
+    /// path / url-env variables apply only to their own backend.
+    #[test]
+    fn empty_lookup_unknown_backend_and_foreign_parameters_leave_the_prior_value() {
+        let mut config = WaypointStoreConfig::default();
+        overlay(&mut config, &[]);
+        assert_eq!(config.backend, WaypointStoreBackend::Disabled);
+
+        overlay(&mut config, &[("APP_WAYPOINT_STORE_BACKEND", "cassandra")]);
+        assert_eq!(config.backend, WaypointStoreBackend::Disabled);
+
+        overlay(
+            &mut config,
+            &[
+                ("APP_WAYPOINT_STORE_SQLITE_PATH", "ignored.db"),
+                ("APP_WAYPOINT_STORE_POSTGRES_URL_ENV", "IGNORED_URL"),
+            ],
+        );
+        assert_eq!(config.backend, WaypointStoreBackend::Disabled);
     }
 
     /// Test 3: a sqlite backend with an empty path and a postgres backend
-    /// with an unset url env name are rejected by `validate()`.
+    /// with an unset url env name are rejected by `validate_from`.
     #[test]
-    #[serial]
     fn waypoint_store_config_validates_backend_parameters() {
+        let none = |_: &str| None;
         let config = WaypointStoreConfig {
             backend: WaypointStoreBackend::Sqlite {
                 path: String::new(),
             },
         };
-        assert!(config.validate().unwrap_err().contains("path"));
+        assert!(config.validate_from(&none).unwrap_err().contains("path"));
 
         let config = WaypointStoreConfig {
             backend: WaypointStoreBackend::Postgres {
                 url_env: String::new(),
             },
         };
-        assert!(config.validate().unwrap_err().contains("url_env"));
+        assert!(config.validate_from(&none).unwrap_err().contains("url_env"));
 
         // A NAMED but unset env var is also rejected.
-        let unset_var = "APP_WAYPOINT_STORE_TEST_UNSET_VAR";
-        unsafe {
-            env::remove_var(unset_var);
-        }
+        let absent_name = "APP_WAYPOINT_STORE_TEST_UNSET_VAR";
         let config = WaypointStoreConfig {
             backend: WaypointStoreBackend::Postgres {
-                url_env: unset_var.to_string(),
+                url_env: absent_name.to_string(),
             },
         };
-        let err = config.validate().unwrap_err();
-        assert!(err.contains(unset_var));
+        let err = config.validate_from(&none).unwrap_err();
+        assert!(err.contains(absent_name));
 
         // Once the named var is actually set, validation passes.
-        unsafe {
-            env::set_var(unset_var, "postgres://example/db");
-        }
-        assert!(config.validate().is_ok());
-        unsafe {
-            env::remove_var(unset_var);
-        }
+        let set = |name: &str| (name == absent_name).then(|| "postgres://example/db".to_string());
+        assert!(config.validate_from(&set).is_ok());
     }
 
     /// Test 4: the postgres variant names the env var holding the

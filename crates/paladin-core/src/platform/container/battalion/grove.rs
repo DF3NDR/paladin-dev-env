@@ -212,7 +212,7 @@ pub struct GroveConfig {
     /// LLM model used for routing decisions
     ///
     /// Required when `routing_strategy` is `RoutingStrategy::LlmRouting`. Names the
-    /// operator-configured model (e.g. `"gpt-4"`, `"claude-3-5-sonnet-20241022"`,
+    /// operator-configured model (e.g. `"gpt-4o-mini"`, `"claude-3-5-sonnet-20241022"`,
     /// `"deepseek-chat"`) that receives the routing prompt. When `routing_strategy` is
     /// `RoutingStrategy::LlmRouting` and this field is absent (or empty/whitespace-only),
     /// routing returns `BattalionError::RoutingError` rather than selecting a model on the
@@ -399,7 +399,7 @@ impl GroveBuilder {
     /// # Arguments
     ///
     /// * `model` - Model identifier the configured `LlmPort` should receive (e.g.
-    ///   `"gpt-4"`, `"claude-3-5-sonnet-20241022"`, `"deepseek-chat"`)
+    ///   `"gpt-4o-mini"`, `"claude-3-5-sonnet-20241022"`, `"deepseek-chat"`)
     ///
     /// # Example
     ///

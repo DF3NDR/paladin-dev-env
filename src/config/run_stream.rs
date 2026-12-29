@@ -14,7 +14,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::env_utils::{EnvOverridable, read_env};
+use crate::config::env_utils::{EnvLookup, EnvOverridable, read_env_from};
 
 /// Configuration for the Run event stream's degraded-mode polling interval
 /// (PLAT-03, D-26, D-50, X-09). See the module-level documentation for the
@@ -73,8 +73,8 @@ impl RunStreamConfig {
 }
 
 impl EnvOverridable for RunStreamConfig {
-    fn apply_env_overrides(&mut self) {
-        if let Some(v) = read_env::<u64>("APP_RUN_STREAM_POLL_INTERVAL_MS") {
+    fn apply_env_overrides_from(&mut self, env: EnvLookup<'_>) {
+        if let Some(v) = read_env_from::<u64>(env, "APP_RUN_STREAM_POLL_INTERVAL_MS") {
             self.poll_interval_ms = v;
         }
     }
@@ -83,8 +83,16 @@ impl EnvOverridable for RunStreamConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serial_test::serial;
-    use std::env;
+    use std::collections::HashMap;
+
+    /// Applies the overlay to `config` through a lookup over `vars` only.
+    fn overlay(config: &mut RunStreamConfig, vars: &[(&str, &str)]) {
+        let map: HashMap<String, String> = vars
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect();
+        config.apply_env_overrides_from(&|name: &str| map.get(name).cloned());
+    }
 
     /// Test 1: the default poll interval matches D-26's documented value
     /// and validates cleanly.
@@ -97,20 +105,22 @@ mod tests {
 
     /// Test 2: `APP_RUN_STREAM_POLL_INTERVAL_MS` overrides the field.
     #[test]
-    #[serial]
     fn env_override_applies() {
-        unsafe {
-            env::set_var("APP_RUN_STREAM_POLL_INTERVAL_MS", "2500");
-        }
-
         let mut config = RunStreamConfig::default();
-        config.apply_env_overrides();
+        overlay(&mut config, &[("APP_RUN_STREAM_POLL_INTERVAL_MS", "2500")]);
 
         assert_eq!(config.poll_interval_ms, 2500);
+    }
 
-        unsafe {
-            env::remove_var("APP_RUN_STREAM_POLL_INTERVAL_MS");
-        }
+    /// An empty lookup and an unparseable value both leave the default.
+    #[test]
+    fn empty_and_unparseable_lookups_leave_the_default() {
+        let mut config = RunStreamConfig::default();
+        overlay(&mut config, &[]);
+        assert_eq!(config, RunStreamConfig::default());
+
+        overlay(&mut config, &[("APP_RUN_STREAM_POLL_INTERVAL_MS", "fast")]);
+        assert_eq!(config, RunStreamConfig::default());
     }
 
     /// Test 3: a zero poll interval is rejected by `validate()`.

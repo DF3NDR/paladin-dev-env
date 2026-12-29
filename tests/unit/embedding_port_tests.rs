@@ -40,14 +40,75 @@ mod embedding_tests {
     use super::*;
 
     #[test]
+    fn test_embedding_new_sets_fields_and_no_token_count() {
+        let embedding = Embedding::new(vec![0.1, 0.2], "m", 2);
+
+        assert_eq!(embedding.vector, vec![0.1, 0.2]);
+        assert_eq!(embedding.model, "m");
+        assert_eq!(embedding.dimension, 2);
+        assert_eq!(embedding.token_count, None);
+
+        // `model` accepts any `impl Into<String>`, and `dimension` is explicit:
+        // it is never derived from the vector length.
+        let pinned = Embedding::new(vec![1.0, 2.0], String::from("m"), 3);
+        assert_eq!(pinned.model, "m");
+        assert_eq!(pinned.dimension, 3);
+        assert_eq!(pinned.vector.len(), 2);
+    }
+
+    #[test]
+    fn test_embedding_with_token_count() {
+        let embedding = Embedding::new(vec![1.0], "m", 1).with_token_count(7);
+
+        assert_eq!(embedding.token_count, Some(7));
+        assert_eq!(embedding.vector, vec![1.0]);
+        assert_eq!(embedding.model, "m");
+        assert_eq!(embedding.dimension, 1);
+    }
+
+    #[test]
+    fn test_embedding_truncated_defaults_false() {
+        let embedding = Embedding::new(vec![1.0], "m", 1);
+
+        assert!(!embedding.truncated);
+    }
+
+    #[test]
+    fn test_embedding_with_truncated() {
+        let embedding = Embedding::new(vec![1.0], "m", 1).with_truncated(true);
+
+        assert!(embedding.truncated);
+        assert_eq!(embedding.token_count, None);
+        assert!(!embedding.with_truncated(false).truncated);
+    }
+
+    #[test]
+    fn test_embedding_without_truncated_key_deserialises_false() {
+        // JSON written before the `truncated` field existed carries no such key.
+        let legacy = r#"{"vector":[1.0],"model":"m","dimension":1,"token_count":null}"#;
+
+        let embedding: Embedding = serde_json::from_str(legacy).unwrap();
+
+        assert!(!embedding.truncated);
+        assert_eq!(embedding.vector, vec![1.0]);
+        assert_eq!(embedding.model, "m");
+    }
+
+    #[test]
+    fn test_embedding_truncated_round_trips() {
+        let embedding = Embedding::new(vec![1.0], "m", 1).with_truncated(true);
+
+        let json = serde_json::to_string(&embedding).unwrap();
+        assert!(json.contains("\"truncated\":true"), "json was {json}");
+
+        let back: Embedding = serde_json::from_str(&json).unwrap();
+        assert!(back.truncated);
+    }
+
+    #[test]
     fn test_embedding_creation() {
         let vector = vec![0.1, 0.2, 0.3];
-        let embedding = Embedding {
-            vector: vector.clone(),
-            model: "test-model".to_string(),
-            dimension: 3,
-            token_count: Some(10),
-        };
+        let embedding = Embedding::new(vector.clone(), "test-model", 3).with_token_count(10);
 
         assert_eq!(embedding.vector, vector);
         assert_eq!(embedding.model, "test-model");
@@ -57,12 +118,7 @@ mod embedding_tests {
 
     #[test]
     fn test_embedding_without_token_count() {
-        let embedding = Embedding {
-            vector: vec![0.5, 0.6],
-            model: "model-2".to_string(),
-            dimension: 2,
-            token_count: None,
-        };
+        let embedding = Embedding::new(vec![0.5, 0.6], "model-2", 2);
 
         assert_eq!(embedding.dimension, 2);
         assert_eq!(embedding.token_count, None);
@@ -70,12 +126,7 @@ mod embedding_tests {
 
     #[test]
     fn test_embedding_serialization() {
-        let embedding = Embedding {
-            vector: vec![1.0, 2.0, 3.0],
-            model: "gpt-embed".to_string(),
-            dimension: 3,
-            token_count: Some(5),
-        };
+        let embedding = Embedding::new(vec![1.0, 2.0, 3.0], "gpt-embed", 3).with_token_count(5);
 
         let json = serde_json::to_string(&embedding).unwrap();
         let deserialized: Embedding = serde_json::from_str(&json).unwrap();
@@ -88,12 +139,7 @@ mod embedding_tests {
 
     #[test]
     fn test_embedding_clone() {
-        let original = Embedding {
-            vector: vec![0.1, 0.2],
-            model: "test".to_string(),
-            dimension: 2,
-            token_count: Some(1),
-        };
+        let original = Embedding::new(vec![0.1, 0.2], "test", 2).with_token_count(1);
 
         let cloned = original.clone();
         assert_eq!(cloned.vector, original.vector);

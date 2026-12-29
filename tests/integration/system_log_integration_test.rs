@@ -5,6 +5,7 @@ These tests verify that the SystemLogAdapter correctly handles logging operation
 using env_logger. Since env_logger writes to stderr/stdout, these tests focus on
 functionality rather than file I/O.
 */
+use std::collections::HashMap;
 use std::time::Duration;
 use tokio::time::sleep;
 use uuid::Uuid;
@@ -363,19 +364,20 @@ async fn test_adapter_metadata() {
     println!("Metadata test passed. Supported formats: {:?}", formats);
 }
 
-/// Test configuration loading from environment
+/// Test configuration loading from an injected environment lookup.
+///
+/// The variables are held in a map, so this test neither mutates nor depends on the process
+/// environment and can run alongside every other test in this binary.
 #[tokio::test]
 async fn test_environment_configuration() {
-    // TODO this test should probably be ignored in some enviroments
-    // TODO OR it should be run in a separate test suite that can set environment variables
-    // Set some environment variables
-    unsafe {
-        std::env::set_var("RUST_LOG", "debug");
-        std::env::set_var("SYSTEM_LOG_FORMAT", "json");
-        std::env::set_var("SYSTEM_LOG_TARGET", "env_test");
-    }
+    let vars: HashMap<&str, &str> = HashMap::from([
+        ("RUST_LOG", "debug"),
+        ("SYSTEM_LOG_FORMAT", "json"),
+        ("SYSTEM_LOG_TARGET", "env_test"),
+    ]);
+    let lookup = |name: &str| vars.get(name).map(|value| (*value).to_string());
 
-    let config = SystemLogAdapterConfig::from_env();
+    let config = SystemLogAdapterConfig::from_lookup(&lookup);
     assert_eq!(config.log_level, "debug");
     assert_eq!(config.format, LogFormat::Json);
     assert_eq!(config.target, "env_test");
@@ -394,13 +396,67 @@ async fn test_environment_configuration() {
         .await
         .expect("Failed to write entry");
 
-    // TODO See above, this may remove existing env vars that are needed for other tests
-    // Clean up
-    unsafe {
-        std::env::remove_var("RUST_LOG");
-        std::env::remove_var("SYSTEM_LOG_FORMAT");
-        std::env::remove_var("SYSTEM_LOG_TARGET");
-    }
-
     println!("Environment configuration test passed");
+}
+
+/// An empty lookup yields the documented defaults.
+#[test]
+fn test_environment_configuration_defaults_from_an_empty_lookup() {
+    let lookup = |_: &str| None::<String>;
+
+    let config = SystemLogAdapterConfig::from_lookup(&lookup);
+    let defaults = SystemLogAdapterConfig::default();
+
+    assert_eq!(config.log_level, defaults.log_level);
+    assert_eq!(config.format, defaults.format);
+    assert_eq!(config.target, defaults.target);
+    assert_eq!(config.structured, defaults.structured);
+}
+
+/// `SYSTEM_LOG_LEVEL` applies only when `RUST_LOG` is absent (the old `from_env` precedence).
+#[test]
+fn test_system_log_level_is_the_fallback_for_rust_log() {
+    let vars: HashMap<&str, &str> = HashMap::from([("SYSTEM_LOG_LEVEL", "warn")]);
+    let lookup = |name: &str| vars.get(name).map(|value| (*value).to_string());
+    assert_eq!(
+        SystemLogAdapterConfig::from_lookup(&lookup).log_level,
+        "warn"
+    );
+
+    let vars: HashMap<&str, &str> =
+        HashMap::from([("RUST_LOG", "trace"), ("SYSTEM_LOG_LEVEL", "warn")]);
+    let lookup = |name: &str| vars.get(name).map(|value| (*value).to_string());
+    assert_eq!(
+        SystemLogAdapterConfig::from_lookup(&lookup).log_level,
+        "trace"
+    );
+}
+
+/// Initialising the adapter writes no process environment variable.
+///
+/// The old initialiser set `RUST_LOG` in the process when it was unset. The snapshots are
+/// read-only, and the adapter is created twice because the logger is installed once per process.
+#[tokio::test]
+async fn test_adapter_initialisation_writes_no_environment_variable() {
+    let snapshot = || {
+        let mut vars: Vec<(String, String)> = std::env::vars().collect();
+        vars.sort();
+        vars
+    };
+    let before = snapshot();
+
+    let config = SystemLogAdapterConfig {
+        log_level: "debug".to_string(),
+        format: LogFormat::Text,
+        target: "env_write_test".to_string(),
+        structured: true,
+    };
+    let _first = SystemLogAdapter::new(config.clone()).expect("first adapter");
+    let _second = SystemLogAdapter::new(config).expect("second adapter");
+
+    assert_eq!(
+        before,
+        snapshot(),
+        "adapter creation must not write the process environment"
+    );
 }

@@ -731,7 +731,6 @@ mod tests {
             None,
             Arc::new(MockPaladinRegistry::new()),
         );
-        // TODO: Add registry parameter to service constructor
 
         // Create Council with a non-existent participant ID
         let config = CouncilConfig {
@@ -814,7 +813,7 @@ mod tests {
                     system_prompt: format!("Test Paladin {}", i),
                     name: format!("paladin_{}", i),
                     user_name: "test_user".to_string(),
-                    model: "gpt-4".to_string(),
+                    model: "gpt-4o-mini".to_string(),
                     temperature: 0.7,
                     max_loops: MaxLoops::Fixed(3),
                     stop_words: vec![],

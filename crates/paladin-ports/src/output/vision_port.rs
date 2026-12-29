@@ -70,7 +70,7 @@ pub struct VisionTokenUsage {
 ///     vision: &dyn VisionPort,
 ///     image_url: &str,
 /// ) -> Result<String, VisionError> {
-///     let model = "gpt-4-vision";
+///     let model = "gpt-4o-mini";
 ///     if !vision.is_vision_model(model) {
 ///         return Err(VisionError::ModelNotSupported(model.to_string()));
 ///     }
@@ -110,6 +110,8 @@ pub trait VisionPort: Send + Sync {
     /// - `VisionError::AuthenticationError` - Invalid API credentials
     /// - `VisionError::RateLimitExceeded` - Rate limit hit
     /// - `VisionError::ProviderError` - Provider-specific error
+    /// - `VisionError::PostSendFailure` - The request was sent, the call then failed and may
+    ///   have been billed; it was not re-sent and must not be retried
     /// - `VisionError::Timeout` - Request timed out
     async fn analyze_image(
         &self,

@@ -48,8 +48,16 @@ rand = { workspace = true }
 # reported on this crate against the 0.11.1 baseline (62-SEMVER-MEASUREMENT.md). cargo-semver-checks offers
 # no finer granularity than the crate, so each allow is crate-wide for paladin-ai-core until the semver
 # baseline re-pins at the 0.12.0 release.
+#
+# WR-06 / D-23 (Phase 66 plan 66-22): `VisionError::PostSendFailure(String)` is a new variant and
+# `VisionError` becomes `#[non_exhaustive]`, one deliberate break registered by the MIGRATION.md
+# section 12.2 row `paladin-ai-core | VisionError`: `enum_variant_added` and
+# `enum_marked_non_exhaustive`, each mirrored in `.cargo/semver-checks-allowlist.toml`. Both allows are
+# crate-wide for paladin-ai-core until the semver baseline re-pins at the 0.12.0 release.
 [package.metadata.cargo-semver-checks.lints]
 constructible_struct_adds_field = "allow"
+enum_marked_non_exhaustive = "allow"
+enum_variant_added = "allow"
 inherent_method_missing = "allow"
 method_parameter_count_changed = "allow"
 module_missing = "allow"

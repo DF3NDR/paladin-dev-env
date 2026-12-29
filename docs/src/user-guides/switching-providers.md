@@ -9,15 +9,15 @@ measured to do. Every behaviour stated below is backed by the model registry
 
 ## What "switching providers" means
 
-The goal of Phase 50 is that **one agent definition runs on any of the nine providers, changed by
+The goal of Phase 50 is that **one agent definition runs on any of the ten providers, changed by
 configuration alone, and either behaves equivalently or fails with an error that names the
 provider, the model and the parameter**. It never silently runs with a different setting.
 
-The nine providers, in the order every table on this page uses: `openai`, `anthropic`,
-`deepseek`, `kimi`, `qwen`, `grok`, `gemini`, `ollama` and `openai-compatible`. A tenth, `zai`
-(Z.ai, GLM), was added later and is not one of the nine: it has no `llm.zai` config block, no
-seeded models and no row in the tables below. See [Z.ai (environment-only,
-unprofiled)](#zai-environment-only-unprofiled).
+The ten providers, in the order every table on this page uses: `openai`, `anthropic`,
+`deepseek`, `kimi`, `qwen`, `grok`, `gemini`, `ollama`, `openai-compatible` and `zai` (Z.ai, GLM),
+which was added after the first nine and so comes last. Z.ai is configured through `llm.zai` like
+the others, and five of its models are profiled from a live probe: see [Z.ai (probed
+2026-12-09)](#zai-probed-2026-12-09).
 
 Three mechanisms make that hold:
 
@@ -159,34 +159,54 @@ All ten adapters are re-exported from the `paladin` facade, each behind its own 
 feature set is `openai`, `anthropic` and `deepseek` (ADR-0046); the other seven compile in only
 when named.
 
-## Z.ai (environment-only, unprofiled)
+## Z.ai (probed 2026-12-09)
 
 Z.ai (Zhipu AI, GLM models; provider name `zai`, feature `zai`, facade feature `llm-zai`) is a
-preset on the shared OpenAI-compatible engine. It differs from the nine providers above in three
-ways, all of them deliberate for this release:
+preset on the shared OpenAI-compatible engine and one of the ten providers on this page. It is
+configured and swapped like the others. Five of its models, `glm-5` to `glm-5.4`, are profiled from
+the operator's live probe of 2026-12-09; every other id is not:
 
-- **It is configured through the environment only.** `ZAI_API_KEY` (required), `ZAI_BASE_URL`,
-  `ZAI_MODEL` and `ZAI_TIMEOUT_SECONDS`. There is no `llm.zai` block: `LlmConfig` ignores keys it
-  does not know, so an `llm.zai:` section in `config.yml` loads without error and is **not read**.
-  An `llm.zai` block is planned for a later release. Every by-name path still works with those
-  variables set: `default_provider: "zai"`, `LlmProviderFactory::create("zai")`,
+- **It is configured through `llm.zai`.** The block takes the keys in the table above, with
+  `api_key: "${ZAI_API_KEY}"`. The `ZAI_*` environment variables (`ZAI_API_KEY`, `ZAI_BASE_URL`,
+  `ZAI_MODEL`, `ZAI_TIMEOUT_SECONDS`) fill any field the block leaves unset, and a value written in
+  the block wins over its variable (D-13). Every by-name path works from either source:
+  `default_provider: "zai"`, `LlmProviderFactory::create("zai")`,
   `create_from_config(&config, "zai", Some(model))` and a `model_fallback` hop to `zai`.
-- **It is not in the provider swap matrix.** The matrix builds every provider from its `llm.<name>`
-  block, which Z.ai does not have, so the equivalence claim in "What switching providers means"
-  does not cover it. Moving an agent to `zai` is a configuration change you check yourself.
-- **Every model is unprofiled.** No operator live seed probe has been run against Z.ai, so its
-  registry table is empty and every model runs on the adapter-wide fallback profile. Each response
-  carries the `paladin.unprofiled_model` metadata entry, and the build logs one `warn!`. A
-  window, a maximum output or a per-model override can be supplied through `ZaiConfig`
-  (`with_context_window`, `with_model_overrides`). The `live_vendor_smoke` example is the tool that
-  produces the evidence a seeded row would need.
+- **It is in the provider swap matrix.** `tests/provider_swap_matrix.rs` builds z.ai from its
+  `llm.zai` block like every other provider, so the equivalence claim in "What switching providers
+  means" covers it.
+- **Five models are profiled; every other id is not.** The operator's live probe of 2026-12-09
+  (ADR-0061, ZAI-05; `65-SEED-PROBE.md` and `65-EFFORT-PROBE.md` under
+  `.planning/phases/65-z-ai-full-provider/`) seeded `glm-5`, `glm-5.1`, `glm-5.2`, `glm-5.3` and
+  `glm-5.4`, so their responses carry no `paladin.unprofiled_model` entry. Any other model id runs
+  on the adapter-wide fallback profile in the behaviour table, carries that metadata entry and
+  logs one `warn!`. A window, a maximum output or a per-model override can be supplied through the
+  `llm.zai` block (`context_window`, `models.<id>.*`) or through `ZaiConfig`
+  (`with_context_window`, `with_model_overrides`); the probe's models listing carried no window or
+  maximum output for any id, so none is seeded. Effort is seeded per model from the same date:
+  see the [Z.ai bullet of Reasoning Effort](reasoning-effort.md) (the levels, and `off`
+  refused). The `live_vendor_smoke` example is the tool that produced the evidence and re-runs it.
 
-Its endpoint, default model (`glm-5.3`), fallback model list and temperature range
-(`0.0` to `1.0`) were read on docs.z.ai on 2026-11-17 and are vendor-documented, not live-measured;
-the sources are in the module docs of `crates/paladin-llm/src/zai/adapter.rs`. The documented
-`stop` field is described in prose as taking one stop word but its schema allows four; the
-adapter reads that fail-closed as one, so a request with a second stop sequence omits `stop` and
-records `paladin.params_omitted`.
+Its endpoint and fallback model list were read on docs.z.ai on 2026-11-17 and are
+vendor-documented, not live-measured; the sources are in the module docs of
+`crates/paladin-llm/src/zai/adapter.rs`. Its default model is `glm-5.4`, the owner's choice on the
+2026-12-09 probe (the vendor's own examples still name `glm-5.3`, which stays a seeded model you
+can select with `ZAI_MODEL` or `default_model`). The probe settled the temperature range and the
+stop cap for the seeded models (the behaviour table below, and footnote [j] for the two values it left
+open). Two behaviours are read from the vendor's documentation and unit-tested against scripted
+bodies, not live-captured:
+
+- **Stop sequences.** The documented `stop` field is described in prose as taking one stop word but
+  its schema allows four. The probe settled it for `glm-5`, `glm-5.1` and `glm-5.2` (four honoured,
+  five rejected), so they say `up to 4`. For `glm-5.3`, `glm-5.4` and every unseeded id the adapter
+  keeps the fail-closed one, so a request with a second stop sequence omits `stop` and records
+  `paladin.params_omitted`; the behaviour table says `up to 1` for those rows.
+- **Responses.** The vendor's own `sensitive` finish is `ContentFilter`, an `Ok` result, never an
+  error. A `429` whose business code is one of the documented balance or plan codes is
+  `UsageLimitExceeded`: it is not retried, Cadence does not pace it and a fallback chain does not
+  hop on it. Any other `429` (the rate code, the capacity code, an unknown code, a body with
+  no readable code) stays a paced `RateLimitExceeded`. A context-window or network finish is a
+  named error finish, never `Length`.
 
 ## Parameter policy (ADR-0061)
 
@@ -245,7 +265,8 @@ over HTTP is a separate decision about a published contract.
   themselves.
 - Seven of the nine providers were probed; **Ollama and OpenAI-compatible were skipped** (no daemon
   and no endpoint were configured), so they have no seeded models and run on adapter-wide values.
-  Every model not in the table below does too, visibly unprofiled.
+  Every model not in the table below does too, visibly unprofiled. (Z.ai was probed separately, on
+  2026-12-09: its five rows are in the table.)
 - The OpenAI adapter sends its output limit as `max_completion_tokens` for every model, on the chat
   and the vision path; Paladin's own names (`OpenAIConfig.max_tokens`, `PromptParameters.max_tokens`)
   are unchanged. `gpt-5.4-nano` and `gpt-4o-mini` were measured accepting that key (2026-10-15),
@@ -283,10 +304,13 @@ list.
 | openai | `gpt-5-nano` | 2026-10-20 | 400,000 [d] | 128,000 [d] | only 1.0 | not sent | not sent | not sent | no [h] | object, schema |
 | openai | `gpt-5.1` | 2026-10-20 | 400,000 [d] | 128,000 [d] | 0.0 to 1.0 [a] | 0.0 to 1.0 [c] | not sent [e] | not sent | no | object, schema |
 | openai | `gpt-5.2` | 2026-10-20 | 400,000 [d] | 128,000 [d] | 0.0 to 1.0 [a] | 0.0 to 1.0 [c] | not sent [e] | not sent | no | object, schema |
+| openai | `gpt-5.2-pro` | 2026-12-10 [k] | not set | not set | only 1.0 | not sent | not sent | not sent | no | object, schema |
 | openai | `gpt-5.4` | 2026-10-20 | 1,050,000 [d] | 128,000 [d] | 0.0 to 1.0 [a] | 0.0 to 1.0 [c] | not sent [e] | not sent | no | object, schema |
 | openai | `gpt-5.4-mini` | 2026-10-20 | 400,000 [d] | 128,000 [d] | 0.0 to 1.0 [a] | 0.0 to 1.0 [c] | not sent [e] | not sent | no | object, schema |
 | openai | `gpt-5.4-nano` | 2026-10-15 | 400,000 [d] | 128,000 [d] | 0.0 to 1.0 [a] | 0.0 to 1.0 [c] | not sent [e] | not sent | no | object, schema |
+| openai | `gpt-5.4-pro` | 2026-12-10 [k] | not set | not set | only 1.0 | not sent | not sent | not sent | no | object, schema |
 | openai | `gpt-5.5` | 2026-10-20 | 1,050,000 [d] | 128,000 [d] | only 1.0 | not sent | not sent | not sent | no | object, schema |
+| openai | `gpt-5.5-pro` | 2026-12-10 [k] | not set | not set | only 1.0 | not sent | not sent | not sent | no | object, schema |
 | openai | `gpt-5.6-luna` | 2026-10-20 | 1,050,000 [d] | 128,000 [d] | only 1.0 | not sent | not sent | not sent | no | object, schema |
 | openai | `gpt-5.6-sol` | 2026-10-20 | 1,050,000 [d] | 128,000 [d] | only 1.0 | not sent | not sent | not sent | no | object, schema |
 | openai | `gpt-5.6-terra` | 2026-10-20 | 1,050,000 [d] | 128,000 [d] | only 1.0 | not sent | not sent | not sent | no | object, schema |
@@ -350,6 +374,12 @@ list.
 | gemini | (adapter-wide fallback) | unverified | 1,048,576 | not set | 0.0 to 2.0 | 0.0 to 1.0 | not sent | yes | no | object, schema |
 | ollama | (adapter-wide fallback) | unverified | not set | not set | 0.0 to 2.0 | 0.0 to 1.0 | -2.0 to 2.0 | yes | no | object |
 | openai-compatible | (adapter-wide fallback) | unverified | not set | not set | 0.0 to 1.0 | 0.0 to 1.0 | -2.0 to 2.0 | yes | no | object |
+| zai | `glm-5` | 2026-12-09 | not set | not set | 0.0 to 1.0 | 0.0 to 1.0 [c] | not sent [e] | up to 4 | yes | object, schema |
+| zai | `glm-5.1` | 2026-12-09 | not set | not set | 0.0 to 1.0 | 0.0 to 1.0 [c] | not sent [e] | up to 4 | yes | object, schema |
+| zai | `glm-5.2` | 2026-12-09 | not set | not set | 0.0 to 1.0 | 0.0 to 1.0 [c] | not sent [e] | up to 4 | yes | object, schema |
+| zai | `glm-5.3` | 2026-12-09 | not set | not set | 0.0 to 1.0 [j] | 0.0 to 1.0 [c] | not sent [e] | up to 1 [j] | yes | object, schema |
+| zai | `glm-5.4` | 2026-12-09 | not set | not set | 0.0 to 1.0 [j] | 0.0 to 1.0 [c] | not sent [e] | up to 1 [j] | yes | object, schema |
+| zai | (adapter-wide fallback) | unverified | not set | not set | 0.0 to 1.0 | 0.0 to 1.0 | not sent | up to 1 | no | object |
 
 Reading the cells: `0.0 to 1.0` is an inclusive range, `only 1.0` accepts exactly that value, and
 `not sent` means the parameter is never put on the wire (the vendor's own default applies, and an
@@ -402,6 +432,23 @@ window of `not set` is not a statement that the model has none.
   500 ("Internal error during token parsing") in run 1 and was unreachable in run 2. Their rows
   are unchanged and still rest on the 2026-10-15 basis. 1.99 itself was not probed for `grok-4.7`. The window is the listing's `context_length`; no maximum output is
   set because the docs state no text output limit.
+- **[j]** Z.ai `glm-5.3` and `glm-5.4`, whose probe of 2026-12-09 did not settle two values. The
+  `temperature=1.01` probe was accepted (the three older Z.ai models rejected it with the vendor's
+  stated range `[0,1]`), so the upper bound was not located; the registry holds 1.0, the highest
+  probed value accepted at a declared endpoint. The two- and four-stop probes returned empty
+  content (`stop inconclusive`), so no stop cap above one was read; the registry holds the
+  conservative floor of one accepted sequence, which is not a measured cap. `glm-5`, `glm-5.1` and
+  `glm-5.2` honoured two and four stop sequences and rejected five (the vendor's text: "A maximum
+  of 4 stop words is allowed"). No Z.ai window or maximum output is set: the models listing
+  carries no limit field.
+- **[k]** The three OpenAI pro-tier ids (`gpt-5.5-pro`, `gpt-5.4-pro`, `gpt-5.2-pro`) were measured over the
+  Responses wire in one run on 2026-12-10 (`66-SEED-PROBE.md` in the Phase 66 planning directory, commit `4b6daf44`).
+  All three accepted `temperature` 1.00 only (0.00, 0.50 and 1.01 answered 400) and refused `top_p` 0.5, so they are in
+  the fixed group. The penalties were not probed and the Responses wire has no penalty field, so the cell reads `not sent`;
+  the Responses wire has no `stop` field either. The probe measures no window and no maximum output, and the owner left both
+  unset when ruling on the evidence (`66-SEED-PROBE.md`, 2026-12-10), so both cells read `not set`. The default call returned no reasoning text (the column reads `no`),
+  although the vendor's `reasoning` item is present with encrypted content only. `json_object` and the flat strict
+  `json_schema` both answered 200.
 
 **DeepSeek model ids (as of 2026-10-24, from the downstream consumer's live `/models` check, not
 re-run by Paladin).** The consumer, web3sec, reported that DeepSeek's `/models` listing contains
@@ -414,9 +461,10 @@ the consumer's finding on that date, and re-run a probe before relying on it.
 (`claude-3-*`, `claude-2.*`, `claude-instant-1.2`, all HTTP 404) and the other Claude ids in the
 live listing (the 4.5 generation; not candidates, not probed); `gemini-2.5-pro`, `gemini-2.5-flash`
 and `gemini-2.5-flash-lite` (the default call answered HTTP 404, "no longer available to new
-users", so nothing was measured); `gpt-5.5-pro`, `gpt-5.4-pro`, `gpt-5.2-pro` and `gpt-5-pro` (the default call answered HTTP 404 on
-chat completions; they are served by the Responses API, which this adapter does not call, and are
-tracked in `.planning/todos/pending/2026-10-20-openai-responses-api-for-pro-tier.md`);
+users", so nothing was measured); `gpt-5-pro` (the default call answered HTTP 404 on chat completions, so nothing else was
+measured for it, and it was not run in the 2026-12-10 Responses-wire probe; the adapter serves it
+over the Responses wire, described in [OpenAI Responses wire](#openai-responses-wire), and it runs
+on the adapter-wide fallback profile; the other three pro ids are seeded in the table above);
 `deepseek-chat` and `deepseek-coder` (answered 200 but are undocumented aliases);
 `kimi-k2.7-code` and `kimi-k2.7-code-highspeed` (every probe was rejected); `qwen-turbo` (rate-limited on every probe, nothing measured) and `qwen3-max` (HTTP 404
 on the International endpoint); the other Grok chat ids (`grok-4.20-multi-agent`,
@@ -424,10 +472,192 @@ on the International endpoint); the other Grok chat ids (`grok-4.20-multi-agent`
 `grok-4.20-0309-*` ids and every other alias of a seeded model run on the fallback, and so does
 any other Qwen or OpenAI id in a live listing.
 
+## OpenAI Responses wire
+
+OpenAI serves its pro-tier models only on the Responses endpoint (`/responses`); a Chat
+Completions call to them is refused. The `openai` provider speaks both endpoints: one `llm.openai`
+block, one credential and one provider name, with the endpoint chosen per model. An agent on
+`gpt-5.5-pro` needs no configuration beyond the one an agent on any other OpenAI model needs.
+
+This section describes the wire after the dated live probe of 2026-12-10 (the operator's own run of
+105 calls on `gpt-5.5-pro`, `gpt-5.4-pro` and `gpt-5.2-pro`, recorded with the owner's rulings in
+`.planning/phases/66-openai-responses-wire/66-SEED-PROBE.md`). The probe measured the three pro rows,
+the effort and sampling values, the summary levels and the stream line sizes. It did not measure a
+long call, a price, a context window, a maximum output, a cache-write token, a client-side abort's
+billing, an organisation-verification refusal of a reasoning summary or `gpt-5-pro` (the owner dropped
+it from the run). Where a value below is called **unmeasured**, it is a placeholder the owner kept
+on that basis, not a measurement; a value the transcript shows names the probe row it comes from.
+
+- **Which ids use the wire.** By default exactly four: `gpt-5.5-pro`, `gpt-5.4-pro`,
+  `gpt-5.2-pro` and `gpt-5-pro`. They are the four ids that answered a default Chat Completions
+  call with HTTP 404 in the live measurement of 2026-10-20 (the Phase 50.1 probe), so the list
+  comes from a measurement, not from a documentation page. The 2026-12-10 probe repeated the
+  measurement for the three ids it ran: each answered the same call on Chat Completions with HTTP
+  404 (P-15), so the owner kept all four ids on the list. Matching is exact: no id is matched by
+  prefix or suffix, and a dated snapshot such as `gpt-5.5-pro-2026-04-23`, an id that differs in
+  case and an id with a trailing space are different ids that go to Chat Completions, where OpenAI
+  refuses them. To put such an id on the Responses wire, name it:
+
+  ```yaml
+  llm:
+    openai:
+      models:
+        gpt-5.5-pro:
+          timeout_seconds: 1800                # per-request timeout; see the timeout rule below
+        gpt-5.5-pro-2026-04-23:                # a dated snapshot is not on the built-in list
+          wire: responses
+  ```
+
+- **`wire: chat` is honoured.** `llm.openai.models.<id>.wire: chat` sends a listed id to Chat
+  Completions anyway, as an escape hatch if the built-in list is ever wrong. If OpenAI answers that
+  call with one of the two Responses-only 404 bodies (`not a chat model` or
+  `only supported in v1/responses`), the adapter returns `LlmError::UnsupportedParameter` with
+  `param` `wire`, `value` `chat`, the provider and the model, and a reason that names the fix:
+  `llm.openai.models.<id>.wire: responses`. It is `Permanent`, so it is sent once and never retried.
+  Any other 404 is still `ModelNotAvailable`. Both phrases were measured on 2026-10-20; the
+  2026-12-10 probe saw only the first (`This is not a chat model and thus not supported in the
+  v1/chat/completions endpoint`), and the owner kept both phrases in the matcher. Vision follows the wire too: with the `vision`
+  feature, a Responses-wire model's image request goes once to `/responses`, and the chat vision
+  path refuses a model whose wire is Responses before any request.
+- **Nothing is retained, and nothing is chained.** Every Responses request, a vision request
+  included, sends `store: false`. OpenAI's own default for `store` is on, and its API reference
+  says a stored response is kept for at least 30 days; that default is OpenAI's, quoted here and
+  not re-measured by Paladin, and Paladin never relies on it. A request also never carries
+  `previous_response_id`, `conversation` or `background`: every call sends the whole conversation,
+  so no state of yours lives on OpenAI's side between calls.
+- **The timeout rule.** A Responses call runs for a long time, so it does not inherit the 300 s
+  that suits chat. A model's own `llm.openai.models.<id>.timeout_seconds` wins outright, even when
+  it is shorter than the adapter-wide value (you asked for it). Without one, the call gets the
+  larger of the adapter-wide `llm.openai.timeout_seconds` and a built-in 1800 s. **That 1800 s is
+  still unmeasured by a long call.** The owner kept it on 2026-12-10 after the probe: the longest
+  call anywhere in the run took 30.3 s (`gpt-5.4-pro`, buffered, output cap 16) and the long
+  streamed calls took 5.0 to 7.5 s for 24 to 44 output tokens, so nothing in the transcript shows how
+  long a call that reasons for minutes runs. The adapter logs one warning per model per adapter
+  instance on `paladin::openai` when the built-in value applies, naming the key to set. The timeout bounds the whole
+  call, a streamed one included, so a stalled stream ends at it. The same
+  `timeout_seconds` key is honoured for a chat-wire model when set; with none set a chat request is
+  built exactly as before.
+
+  **The adapter's timeout is one of several bounds, and the smallest one wins.** A pro call also
+  runs under every bound above the adapter:
+
+  - the Paladin execution wall clock, `max_loops * 60 s` per execution: a Paladin with `max_loops`
+    1 cuts a pro call at 60 s, whatever the adapter allows;
+  - any Aegis `TimeoutPolicy` on a Battalion (`BattalionConfig.aegis`, applied per attempt; the
+    Commander's default is 300 s per attempt when no `aegis` is set) or on a graph node. An
+    `idle_timeout` acts as a wall clock on a buffered call, because a buffered call reports no
+    progress;
+  - the engine's run budget (`EngineLimits::run_timeout`), when one is set.
+
+  Probe calls took up to 30.3 s, and pro calls that reason for minutes were not measured, so size
+  `max_loops` and every Aegis timeout above the longest pro call you expect. A pro call that any of these bounds cuts is not sent
+  again (next bullet).
+- **What an interrupted call guarantees.** A Responses call that fails after the request may have
+  reached OpenAI (a timeout, a dropped connection, an HTTP 408 or 5xx, a response body cut off
+  part-way, or a stream that ends without its terminal event) is returned **once** as
+  `LlmError::PostSendFailure`. It is `Permanent`: the adapter's retry loop, the Aegis retry policy
+  and a fallback chain all leave it alone, so it is not sent a second time and does not move to the
+  next provider. **The call may already have been billed**; when OpenAI reported usage before the
+  failure, the error carries it (`LlmError::billed_usage()`), and it is priced and settled once.
+  The same holds when a bound above the adapter cuts the call while it may have been sent (the
+  list in the timeout rule: the Paladin wall clock of `max_loops * 60 s`, an Aegis timeout on a
+  Battalion or graph node, an `idle_timeout`). No retry layer re-sends it: not the adapter loop, a
+  fallback chain, the Aegis retry policy on a Battalion or graph node, nor the Conclave. A call cut
+  that way fails `Permanent`: the Paladin wall clock returns `PaladinError::LlmFailure`, and an
+  Aegis bound records a `Timeout` node error with `Permanent` transience. **It may have been billed
+  with no usage reported**, so its spend is not settled. A stream the caller stopped on purpose
+  counts as cut if the same attempt then times out. A chat-wire call's timeouts are retried as
+  before. See the timeout rule above for sizing `max_loops` and the Aegis timeouts.
+  Whether OpenAI bills a call that the client aborted was not measured (the optional abort probe, P-14,
+  was not run); the owner accepted that unverified, so "may already have been billed" stays the
+  wording. In the probe, `gpt-5.2-pro` ended one streamed, forced-incomplete call with a
+  `response.failed` and no usage (P-04, one call on one id); the adapter maps it as above.
+  Only a connection that could not be made at all (refused, unresolvable) is retried, under
+  `max_retries` with the usual back-off, because nothing was sent. A connect timeout is not
+  retried, because it cannot be shown that nothing was sent. A 429 is OpenAI declining the call
+  before running it; the adapter returns it once, as `RateLimitExceeded` (or
+  `UsageLimitExceeded` for an exhausted quota), and the layers above treat it as they do on every
+  adapter. A failure OpenAI reports inside a `failed` response is also a `PostSendFailure`, with the
+  usage it reported as the bill.
+- **How an answer ends.** A `completed` answer is `Ok` with `FinishReason::Stop`. An `incomplete`
+  answer with text is `Ok`, never `Stop`, with its usage counted once: `FinishReason::Length` when
+  OpenAI names the output cap, `FinishReason::ContentFilter` when it names a content filter, and
+  `FinishReason::Error("incomplete: <reason>")` for any other reason. With no text it is
+  `LlmError::EmptyCompletion` carrying the bill. A refusal is `LlmError::Refusal`. Reasoning tokens
+  are a sub-count of the output tokens, as on the other adapters, and are never added to them.
+  A call that reports cache-write tokens carries a `paladin.usage_unreconciled` finding
+  (`cache_write:reported=<n>,placement=unmeasured`) because where OpenAI counts them is
+  **unmeasured**: `cache_write_tokens` was 0 on every usage row of the probe (P-04), so the owner
+  accepted the placement as unverified and the finding stays; the tokens are not priced as a
+  separate axis. Usage was populated on every `incomplete` answer buffered, and on two of the three
+  ids streamed (P-04), and a `completed` answer without usage did not occur in the probe, so one is
+  mapped without a finding. Every message item's text is returned: the `phase` values seen were
+  `final_answer` on `gpt-5.5-pro` and `gpt-5.4-pro` and none on `gpt-5.2-pro` (P-12), so no phase
+  filter is applied.
+- **Pricing: who is refused and who is not.** With the Treasurer active and a principal that has a
+  ceiling, an agent run on a model with no price row is refused before it starts
+  (`422 model_unpriced`), and so is a workflow run whose graph has a node on such a model:
+  workflow-graph nodes are refused like agent runs under a ceiling, at admission, and creating or
+  publishing a workflow assistant that names one is refused too. A caller using the adapter
+  directly with no price table and a principal without a ceiling are not refused: the call
+  returns `cost: None` with a one-time warning. The refusal happens at Treasurer admission, keyed on the model id; the OpenAI adapter itself does not
+  refuse an unpriced model. The four pro ids carry no price row anywhere in Paladin: the probe
+  measures no price and the owner supplied none on 2026-12-10 (`66-SEED-PROBE.md`, "Prices"); on
+  2026-12-12 the owner ruled that fail-closed until an operator adds a row satisfies the requirement
+  (D-22, `66-SEED-PROBE.md`, "Owner rulings"). So there is no owner-attested row to copy and the
+  example configuration has none. Until you add a row
+  for one of them, copied from OpenAI's own price sheet, to your own `treasurer.pricing`, a metered
+  principal's runs on it are refused as above. Paladin invents no price. OpenAI answers
+  the pro ids with dated snapshot ids (`gpt-5.5-pro-2026-04-23`, `gpt-5.4-pro-2026-03-05` and
+  `gpt-5.2-pro-2025-12-11`, `66-SEED-PROBE.md`, 2026-12-10), and a row keyed by the id you request
+  prices buffered and streamed calls alike. See
+  [Treasurer pricing](../getting-started/configuration.md#treasurer-pricing).
+- **Tools and the output cap.** Arsenal tools reach a Responses-wire model as prompt text, exactly
+  as they reach a model on every other adapter; the request body carries no `tools`,
+  `tool_choice` or `parallel_tool_calls`, and wire-level tool calling on this wire is future work
+  (RESP-12). `max_output_tokens` is sent only when the request sets `max_tokens`, never from the
+  adapter's configured chat default, and a value under 16 is refused before any request. OpenAI
+  counts reasoning tokens inside it, so a cap that is too small ends the call as `Length` or as
+  an empty completion. Note that the framework's own default prompt parameters set `max_tokens` to
+  1000, so a request built with defaults sends `max_output_tokens: 1000`; set `max_tokens`
+  explicitly on a reasoning-heavy pro call. The 1000 default stays (Phase 67): in the probe every
+  forced-incomplete call spent its whole cap on reasoning (P-04, P-18), and the short answers to its
+  trivial prompts used 23 to 58 output tokens, which neither confirms nor refutes that 1000 starves a
+  harder call, and no captured body shows a call starved by it. The protection is the operator's
+  reasoning-budget floor and policy, which lift, refuse or warn about a cap below a floor you
+  choose; see
+  [Effort, output budget and timeout](reasoning-effort.md#effort-output-budget-and-timeout). Stop
+  sequences are not sent on this wire: they are omitted and recorded in `paladin.params_omitted`.
+- **Sampling and effort on a pro id.** `gpt-5.5-pro`, `gpt-5.4-pro` and `gpt-5.2-pro` have a seeded
+  profile from the 2026-12-10 probe (the table above, footnote [k]): `temperature` is `only 1.0`
+  and `top_p` is `not sent`, because the vendor refused every other `temperature` and `top_p` in
+  the probe, so a framework default of `temperature` 0.7 or `top_p` 1.0 is omitted and recorded in
+  `paladin.params_omitted` rather than sent. Their effort row takes `medium`, `high` and `xhigh`, and
+  `auto` (no effort sent), which answered 200 with reasoning tokens on all three ids
+  (see [Reasoning Effort](reasoning-effort.md)). `gpt-5-pro`, which that run did not cover, is
+  unprofiled: it runs on the adapter-wide fallback profile with one `paladin.unprofiled_model`
+  warning, but on the Responses wire an id with no seeded profile sends no `temperature` and no
+  `top_p`, because the vendor refused both on every probed pro id (P-08; the owner's mask): a value
+  the request sets is omitted and recorded in `paladin.params_omitted`. Set
+  `llm.openai.models.<id>.temperature` (or `top_p`) on such an id to send it; an override that sets
+  one field leaves the other masked. An explicit reasoning effort on that id is refused until your
+  own `effort` override declares what it takes. See
+  [Reasoning Effort](reasoning-effort.md#reasoning-text-is-not-requested) for the effort and
+  reasoning-summary settings on this wire.
+- **Reasoning summaries, stream lines and image input.** All three summary levels (`auto`,
+  `concise`, `detailed`) load from `llm.openai.models.<id>.reasoning_summary` and reach the wire,
+  because each answered 200 buffered and streamed on all three probed ids (P-09); what a valid level
+  returns varies by id, and the refusal OpenAI gives an organisation that is not verified for
+  summaries was not provoked, so the generic error naming the setting stays and is owner-accepted
+  unverified. A streamed line is bounded at 32 MiB; the largest line the probe saw was 4,806 bytes
+  (P-06) from outputs of 16 to 58 tokens, so the cap is kept as an unmeasured placeholder for long
+  outputs. Image input at `detail` `auto` and `low` and both structured-output formats answered 200
+  on all three ids (P-11, P-10); `gpt-5-pro` was not run.
+
 ## Responses
 
 Every adapter maps the same outcomes to the same typed results, measured by one 19-case
-conformance suite over all nine adapters. The suite drives mock vendor bodies shaped like each
+conformance suite over all ten adapters. The suite drives mock vendor bodies shaped like each
 vendor's published response contract; the live probe did not capture a vendor refusal or a
 quota-exhaustion body.
 
@@ -439,7 +669,7 @@ quota-exhaustion body.
 - **A blocked answer with no refusal signal** is `Ok` with `FinishReason::ContentFilter`.
 - **Reasoning** text is on `LlmResponse.reasoning` (and `StreamingResponse.reasoning` while
   streaming) where the vendor returns it.
-- **Usage** is mapped the same way on all nine adapters.
+- **Usage** is mapped the same way on all ten adapters.
   - Reasoning and cache counts are on `TokenUsage`, and are `None` when the vendor did not report
     them.
   - `TokenUsage.total_tokens` is always `prompt_tokens + completion_tokens`.
@@ -471,7 +701,7 @@ quota-exhaustion body.
   - A call the vendor answered and billed but that ends as `EmptyCompletion` or `Refusal` carries
     its bill on the error. `LlmError::billed_usage()` returns the billed model, its `TokenUsage`
     and, behind `PricingLlmAdapter`, its `Cost`. It looks through `AllProvidersFailed` to the last
-    hop's error, and it is `None` when the vendor reported no usage object. All nine adapters fill
+    hop's error, and it is `None` when the vendor reported no usage object. All ten adapters fill
     it, buffered and streamed.
   - `PaladinExecutionService` folds a billed failure into the run's usage and cost and settles it
     to the treasury ledger under the call's ordinal. It also counts as its Battalion engine
@@ -512,6 +742,7 @@ quota-exhaustion body.
 | gemini | `EmptyCompletion`, both (streamed: at the item that carries `finishReason`; a stream with no such frame is not classified) | no refusal signal on the wire; `SAFETY`, `RECITATION`, `BLOCKLIST`, `PROHIBITED_CONTENT` and `SPII` finishes are `Ok(ContentFilter)` | `ContentFilter` | no usage-cap mapping: a 429 is a rate limit (the free-tier body of 2026-10-15 was one) | read yes (`cachedContentTokenCount`); write not reported | tokens yes (`thoughtsTokenCount`), reported beside `candidatesTokenCount` and folded into `completion_tokens` (measured 2026-10-18: `gemini-3.5-flash`, `gemini-3.6-flash`; `gemini-3.5-flash-lite` reported none); text not mapped | `generationConfig.stopSequences`, no known maximum |
 | ollama | `EmptyCompletion`, both | typed, from `message.refusal` or the stream delta | `ContentFilter` | unverified -- owner accepted (2026-10-16) | read yes (`cached_tokens`); write mapped when reported, not observed | tokens yes, inside `completion_tokens` (not live-measured: the preset fronts whichever server you point it at); text yes (`reasoning_content`) | `stop`, no known maximum |
 | openai-compatible | `EmptyCompletion`, both | typed, from `message.refusal` or the stream delta | `ContentFilter` | unverified -- owner accepted (2026-10-16) | read yes (`cached_tokens`); write mapped when reported, not observed | tokens yes, inside `completion_tokens` (not live-measured: the preset fronts whichever server you point it at); text yes (`reasoning_content`) | `stop`, no known maximum |
+| zai | `EmptyCompletion`, both | typed, from `message.refusal` or the stream delta | `ContentFilter`: a `content_filter` finish, and z.ai's own `sensitive` finish (an `Ok` result, also when the text is empty; unit-tested against scripted bodies, not live-captured) | `UsageLimitExceeded` on a 429 whose business code is one of the documented balance and plan codes (not retried, not paced, not hopped by a fallback chain); a rate, capacity, unknown or unreadable-code 429 stays `RateLimitExceeded`. Inferred from the vendor's business-code page and unit-tested against scripted bodies, not live-captured; no quota body was captured | read yes (`cached_tokens`); write mapped when reported, not observed | tokens yes, inside `completion_tokens` (measured 2026-12-09, all five seeded models: reasoning tokens inside `completion_tokens`, vendor total = prompt + completion); text yes (`reasoning_content`, present on the probe's default call) | `stop`: up to 4 sent for `glm-5`, `glm-5.1` and `glm-5.2` (measured), at most one for `glm-5.3`, `glm-5.4` and unseeded ids (a floor, not a measured cap); a second stop sequence beyond the cap omits `stop` and is recorded as omitted |
 
 The usage-cap column follows owner reading R-2 (plan 50-17, 2026-10-16): no quota-exhaustion body
 was captured for any of the five compat presets, so none has a vendor-specific usage-cap mapping.
@@ -577,7 +808,7 @@ To refresh a vendor, re-run the probe (`cargo run -p paladin-llm --example live_
 --features openai,anthropic,deepseek,kimi,qwen,grok,ollama,gemini,zai,openai-compatible -- --probe`;
 a provider with no credential in the environment prints `SKIPPED`), update the vendor's table in `registry/seeded.rs` with
 the new date, and update the matching rows above. The drift test fails until the page and the
-registry agree, so a row cannot be edited on one side only. The live smoke run over all nine
+registry agree, so a row cannot be edited on one side only. The live smoke run over all ten
 providers is credential-gated and is a manual check, not part of CI.
 
 See also: [Reasoning Effort](reasoning-effort.md), which sets how hard a model thinks and carries
@@ -585,7 +816,7 @@ its own drift-checked per-model table; [Provider Expansion](../appendix/provider
 contributor guide [Contributing New LLM Providers](../contributing/contributing-providers.md), and
 [Paladin Configuration](paladin-configuration.md).
 
-<!-- Footnote markers [a] to [i] in the behaviour table. They are defined here so
+<!-- Footnote markers [a] to [k] in the behaviour table. They are defined here so
 mdbook-linkcheck (warning-policy = error) does not read each one as an incomplete link; the
 switching_page_tests drift test still reads the raw markers. -->
 [a]: #per-provider-and-per-model-behaviour
@@ -597,3 +828,5 @@ switching_page_tests drift test still reads the raw markers. -->
 [g]: #per-provider-and-per-model-behaviour
 [h]: #per-provider-and-per-model-behaviour
 [i]: #per-provider-and-per-model-behaviour
+[j]: #per-provider-and-per-model-behaviour
+[k]: #per-provider-and-per-model-behaviour

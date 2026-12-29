@@ -15,17 +15,17 @@
 //!
 //! ```bash
 //! # List all configured MCP tools
-//! paladin arsenal list
+//! paladin-cli arsenal list
 //!
 //! # Test an STDIO MCP server
-//! paladin arsenal test --mcp-stdio "uvx mcp-web-search"
+//! paladin-cli arsenal test --mcp-stdio "uvx mcp-web-search"
 //!
 //! # Test an unauthenticated Streamable-HTTP MCP server
-//! paladin arsenal test --mcp-streamable-http "http://localhost:8080/mcp"
+//! paladin-cli arsenal test --mcp-streamable-http "http://localhost:8080/mcp"
 //!
 //! # Test an authenticated Streamable-HTTP MCP server (token sourced from
 //! # the named env var, e.g. `export ETHERSCAN_API_KEY=...` beforehand)
-//! paladin arsenal test --mcp-streamable-http "https://mcp.etherscan.io/mcp" \
+//! paladin-cli arsenal test --mcp-streamable-http "https://mcp.etherscan.io/mcp" \
 //!     --mcp-auth-token-env ETHERSCAN_API_KEY
 //! ```
 

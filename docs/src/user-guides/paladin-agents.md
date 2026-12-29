@@ -53,7 +53,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let paladin = PaladinBuilder::new(llm_port)
         .system_prompt("You are a helpful assistant.")
         .name("Assistant")
-        .model("gpt-4o")
+        .model("gpt-4o-mini")
         .temperature(0.7)
         .max_loops(3)
         .timeout_seconds(120)
@@ -86,7 +86,7 @@ All methods are fluent (return `Self`). Call `.build().await?` at the end.
 | `system_prompt(prompt)` | `impl Into<String>` | `""` | Defines agent personality and instructions |
 | `name(name)` | `impl Into<String>` | `""` | Display name for the agent |
 | `user_name(name)` | `impl Into<String>` | `""` | Name used for the human turn in prompts |
-| `model(model)` | `impl Into<String>` | `""` | LLM model identifier (e.g. `"gpt-4o"`) |
+| `model(model)` | `impl Into<String>` | `""` | LLM model identifier (e.g. `"gpt-4o-mini"`) |
 | `temperature(t)` | `f32` | `0.7` | Randomness 0.0–1.0; 0.0 = deterministic |
 | `max_loops(n)` | `u32` | `3` | Fixed reasoning iterations (1–100) |
 | `add_stop_word(word)` | `impl Into<String>` | — | Halt execution when word appears in output |
@@ -323,7 +323,7 @@ All builder values can also be set through `config.yml`:
 
 ```yaml
 paladin:
-  default_model: "gpt-4o"
+  default_model: "gpt-4o-mini"
   default_temperature: 0.7
   default_max_loops: 3
   timeout_seconds: 300

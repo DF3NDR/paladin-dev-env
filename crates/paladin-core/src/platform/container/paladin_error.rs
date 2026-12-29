@@ -177,6 +177,14 @@ impl PaladinError {
             // Obviously transient: a timeout or an open circuit breaker both
             // describe conditions that clear with time, not a fault in the
             // request itself.
+            //
+            // The exception is not expressed here: a bound that cuts an attempt
+            // while a non-resendable model request (a Responses-wire call) is in
+            // flight does not produce a `Timeout` at all. The Paladin execution
+            // wall clock reports it as `LlmFailure` with `Permanent` transience,
+            // and an Aegis bound records a `Permanent` timeout node error
+            // (Phase 66 D-21), so a retry never re-sends a request that may have
+            // been billed.
             PaladinError::Timeout(_) => Transience::Transient,
             PaladinError::CircuitBreakerOpen => Transience::Transient,
 

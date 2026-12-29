@@ -49,6 +49,8 @@ use paladin_ports::output::model_profile::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::reasoning_budget::{ReasoningBudget, ReasoningBudgetPolicy};
+
 /// The `LlmResponse.metadata` key under which an adapter records that the request's model has
 /// neither a seeded entry nor an override, so the adapter-wide fallback profile applied. The
 /// value is the model id.
@@ -345,6 +347,23 @@ macro_rules! config_knob_builders {
             self.reasoning_fallback = Some(fallback);
             self
         }
+
+        /// Set the provider-level reasoning-budget policy and floor (Phase 67, REASON-08,
+        /// D-02): what happens to a request whose output cap is below the floor on a model that
+        /// reasons.
+        ///
+        /// The YAML keys are `llm.<provider>.reasoning_budget_policy` and
+        /// `llm.<provider>.reasoning_budget_floor`. A per-model value in
+        /// [`model_overrides`](Self::model_overrides) wins over this one, field by field. Paladin
+        /// ships no floor (D-01): left at the default this does nothing.
+        #[must_use]
+        pub fn with_reasoning_budget(
+            mut self,
+            budget: $crate::reasoning_budget::ReasoningBudget,
+        ) -> Self {
+            self.reasoning_budget = budget;
+            self
+        }
     };
 }
 #[allow(unused_imports)]
@@ -366,7 +385,11 @@ pub(crate) use config_knob_builders;
 /// let mut over = ModelOverride::default();
 /// over.temperature = Some(ParamSupport::Fixed(1.0));
 /// over.max_output_tokens = Some(8192);
+/// over.timeout_seconds = Some(1200);
 /// assert!(over.validate().is_ok());
+///
+/// over.timeout_seconds = Some(0);
+/// assert!(over.validate().is_err());
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -404,7 +427,176 @@ pub struct ModelOverride {
     /// `1 <= min <= max`. The adapter still sends only what its wire can carry: a form the wire
     /// lacks is removed from the profile the adapter reports, never sent.
     pub effort: Option<EffortSupport>,
+    /// Which OpenAI wire serves this model (Phase 66, D-09). YAML key
+    /// `llm.openai.models.<model-id>.wire`, `chat` or `responses`.
+    ///
+    /// Overrides the built-in list of Responses-only models in either direction: `responses`
+    /// moves a model onto the Responses wire, `chat` keeps (or returns) it on Chat Completions.
+    /// Read only by the `openai` provider; any other provider's block that sets it is refused at
+    /// config load. This is not a profile field, so [`apply_to`](Self::apply_to) ignores it.
+    pub wire: Option<OpenAiWire>,
+    /// The reasoning-summary level to request on the Responses wire (Phase 66, D-13). YAML key
+    /// `llm.openai.models.<model-id>.reasoning_summary`.
+    ///
+    /// Off unless set. From configuration only a level the dated probe saw accepted loads (D-14);
+    /// any other level is refused at load. Read only by the `openai` provider. This is not a
+    /// profile field, so [`apply_to`](Self::apply_to) ignores it.
+    pub reasoning_summary: Option<ReasoningSummary>,
+    /// The request timeout, in seconds, for this model (Phase 66, D-01). YAML key
+    /// `llm.openai.models.<model-id>.timeout_seconds`.
+    ///
+    /// A long-running model needs longer than the adapter-wide `timeout_seconds`; this replaces
+    /// it for this model only. Must be at least 1. Read only by the `openai` provider; any other
+    /// provider's block that sets it is refused at config load. This is not a profile field, so
+    /// [`apply_to`](Self::apply_to) ignores it.
+    pub timeout_seconds: Option<u64>,
+    /// What to do when this model's effective `max_tokens` is below the operator's reasoning
+    /// floor (Phase 67, REASON-08, D-02): `ignore`, `warn`, `refuse` or `raise`. YAML key
+    /// `llm.<provider>.models.<model-id>.reasoning_budget_policy`.
+    ///
+    /// Unset means the provider-level value, else `warn`. Applies to every provider (unlike
+    /// [`wire`](Self::wire)). Inert unless a floor is in force. This is not a profile field, so
+    /// [`apply_to`](Self::apply_to) ignores it.
+    pub reasoning_budget_policy: Option<ReasoningBudgetPolicy>,
+    /// The smallest `max_tokens` the operator accepts for this reasoning model (Phase 67,
+    /// REASON-08, D-02). YAML key `llm.<provider>.models.<model-id>.reasoning_budget_floor`.
+    ///
+    /// Paladin ships no floor value: unset means the provider-level value, else no floor, and
+    /// nothing fires. Must be at least 1. Applies to every provider (unlike [`wire`](Self::wire)).
+    /// This is not a profile field, so [`apply_to`](Self::apply_to) ignores it.
+    pub reasoning_budget_floor: Option<u32>,
 }
+
+/// Which OpenAI wire serves a model (Phase 66, D-09): the Chat Completions wire or the Responses
+/// wire.
+///
+/// Set per model through the YAML key `llm.openai.models.<model-id>.wire` (see
+/// [`ModelOverride::wire`]). The spelling in YAML is the lower-case variant name, which is also
+/// what [`Display`](std::fmt::Display) writes; any other spelling fails at load with an error
+/// naming the valid ones.
+///
+/// # Examples
+///
+/// ```
+/// use paladin_llm::registry::OpenAiWire;
+///
+/// assert_eq!(OpenAiWire::Responses.to_string(), "responses");
+/// assert_eq!(OpenAiWire::Chat.to_string(), "chat");
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum OpenAiWire {
+    /// The Chat Completions wire (`/chat/completions`).
+    Chat,
+    /// The Responses wire (`/responses`).
+    Responses,
+}
+
+/// Deserializes from the lower-case spelling. Written by hand (not derived) so a misspelling
+/// fails with an error naming the valid spellings through every deserializer, including the
+/// `config` crate's, whose derived-enum error omits them.
+impl<'de> Deserialize<'de> for OpenAiWire {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let text = String::deserialize(deserializer)?;
+        match text.as_str() {
+            "chat" => Ok(Self::Chat),
+            "responses" => Ok(Self::Responses),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                &["chat", "responses"],
+            )),
+        }
+    }
+}
+
+impl std::fmt::Display for OpenAiWire {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Chat => "chat",
+            Self::Responses => "responses",
+        })
+    }
+}
+
+/// The reasoning-summary level asked of the Responses wire (Phase 66, D-13, D-14).
+///
+/// Set per model through the YAML key `llm.openai.models.<model-id>.reasoning_summary` (see
+/// [`ModelOverride::reasoning_summary`]). Each variant is passed to the vendor with exactly its
+/// spelling (`auto`, `concise`, `detailed`), which is also what
+/// [`Display`](std::fmt::Display) writes. Only a level the dated probe saw accepted loads from
+/// configuration; a vendor level outside these three would be added as a new variant through a
+/// follow-up plan, not by editing this phase's code.
+///
+/// # Examples
+///
+/// ```
+/// use paladin_llm::registry::ReasoningSummary;
+///
+/// assert_eq!(ReasoningSummary::Concise.to_string(), "concise");
+/// assert_eq!(ReasoningSummary::Auto.to_string(), "auto");
+/// assert_eq!(ReasoningSummary::Detailed.to_string(), "detailed");
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ReasoningSummary {
+    /// Let the vendor choose the summary's level of detail.
+    Auto,
+    /// A short summary.
+    Concise,
+    /// A long summary.
+    Detailed,
+}
+
+/// Deserializes from the lower-case spelling. Written by hand (not derived) so a misspelling
+/// fails with an error naming the valid spellings through every deserializer, including the
+/// `config` crate's, whose derived-enum error omits them.
+impl<'de> Deserialize<'de> for ReasoningSummary {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let text = String::deserialize(deserializer)?;
+        match text.as_str() {
+            "auto" => Ok(Self::Auto),
+            "concise" => Ok(Self::Concise),
+            "detailed" => Ok(Self::Detailed),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                &["auto", "concise", "detailed"],
+            )),
+        }
+    }
+}
+
+impl std::fmt::Display for ReasoningSummary {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Auto => "auto",
+            Self::Concise => "concise",
+            Self::Detailed => "detailed",
+        })
+    }
+}
+
+/// The reasoning-summary levels the dated Phase 66 probe saw the vendor accept (D-14).
+///
+/// `auto`, `concise` and `detailed`: the dated probe (2026-12-10, `66-SEED-PROBE.md` P-09) sent
+/// each one buffered and streamed to `gpt-5.5-pro`, `gpt-5.4-pro` and `gpt-5.2-pro` and every
+/// call answered HTTP 200 (6 of 6 per id), while the invalid `bogus-summary-66` answered 400
+/// `invalid_value` on `reasoning.summary`. The owner ruled all three accepted on 2026-12-10
+/// (`## Owner rulings`, item 2, reply "approve recommendations"). `config::layers` reads the list
+/// at load: a `reasoning_summary` level outside it is refused, so no unprobed level can be
+/// configured.
+pub(crate) const OPENAI_PROBED_SUMMARY_LEVELS: &[ReasoningSummary] = &[
+    ReasoningSummary::Auto,
+    ReasoningSummary::Concise,
+    ReasoningSummary::Detailed,
+];
 
 impl ModelOverride {
     /// Check this override on its own.
@@ -412,7 +604,8 @@ impl ModelOverride {
     /// Rejects: a zero context window; a zero maximum output; a maximum output above the context
     /// window (when both are set here); a `Range` with `lo > hi`; any non-finite bound or fixed
     /// value; `Supported { max: Some(0) }` stop sequences; and an `effort` whose levels are
-    /// unsorted, repeated, overlap the coerced list or carry an invalid budget span.
+    /// unsorted, repeated, overlap the coerced list or carry an invalid budget span; a zero
+    /// `timeout_seconds`; and a zero `reasoning_budget_floor`.
     ///
     /// # Errors
     ///
@@ -436,7 +629,19 @@ impl ModelOverride {
         if let Some(effort) = &self.effort {
             validate_effort(effort)?;
         }
+        if self.timeout_seconds == Some(0) {
+            return Err("timeout_seconds must be at least 1".to_string());
+        }
+        if self.reasoning_budget_floor == Some(0) {
+            return Err("reasoning_budget_floor must be at least 1".to_string());
+        }
         Ok(())
+    }
+
+    /// This override's reasoning-budget statement (policy and floor) as the typed pair the
+    /// reasoning-budget judge resolves against the provider-level one.
+    pub(crate) fn reasoning_budget(&self) -> ReasoningBudget {
+        ReasoningBudget::new(self.reasoning_budget_policy, self.reasoning_budget_floor)
     }
 
     /// Lay this override over `base`: every field set here replaces the base value, every field
@@ -588,6 +793,70 @@ pub(crate) fn seeded_window(table: &[SeededProfile], model: &str) -> Option<u32>
         .iter()
         .find(|entry| entry.model == model)
         .and_then(|entry| (entry.build)().context_window)
+}
+
+/// Each model's reasoning-budget statement (policy and floor) from an adapter config's
+/// `model_overrides`, keyed by model id, omitting an override that states neither.
+///
+/// A compat preset calls this **before** moving `model_overrides` into
+/// [`ModelRegistry::with_overrides`], which keeps profile fields only and so drops the budget
+/// (Phase 67, T-67-28).
+#[cfg_attr(
+    not(any(
+        feature = "kimi",
+        feature = "qwen",
+        feature = "zai",
+        feature = "grok",
+        feature = "ollama",
+        feature = "openai-compatible"
+    )),
+    allow(dead_code)
+)]
+pub(crate) fn budgets_by_model(
+    overrides: &BTreeMap<String, ModelOverride>,
+) -> BTreeMap<String, ReasoningBudget> {
+    overrides
+        .iter()
+        .map(|(model, over)| (model.clone(), over.reasoning_budget()))
+        .filter(|(_, budget)| *budget != ReasoningBudget::default())
+        .collect()
+}
+
+/// The `max_output_tokens` the seeded table of `provider` states for `model`, or `None` when the
+/// provider has no seeded table in this build, the table does not list the model, or its row
+/// states no maximum.
+///
+/// The config loader reads this to refuse a per-model reasoning-budget floor that no request on
+/// that model could ever satisfy (Phase 67, T-67-14). Exact match on the model id, like every
+/// registry lookup; an operator's own `max_output_tokens` override is the caller's to apply on
+/// top.
+#[allow(clippy::match_single_binding)]
+pub(crate) fn seeded_max_output_tokens(provider: &str, model: &str) -> Option<u32> {
+    let table: &'static [SeededProfile] = match provider {
+        #[cfg(feature = "openai")]
+        "openai" => seeded::OPENAI,
+        #[cfg(feature = "anthropic")]
+        "anthropic" => seeded::ANTHROPIC,
+        #[cfg(feature = "deepseek")]
+        "deepseek" => seeded::DEEPSEEK,
+        #[cfg(feature = "gemini")]
+        "gemini" => seeded::GEMINI,
+        #[cfg(feature = "kimi")]
+        "kimi" => seeded::KIMI,
+        #[cfg(feature = "qwen")]
+        "qwen" => seeded::QWEN,
+        #[cfg(feature = "zai")]
+        "zai" => seeded::ZAI,
+        #[cfg(feature = "grok")]
+        "grok" => seeded::GROK,
+        #[cfg(feature = "ollama")]
+        "ollama" => seeded::OLLAMA,
+        _ => &[],
+    };
+    table
+        .iter()
+        .find(|entry| entry.model == model)
+        .and_then(|entry| (entry.build)().max_output_tokens)
 }
 
 /// Where a resolved profile came from.
@@ -1005,6 +1274,178 @@ mod tests {
         assert!(error.to_string().contains("context_window"), "{error}");
     }
 
+    /// Phase 66 (D-09, D-13, D-14): both enums round trip through serde with the vendor-facing
+    /// snake_case spelling, and `Display` writes the same spelling.
+    #[test]
+    fn the_wire_and_summary_enums_round_trip_through_serde() {
+        for (wire, text) in [
+            (OpenAiWire::Chat, "chat"),
+            (OpenAiWire::Responses, "responses"),
+        ] {
+            assert_eq!(wire.to_string(), text);
+            let json = serde_json::to_string(&wire).expect("serialises");
+            assert_eq!(json, format!("\"{text}\""));
+            assert_eq!(serde_json::from_str::<OpenAiWire>(&json).unwrap(), wire);
+        }
+        for (level, text) in [
+            (ReasoningSummary::Auto, "auto"),
+            (ReasoningSummary::Concise, "concise"),
+            (ReasoningSummary::Detailed, "detailed"),
+        ] {
+            assert_eq!(level.to_string(), text);
+            let json = serde_json::to_string(&level).expect("serialises");
+            assert_eq!(json, format!("\"{text}\""));
+            assert_eq!(
+                serde_json::from_str::<ReasoningSummary>(&json).unwrap(),
+                level
+            );
+        }
+    }
+
+    /// A misspelt wire or summary level fails at load, and the error names the valid spellings.
+    #[test]
+    fn a_misspelt_wire_or_summary_level_names_the_valid_spellings() {
+        let wire = parse("wire: response").expect_err("`response` is not a wire");
+        let wire = wire.to_string();
+        assert!(
+            wire.contains("chat") && wire.contains("responses"),
+            "must name the valid wires: {wire}"
+        );
+
+        let level = parse("reasoning_summary: verbose").expect_err("`verbose` is not a level");
+        let level = level.to_string();
+        assert!(
+            level.contains("auto") && level.contains("concise") && level.contains("detailed"),
+            "must name the valid levels: {level}"
+        );
+
+        let parsed = parse("wire: responses\nreasoning_summary: concise\ntimeout_seconds: 7")
+            .expect("the three keys parse");
+        assert_eq!(parsed.wire, Some(OpenAiWire::Responses));
+        assert_eq!(parsed.reasoning_summary, Some(ReasoningSummary::Concise));
+        assert_eq!(parsed.timeout_seconds, Some(7));
+    }
+
+    /// T-66-13: a zero per-model timeout is refused naming the field; one second is accepted.
+    #[test]
+    fn a_zero_per_model_timeout_is_refused_naming_the_field() {
+        let zero = ModelOverride {
+            timeout_seconds: Some(0),
+            ..ModelOverride::default()
+        };
+        let error = zero.validate().expect_err("zero is refused");
+        assert!(error.contains("timeout_seconds"), "{error}");
+        let one = ModelOverride {
+            timeout_seconds: Some(1),
+            ..ModelOverride::default()
+        };
+        assert!(one.validate().is_ok());
+    }
+
+    /// Phase 67 (REASON-08, D-02): the policy and floor keys round trip through serde and the
+    /// `config` loader, and the typed accessor carries both.
+    /// The seeded maximum output the config loader checks a per-model reasoning floor against
+    /// (plan 67-05, T-67-14): the row's value, `None` for an unlisted model, an unknown provider
+    /// or a provider whose table is empty.
+    #[cfg(feature = "openai")]
+    #[test]
+    fn seeded_max_output_tokens_reads_the_row_and_is_none_when_unknown() {
+        assert_eq!(
+            seeded_max_output_tokens("openai", "gpt-4o-mini"),
+            Some(16_384)
+        );
+        assert_eq!(
+            seeded_max_output_tokens("openai", "not-a-seeded-model"),
+            None
+        );
+        assert_eq!(seeded_max_output_tokens("acme", "gpt-4o-mini"), None);
+        assert_eq!(seeded_max_output_tokens("", ""), None);
+    }
+
+    #[test]
+    fn the_reasoning_budget_keys_round_trip_through_serde() {
+        let parsed = parse("reasoning_budget_policy: raise\nreasoning_budget_floor: 2048")
+            .expect("the two keys parse");
+        assert_eq!(
+            parsed.reasoning_budget_policy,
+            Some(ReasoningBudgetPolicy::Raise)
+        );
+        assert_eq!(parsed.reasoning_budget_floor, Some(2048));
+        assert_eq!(
+            parsed.reasoning_budget(),
+            ReasoningBudget::new(Some(ReasoningBudgetPolicy::Raise), Some(2048))
+        );
+        let json = serde_json::to_string(&parsed).expect("serialises");
+        assert_eq!(
+            serde_json::from_str::<ModelOverride>(&json).unwrap(),
+            parsed
+        );
+        assert_eq!(
+            ModelOverride::default().reasoning_budget(),
+            ReasoningBudget::default()
+        );
+    }
+
+    /// A misspelt policy fails at load and the error names the four valid values.
+    #[test]
+    fn a_misspelt_reasoning_budget_policy_names_the_four_valid_values() {
+        let error = parse("reasoning_budget_policy: rise").expect_err("`rise` is not a policy");
+        let error = error.to_string();
+        for valid in ["ignore", "warn", "refuse", "raise"] {
+            assert!(error.contains(valid), "`{valid}` missing from: {error}");
+        }
+    }
+
+    /// A zero floor is refused naming the field; one token is accepted.
+    #[test]
+    fn a_zero_reasoning_budget_floor_is_refused_naming_the_field() {
+        let zero = ModelOverride {
+            reasoning_budget_floor: Some(0),
+            ..ModelOverride::default()
+        };
+        let error = zero.validate().expect_err("zero is refused");
+        assert!(error.contains("reasoning_budget_floor"), "{error}");
+        let one = ModelOverride {
+            reasoning_budget_floor: Some(1),
+            ..ModelOverride::default()
+        };
+        assert!(one.validate().is_ok());
+    }
+
+    /// Neither reasoning-budget key is a profile field, so `apply_to` leaves the profile alone.
+    #[test]
+    fn apply_to_ignores_the_reasoning_budget_keys() {
+        let bare = ModelOverride {
+            context_window: Some(900),
+            ..ModelOverride::default()
+        };
+        let with_budget = ModelOverride {
+            reasoning_budget_policy: Some(ReasoningBudgetPolicy::Refuse),
+            reasoning_budget_floor: Some(2048),
+            ..bare.clone()
+        };
+        assert_eq!(
+            with_budget.apply_to(profile_a()),
+            bare.apply_to(profile_a())
+        );
+    }
+
+    /// None of the three Phase 66 keys is a profile field, so `apply_to` ignores them.
+    #[test]
+    fn apply_to_ignores_the_wire_summary_and_timeout_keys() {
+        let bare = ModelOverride {
+            context_window: Some(900),
+            ..ModelOverride::default()
+        };
+        let full = ModelOverride {
+            wire: Some(OpenAiWire::Responses),
+            reasoning_summary: Some(ReasoningSummary::Detailed),
+            timeout_seconds: Some(1200),
+            ..bare.clone()
+        };
+        assert_eq!(full.apply_to(fallback()), bare.apply_to(fallback()));
+    }
+
     #[test]
     fn model_override_effort_parses_validates_and_is_laid_over_the_profile() {
         use paladin_ports::output::llm_port::ReasoningEffort::{High, Low, Max};
@@ -1232,7 +1673,8 @@ mod tests {
 
 /// Tests of the dated per-vendor tables in [`seeded`]: structural invariants over every table, and
 /// tests that pin an entry to the transcript row it cites: `50-SEED-PROBE.md` (run on 2026-10-15)
-/// for the first rows, `50.1-SEED-PROBE.md` (run on 2026-10-20) for the Phase 50.1 rows.
+/// for the first rows, `50.1-SEED-PROBE.md` (run on 2026-10-20) for the Phase 50.1 rows and
+/// `65-SEED-PROBE.md` (run on 2026-12-09) for the z.ai rows.
 #[cfg(test)]
 mod seeded_tests {
     use super::*;
@@ -1397,19 +1839,25 @@ mod seeded_tests {
         }
     }
 
-    /// The UTC dates of the two operator probe transcripts every row comes from: `50-SEED-PROBE.md`
-    /// and `50.1-SEED-PROBE.md`. An entry's `verified_on` names the transcript its values are from.
-    const PROBE_DATES: [&str; 2] = ["2026-10-15", "2026-10-20"];
+    /// The UTC dates of the operator probe transcripts every row comes from: `50-SEED-PROBE.md`
+    /// (2026-10-15), `50.1-SEED-PROBE.md` (2026-10-20), Phase 65's `65-SEED-PROBE.md` with its
+    /// sibling `65-EFFORT-PROBE.md` (2026-12-09, the z.ai rows) and Phase 66's `66-SEED-PROBE.md`
+    /// (2026-12-10, the OpenAI pro-tier rows over the Responses wire). An entry's `verified_on`
+    /// names the transcript its values are from. A new run's date is appended; no earlier date is
+    /// ever removed.
+    const PROBE_DATES: [&str; 4] = ["2026-10-15", "2026-10-20", "2026-12-09", "2026-12-10"];
 
     #[test]
-    fn every_entry_carries_one_of_the_two_probe_dates() {
-        // Two probe runs seed the tables; a date outside this pair means a value came from a
-        // source other than 50-SEED-PROBE.md or 50.1-SEED-PROBE.md.
+    fn every_entry_carries_a_recorded_probe_date() {
+        // Each probe run seeds its tables from one transcript: 50-SEED-PROBE.md (2026-10-15),
+        // 50.1-SEED-PROBE.md (2026-10-20), 65-SEED-PROBE.md (2026-12-09) and 66-SEED-PROBE.md
+        // (2026-12-10). A date outside this list means a value came from a source other than a
+        // recorded transcript.
         for (provider, table) in tables() {
             for entry in table {
                 assert!(
                     PROBE_DATES.contains(&entry.verified_on),
-                    "{provider}/{}: {} is not the date of a seed probe transcript",
+                    "{provider}/{}: {} is not the date of a recorded seed probe transcript",
                     entry.model,
                     entry.verified_on
                 );
@@ -1433,11 +1881,10 @@ mod seeded_tests {
             "gemini-2.5-pro",
             "gemini-2.5-flash",
             "gemini-2.5-flash-lite",
-            // OpenAI: the pro tier answered the default call 404 on `/v1/chat/completions`
-            // (50.1-SEED-PROBE.md, run 1); it needs the Responses API, a deferred todo.
-            "gpt-5.5-pro",
-            "gpt-5.4-pro",
-            "gpt-5.2-pro",
+            // OpenAI: `gpt-5-pro` answered the default call 404 on `/v1/chat/completions`
+            // (50.1-SEED-PROBE.md, run 1) and was not run in the Phase 66 Responses-wire probe
+            // (owner decision 2026-12-10), so nothing was measured for it. The other three pro
+            // ids are seeded from 66-SEED-PROBE.md.
             "gpt-5-pro",
             // Kimi: every probe was rejected for the thinking mode.
             "kimi-k2.7-code",
@@ -1445,6 +1892,16 @@ mod seeded_tests {
             // Qwen: rate-limited on every probe / 404 on the International endpoint.
             "qwen-turbo",
             "qwen3-max",
+            // Z.ai: listed by the 2026-12-09 models listing but not candidates, so never probed
+            // (65-SEED-PROBE.md): nothing was measured for these eight.
+            "glm-4.5",
+            "glm-4.5-air",
+            "glm-4.6",
+            "glm-4.7",
+            "glm-5-turbo",
+            "glm-5.3-flash",
+            "glm-5.3-flashx",
+            "glm-5.3-flashx-legal",
         ];
         for (provider, table) in tables() {
             for entry in table {
@@ -1511,6 +1968,55 @@ mod seeded_tests {
         // The adapter's request type carries no penalty field, so none is admitted.
         assert_eq!(p.frequency_penalty, ParamSupport::NotSent);
         assert_eq!(p.presence_penalty, ParamSupport::NotSent);
+    }
+
+    /// The three OpenAI pro-tier rows added by Phase 66, each value pinned to the transcript
+    /// below the `---` rule of `66-SEED-PROBE.md` (one run, 2026-12-10, commit `4b6daf44`): P-08
+    /// for sampling, P-10 for the JSON modes, P-05 for the effort levels and P-01 for the
+    /// reasoning flag. No window and no maximum output are asserted because none was measured or
+    /// owner-attested; asserting `None` keeps one from being slipped in from documentation.
+    #[cfg(feature = "openai")]
+    #[test]
+    fn openai_pro_seed_matches_the_transcript() {
+        use paladin_ports::output::llm_port::ReasoningEffort::{High, Medium, XHigh};
+        use paladin_ports::output::model_profile::{EffortLevels, EffortSupport};
+
+        for model in ["gpt-5.5-pro", "gpt-5.4-pro", "gpt-5.2-pro"] {
+            let p = entry(seeded::OPENAI, model);
+            // P-08: only `temperature` 1.00 accepted (0.00, 0.50 and 1.01 answered 400
+            // `unsupported_parameter`).
+            assert_eq!(p.temperature, ParamSupport::Fixed(1.0), "{model}");
+            // P-08: `top_p` 0.50 answered 400 `unsupported_parameter`.
+            assert_eq!(p.top_p, ParamSupport::NotSent, "{model}");
+            // Not probed (P-08 sends `temperature` and `top_p` only) and the Responses wire has no
+            // penalty field and no `stop` field.
+            assert_eq!(p.frequency_penalty, ParamSupport::NotSent, "{model}");
+            assert_eq!(p.presence_penalty, ParamSupport::NotSent, "{model}");
+            assert_eq!(p.stop_sequences, StopSupport::NotSent, "{model}");
+            // Neither is measured by the probe, and no owner-attested figure is recorded.
+            assert_eq!(p.context_window, None, "{model}");
+            assert_eq!(p.max_output_tokens, None, "{model}");
+            // P-01: `summary_len=0`, so the default call returned no reasoning text.
+            assert!(!p.reasoning, "{model}");
+            // P-10: `json_object` and the flat strict `json_schema` answered 200.
+            assert!(p.json_object && p.json_schema, "{model}");
+            // P-05: `medium`, `high` and `xhigh` answered 200; `none`, `minimal`, `low` and `max`
+            // answered 400 `unsupported_value`. Off is therefore refused. Auto is seeded on the
+            // owner's ruling (2026-12-10, `## Owner rulings` item 14): P-01 sent no effort and
+            // answered 200 on all three ids.
+            assert_eq!(
+                p.effort,
+                EffortSupport::Supported(EffortLevels::new([Medium, High, XHigh]).with_auto(true)),
+                "{model}"
+            );
+            // The run's UTC date, on the row and on its effort data.
+            assert_eq!(p.verified_on.as_deref(), Some("2026-12-10"), "{model}");
+            assert_eq!(
+                p.effort_verified_on.as_deref(),
+                Some("2026-12-10"),
+                "{model}"
+            );
+        }
     }
 
     /// The OpenAI rows added by Phase 50.1, each pinned to its own `### Probes:` table in
@@ -1614,13 +2120,21 @@ mod seeded_tests {
                 "{model}"
             );
         }
-        for model in ["gpt-5.5-pro", "gpt-5.4-pro", "gpt-5.2-pro", "gpt-5-pro"] {
+        for model in ["gpt-5.5-pro", "gpt-5.4-pro", "gpt-5.2-pro"] {
             assert_eq!(
                 registry.resolve(model).1,
-                ProfileOrigin::AdapterDefault,
-                "{model}: the default call was rejected on chat completions, nothing was measured"
+                ProfileOrigin::Seeded {
+                    verified_on: "2026-12-10"
+                },
+                "{model}: measured over the Responses wire on 2026-12-10 (66-SEED-PROBE.md)"
             );
         }
+        assert_eq!(
+            registry.resolve("gpt-5-pro").1,
+            ProfileOrigin::AdapterDefault,
+            "gpt-5-pro: the default call was rejected on chat completions and it was not run in \
+             the Phase 66 probe, so nothing was measured"
+        );
     }
 
     #[cfg(feature = "anthropic")]
@@ -1711,6 +2225,90 @@ mod seeded_tests {
         assert_eq!(p.max_output_tokens, None);
         // Probe 1 carried no reasoning text.
         assert!(!p.reasoning);
+    }
+
+    /// Z.ai (Phase 65, ZAI-05): every seeded value equals what `65-SEED-PROBE.md` (2026-12-09,
+    /// `--probe` and `--usage`) shows. The five rows split into two measured shapes.
+    #[cfg(feature = "zai")]
+    #[test]
+    fn zai_seed_matches_the_transcript() {
+        // Exactly the five candidates that answered every probe; none of the eight other listed ids.
+        let mut seeded_ids: Vec<&str> = seeded::ZAI.iter().map(|e| e.model).collect();
+        seeded_ids.sort_unstable();
+        assert_eq!(
+            seeded_ids,
+            ["glm-5", "glm-5.1", "glm-5.2", "glm-5.3", "glm-5.4"]
+        );
+        for model in &seeded_ids {
+            let seeded = seeded::ZAI.iter().find(|e| e.model == *model).unwrap();
+            assert_eq!(seeded.verified_on, "2026-12-09", "{model}");
+            let p = entry(seeded::ZAI, model);
+            // Probe 6: top_p 0.5 accepted (contract-derived span).
+            assert_eq!(p.top_p, ParamSupport::Range(0.0, 1.0), "{model}");
+            // Probes 7 and 8 accepted, but the adapter's request type carries no penalty field.
+            assert_eq!(p.frequency_penalty, ParamSupport::NotSent, "{model}");
+            assert_eq!(p.presence_penalty, ParamSupport::NotSent, "{model}");
+            // The listing carries no limit field, so neither limit is seeded.
+            assert_eq!(p.context_window, None, "{model}");
+            assert_eq!(p.max_output_tokens, None, "{model}");
+            // Probe 1 returned reasoning text; probes 14 and 15 accepted.
+            assert!(p.reasoning && p.json_object && p.json_schema, "{model}");
+            // The effort run (`65-EFFORT-PROBE.md`, 2026-12-09) is seeded per model below.
+            assert_eq!(
+                p.effort_verified_on.as_deref(),
+                Some("2026-12-09"),
+                "{model}"
+            );
+        }
+        // Effort, from `65-EFFORT-PROBE.md` `top_level_effort` rows 2-7 and the auto rows 1 and 9
+        // (owner ruling 3): glm-5.3 and glm-5.4 accepted low, high and max and rejected minimal,
+        // medium and xhigh; glm-5, glm-5.1 and glm-5.2 accepted all six. Off is never seeded
+        // (`reasoning_effort: "none"` was not probed), and no budget field exists.
+        {
+            use paladin_ports::output::llm_port::ReasoningEffort::{
+                High, Low, Max, Medium, Minimal, XHigh,
+            };
+            use paladin_ports::output::model_profile::{EffortLevels, EffortSupport};
+            for model in ["glm-5.3", "glm-5.4"] {
+                assert_eq!(
+                    entry(seeded::ZAI, model).effort,
+                    EffortSupport::Supported(EffortLevels::new([Low, High, Max]).with_auto(true)),
+                    "{model}"
+                );
+            }
+            for model in ["glm-5", "glm-5.1", "glm-5.2"] {
+                assert_eq!(
+                    entry(seeded::ZAI, model).effort,
+                    EffortSupport::Supported(
+                        EffortLevels::new([Minimal, Low, Medium, High, XHigh, Max]).with_auto(true)
+                    ),
+                    "{model}"
+                );
+            }
+        }
+        // glm-5, glm-5.1, glm-5.2: probes 2, 3 accepted, probe 5 (1.01) rejected "[0,1]";
+        // probes 10 and 11 `stop honoured`, probe 12 (five) rejected "maximum of 4".
+        for model in ["glm-5", "glm-5.1", "glm-5.2"] {
+            let p = entry(seeded::ZAI, model);
+            assert_eq!(p.temperature, ParamSupport::Range(0.0, 1.0), "{model}");
+            assert_eq!(
+                p.stop_sequences,
+                StopSupport::Supported { max: Some(4) },
+                "{model}"
+            );
+        }
+        // glm-5.3, glm-5.4: probe 5 (1.01) ACCEPTED, so the upper bound is held at the highest
+        // probed endpoint, 1.0; probes 10 and 11 `stop inconclusive` (EMPTY content), so the stop
+        // cap is the conservative floor of one accepted sequence, not a measured cap.
+        for model in ["glm-5.3", "glm-5.4"] {
+            let p = entry(seeded::ZAI, model);
+            assert_eq!(p.temperature, ParamSupport::Range(0.0, 1.0), "{model}");
+            assert_eq!(
+                p.stop_sequences,
+                StopSupport::Supported { max: Some(1) },
+                "{model}"
+            );
+        }
     }
 
     /// SURFACE-06 (D-14): the two models web3sec runs resolve to seeded, dated profiles, so a
@@ -2335,7 +2933,7 @@ mod knob_tests {
 /// table row per seeded model and one adapter-wide fallback row per provider, and this module
 /// fails when the page and `seeded.rs` disagree, so a row cannot be edited on one side only.
 ///
-/// Compiled only when all nine adapters are, because the page lists all nine providers and a
+/// Compiled only when all ten adapters are, because the page lists all ten providers and a
 /// partial build has no table for the others to compare against. The workspace phase gate
 /// (`--features llm-all`) and `cargo test -p paladin-llm --all-features` both compile it.
 ///
@@ -2361,8 +2959,9 @@ mod switching_page_tests {
 
     /// The page, relative to the workspace root.
     const PAGE: &str = "docs/src/user-guides/switching-providers.md";
-    /// The nine providers in the fixed order every table on the page uses.
-    const PROVIDERS: [&str; 9] = [
+    /// The ten providers in the fixed order every table on the page uses (`zai` last: it was added
+    /// after the nine, so appending it changes no existing row's place).
+    const PROVIDERS: [&str; 10] = [
         "openai",
         "anthropic",
         "deepseek",
@@ -2372,6 +2971,7 @@ mod switching_page_tests {
         "gemini",
         "ollama",
         "openai-compatible",
+        "zai",
     ];
     /// The model cell of an adapter-wide fallback row.
     const FALLBACK_LABEL: &str = "(adapter-wide fallback)";
@@ -2406,6 +3006,7 @@ mod switching_page_tests {
             "grok" => seeded::GROK,
             "gemini" => seeded::GEMINI,
             "ollama" => seeded::OLLAMA,
+            "zai" => seeded::ZAI,
             _ => &[],
         }
     }
@@ -2468,22 +3069,29 @@ mod switching_page_tests {
         if value { "yes" } else { "no" }.to_string()
     }
 
-    /// The cells one seeded entry must have on the page, footnote markers excluded.
-    fn expected_cells(provider: &str, entry: &SeededProfile) -> Vec<String> {
-        let profile = (entry.build)();
+    /// The eight value cells (context window to JSON mode) a profile must have on the page.
+    fn profile_cells(profile: &ModelProfile) -> Vec<String> {
         vec![
-            provider.to_string(),
-            format!("`{}`", entry.model),
-            entry.verified_on.to_string(),
             render_limit(profile.context_window),
             render_limit(profile.max_output_tokens),
             render_param(profile.temperature),
             render_param(profile.top_p),
-            render_penalties(&profile),
+            render_penalties(profile),
             render_stop(profile.stop_sequences),
             render_yes_no(profile.reasoning),
-            render_json(&profile),
+            render_json(profile),
         ]
+    }
+
+    /// The cells one seeded entry must have on the page, footnote markers excluded.
+    fn expected_cells(provider: &str, entry: &SeededProfile) -> Vec<String> {
+        let mut cells = vec![
+            provider.to_string(),
+            format!("`{}`", entry.model),
+            entry.verified_on.to_string(),
+        ];
+        cells.extend(profile_cells(&(entry.build)()));
+        cells
     }
 
     /// Remove footnote markers (a space, `[`, one lowercase letter, `]`) from a cell.
@@ -2631,7 +3239,7 @@ mod switching_page_tests {
         let responses = response_providers(page)?;
         if responses != PROVIDERS {
             return Err(format!(
-                "the response-mapping table must list the nine providers in the fixed order, \
+                "the response-mapping table must list the ten providers in the fixed order, \
                  found {responses:?}"
             ));
         }
@@ -2776,6 +3384,53 @@ mod switching_page_tests {
         assert!(error.contains("openai-compatible"), "{error}");
     }
 
+    /// Compare the z.ai fallback row of `page` with the profile the built adapter reports for a
+    /// model it does not list. z.ai has no seeded model, so that row is the whole of what the page
+    /// says about it, and every value cell of it is held to the adapter so the row cannot drift
+    /// from it (T-65-24). The other providers' fallback rows keep the narrower check in
+    /// `check_page_text`.
+    fn check_zai_fallback_row(page: &str) -> Result<(), String> {
+        let adapter = crate::zai::ZaiAdapter::new(crate::zai::ZaiConfig::new(
+            "test-key".to_string(),
+            crate::zai::adapter::ZAI_DEFAULT_MODEL.to_string(),
+        ))
+        .map_err(|error| format!("the z.ai adapter must build: {error}"))?;
+        let profile = paladin_ports::output::llm_port::LlmPort::model_profile(
+            &adapter,
+            "a-model-the-registry-does-not-list",
+        )
+        .ok_or_else(|| "the z.ai adapter reports no fallback profile".to_string())?;
+        let rows = behaviour_rows(page)?;
+        let row = rows
+            .iter()
+            .find(|cells| cells[0] == "zai" && cells[1] == FALLBACK_LABEL)
+            .ok_or_else(|| "the page has no z.ai fallback row".to_string())?;
+        let want = profile_cells(&profile);
+        if row[3..] != want[..] {
+            return Err(format!(
+                "the z.ai fallback row reads {:?} but the adapter's fallback profile says {want:?}",
+                &row[3..]
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_zai_fallback_row_states_the_profile_the_adapter_reports() {
+        let Some(page) = real_page() else { return };
+        check_zai_fallback_row(&page).unwrap_or_else(|error| panic!("{error}"));
+    }
+
+    #[test]
+    fn a_zai_fallback_row_with_a_changed_value_fails_the_check() {
+        let Some(page) = real_page() else { return };
+        let mutated = edit_line(&page, "| zai | (adapter-wide fallback) |", |line| {
+            line.replace("up to 1", "up to 4")
+        });
+        let error = check_zai_fallback_row(&mutated).expect_err("a changed z.ai cell must fail");
+        assert!(error.contains("up to 4"), "{error}");
+    }
+
     #[test]
     fn a_fallback_row_must_read_unverified() {
         let Some(page) = real_page() else { return };
@@ -2872,7 +3527,7 @@ mod reasoning_page_tests {
     /// The page, relative to the workspace root.
     const PAGE: &str = "docs/src/user-guides/reasoning-effort.md";
     /// The providers the page lists, in the fixed order every table on it uses.
-    const PROVIDERS: [&str; 9] = [
+    const PROVIDERS: [&str; 10] = [
         "openai",
         "anthropic",
         "deepseek",
@@ -2882,6 +3537,7 @@ mod reasoning_page_tests {
         "gemini",
         "ollama",
         "openai-compatible",
+        "zai",
     ];
     const MAPPING_HEADING: &str = "## Mapping table";
     const WIRES_HEADING: &str = "### Declared wire per provider";
@@ -2947,6 +3603,7 @@ mod reasoning_page_tests {
             "grok" => seeded::GROK,
             "gemini" => seeded::GEMINI,
             "ollama" => seeded::OLLAMA,
+            "zai" => seeded::ZAI,
             // OpenAI-compatible has no table by design.
             _ => &[],
         }
@@ -3038,6 +3695,13 @@ mod reasoning_page_tests {
                     ),
                 )
             }
+            "zai" => boxed(
+                provider,
+                crate::zai::ZaiAdapter::new(crate::zai::ZaiConfig::new(
+                    key(),
+                    crate::zai::adapter::ZAI_DEFAULT_MODEL.to_string(),
+                )),
+            ),
             other => Err(format!("the test builds no adapter for '{other}'")),
         }
     }
@@ -3053,6 +3717,7 @@ mod reasoning_page_tests {
             "kimi" => "`thinking.effort`",
             "qwen" => "`enable_thinking` + `thinking_budget`",
             "gemini" => "`thinkingLevel`",
+            "zai" => "`reasoning_effort`",
             _ => "",
         }
     }
@@ -3527,6 +4192,31 @@ mod reasoning_page_tests {
         );
     }
 
+    /// Z.ai declares the top-level `reasoning_effort` wire since its dated operator probe
+    /// (2026-12-09, ZAI-05, ADR-0061): its row cannot be demoted back to "unverified", cannot name
+    /// another field and cannot be removed.
+    #[test]
+    fn the_zai_declared_wire_row_cannot_be_demoted_edited_or_removed() {
+        let Some(page) = real_page() else { return };
+        let demoted = edit_line(&page, "| zai | (declared wire) |", |_| {
+            "| zai | (declared wire) | unverified: no wire is declared | unverified |".to_string()
+        });
+        let error = check_page_text(&demoted).expect_err("z.ai ships a wire now");
+        assert!(error.contains("zai"), "{error}");
+        let edited = edit_line(&page, "| zai | (declared wire) |", |line| {
+            line.replace("`reasoning_effort`", "`thinking.effort`")
+        });
+        let error = check_page_text(&edited).expect_err("a changed z.ai wire must fail");
+        assert!(error.contains("Wire field"), "{error}");
+        let removed: String = page
+            .lines()
+            .filter(|line| !line.starts_with("| zai | (declared wire) |"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let error = check_page_text(&removed).expect_err("a missing z.ai wire row must fail");
+        assert!(error.contains("zai"), "{error}");
+    }
+
     #[test]
     fn a_missing_declared_wire_row_fails_the_check() {
         let Some(page) = real_page() else { return };
@@ -3687,7 +4377,7 @@ mod endpoint_builder_tests {
         }
         #[cfg(feature = "zai")]
         {
-            let config = crate::zai::ZaiConfig::new("k".to_string(), "glm-5.3".to_string())
+            let config = crate::zai::ZaiConfig::new("k".to_string(), "glm-5.4".to_string())
                 .with_base_url(URL)
                 .with_timeout_seconds(7);
             assert_eq!((config.base_url.as_str(), config.timeout_seconds), (URL, 7));
@@ -3788,9 +4478,27 @@ mod endpoint_builder_tests {
                     unset.reasoning_fallback,
                     format!("{unset:?}"),
                 );
+                // Phase 67 (plan 67-05): the provider-level reasoning budget is inert by default,
+                // settable through the shared builder, and shown by `Debug`.
+                assert_eq!(
+                    unset.reasoning_budget,
+                    crate::reasoning_budget::ReasoningBudget::default(),
+                    "{}: no compiled-in floor (D-01)",
+                    $name
+                );
                 let set = $make
                     .with_reasoning_effort(ReasoningEffort::Low)
-                    .with_reasoning_fallback(ReasoningFallback::NearestLower);
+                    .with_reasoning_fallback(ReasoningFallback::NearestLower)
+                    .with_reasoning_budget(crate::reasoning_budget::ReasoningBudget::new(
+                        None,
+                        Some(1),
+                    ));
+                assert_eq!(set.reasoning_budget.floor, Some(1), "{}", $name);
+                assert!(
+                    format!("{set:?}").contains("reasoning_budget"),
+                    "{}: Debug names the field",
+                    $name
+                );
                 let set_view = (
                     set.reasoning_effort,
                     set.reasoning_fallback,
@@ -3833,7 +4541,7 @@ mod endpoint_builder_tests {
         #[cfg(feature = "zai")]
         probe!(
             "zai",
-            crate::zai::ZaiConfig::new(KEY.to_string(), "glm-5.3".to_string())
+            crate::zai::ZaiConfig::new(KEY.to_string(), "glm-5.4".to_string())
         );
         #[cfg(feature = "grok")]
         probe!(

@@ -25,7 +25,7 @@
 //! `WarEngine`/`RunWorkerPool`'s generic bound without this module (or its caller) ever
 //! needing to know or care whether the underlying backend is SQLite or Postgres.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -34,9 +34,9 @@ use chrono::{DateTime, Utc};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use paladin_battalion::engine::WarEngine;
 use paladin_battalion::engine::registries::EngineRegistries;
 use paladin_battalion::engine::shutdown::ShutdownCoordinator;
+use paladin_battalion::engine::{WarEngine, WarGraphDoc};
 use paladin_core::platform::container::assistant::{AssistantId, AssistantKind, AssistantSource};
 use paladin_core::platform::container::cost::PriceTable;
 use paladin_core::platform::container::principal::TenantId;
@@ -44,7 +44,7 @@ use paladin_core::platform::container::run::AssistantRef;
 use paladin_core::platform::container::run_schedule::RunScheduleId;
 use paladin_core::platform::container::waypoint::{ThreadId, Waypoint, WaypointId};
 use paladin_llm::cadence::CadenceWiring;
-use paladin_llm::pricing::PRICING_LOG_TARGET;
+use paladin_llm::pricing::{PRICING_LOG_TARGET, claim_unpriced_model_warning};
 use paladin_ports::input::allowance_admission_port::AllowanceAdmissionPort;
 use paladin_ports::input::assistant_admin_port::AssistantAdminPort;
 use paladin_ports::input::run_event_stream_port::RunEventStreamPort;
@@ -78,17 +78,18 @@ use crate::application::services::run::webhook::{
 };
 use crate::application::services::run::worker::{RunWorkerOptions, RunWorkerPool};
 use crate::application::services::run::{RunEventBus, RunEventStreamService};
+use crate::application::services::treasurer::coverage::{CoverageVerdict, PricingCoverage};
 use crate::application::services::treasurer::{OperatorNoticeTarget, Treasurer};
 use crate::config::assistants::AssistantsConfig;
 use crate::config::engine::EngineConfig;
-use crate::config::env_utils::EnvOverridable;
+use crate::config::env_utils::{EnvLookup, EnvOverridable, process_env};
 use crate::config::run_queue::{RunQueueBackend, RunQueueConfig};
 use crate::config::run_store::{RunStoreBackend, RunStoreConfig};
 use crate::config::run_stream::RunStreamConfig;
 use crate::config::run_worker::RunWorkerConfig;
 use crate::config::schedules::SchedulesConfig;
 use crate::config::settings::Settings;
-use crate::config::treasurer::AllowanceWebhookConfig;
+use crate::config::treasurer::{AllowanceConfig, AllowanceWebhookConfig};
 use crate::config::webhooks::WebhooksConfig;
 use crate::infrastructure::cadence::build_cadence;
 use crate::infrastructure::web::facade_provisioner::paladin_port_from_settings_with_cadence;
@@ -336,8 +337,11 @@ async fn build_sqlite_quartet(path: &str) -> Result<RepoQuartet, Box<dyn std::er
 }
 
 #[cfg(feature = "storage-postgres")]
-async fn build_postgres_quartet(url_env: &str) -> Result<RepoQuartet, Box<dyn std::error::Error>> {
-    let url = std::env::var(url_env).map_err(|_| {
+async fn build_postgres_quartet(
+    url_env: &str,
+    env: EnvLookup<'_>,
+) -> Result<RepoQuartet, Box<dyn std::error::Error>> {
+    let url = env(url_env).ok_or_else(|| {
         format!("run store postgres backend names env var '{url_env}', which is not set")
     })?;
     let run_repository: Arc<dyn RunRepositoryPort> = Arc::new(
@@ -372,7 +376,10 @@ async fn build_postgres_quartet(url_env: &str) -> Result<RepoQuartet, Box<dyn st
 /// backend is a startup error naming the missing feature, never a silent fallback --
 /// mirrors `paladin-server.rs`'s own `build_postgres_thread_state` twin.
 #[cfg(not(feature = "storage-postgres"))]
-async fn build_postgres_quartet(url_env: &str) -> Result<RepoQuartet, Box<dyn std::error::Error>> {
+async fn build_postgres_quartet(
+    url_env: &str,
+    _env: EnvLookup<'_>,
+) -> Result<RepoQuartet, Box<dyn std::error::Error>> {
     Err(format!(
         "run_store.backend is configured as 'postgres' (env var '{url_env}') but this binary \
          was built without the 'storage-postgres' feature; rebuild with \
@@ -399,6 +406,16 @@ async fn build_postgres_quartet(url_env: &str) -> Result<RepoQuartet, Box<dyn st
 pub async fn build_treasury_ledger(
     config: &RunStoreConfig,
 ) -> Result<Option<Arc<dyn TreasuryLedgerPort>>, Box<dyn std::error::Error>> {
+    build_treasury_ledger_with_env(config, &process_env).await
+}
+
+/// [`build_treasury_ledger`] with the postgres URL variable resolved through `env` instead of
+/// the process environment (HYG-07, D-09). The public builder passes [`process_env`], so
+/// operator URLs still apply; a test passes a map.
+pub(crate) async fn build_treasury_ledger_with_env(
+    config: &RunStoreConfig,
+    env: EnvLookup<'_>,
+) -> Result<Option<Arc<dyn TreasuryLedgerPort>>, Box<dyn std::error::Error>> {
     match &config.backend {
         RunStoreBackend::Disabled => Ok(None),
         RunStoreBackend::Sqlite { path } => {
@@ -407,15 +424,16 @@ pub async fn build_treasury_ledger(
                 .map_err(|e| format!("failed to open sqlite treasury ledger at '{path}': {e}"))?;
             Ok(Some(Arc::new(ledger) as Arc<dyn TreasuryLedgerPort>))
         }
-        RunStoreBackend::Postgres { url_env } => build_postgres_treasury_ledger(url_env).await,
+        RunStoreBackend::Postgres { url_env } => build_postgres_treasury_ledger(url_env, env).await,
     }
 }
 
 #[cfg(feature = "storage-postgres")]
 async fn build_postgres_treasury_ledger(
     url_env: &str,
+    env: EnvLookup<'_>,
 ) -> Result<Option<Arc<dyn TreasuryLedgerPort>>, Box<dyn std::error::Error>> {
-    let url = std::env::var(url_env).map_err(|_| {
+    let url = env(url_env).ok_or_else(|| {
         format!("run store postgres backend names env var '{url_env}', which is not set")
     })?;
     let ledger = paladin_storage::treasury::postgres::PostgresTreasuryLedger::new(&url)
@@ -430,6 +448,7 @@ async fn build_postgres_treasury_ledger(
 #[cfg(not(feature = "storage-postgres"))]
 async fn build_postgres_treasury_ledger(
     url_env: &str,
+    _env: EnvLookup<'_>,
 ) -> Result<Option<Arc<dyn TreasuryLedgerPort>>, Box<dyn std::error::Error>> {
     Err(format!(
         "run_store.backend is configured as 'postgres' (env var '{url_env}') but this binary \
@@ -457,6 +476,15 @@ async fn build_postgres_treasury_ledger(
 pub async fn build_treasury_notices(
     config: &RunStoreConfig,
 ) -> Result<Option<Arc<dyn TreasuryNoticePort>>, Box<dyn std::error::Error>> {
+    build_treasury_notices_with_env(config, &process_env).await
+}
+
+/// [`build_treasury_notices`] with the postgres URL variable resolved through `env` instead of
+/// the process environment (HYG-07, D-09). The public builder passes [`process_env`].
+pub(crate) async fn build_treasury_notices_with_env(
+    config: &RunStoreConfig,
+    env: EnvLookup<'_>,
+) -> Result<Option<Arc<dyn TreasuryNoticePort>>, Box<dyn std::error::Error>> {
     match &config.backend {
         RunStoreBackend::Disabled => Ok(None),
         RunStoreBackend::Sqlite { path } => {
@@ -465,15 +493,18 @@ pub async fn build_treasury_notices(
                 .map_err(|e| format!("failed to open sqlite treasury notices at '{path}': {e}"))?;
             Ok(Some(Arc::new(store) as Arc<dyn TreasuryNoticePort>))
         }
-        RunStoreBackend::Postgres { url_env } => build_postgres_treasury_notices(url_env).await,
+        RunStoreBackend::Postgres { url_env } => {
+            build_postgres_treasury_notices(url_env, env).await
+        }
     }
 }
 
 #[cfg(feature = "storage-postgres")]
 async fn build_postgres_treasury_notices(
     url_env: &str,
+    env: EnvLookup<'_>,
 ) -> Result<Option<Arc<dyn TreasuryNoticePort>>, Box<dyn std::error::Error>> {
-    let url = std::env::var(url_env).map_err(|_| {
+    let url = env(url_env).ok_or_else(|| {
         format!("run store postgres backend names env var '{url_env}', which is not set")
     })?;
     let store = paladin_storage::treasury::postgres::PostgresTreasuryLedger::new(&url)
@@ -488,6 +519,7 @@ async fn build_postgres_treasury_notices(
 #[cfg(not(feature = "storage-postgres"))]
 async fn build_postgres_treasury_notices(
     url_env: &str,
+    _env: EnvLookup<'_>,
 ) -> Result<Option<Arc<dyn TreasuryNoticePort>>, Box<dyn std::error::Error>> {
     Err(format!(
         "run_store.backend is configured as 'postgres' (env var '{url_env}') but this binary \
@@ -513,6 +545,7 @@ async fn build_postgres_treasury_notices(
 /// (T-39-04).
 async fn build_run_trace_store(
     config: &RunStoreConfig,
+    env: EnvLookup<'_>,
 ) -> Result<Option<Arc<dyn RunTracePort>>, Box<dyn std::error::Error>> {
     match &config.backend {
         RunStoreBackend::Disabled => Ok(None),
@@ -522,15 +555,16 @@ async fn build_run_trace_store(
                 .map_err(|e| format!("failed to open sqlite trace store at '{path}': {e}"))?;
             Ok(Some(Arc::new(store) as Arc<dyn RunTracePort>))
         }
-        RunStoreBackend::Postgres { url_env } => build_postgres_run_trace_store(url_env).await,
+        RunStoreBackend::Postgres { url_env } => build_postgres_run_trace_store(url_env, env).await,
     }
 }
 
 #[cfg(feature = "storage-postgres")]
 async fn build_postgres_run_trace_store(
     url_env: &str,
+    env: EnvLookup<'_>,
 ) -> Result<Option<Arc<dyn RunTracePort>>, Box<dyn std::error::Error>> {
-    let url = std::env::var(url_env).map_err(|_| {
+    let url = env(url_env).ok_or_else(|| {
         format!("run store postgres backend names env var '{url_env}', which is not set")
     })?;
     let store = paladin_storage::run_trace::postgres::PostgresRunTraceStore::new(&url)
@@ -545,6 +579,7 @@ async fn build_postgres_run_trace_store(
 #[cfg(not(feature = "storage-postgres"))]
 async fn build_postgres_run_trace_store(
     url_env: &str,
+    _env: EnvLookup<'_>,
 ) -> Result<Option<Arc<dyn RunTracePort>>, Box<dyn std::error::Error>> {
     Err(format!(
         "run_store.backend is configured as 'postgres' (env var '{url_env}') but this binary \
@@ -559,8 +594,9 @@ async fn build_postgres_run_trace_store(
 async fn build_redis_run_queue(
     url_env: &str,
     key_prefix: &str,
+    env: EnvLookup<'_>,
 ) -> Result<Arc<dyn RunQueuePort>, Box<dyn std::error::Error>> {
-    let url = std::env::var(url_env).map_err(|_| {
+    let url = env(url_env).ok_or_else(|| {
         format!("run queue redis backend names env var '{url_env}', which is not set")
     })?;
     let config = paladin_storage::run_queue::redis::RedisRunQueueConfig {
@@ -579,6 +615,7 @@ async fn build_redis_run_queue(
 async fn build_redis_run_queue(
     url_env: &str,
     _key_prefix: &str,
+    _env: EnvLookup<'_>,
 ) -> Result<Arc<dyn RunQueuePort>, Box<dyn std::error::Error>> {
     Err(format!(
         "run_queue.backend is configured as 'redis' (env var '{url_env}') but this binary was \
@@ -801,17 +838,20 @@ fn unpriced_reachable_models<'a>(
 /// Built from the model name alone -- never a tenant, an API key name or a key value -- and the
 /// model is escaped with [`str::escape_debug`], because a stored assistant's model is
 /// caller-supplied text and a newline in it must not forge a second log line (T-55-21,
-/// T-55-24). The sentence also names what the boot check cannot see, so an operator does not
-/// read silence as full coverage. Pure, so the content is tested without a process-wide logger.
+/// T-55-24, T-67-16). The sentence says what an unpriced model costs a metered principal (D-09:
+/// agent-kind calls and workflow runs are both refused) and names what boot cannot see, so an
+/// operator does not read silence as full coverage (D-14). Pure, so the content is tested
+/// without a process-wide logger.
 fn unpriced_model_warning_line(model: &str) -> String {
     format!(
         "model `{}` is reachable by a metered principal but has no treasurer.pricing row: \
          agent-kind calls on it are refused at admission (422 model_unpriced) or halted at \
-         dispatch (model_unpriced); workflow assistants are not refused; every stored version \
-         (including pinned older ones) of the agent-kind assistants stored at boot is checked, \
-         but workflow graph-node models, runtime-provisioned agents and agent-kind assistants \
-         or versions created after boot are not checked here -- add a treasurer.pricing row \
-         for it",
+         dispatch (model_unpriced); workflow runs whose graph names it are refused at admission \
+         (422 model_unpriced) for a principal with a ceiling; every stored version (including \
+         pinned older ones) of the agent-kind and workflow-kind assistants stored at boot is \
+         checked, and assistants or versions created after boot are checked when created and \
+         when run, but runtime-provisioned agents are not checked here -- add a \
+         treasurer.pricing row for it",
         model.escape_debug()
     )
 }
@@ -820,11 +860,15 @@ fn unpriced_model_warning_line(model: &str) -> String {
 /// (41-REVIEW WR-05, D-14), or `None` when there is nothing to say.
 ///
 /// Returns `Some` exactly when a webhook is configured and its secret is absent or empty; a
-/// configured secret -- including an unexpanded `${...}` placeholder, the deferred Phase 54
-/// WR-04 -- and an unconfigured webhook are both silent. The sentence names the config key and
-/// the env var an operator would set, and never the webhook URL, a secret value, a tenant or
-/// an API key name (T-57-19). Additive by design: boot is never refused. Pure, so the content
-/// is tested without a process-wide logger.
+/// configured secret and an unconfigured webhook are both silent. A secret holding an unexpanded
+/// `${...}` placeholder never relies on this silence: such a secret is refused at boot by
+/// `AllowanceConfig::resolve` (HYG-02, plan 69-10), so by the time this runs the placeholder has
+/// already stopped the boot. An empty `APP_TREASURER_ALLOWANCE_WEBHOOK_SECRET` is ignored by the overlay (HYG-03), so
+/// a secret set in YAML survives it; an empty secret written in the file itself still counts as
+/// unset here. The sentence names the config key and the env var an operator would set, and
+/// never the webhook URL, a secret value (a placeholder included), a tenant or an API key name
+/// (T-57-19). This warning is additive: it never refuses boot itself. Pure, so the content is
+/// tested without a process-wide logger.
 fn operator_webhook_secret_warning_line(
     webhook: Option<&AllowanceWebhookConfig>,
 ) -> Option<String> {
@@ -849,13 +893,20 @@ fn operator_webhook_secret_warning_line(
 /// How many assistants each page of the boot-time stored-model scan asks for (D-07).
 const ASSISTANT_SCAN_PAGE: u32 = 100;
 
-/// What the boot-time stored-model scan found: the model of every agent-kind version of every
-/// stored, non-deleted assistant, and where the walk stopped if something could not be read.
+/// What the boot-time stored-model scan found: the models every version of every stored,
+/// non-deleted assistant can send a metered run to (an agent-kind version's `model`, a
+/// workflow-kind version's node models), and where the walk stopped if something could not be
+/// read.
 #[derive(Debug, Default)]
-struct StoredAgentModelScan {
-    /// One entry per agent-kind version read, in assistant page order and then ascending version
-    /// order (not de-duplicated: [`unpriced_reachable_models`] de-duplicates).
+struct StoredModelScan {
+    /// One entry per agent-kind version read and one per node model of each workflow-kind
+    /// version read, in assistant page order and then ascending version order (not
+    /// de-duplicated: [`unpriced_reachable_models`] de-duplicates).
     models: Vec<String>,
+    /// The node models of each stored workflow-kind assistant, across every one of its
+    /// versions, in assistant page order. Only assistants with at least one node model appear.
+    /// The boot report with no Treasurer reads this (D-13); agent-kind models are not here.
+    workflow_models: Vec<(AssistantId, BTreeSet<String>)>,
     /// `Some` when the walk stopped early: a page or a version page could not be read, or the
     /// store handed back a cursor that does not advance (a repeated assistant cursor, a `Some`
     /// cursor on an empty page, or a version cursor not greater than the previous one). Holds the
@@ -864,9 +915,11 @@ struct StoredAgentModelScan {
     stopped_after: Option<Option<AssistantId>>,
 }
 
-/// FIXES-06, D-07, WR-01: walk every stored, non-deleted assistant once, read-only, and collect
-/// the `model` of every agent-kind version in its history -- the models a stored assistant can
-/// send a metered run to, since a run or schedule may pin any version, not only the latest.
+/// FIXES-06, D-07, WR-01, D-12: walk every stored, non-deleted assistant once, read-only, and
+/// collect the models of every version in its history -- an agent-kind version's `model` and a
+/// workflow-kind version's node models (`WarGraphDoc::node_models`) -- the models a stored
+/// assistant can send a metered run to, since a run or schedule may pin any version, not only
+/// the latest.
 ///
 /// Pages with `list(ASSISTANT_SCAN_PAGE, cursor, false)` to exhaustion and walks each item's
 /// history with `list_versions(id, ASSISTANT_SCAN_PAGE, cursor)`; only those two read methods are
@@ -874,17 +927,17 @@ struct StoredAgentModelScan {
 /// assistant cursor that repeats one already followed (or arrives on an empty page) ends the walk
 /// and is recorded without its error text; the function never returns an error, so the boot that
 /// called it is never blocked and never loops.
-async fn scan_stored_agent_models(repo: &dyn AssistantRepositoryPort) -> StoredAgentModelScan {
-    scan_stored_agent_models_paged(repo, ASSISTANT_SCAN_PAGE).await
+async fn scan_stored_models(repo: &dyn AssistantRepositoryPort) -> StoredModelScan {
+    scan_stored_models_paged(repo, ASSISTANT_SCAN_PAGE).await
 }
 
-/// [`scan_stored_agent_models`] with the page size supplied, so a test can force several pages
+/// [`scan_stored_models`] with the page size supplied, so a test can force several pages
 /// over a handful of rows.
-async fn scan_stored_agent_models_paged(
+async fn scan_stored_models_paged(
     repo: &dyn AssistantRepositoryPort,
     page_size: u32,
-) -> StoredAgentModelScan {
-    let mut scan = StoredAgentModelScan::default();
+) -> StoredModelScan {
+    let mut scan = StoredModelScan::default();
     let mut cursor: Option<AssistantId> = None;
     // The last assistant fully read: the position reported if the next read fails.
     let mut last_read: Option<AssistantId> = None;
@@ -903,9 +956,20 @@ async fn scan_stored_agent_models_paged(
             }
         };
         for item in &page.items {
-            if !collect_agent_version_models(repo, &item.assistant_id, page_size, &mut scan.models)
-                .await
-            {
+            let mut workflow = BTreeSet::new();
+            let read_to_end = collect_version_models(
+                repo,
+                &item.assistant_id,
+                page_size,
+                &mut scan.models,
+                &mut workflow,
+            )
+            .await;
+            if !workflow.is_empty() {
+                scan.workflow_models
+                    .push((item.assistant_id.clone(), workflow));
+            }
+            if !read_to_end {
                 scan.stopped_after = Some(last_read);
                 return scan;
             }
@@ -923,39 +987,50 @@ async fn scan_stored_agent_models_paged(
 }
 
 /// Walk one stored assistant's whole version history with `list_versions(id, page_size, cursor)`
-/// (ascending by version, `next_cursor` followed until `None`) and push the `model` of every
-/// agent-kind version onto `models` (WR-01): a run or schedule can pin any version from 1 to
-/// `latest`, so an older version's model is as reachable as the latest one's. A non-agent version,
-/// or one whose body has no string `model`, is skipped.
+/// (ascending by version, `next_cursor` followed until `None`) and push the models of every
+/// version onto `models` (WR-01): the `model` of an agent-kind version, and the node models of a
+/// workflow-kind version whose body parses as a `WarGraphDoc` (D-12; also added to `workflow`).
+/// A run or schedule can pin any version from 1 to `latest`, so an older version's model is as
+/// reachable as the latest one's. A version whose body has no string `model`, or whose workflow
+/// body does not parse, is skipped, and an empty model string is skipped (it names no model).
 ///
 /// Returns `false` when the history could not be read to its end: a version page failed, or the
 /// store handed back a cursor that does not advance (not greater than the previous one, or a
 /// non-empty cursor on an empty page), which would otherwise loop boot forever. The error text is
 /// dropped here; the caller records only the position (P2 of D-14).
-async fn collect_agent_version_models(
+async fn collect_version_models(
     repo: &dyn AssistantRepositoryPort,
     assistant_id: &AssistantId,
     page_size: u32,
     models: &mut Vec<String>,
+    workflow: &mut BTreeSet<String>,
 ) -> bool {
     let mut cursor: Option<u32> = None;
     loop {
         let Ok(page) = repo.list_versions(assistant_id, page_size, cursor).await else {
             return false;
         };
-        models.extend(
-            page.items
-                .iter()
-                .filter(|version| version.definition.kind == AssistantKind::Agent)
-                .filter_map(|version| {
-                    version
-                        .definition
-                        .body
-                        .get("model")
+        for version in &page.items {
+            let body = &version.definition.body;
+            match version.definition.kind {
+                AssistantKind::Agent => models.extend(
+                    body.get("model")
                         .and_then(serde_json::Value::as_str)
-                })
-                .map(str::to_owned),
-        );
+                        .filter(|model| !model.is_empty())
+                        .map(str::to_owned),
+                ),
+                AssistantKind::Workflow => {
+                    // A stored workflow body is a `WarGraphDoc` (the validator parses it as
+                    // one); a body that does not parse names no model boot can read.
+                    if let Ok(doc) = serde_json::from_value::<WarGraphDoc>(body.clone()) {
+                        for model in doc.node_models().into_iter().filter(|m| !m.is_empty()) {
+                            models.push(model.to_owned());
+                            workflow.insert(model.to_owned());
+                        }
+                    }
+                }
+            }
+        }
         match page.next_cursor {
             None => return true,
             Some(next) if page.items.is_empty() || cursor.is_some_and(|prev| next <= prev) => {
@@ -969,14 +1044,14 @@ async fn collect_agent_version_models(
 /// The position-only sentence for a scan that stopped early, or `None` when the walk completed.
 /// It names both causes, an unreadable or a non-advancing page or version, because the scan does
 /// not record which one stopped it. Never carries an error text or row content (P2 of D-14).
-fn stored_scan_stop_line(scan: &StoredAgentModelScan) -> Option<String> {
+fn stored_scan_stop_line(scan: &StoredModelScan) -> Option<String> {
     let stopped_after = scan.stopped_after.as_ref()?;
     let position = match stopped_after {
         Some(id) => format!("after assistant id {id}"),
         None => "at start".to_string(),
     };
     Some(format!(
-        "stored agent-kind assistant scan for unpriced models stopped at an unreadable or \
+        "stored assistant scan for unpriced models stopped at an unreadable or \
          non-advancing page or version ({position}); assistants from there on were not checked \
          -- inspect the assistants store directly"
     ))
@@ -984,14 +1059,116 @@ fn stored_scan_stop_line(scan: &StoredAgentModelScan) -> Option<String> {
 
 /// Log one warning per unpriced reachable model, and the scan's stop line if any, under
 /// [`PRICING_LOG_TARGET`] (`paladin::pricing`). Infallible and advisory: boot continues whatever
-/// was logged (B4). The settle-time warn-once set in `paladin-llm` is separate and untouched.
+/// was logged (B4). Each model is claimed through the settle-time warn-once set
+/// ([`claim_unpriced_model_warning`], MODEL-05) before its line is logged, so a model already
+/// reported -- by an earlier call, or at settle time -- is not reported again, and settle time
+/// stays quiet for one reported here.
 fn report_unpriced_reachable_models(models: &[String], scan_stop: Option<String>) {
     for model in models {
+        if !claim_unpriced_model_warning(model) {
+            continue;
+        }
         log::warn!(target: PRICING_LOG_TARGET, "{}", unpriced_model_warning_line(model));
     }
     if let Some(line) = scan_stop {
         log::warn!(target: PRICING_LOG_TARGET, "{line}");
     }
+}
+
+/// D-10, D-20: the boot error for code-registered workflow graphs whose node models have no
+/// `treasurer.pricing` row, or `None` when every graph is fully priced.
+///
+/// A code-registered graph ships with the deployment, so an unpriced model in one is a
+/// configuration mistake the operator can fix before serving a request -- unlike a stored
+/// version, which only warns (D-12). Names every graph id and its unpriced models in ONE message
+/// so the operator fixes them all in one pass; graphs and models are sorted (`BTreeMap` /
+/// `BTreeSet`) and both are escaped with `escape_debug` (T-67-16). The message tells the operator
+/// to add the rows and that a principal with no ceiling is not affected at run time. Pure, so it
+/// is table-tested without building a server.
+fn unpriced_code_graph_refusal(
+    prices: &PriceTable,
+    graphs: &BTreeMap<String, BTreeSet<String>>,
+) -> Option<String> {
+    let coverage = PricingCoverage::new(Arc::new(prices.clone()), true);
+    let per_graph: Vec<String> = graphs
+        .iter()
+        .filter_map(|(graph_id, models)| {
+            let CoverageVerdict::Refuse(unpriced) =
+                coverage.verdict(models.iter().map(String::as_str))
+            else {
+                return None;
+            };
+            let listed = unpriced
+                .iter()
+                .map(|model| format!("`{}`", model.escape_debug()))
+                .collect::<Vec<_>>()
+                .join(", ");
+            Some(format!("graph `{}`: {listed}", graph_id.escape_debug()))
+        })
+        .collect();
+    if per_graph.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "treasurer.allowance is configured but code-registered workflow graphs name models with \
+         no treasurer.pricing row ({}): add a treasurer.pricing row for each, or remove the \
+         graph or its allowance; principals with no ceiling are not affected at run time",
+        per_graph.join("; ")
+    ))
+}
+
+/// FIXES-06, D-07, D-10, D-12, D-13, D-20: the boot pricing check, run once whenever a run store
+/// is configured.
+///
+/// - **`treasurer_active`** (an allowance exists): a code-registered graph with an unpriced node
+///   model (`resolver.workflow_node_models()`) is an `Err` listing every one (D-10); otherwise
+///   every reachable unpriced model -- code agents, every stored agent-kind version and every
+///   stored workflow-kind version's node models -- is listed through the shared warn-once set
+///   and boot continues (D-12).
+/// - **No Treasurer** (D-13): nothing is refused and boot continues, but every unpriced
+///   workflow node model, stored or code-registered, is reported once per process through the
+///   same set, whether or not the price table has rows. Agent-kind stored versions keep their
+///   existing behaviour (listed only under a Treasurer).
+async fn check_boot_pricing(
+    prices: &Arc<PriceTable>,
+    treasurer_active: bool,
+    resolver: &dyn AssistantResolver,
+    code_agent_models: &[String],
+    assistants: &dyn AssistantRepositoryPort,
+) -> Result<(), String> {
+    let graphs = resolver.workflow_node_models();
+    let stored = scan_stored_models(assistants).await;
+    let scan_stop = stored_scan_stop_line(&stored);
+    if treasurer_active {
+        if let Some(refusal) = unpriced_code_graph_refusal(prices, &graphs) {
+            return Err(refusal);
+        }
+        let mut reachable: Vec<String> = code_agent_models.to_vec();
+        reachable.extend(graphs.values().flatten().cloned());
+        reachable.extend(stored.models);
+        report_unpriced_reachable_models(
+            &unpriced_reachable_models(true, true, prices, reachable.iter().map(String::as_str)),
+            scan_stop,
+        );
+        return Ok(());
+    }
+    let coverage = PricingCoverage::new(Arc::clone(prices), false);
+    for (assistant_id, models) in &stored.workflow_models {
+        coverage.report(
+            &format!("stored workflow assistant {assistant_id}"),
+            models.iter().map(String::as_str),
+        );
+    }
+    for (graph_id, models) in &graphs {
+        coverage.report(
+            &format!("code-registered workflow graph {graph_id}"),
+            models.iter().map(String::as_str),
+        );
+    }
+    if let Some(line) = scan_stop {
+        log::warn!(target: PRICING_LOG_TARGET, "{line}");
+    }
+    Ok(())
 }
 
 /// [`build_run_api`] with the run engine's `PaladinPort` paced through the supplied `cadence`
@@ -1021,6 +1198,123 @@ pub async fn build_run_api_with_cadence(
     code_registry: Arc<AgentRegistry>,
     cadence: Option<CadenceWiring>,
 ) -> Result<RunApiHandles, Box<dyn std::error::Error>> {
+    build_run_api_for_role(
+        configs,
+        settings,
+        coordinator,
+        waypoint_store,
+        auth,
+        code_registry,
+        cadence,
+        ServerRole::Api,
+    )
+    .await
+}
+
+/// The environment variable `paladin-server` reads, once at startup, to choose its
+/// [`ServerRole`] (HYG-04, D-18).
+///
+/// Unset or empty means [`ServerRole::Api`]; `worker` selects [`ServerRole::Worker`]. See
+/// [`ServerRole::from_env_value`] for the exact parse.
+pub const SERVER_ROLE_ENV: &str = "PALADIN_SERVER_ROLE";
+
+/// Which contract a `paladin-server` process serves (HYG-04, D-18).
+///
+/// The same binary runs as the HTTP API pod and as the worker pod that ticks schedules and
+/// drains the run queue. Before this type existed the binary had one implicit role: it refused to
+/// boot without `http.auth` credentials, so a worker pod needed the admin API keys it never
+/// uses.
+///
+/// - [`ServerRole::Api`] (the default) is the previous behaviour, unchanged: `http.auth` is read
+///   and validated, an enabled configuration with no credentials refuses to boot, and the
+///   Treasurer allowance is cross-checked against the `http.auth` key names and tenants.
+/// - [`ServerRole::Worker`] never reads `http.auth`. Its `/v1` routes are deny-all: the auth
+///   configuration it serves is `enabled` with no API keys, no token verifier and no bearer
+///   tenant, so every `/v1` request answers `401` while `/health` and `/ready` still answer. It
+///   still loads `treasurer.allowance` and still enforces it at run admission (D-19).
+///
+/// The role is read once, at the outermost caller (`paladin-server`'s `run()`), and passed
+/// down as a value, so library code never reads the process environment.
+///
+/// # Examples
+///
+/// ```
+/// use paladin::infrastructure::web::run_api_wiring::ServerRole;
+///
+/// assert_eq!(ServerRole::from_env_value(None), Ok(ServerRole::Api));
+/// assert_eq!(ServerRole::from_env_value(Some("worker")), Ok(ServerRole::Worker));
+/// assert!(ServerRole::from_env_value(Some("admin")).is_err());
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum ServerRole {
+    /// The HTTP API pod: authenticated `/v1` routes, fail-closed on missing credentials.
+    #[default]
+    Api,
+    /// The worker pod: deny-all `/v1` routes, no `http.auth` read, allowance still enforced.
+    Worker,
+}
+
+impl ServerRole {
+    /// Parse the value of [`SERVER_ROLE_ENV`].
+    ///
+    /// `None` and the empty string mean [`ServerRole::Api`]; the exact lowercase strings `api`
+    /// and `worker` select their roles. There is no trimming or case folding, so a typo such as
+    /// `Worker ` is refused rather than guessed at.
+    ///
+    /// # Errors
+    ///
+    /// A message naming the variable and the two accepted values for any other input. The
+    /// supplied value is never echoed, so a misplaced secret in the variable cannot reach a boot
+    /// log.
+    pub fn from_env_value(value: Option<&str>) -> Result<ServerRole, String> {
+        match value {
+            None | Some("" | "api") => Ok(ServerRole::Api),
+            Some("worker") => Ok(ServerRole::Worker),
+            Some(_) => Err(format!(
+                "{SERVER_ROLE_ENV} must be unset, empty, \"api\" or \"worker\""
+            )),
+        }
+    }
+
+    /// The role's name as an operator writes it in [`SERVER_ROLE_ENV`], for boot logs.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ServerRole::Api => "api",
+            ServerRole::Worker => "worker",
+        }
+    }
+}
+
+/// [`build_run_api_with_cadence`] for an explicit [`ServerRole`] (HYG-04, D-18).
+///
+/// [`build_run_api`] and [`build_run_api_with_cadence`] are thin delegates that pass
+/// [`ServerRole::Api`], so the existing public builders keep their signatures and behaviour.
+///
+/// The role decides how the Treasurer allowance is cross-checked at boot (D-19). With
+/// [`ServerRole::Api`] every `treasurer.allowance.api_keys` name and `tenants` id must exist in
+/// the `auth` passed in. With [`ServerRole::Worker`] the `auth` is deny-all and holds no keys, so
+/// that membership check is skipped: the API pod already cross-checked the same
+/// `treasurer.allowance` names against its own `http.auth` at its boot. The allowance is still
+/// loaded, the run-store requirement still applies (an allowance with a disabled run store is
+/// refused), and run admission still enforces every entry.
+///
+/// # Errors
+///
+/// As [`build_run_api_with_cadence`], except that a worker never fails the allowance membership
+/// cross-check.
+#[allow(clippy::too_many_arguments)]
+pub async fn build_run_api_for_role(
+    configs: RunApiConfigs,
+    settings: &Settings,
+    coordinator: ShutdownCoordinator,
+    waypoint_store: Option<Arc<dyn WaypointPort>>,
+    auth: AgentAuthConfig,
+    code_registry: Arc<AgentRegistry>,
+    cadence: Option<CadenceWiring>,
+    role: ServerRole,
+) -> Result<RunApiHandles, Box<dyn std::error::Error>> {
     build_run_api_with_engine_port(
         configs,
         settings,
@@ -1031,7 +1325,9 @@ pub async fn build_run_api_with_cadence(
         EnginePortSource {
             cadence,
             paladin_port_override: None,
+            env: &process_env,
         },
+        role,
     )
     .await
 }
@@ -1045,18 +1341,24 @@ pub async fn build_run_api_with_cadence(
 /// in-crate tests only, so a test can drive a run through the production router and worker pool
 /// with a scripted port and no network. Crate-private on purpose: no public surface can inject an
 /// engine port.
-pub(crate) struct EnginePortSource {
+pub(crate) struct EnginePortSource<'a> {
     /// The pacing wiring handed to the real port (`None` installs no pacing). Unused when
     /// `paladin_port_override` is `Some`.
     pub(crate) cadence: Option<CadenceWiring>,
     /// A port used in place of the one built from `settings`. Only this file's `#[cfg(test)]`
     /// module constructs `Some`.
     pub(crate) paladin_port_override: Option<Arc<dyn PaladinPort>>,
+    /// Where the wiring reads the environment from (HYG-07, D-09): the store builders resolve the
+    /// variable a `url_env` names through it, and the treasurer and engine overlays read it.
+    /// Shipped wiring always passes [`process_env`], so an operator's variables still apply; a
+    /// test passes a map, so no test writes the process environment.
+    pub(crate) env: EnvLookup<'a>,
 }
 
 /// The body of [`build_run_api_with_cadence`], with the run engine's port source supplied
 /// (TESTS-01, D-08). Every contract, error and rustdoc promise of [`build_run_api`] and
 /// [`build_run_api_with_cadence`] holds here; the only difference is `engine_port`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn build_run_api_with_engine_port(
     configs: RunApiConfigs,
     settings: &Settings,
@@ -1064,12 +1366,17 @@ pub(crate) async fn build_run_api_with_engine_port(
     waypoint_store: Option<Arc<dyn WaypointPort>>,
     auth: AgentAuthConfig,
     code_registry: Arc<AgentRegistry>,
-    engine_port: EnginePortSource,
+    engine_port: EnginePortSource<'_>,
+    role: ServerRole,
 ) -> Result<RunApiHandles, Box<dyn std::error::Error>> {
+    // HYG-07, D-09: every environment read below goes through this one lookup -- the process
+    // environment in shipped wiring, a map in a test.
+    let env = engine_port.env;
     // D-11: an allowance that would silently enforce nothing is a boot error, checked BEFORE
     // the disabled-store early return so a disabled store cannot hide a configured allowance.
-    let treasurer_config = settings.get_treasurer_config();
-    let (known_tenants, known_api_keys) = known_allowance_targets(&auth);
+    let treasurer_config = settings.get_treasurer_config_from(env);
+    let (known_tenants, known_api_keys) =
+        allowance_targets_for_role(role, &auth, &treasurer_config.allowance);
     treasurer_config.allowance.validate_against(
         &known_tenants,
         &known_api_keys,
@@ -1119,7 +1426,7 @@ pub(crate) async fn build_run_api_with_engine_port(
         match &configs.run_store.backend {
             RunStoreBackend::Disabled => unreachable!("handled above"),
             RunStoreBackend::Sqlite { path } => build_sqlite_quartet(path).await?,
-            RunStoreBackend::Postgres { url_env } => build_postgres_quartet(url_env).await?,
+            RunStoreBackend::Postgres { url_env } => build_postgres_quartet(url_env, env).await?,
         };
 
     // TENANT-10, D-14: surface schedules with no recorded creator once, read-only and advisory.
@@ -1131,7 +1438,7 @@ pub(crate) async fn build_run_api_with_engine_port(
     // backend selection -- `None` only when `build_treasury_ledger` itself hits the
     // `Disabled` arm, which is unreachable here (handled by the early return above), so a
     // configured run store always yields `Some` or a hard startup error.
-    let treasury_ledger = build_treasury_ledger(&configs.run_store).await?;
+    let treasury_ledger = build_treasury_ledger_with_env(&configs.run_store, env).await?;
 
     let run_queue: Arc<dyn RunQueuePort> = match &configs.run_queue.backend {
         RunQueueBackend::InMemory => {
@@ -1140,7 +1447,7 @@ pub(crate) async fn build_run_api_with_engine_port(
         RunQueueBackend::Redis {
             url_env,
             key_prefix,
-        } => build_redis_run_queue(url_env, key_prefix).await?,
+        } => build_redis_run_queue(url_env, key_prefix, env).await?,
     };
 
     // Resolvers: stored assistants first, code-registered agents second (D-32).
@@ -1171,7 +1478,7 @@ pub(crate) async fn build_run_api_with_engine_port(
     };
 
     let mut engine_config = EngineConfig::default();
-    engine_config.apply_env_overrides();
+    engine_config.apply_env_overrides_from(env);
     engine_config
         .validate()
         .map_err(|e| format!("invalid engine configuration: {e}"))?;
@@ -1225,12 +1532,38 @@ pub(crate) async fn build_run_api_with_engine_port(
     // cheap, and it keeps the worker correct across a config change). The worker reads a
     // run's notices on its first dispatch and emits one allowance trace event per row; the
     // Treasurer below claims through the same store.
-    let treasury_notices = build_treasury_notices(&configs.run_store).await?;
+    let treasury_notices = build_treasury_notices_with_env(&configs.run_store, env).await?;
     // D-06, C14: one Treasurer over the run store's own ledger, built only when an allowance
     // entry exists (no entries => admission is a no-op and nothing is built). Phase 42 G3: it
     // is built BEFORE the worker pool so the pool and the submission service share the one
     // instance (the pool attaches its per-run spend guard, the service admits through it).
+    //
+    // D-09 (Phase 42): the price table the agent routes' admission derives a per-run token
+    // budget from. A malformed `treasurer.pricing` row fails boot exactly like the allowance
+    // errors below (it already does through the agent registry); an empty table is fine (every
+    // ceilinged model is then refused as unpriced at admission, D-10). It is built outside the
+    // Treasurer branch so the no-Treasurer boot report reads the same table (D-13).
+    let price_table = Arc::new(
+        treasurer_config
+            .price_table()
+            .map_err(|e| format!("invalid treasurer configuration: {e}"))?,
+    );
+    let code_agent_models: Vec<String> = code_registry
+        .list()
+        .into_iter()
+        .map(|(_, paladin)| paladin.data.model.clone())
+        .collect();
     let treasurer: Option<Arc<Treasurer>> = if treasurer_config.allowance.is_empty() {
+        // D-13: with no allowance nothing is refused, but every unpriced workflow node model
+        // (stored or code-registered) is still reported once per process.
+        check_boot_pricing(
+            &price_table,
+            false,
+            resolver.as_ref(),
+            &code_agent_models,
+            assistant_repository.as_ref(),
+        )
+        .await?;
         None
     } else {
         let policy = treasurer_config
@@ -1246,35 +1579,21 @@ pub(crate) async fn build_run_api_with_engine_port(
         let notices = treasury_notices.as_ref().ok_or(
             "treasurer.allowance has entries but no treasury notice store was built from run_store.backend",
         )?;
-        // D-09 (Phase 42): the price table the agent routes' admission derives a per-run token
-        // budget from. A malformed `treasurer.pricing` row fails boot exactly like the
-        // allowance errors above; an empty table is fine (every ceilinged model is then
-        // refused as unpriced at admission, D-10).
-        let price_table = treasurer_config
-            .price_table()
-            .map_err(|e| format!("invalid treasurer configuration: {e}"))?;
-        // FIXES-06, D-07, B4: warn once per model a metered principal can reach that has no price
-        // row. Advisory, never refuses boot; paladin-llm's settle-time warn-once set is separate.
-        let mut reachable: Vec<String> = code_registry
-            .list()
-            .into_iter()
-            .map(|(_, paladin)| paladin.data.model.clone())
-            .collect();
-        let stored = scan_stored_agent_models(assistant_repository.as_ref()).await;
-        let scan_stop = stored_scan_stop_line(&stored);
-        reachable.extend(stored.models);
-        report_unpriced_reachable_models(
-            &unpriced_reachable_models(
-                true,
-                true,
-                &price_table,
-                reachable.iter().map(String::as_str),
-            ),
-            scan_stop,
-        );
+        // FIXES-06, D-07, D-10, D-12, B4: the boot pricing check over the price table built
+        // above. A code-registered graph naming an unpriced model refuses boot (D-10); stored
+        // versions and code agents are only listed, once per model per process, through the
+        // warn-once set shared with settle time.
+        check_boot_pricing(
+            &price_table,
+            true,
+            resolver.as_ref(),
+            &code_agent_models,
+            assistant_repository.as_ref(),
+        )
+        .await?;
         let mut treasurer = Treasurer::new(policy, Arc::clone(ledger))
             .with_notices(Arc::clone(notices))
-            .with_pricing(Arc::new(price_table));
+            .with_pricing(Arc::clone(&price_table));
         // ALLOW-04, D-17: the operator webhook rides the SAME durable delivery queue the run
         // webhooks use (never a second HTTP client). The URL was SSRF-checked above; the
         // signing secret is attached to the delivery service below, never to this target.
@@ -1309,7 +1628,7 @@ pub(crate) async fn build_run_api_with_engine_port(
     // OBS-02, D-17: the durable trace store, opened only when `trace.persist` asks for it --
     // with the flag off the port would be a no-op, so no connection is spent on it.
     if settings.trace.persist
-        && let Some(traces) = build_run_trace_store(&configs.run_store).await?
+        && let Some(traces) = build_run_trace_store(&configs.run_store, env).await?
     {
         pool = pool.with_run_trace_port(traces);
     }
@@ -1398,10 +1717,17 @@ pub(crate) async fn build_run_api_with_engine_port(
     );
     tasks.push(Arc::new(webhook_service).spawn(&coordinator));
 
-    let assistant_service: Arc<dyn AssistantAdminPort> = Arc::new(AssistantService::new(
-        Arc::clone(&assistant_repository),
-        Arc::clone(&validator),
-    ));
+    // MODEL-04, D-11, D-13: the same coverage rule the boot check applies, installed on the
+    // service the HTTP layer creates and publishes assistants through. With the Treasurer built
+    // a workflow naming an unpriced model is refused (422 `model_unpriced`) before it is stored;
+    // without one the model is reported once per process and the workflow is stored.
+    let assistant_service: Arc<dyn AssistantAdminPort> = Arc::new(
+        AssistantService::new(Arc::clone(&assistant_repository), Arc::clone(&validator))
+            .with_pricing_coverage(PricingCoverage::new(
+                Arc::clone(&price_table),
+                treasurer.is_some(),
+            )),
+    );
 
     let run_events: Arc<dyn RunEventStreamPort> = Arc::new(RunEventStreamService::new(
         Arc::clone(&event_bus),
@@ -1434,6 +1760,34 @@ pub(crate) async fn build_run_api_with_engine_port(
         treasurer,
         tasks,
     })
+}
+
+/// The tenants and API key names `treasurer.allowance` entries are checked against at boot,
+/// for the process's [`ServerRole`] (HYG-04, D-19).
+///
+/// [`ServerRole::Api`] returns [`known_allowance_targets`]: every entry must name a key or
+/// tenant `http.auth` knows. [`ServerRole::Worker`] returns the allowance's own tenant ids and
+/// key names, which makes the membership loops of [`AllowanceConfig::validate_against`] vacuous
+/// while its empty-allowance and disabled-run-store checks still run.
+///
+/// Why: the worker holds no `http.auth` keys (D-05), so there is nothing to cross-check against;
+/// the API pod already cross-checked the same `treasurer.allowance` names against its own
+/// `http.auth` at its own boot. Admission on the worker still enforces the policy (D-19): the
+/// Treasurer is built from the whole allowance regardless of role, so skipping the membership
+/// check never weakens a spend cap, it only stops a worker from refusing to boot for lacking keys
+/// it was deliberately never given.
+fn allowance_targets_for_role(
+    role: ServerRole,
+    auth: &AgentAuthConfig,
+    allowance: &AllowanceConfig,
+) -> (BTreeSet<String>, BTreeSet<String>) {
+    match role {
+        ServerRole::Worker => (
+            allowance.tenants.keys().cloned().collect(),
+            allowance.api_keys.keys().cloned().collect(),
+        ),
+        ServerRole::Api => known_allowance_targets(auth),
+    }
 }
 
 /// The tenants and API key names the authentication configuration knows -- the targets a
@@ -1480,6 +1834,44 @@ mod tests {
             assistants: AssistantsConfig::default(),
             schedules: SchedulesConfig::default(),
             webhooks: WebhooksConfig::default(),
+        }
+    }
+
+    /// The inert provider key every hermetic wiring test puts in its `Settings`. Construction
+    /// only checks that a key is PRESENT, never that it is valid, so no call is ever made with it.
+    const HERMETIC_PROVIDER_KEY: &str = "sk-test-run-api-wiring-hermetic";
+
+    /// A `Settings` whose `llm.openai` block carries a literal key and whose default provider is
+    /// named explicitly (HYG-07, D-09, D-10). `paladin_port_from_settings_with_cadence` builds
+    /// the run engine's real provider from this block, so no test needs the process's
+    /// `OPENAI_API_KEY`, and naming the default provider keeps the factory from probing the
+    /// process environment for one.
+    fn hermetic_settings() -> Settings {
+        use paladin_llm::config::llm::{LlmConfig, LlmProviderConfig};
+        Settings {
+            llm: Some(LlmConfig {
+                default_provider: Some("openai".to_string()),
+                openai: Some(LlmProviderConfig::new(HERMETIC_PROVIDER_KEY)),
+                ..LlmConfig::default()
+            }),
+            ..Settings::default()
+        }
+    }
+
+    /// An empty environment: the lookup the wiring tests that go through
+    /// `build_run_api_with_engine_port` hand it, so nothing they build depends on the variables
+    /// the test runner happens to hold.
+    fn no_env(_name: &str) -> Option<String> {
+        None
+    }
+
+    /// A lookup over a fixed list of `(name, value)` pairs.
+    fn env_of<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
+        move |name| {
+            pairs
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| (*value).to_string())
         }
     }
 
@@ -1609,17 +2001,12 @@ mod tests {
     }
 
     #[tokio::test]
-    #[serial_test::serial(paladin_run_api_wiring_openai_api_key)]
     async fn sqlite_and_in_memory_wires_three_tasks_and_every_state_field() {
         // `paladin_port_from_settings` resolves a real provider adapter through
         // `LlmProviderFactory` (the SAME default-provider resolution `FacadeProvisioner`
         // uses) -- construction only checks that a key is PRESENT, never that it is valid,
-        // so a dummy value is enough to prove the wiring without a network call.
-        // `#[serial]` avoids racing this env var against any other test in the same binary.
-        unsafe {
-            std::env::set_var("OPENAI_API_KEY", "sk-test-run-api-wiring-hermetic");
-        }
-
+        // so the dummy key in `hermetic_settings()` is enough to prove the wiring without a
+        // network call, and no process environment is read or written.
         let (run_path, run_url) = temp_sqlite_url("run_store");
         let (wp_path, wp_url) = temp_sqlite_url("waypoints");
 
@@ -1639,7 +2026,7 @@ mod tests {
 
         let handles = build_run_api(
             configs,
-            &Settings::default(),
+            &hermetic_settings(),
             ShutdownCoordinator::new(),
             Some(waypoint_store),
             AgentAuthConfig::default(),
@@ -1647,10 +2034,6 @@ mod tests {
         )
         .await
         .expect("sqlite + in_memory wires successfully");
-
-        unsafe {
-            std::env::remove_var("OPENAI_API_KEY");
-        }
 
         assert_eq!(
             handles.tasks.len(),
@@ -1681,12 +2064,7 @@ mod tests {
     /// `sqlite_and_in_memory_wires_three_tasks_and_every_state_field` already exercise for
     /// every OTHER `RunApiState` field, now asserted specifically for `treasury_ledger`.
     #[tokio::test]
-    #[serial_test::serial(paladin_run_api_wiring_openai_api_key)]
     async fn build_run_api_wires_the_treasury_ledger() {
-        unsafe {
-            std::env::set_var("OPENAI_API_KEY", "sk-test-run-api-wiring-hermetic");
-        }
-
         let (run_path, run_url) = temp_sqlite_url("wires_treasury_ledger");
         let (wp_path, wp_url) = temp_sqlite_url("wires_treasury_ledger_waypoints");
 
@@ -1703,7 +2081,7 @@ mod tests {
 
         let handles = build_run_api(
             configs,
-            &Settings::default(),
+            &hermetic_settings(),
             ShutdownCoordinator::new(),
             Some(waypoint_store),
             AgentAuthConfig::default(),
@@ -1711,10 +2089,6 @@ mod tests {
         )
         .await
         .expect("sqlite run store wires successfully");
-
-        unsafe {
-            std::env::remove_var("OPENAI_API_KEY");
-        }
 
         assert!(
             handles.run_state.treasury_ledger.is_some(),
@@ -1778,12 +2152,12 @@ mod tests {
             lifetime: None,
             warn_at: None,
         };
-        let mut settings = Settings::default();
+        let mut settings = hermetic_settings();
         // An agent-kind assistant submitted under a ceiling is admitted with its model (Phase 42
-        // D-10), so the default `gpt-4` agent the wiring tests register must carry a price row
+        // D-10), so the default `gpt-4o-mini` agent the wiring tests register must carry a price row
         // or the submission is refused `422 model_unpriced`. Workflow assistants never read it.
         settings.treasurer.pricing.insert(
-            "gpt-4".to_string(),
+            "gpt-4o-mini".to_string(),
             crate::config::treasurer::PriceRowConfig {
                 prompt: "10.00".to_string(),
                 completion: "10.00".to_string(),
@@ -1920,11 +2294,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[serial_test::serial(paladin_run_api_wiring_openai_api_key)]
     async fn build_run_api_accepts_open_access_targets_when_auth_is_disabled() {
-        unsafe {
-            std::env::set_var("OPENAI_API_KEY", "sk-test-run-api-wiring-hermetic");
-        }
         let (run_path, run_url) = temp_sqlite_url("open_access_allowance");
         let (wp_path, wp_url) = temp_sqlite_url("open_access_allowance_wp");
         let settings = allowance_settings(
@@ -1942,9 +2312,6 @@ mod tests {
         )
         .await
         .expect("open-access allowance targets are accepted with auth disabled");
-        unsafe {
-            std::env::remove_var("OPENAI_API_KEY");
-        }
         assert!(handles.treasurer.is_some());
         coordinator.cancel_and_wait(Duration::from_secs(1)).await;
         cleanup(&run_path);
@@ -1952,11 +2319,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[serial_test::serial(paladin_run_api_wiring_openai_api_key)]
     async fn build_run_api_wires_a_treasurer_only_when_allowances_are_configured() {
-        unsafe {
-            std::env::set_var("OPENAI_API_KEY", "sk-test-run-api-wiring-hermetic");
-        }
         let auth = || principal_auth(&[("secret-a", "svc-a", "acme")]);
 
         let (run_path, run_url) = temp_sqlite_url("no_allowance");
@@ -1964,7 +2327,7 @@ mod tests {
         let coordinator = ShutdownCoordinator::new();
         let without = build_run_api(
             sqlite_configs(&run_url),
-            &Settings::default(),
+            &hermetic_settings(),
             coordinator.clone(),
             Some(sqlite_waypoints(&wp_url).await),
             auth(),
@@ -1994,20 +2357,25 @@ mod tests {
         coordinator.cancel_and_wait(Duration::from_secs(1)).await;
         cleanup(&run_path);
         cleanup(&wp_path);
-
-        unsafe {
-            std::env::remove_var("OPENAI_API_KEY");
-        }
     }
 
     // ---- Phase 55 (55-09, FIXES-06, D-07): boot warning for unpriced reachable models ----
 
-    /// A price table that prices `gpt-4` and nothing else.
+    /// A price table that prices `gpt-4o-mini` and nothing else.
     fn gpt4_only_prices() -> PriceTable {
         use paladin_core::platform::container::cost::{CurrencyCode, PriceRow};
         PriceTable::new(CurrencyCode::new("USD").expect("usd")).with_row(
-            "gpt-4",
+            "gpt-4o-mini",
             PriceRow::new(10_000_000_000, 10_000_000_000).expect("a non-negative row"),
+        )
+    }
+
+    /// A price table that prices exactly the given models (at a trivial rate).
+    fn prices_for(models: &[&str]) -> PriceTable {
+        use paladin_core::platform::container::cost::{CurrencyCode, PriceRow};
+        models.iter().fold(
+            PriceTable::new(CurrencyCode::new("USD").expect("usd")),
+            |table, model| table.with_row(*model, PriceRow::new(1, 1).expect("a row")),
         )
     }
 
@@ -2023,20 +2391,25 @@ mod tests {
             (true, false, vec!["x"], vec![]),
             (false, false, vec!["x"], vec![]),
             // Every model priced.
-            (true, true, vec!["gpt-4"], vec![]),
+            (true, true, vec!["gpt-4o-mini"], vec![]),
             // One unpriced.
-            (true, true, vec!["gpt-4", "claude-x"], vec!["claude-x"]),
+            (
+                true,
+                true,
+                vec!["gpt-4o-mini", "claude-x"],
+                vec!["claude-x"],
+            ),
             // Duplicates collapse.
             (true, true, vec!["zeta", "zeta"], vec!["zeta"]),
             // Unsorted input comes back sorted.
             (
                 true,
                 true,
-                vec!["zeta", "gpt-4", "alpha", "zeta"],
+                vec!["zeta", "gpt-4o-mini", "alpha", "zeta"],
                 vec!["alpha", "zeta"],
             ),
             // The lookup is exact and case-sensitive, like dispatch's.
-            (true, true, vec!["GPT-4"], vec!["GPT-4"]),
+            (true, true, vec!["GPT-4O-MINI"], vec!["GPT-4O-MINI"]),
             // An empty reachable set.
             (true, true, vec![], vec![]),
         ];
@@ -2065,13 +2438,25 @@ mod tests {
             "treasurer.pricing",
             "422 model_unpriced",
             "model_unpriced",
-            "workflow assistants are not refused",
-            "graph-node",
+            "agent-kind calls on it are refused at admission",
+            "workflow runs whose graph names it are refused at admission",
+            "for a principal with a ceiling",
             "runtime-provisioned",
             "every stored version (including pinned older ones)",
-            "agent-kind assistants or versions created after boot",
+            "agent-kind and workflow-kind assistants",
+            "created after boot are checked when created and when run",
         ] {
             assert!(line.contains(needle), "missing {needle:?} in {line}");
+        }
+        // D-09, D-14: the exemption the old text carried is gone.
+        for gone in [
+            concat!("workflow assistants ", "are not refused"),
+            "graph-node",
+        ] {
+            assert!(
+                !line.contains(gone),
+                "the old clause {gone:?} remains: {line}"
+            );
         }
         for forbidden in ["tenant", "api_key", "sk-"] {
             assert!(
@@ -2114,9 +2499,9 @@ mod tests {
         }
     }
 
-    /// FIXES-06, D-07, WR-01: the stored scan reads agent-kind assistants only, at EVERY stored
-    /// version (a pinned older version still runs), skips workflow and soft-deleted ones, pages
-    /// to exhaustion, and reports no stop.
+    /// FIXES-06, D-07, WR-01: the stored scan reads every stored version of an agent-kind
+    /// assistant (a pinned older version still runs), skips a workflow body that is not a graph
+    /// document and soft-deleted assistants, pages to exhaustion, and reports no stop.
     #[tokio::test]
     async fn stored_agent_model_scan_reads_agent_kind_models_only() {
         use paladin_storage::assistant::in_memory::InMemoryAssistantRepository;
@@ -2155,16 +2540,18 @@ mod tests {
             .await
             .expect("soft delete");
 
-        let scan = scan_stored_agent_models_paged(&repo, 1).await;
+        let scan = scan_stored_models_paged(&repo, 1).await;
         assert_eq!(
             scan.models,
             vec!["stored-old".to_string(), "stored-a".to_string()]
         );
+        // The unparseable workflow body above names no model boot can read.
+        assert!(scan.workflow_models.is_empty());
         assert!(scan.stopped_after.is_none(), "{:?}", scan.stopped_after);
         assert!(stored_scan_stop_line(&scan).is_none());
 
         // The default page size reads the same set.
-        let default_scan = scan_stored_agent_models(&repo).await;
+        let default_scan = scan_stored_models(&repo).await;
         assert_eq!(default_scan.models, scan.models);
     }
 
@@ -2192,7 +2579,7 @@ mod tests {
         .await;
 
         // Two versions per page: `hist` takes three version pages.
-        let scan = scan_stored_agent_models_paged(&repo, 2).await;
+        let scan = scan_stored_models_paged(&repo, 2).await;
         assert_eq!(
             scan.models,
             ["hist-1", "hist-3", "hist-5", "later-1"]
@@ -2200,6 +2587,332 @@ mod tests {
                 .to_vec()
         );
         assert!(scan.stopped_after.is_none(), "{:?}", scan.stopped_after);
+    }
+
+    // ---- Phase 67 (67-06, MODEL-04, MODEL-05, D-10, D-12, D-13, D-20) ----
+
+    /// A workflow body (a `WarGraphDoc` document) with one paladin node per model in `models`.
+    fn workflow_body_naming(models: &[&str]) -> serde_json::Value {
+        let nodes: Vec<serde_json::Value> = models
+            .iter()
+            .enumerate()
+            .map(|(i, model)| {
+                serde_json::json!({
+                    "id": format!("n{i}"),
+                    "kind": "paladin",
+                    "paladin": {
+                        "name": "Writer",
+                        "model": model,
+                        "system_prompt": "Write",
+                        "input_template": "hi",
+                        "output_field": "out"
+                    }
+                })
+            })
+            .collect();
+        serde_json::json!({
+            "schema_version": "1",
+            "entry": ["n0"],
+            "nodes": nodes,
+            "edges": [],
+            "schema": { "fields": [] }
+        })
+    }
+
+    /// A code-registered `WarGraph` with one paladin node per model in `models`.
+    fn code_graph_naming(models: &[&str]) -> Arc<paladin_battalion::engine::WarGraph> {
+        use paladin_battalion::engine::{EngineLimits, InputMapping, NodeSpec, WarGraph};
+        use paladin_core::platform::container::battlefield::{
+            BattlefieldSchema, DispatchRule, FieldName, FieldSpec,
+        };
+        use paladin_core::platform::container::paladin::PaladinData;
+        use paladin_core::platform::container::waypoint::NodeId;
+        let schema = BattlefieldSchema::new(vec![FieldSpec::new(
+            FieldName::new("result").expect("field"),
+            DispatchRule::LastWrite,
+            None,
+            false,
+        )]);
+        let mut graph = WarGraph::new(schema, EngineLimits::default());
+        for (i, model) in models.iter().enumerate() {
+            let data = PaladinData {
+                model: (*model).to_string(),
+                ..Default::default()
+            };
+            graph.add_node(
+                NodeId::new(format!("n{i}")),
+                NodeSpec::paladin(
+                    paladin_core::base::entity::Entity::new(data, None),
+                    InputMapping::new("hi"),
+                    FieldName::new("result").expect("field"),
+                ),
+            );
+        }
+        Arc::new(graph)
+    }
+
+    /// D-12: the stored scan reads the node models of EVERY version of a workflow-kind
+    /// assistant (nested graphs included), de-duplicated per assistant, and skips empty names.
+    #[tokio::test]
+    async fn stored_scan_collects_workflow_node_models_of_every_version() {
+        use paladin_storage::assistant::in_memory::InMemoryAssistantRepository;
+        let repo = InMemoryAssistantRepository::new();
+        seed_assistant_version(
+            &repo,
+            "flow",
+            AssistantKind::Workflow,
+            workflow_body_naming(&["flow-old-model", "shared-model"]),
+        )
+        .await;
+        seed_assistant_version(
+            &repo,
+            "flow",
+            AssistantKind::Workflow,
+            workflow_body_naming(&["shared-model", ""]),
+        )
+        .await;
+        seed_assistant_version(
+            &repo,
+            "agent",
+            AssistantKind::Agent,
+            serde_json::json!({"model": "", "system_prompt": "p"}),
+        )
+        .await;
+
+        let scan = scan_stored_models_paged(&repo, 1).await;
+        assert!(scan.stopped_after.is_none());
+        assert_eq!(
+            scan.workflow_models.len(),
+            1,
+            "agent-kind models are not listed here"
+        );
+        let (id, models) = &scan.workflow_models[0];
+        assert_eq!(id.as_str(), "flow");
+        assert_eq!(
+            models.iter().map(String::as_str).collect::<Vec<_>>(),
+            ["flow-old-model", "shared-model"]
+        );
+        assert!(
+            scan.models.iter().all(|model| !model.is_empty()),
+            "an empty model is skipped: {:?}",
+            scan.models
+        );
+        assert!(scan.models.contains(&"flow-old-model".to_string()));
+    }
+
+    /// D-10, T-67-16: two graphs, three unpriced models in total, one message holding all three
+    /// under their graph ids, sorted; a priced model and a fully priced graph are absent; a
+    /// newline in a model or graph id is escaped.
+    #[test]
+    fn unpriced_code_graph_refusal_lists_every_model_of_every_graph() {
+        let prices = prices_for(&["boot-priced-model"]);
+        let graphs = BTreeMap::from([
+            (
+                "wf-b".to_string(),
+                BTreeSet::from(["zeta-model".to_string(), "boot-priced-model".to_string()]),
+            ),
+            (
+                "wf-a".to_string(),
+                BTreeSet::from(["omega-model".to_string(), "alpha-model".to_string()]),
+            ),
+            (
+                "wf-ok".to_string(),
+                BTreeSet::from(["boot-priced-model".to_string()]),
+            ),
+        ]);
+        let message = unpriced_code_graph_refusal(&prices, &graphs).expect("three unpriced");
+        for needle in [
+            "graph `wf-a`: `alpha-model`, `omega-model`",
+            "graph `wf-b`: `zeta-model`",
+            "treasurer.pricing",
+            "principals with no ceiling are not affected at run time",
+        ] {
+            assert!(message.contains(needle), "missing {needle:?} in {message}");
+        }
+        assert!(
+            message.find("wf-a").expect("a") < message.find("wf-b").expect("b"),
+            "graphs are listed in sorted order: {message}"
+        );
+        assert!(!message.contains("wf-ok"), "{message}");
+        assert!(
+            !message.contains("`boot-priced-model`"),
+            "a priced model is not listed: {message}"
+        );
+
+        // Everything priced, or no graphs at all: nothing to refuse.
+        let priced = BTreeMap::from([(
+            "wf".to_string(),
+            BTreeSet::from(["boot-priced-model".to_string()]),
+        )]);
+        assert!(unpriced_code_graph_refusal(&prices, &priced).is_none());
+        assert!(unpriced_code_graph_refusal(&prices, &BTreeMap::new()).is_none());
+
+        // A newline cannot forge a second log line.
+        let evil = BTreeMap::from([(
+            "g\nERROR fake".to_string(),
+            BTreeSet::from(["m\nERROR forged".to_string()]),
+        )]);
+        let message = unpriced_code_graph_refusal(&prices, &evil).expect("unpriced");
+        assert!(!message.contains('\n'), "{message:?}");
+        assert!(message.contains("m\\nERROR forged"), "{message}");
+    }
+
+    /// D-10: with an allowance (Treasurer active), a code-registered graph naming an unpriced
+    /// model fails boot with one message; a fully priced one boots.
+    #[tokio::test]
+    async fn boot_check_refuses_an_unpriced_code_graph_under_an_allowance() {
+        use crate::application::services::run::resolver::CodeWorkflowResolver;
+        use paladin_storage::assistant::in_memory::InMemoryAssistantRepository;
+        let repo = InMemoryAssistantRepository::new();
+        let prices = Arc::new(prices_for(&["boot-priced-model"]));
+
+        let unpriced = CodeWorkflowResolver::new()
+            .register(
+                "wf-one",
+                code_graph_naming(&["boot-refuse-a", "boot-priced-model"]),
+            )
+            .register(
+                "wf-two",
+                code_graph_naming(&["boot-refuse-b", "boot-refuse-c"]),
+            );
+        let err = check_boot_pricing(&prices, true, &unpriced, &[], &repo)
+            .await
+            .expect_err("an unpriced code graph under an allowance refuses boot");
+        for needle in [
+            "wf-one",
+            "wf-two",
+            "boot-refuse-a",
+            "boot-refuse-b",
+            "boot-refuse-c",
+        ] {
+            assert!(err.contains(needle), "missing {needle:?} in {err}");
+        }
+
+        let priced =
+            CodeWorkflowResolver::new().register("wf", code_graph_naming(&["boot-priced-model"]));
+        check_boot_pricing(&prices, true, &priced, &[], &repo)
+            .await
+            .expect("a priced graph boots");
+    }
+
+    /// D-13: with no Treasurer nothing is refused, and every unpriced code-graph node model is
+    /// still reported once per process through the shared set -- with an empty price table and
+    /// with a populated one alike.
+    #[tokio::test]
+    async fn boot_check_without_a_treasurer_reports_code_graph_models_and_continues() {
+        use crate::application::services::run::resolver::CodeWorkflowResolver;
+        use paladin_core::platform::container::cost::CurrencyCode;
+        use paladin_llm::pricing::claim_unpriced_model_warning;
+        use paladin_storage::assistant::in_memory::InMemoryAssistantRepository;
+        let repo = InMemoryAssistantRepository::new();
+        let resolver = CodeWorkflowResolver::new().register(
+            "wf",
+            code_graph_naming(&["boot-empty-table-model", "boot-rows-model"]),
+        );
+
+        // An empty table: every node model is unpriced and reported.
+        let empty = Arc::new(PriceTable::new(CurrencyCode::new("USD").expect("usd")));
+        check_boot_pricing(&empty, false, &resolver, &[], &repo)
+            .await
+            .expect("no Treasurer never refuses");
+        assert!(!claim_unpriced_model_warning("boot-empty-table-model"));
+        assert!(!claim_unpriced_model_warning("boot-rows-model"));
+
+        // A populated table: the unpriced model of a second graph is reported the same way.
+        let resolver = CodeWorkflowResolver::new().register(
+            "wf2",
+            code_graph_naming(&["boot-populated-table-model", "boot-priced-model"]),
+        );
+        check_boot_pricing(
+            &Arc::new(prices_for(&["boot-priced-model"])),
+            false,
+            &resolver,
+            &[],
+            &repo,
+        )
+        .await
+        .expect("no Treasurer never refuses");
+        assert!(!claim_unpriced_model_warning("boot-populated-table-model"));
+        assert!(
+            claim_unpriced_model_warning("boot-priced-model"),
+            "a priced model is never claimed at boot"
+        );
+    }
+
+    /// D-13, D-12: with no Treasurer, the node models of a stored workflow-kind version are
+    /// reported at boot once through the shared set; boot returns `Ok`.
+    #[tokio::test]
+    async fn without_a_treasurer_stored_workflow_node_models_are_reported_at_boot() {
+        use crate::application::services::run::resolver::CodeWorkflowResolver;
+        use paladin_llm::pricing::claim_unpriced_model_warning;
+        use paladin_storage::assistant::in_memory::InMemoryAssistantRepository;
+        let repo = InMemoryAssistantRepository::new();
+        seed_assistant_version(
+            &repo,
+            "stored-flow-v1",
+            AssistantKind::Workflow,
+            workflow_body_naming(&["stored-wf-old-model"]),
+        )
+        .await;
+        seed_assistant_version(
+            &repo,
+            "stored-flow-v1",
+            AssistantKind::Workflow,
+            workflow_body_naming(&["stored-wf-new-model", "boot-priced-stored-model"]),
+        )
+        .await;
+        // An agent-kind version keeps its existing boot behaviour: not reported with no Treasurer.
+        seed_assistant_version(
+            &repo,
+            "stored-agent",
+            AssistantKind::Agent,
+            serde_json::json!({"model": "stored-agent-model-quiet", "system_prompt": "p"}),
+        )
+        .await;
+
+        check_boot_pricing(
+            &Arc::new(prices_for(&["boot-priced-stored-model"])),
+            false,
+            &CodeWorkflowResolver::new(),
+            &[],
+            &repo,
+        )
+        .await
+        .expect("boot continues");
+
+        // Every version's unpriced node model was claimed; the priced one and the agent-kind
+        // model were not.
+        assert!(!claim_unpriced_model_warning("stored-wf-old-model"));
+        assert!(!claim_unpriced_model_warning("stored-wf-new-model"));
+        assert!(claim_unpriced_model_warning("boot-priced-stored-model"));
+        assert!(claim_unpriced_model_warning("stored-agent-model-quiet"));
+    }
+
+    /// D-12: with a Treasurer, a stored workflow version with an unpriced node model is listed
+    /// through the shared set and boot is NOT stopped.
+    #[tokio::test]
+    async fn a_stored_workflow_with_an_unpriced_model_does_not_stop_boot_under_a_treasurer() {
+        use crate::application::services::run::resolver::CodeWorkflowResolver;
+        use paladin_llm::pricing::claim_unpriced_model_warning;
+        use paladin_storage::assistant::in_memory::InMemoryAssistantRepository;
+        let repo = InMemoryAssistantRepository::new();
+        seed_assistant_version(
+            &repo,
+            "stored-flow-treasurer",
+            AssistantKind::Workflow,
+            workflow_body_naming(&["stored-wf-treasurer-model"]),
+        )
+        .await;
+        check_boot_pricing(
+            &Arc::new(prices_for(&["boot-priced-model"])),
+            true,
+            &CodeWorkflowResolver::new(),
+            &[],
+            &repo,
+        )
+        .await
+        .expect("a stored version only warns (D-12)");
+        assert!(!claim_unpriced_model_warning("stored-wf-treasurer-model"));
     }
 
     /// An `AssistantRepositoryPort` that delegates to an in-memory store, except that it can fail
@@ -2365,7 +3078,7 @@ mod tests {
             .await;
         }
 
-        let scan = scan_stored_agent_models_paged(&repo, 1).await;
+        let scan = scan_stored_models_paged(&repo, 1).await;
         assert_eq!(scan.models, vec!["model-1".to_string()]);
         assert_eq!(
             scan.stopped_after,
@@ -2381,9 +3094,9 @@ mod tests {
         );
 
         // A failure on the very first page names the start of the walk.
-        let first_page_stop = StoredAgentModelScan {
-            models: Vec::new(),
+        let first_page_stop = StoredModelScan {
             stopped_after: Some(None),
+            ..StoredModelScan::default()
         };
         let line = stored_scan_stop_line(&first_page_stop).expect("a stop renders one line");
         assert!(line.contains("start"), "{line}");
@@ -2423,7 +3136,7 @@ mod tests {
         )
         .await;
 
-        let scan = scan_stored_agent_models_paged(&repo, 1).await;
+        let scan = scan_stored_models_paged(&repo, 1).await;
         assert!(
             !scan
                 .models
@@ -2462,7 +3175,7 @@ mod tests {
 
         let scan = tokio::time::timeout(
             std::time::Duration::from_secs(10),
-            scan_stored_agent_models_paged(&repo, 1),
+            scan_stored_models_paged(&repo, 1),
         )
         .await
         .expect("the scan terminates");
@@ -2494,7 +3207,7 @@ mod tests {
         // Page size 1: page 1 (no cursor) is a-1, page 2 (cursor a-1) is a-2 and names a-1 again.
         let scan = tokio::time::timeout(
             std::time::Duration::from_secs(10),
-            scan_stored_agent_models_paged(&repo, 1),
+            scan_stored_models_paged(&repo, 1),
         )
         .await
         .expect("the scan terminates");
@@ -2532,7 +3245,7 @@ mod tests {
 
         let scan = tokio::time::timeout(
             std::time::Duration::from_secs(10),
-            scan_stored_agent_models_paged(&repo, 1),
+            scan_stored_models_paged(&repo, 1),
         )
         .await
         .expect("the scan terminates");
@@ -2580,7 +3293,9 @@ mod tests {
             EnginePortSource {
                 cadence: None,
                 paladin_port_override: Some(Arc::new(CannedAnswerPaladinPort)),
+                env: &no_env,
             },
+            ServerRole::Api,
         )
         .await
         .expect("an unpriced reachable model must not refuse boot");
@@ -2711,11 +3426,7 @@ mod tests {
     /// AC-14: the shipped wiring with `treasurer.allowance` configured still boots and carries
     /// the Treasurer (the refusal never fires on the production path).
     #[tokio::test]
-    #[serial_test::serial(paladin_run_api_wiring_openai_api_key)]
     async fn shipped_wiring_with_a_treasurer_boots() {
-        unsafe {
-            std::env::set_var("OPENAI_API_KEY", "sk-test-run-api-wiring-hermetic");
-        }
         let (run_path, run_url) = temp_sqlite_url("shipped_treasurer");
         let (wp_path, wp_url) = temp_sqlite_url("shipped_treasurer_wp");
         let coordinator = ShutdownCoordinator::new();
@@ -2733,9 +3444,6 @@ mod tests {
         coordinator.cancel_and_wait(Duration::from_secs(1)).await;
         cleanup(&run_path);
         cleanup(&wp_path);
-        unsafe {
-            std::env::remove_var("OPENAI_API_KEY");
-        }
     }
 
     // ---- Phase 53 (53-06, D-14): the advisory NULL created_by schedule scan ----
@@ -2946,9 +3654,10 @@ mod tests {
         }
     }
 
-    /// 41-REVIEW WR-05 (D-00b, P-05-2): a configured secret -- including an unexpanded
-    /// `${...}` placeholder, which is the deferred Phase 54 WR-04 -- and no webhook at all
-    /// are both silent.
+    /// 41-REVIEW WR-05 (D-00b, P-05-2): a configured secret and no webhook at all are both
+    /// silent. A `${...}` placeholder is silent HERE only because it never gets this far: it is
+    /// refused at boot by `AllowanceConfig::resolve` (HYG-02, 69-10), so this function has
+    /// nothing to add for it.
     #[test]
     fn operator_webhook_secret_warning_line_is_silent_with_a_secret() {
         for secret in ["op-secret-0123456789", "${ALLOWANCE_WEBHOOK_SECRET}"] {
@@ -3080,12 +3789,8 @@ mod tests {
     /// unattributed and a half-attributed schedule: boot is `Ok` and the table is byte-identical
     /// before and after (the scan never writes).
     #[tokio::test]
-    #[serial_test::serial(paladin_run_api_wiring_openai_api_key)]
     async fn schedule_scan_boot_over_sqlite_is_ok_and_leaves_the_table_untouched() {
         use sqlx::Row;
-        unsafe {
-            std::env::set_var("OPENAI_API_KEY", "sk-test-run-api-wiring-hermetic");
-        }
         let (run_path, run_url) = temp_sqlite_url("schedule_scan");
         let (wp_path, wp_url) = temp_sqlite_url("schedule_scan_wp");
 
@@ -3149,7 +3854,7 @@ mod tests {
         let coordinator = ShutdownCoordinator::new();
         let handles = build_run_api(
             sqlite_configs(&run_url),
-            &Settings::default(),
+            &hermetic_settings(),
             coordinator.clone(),
             Some(sqlite_waypoints(&wp_url).await),
             principal_auth(&[("secret-a", "svc-a", "acme")]),
@@ -3164,28 +3869,21 @@ mod tests {
         assert_eq!(before, after, "the scan left run_schedules untouched");
         cleanup(&run_path);
         cleanup(&wp_path);
-        unsafe {
-            std::env::remove_var("OPENAI_API_KEY");
-        }
     }
 
     /// D-09 (Phase 42): the Treasurer the agent state admits through carries the operator's
     /// `treasurer.pricing` table, so `admit_for_model` derives a budget for a priced model
     /// and refuses an unpriced one (D-10) instead of silently admitting it.
     #[tokio::test]
-    #[serial_test::serial(paladin_run_api_wiring_openai_api_key)]
     async fn build_run_api_prices_the_treasurer() {
         use paladin_core::platform::container::principal::{RunAttribution, TenantId};
         use paladin_ports::input::allowance_admission_port::AdmissionError;
 
-        unsafe {
-            std::env::set_var("OPENAI_API_KEY", "sk-test-run-api-wiring-hermetic");
-        }
         let (run_path, run_url) = temp_sqlite_url("prices_treasurer");
         let (wp_path, wp_url) = temp_sqlite_url("prices_treasurer_wp");
         let mut settings = allowance_settings(&[("svc-a", "1d", "2.50")], &[]);
         settings.treasurer.pricing.insert(
-            "gpt-4".to_string(),
+            "gpt-4o-mini".to_string(),
             crate::config::PriceRowConfig {
                 prompt: "10.00".to_string(),
                 completion: "30.00".to_string(),
@@ -3209,7 +3907,7 @@ mod tests {
         let subject = RunAttribution::new(TenantId::new("acme").expect("tenant"), "svc-a");
 
         let admission = treasurer
-            .admit_for_model(&subject, None, "gpt-4")
+            .admit_for_model(&subject, None, "gpt-4o-mini")
             .await
             .expect("a priced model under a fresh allowance is admitted");
         let derived = admission
@@ -3230,11 +3928,117 @@ mod tests {
         );
 
         coordinator.cancel_and_wait(Duration::from_secs(1)).await;
-        unsafe {
-            std::env::remove_var("OPENAI_API_KEY");
-        }
         cleanup(&run_path);
         cleanup(&wp_path);
+    }
+
+    /// MODEL-04, D-11, D-13: the assistant admin routes of the wired server apply the pricing
+    /// coverage rule. With an allowance a workflow naming an unpriced model is refused `422
+    /// model_unpriced` (`details.models` lists it) and nothing is stored; without one the same
+    /// definition is created. The unpriced id is claimed by no other test in this binary (D-22).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn wired_assistant_service_refuses_an_unpriced_workflow_only_under_an_allowance() {
+        use paladin_core::platform::container::user::UserRole;
+
+        let admin_auth = || AgentAuthConfig {
+            enabled: true,
+            api_keys: std::collections::HashMap::from([(
+                "admin-key".to_string(),
+                paladin_web::Principal::new(
+                    "admin",
+                    UserRole::Admin,
+                    TenantId::new("acme").expect("tenant id"),
+                ),
+            )]),
+            token_verifier: None,
+            bearer_tenant: None,
+        };
+        let node = |id: &str, model: &str| {
+            serde_json::json!({
+                "id": id,
+                "kind": "paladin",
+                "paladin": {
+                    "name": id,
+                    "model": model,
+                    "system_prompt": "Work",
+                    "input_template": "hi",
+                    "output_field": format!("out_{id}")
+                }
+            })
+        };
+        let definition = serde_json::json!({
+            "schema_version": "1",
+            "entry": ["a"],
+            "nodes": [node("a", "gpt-4o-mini"), node("b", "wiring-unpriced-wf-model")],
+            "edges": [{ "from": "a", "to": "b" }],
+            "schema": { "fields": [
+                { "name": "out_a", "kind": "string", "reducer": "last_write", "default": "", "required": false },
+                { "name": "out_b", "kind": "string", "reducer": "last_write", "default": "", "required": false }
+            ] }
+        });
+
+        for (label, allowance, expected) in [
+            ("with_allowance", true, StatusCode::UNPROCESSABLE_ENTITY),
+            ("no_allowance", false, StatusCode::CREATED),
+        ] {
+            let (run_path, run_url) = temp_sqlite_url(&format!("wf_cover_{label}"));
+            let (wp_path, wp_url) = temp_sqlite_url(&format!("wf_cover_{label}_wp"));
+            let settings = if allowance {
+                allowance_settings(&[("admin", "1d", "2.50")], &[])
+            } else {
+                allowance_settings(&[], &[])
+            };
+            let coordinator = ShutdownCoordinator::new();
+            let handles = build_run_api(
+                sqlite_configs(&run_url),
+                &settings,
+                coordinator.clone(),
+                Some(sqlite_waypoints(&wp_url).await),
+                admin_auth(),
+                Arc::new(AgentRegistry::new()),
+            )
+            .await
+            .expect("sqlite run store wires");
+            assert_eq!(handles.treasurer.is_some(), allowance, "{label}");
+            let app = paladin_web::run_router(handles.run_state);
+            let response = app
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/v1/assistants")
+                        .header("content-type", "application/json")
+                        .header("x-api-key", "admin-key")
+                        .body(Body::from(
+                            serde_json::json!({
+                                "assistant_id": "wf-cover",
+                                "definition": { "kind": "workflow", "body": definition }
+                            })
+                            .to_string(),
+                        ))
+                        .expect("request builds"),
+                )
+                .await
+                .expect("router responds");
+            assert_eq!(response.status(), expected, "{label}");
+            if allowance {
+                let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+                    .await
+                    .expect("body");
+                let body: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
+                assert_eq!(body["error"]["code"], "model_unpriced");
+                assert_eq!(
+                    body["error"]["details"]["model"],
+                    "wiring-unpriced-wf-model"
+                );
+                assert_eq!(
+                    body["error"]["details"]["models"],
+                    serde_json::json!(["wiring-unpriced-wf-model"])
+                );
+            }
+            coordinator.cancel_and_wait(Duration::from_secs(1)).await;
+            cleanup(&run_path);
+            cleanup(&wp_path);
+        }
     }
 
     /// D-09: an invalid `treasurer.pricing` row aborts `build_run_api`, naming the offending
@@ -3242,16 +4046,12 @@ mod tests {
     /// Treasurer, so that earlier existing error is the one reported; the Treasurer's own
     /// `price_table()` mapping is the same defensive error for any ordering change.
     #[tokio::test]
-    #[serial_test::serial(paladin_run_api_wiring_openai_api_key)]
     async fn build_run_api_rejects_an_invalid_price_row() {
-        unsafe {
-            std::env::set_var("OPENAI_API_KEY", "sk-test-run-api-wiring-hermetic");
-        }
         let (run_path, run_url) = temp_sqlite_url("bad_price");
         let (wp_path, wp_url) = temp_sqlite_url("bad_price_wp");
         let mut settings = allowance_settings(&[("svc-a", "1d", "2.50")], &[]);
         settings.treasurer.pricing.insert(
-            "gpt-4".to_string(),
+            "gpt-4o-mini".to_string(),
             crate::config::PriceRowConfig {
                 prompt: "-1".to_string(),
                 completion: "30.00".to_string(),
@@ -3273,11 +4073,11 @@ mod tests {
             Ok(_) => panic!("an invalid price row must abort build_run_api"),
             Err(err) => err.to_string(),
         };
-        unsafe {
-            std::env::remove_var("OPENAI_API_KEY");
-        }
         cleanup(&wp_path);
-        assert!(err.contains("treasurer.pricing.gpt-4.prompt"), "{err}");
+        assert!(
+            err.contains("treasurer.pricing.gpt-4o-mini.prompt"),
+            "{err}"
+        );
         cleanup(&run_path);
     }
 
@@ -3285,7 +4085,6 @@ mod tests {
     /// router, and a key with no entry still submits. A UTC window rollover between seeding
     /// and the POST (Pitfall 10) re-runs the scenario once against the new window.
     #[tokio::test(flavor = "multi_thread")]
-    #[serial_test::serial(paladin_run_api_wiring_openai_api_key)]
     async fn wired_treasurer_refuses_an_exhausted_key_through_the_run_router() {
         use crate::application::services::treasurer::window_for;
         use paladin_core::platform::container::cost::{Cost, CurrencyCode};
@@ -3314,9 +4113,6 @@ mod tests {
             }
         }
 
-        unsafe {
-            std::env::set_var("OPENAI_API_KEY", "sk-test-run-api-wiring-hermetic");
-        }
         let (run_path, run_url) = temp_sqlite_url("wired_treasurer");
         let (wp_path, wp_url) = temp_sqlite_url("wired_treasurer_wp");
 
@@ -3380,7 +4176,10 @@ mod tests {
                     LedgerScope::new("acme", "svc-a"),
                     SettlementKey::new(RunId::new_v7(), 0, 0),
                     Cost::new(2_500_000_000, usd),
-                    std::collections::BTreeMap::from([("gpt-4".to_string(), 2_500_000_000_i64)]),
+                    std::collections::BTreeMap::from([(
+                        "gpt-4o-mini".to_string(),
+                        2_500_000_000_i64,
+                    )]),
                 ))
                 .await
                 .expect("seed the key at its ceiling");
@@ -3409,9 +4208,6 @@ mod tests {
         );
 
         coordinator.cancel_and_wait(Duration::from_secs(1)).await;
-        unsafe {
-            std::env::remove_var("OPENAI_API_KEY");
-        }
         cleanup(&run_path);
         cleanup(&wp_path);
     }
@@ -3421,7 +4217,6 @@ mod tests {
     /// run, read back through a store opened by `build_treasury_notices` on the same file. A UTC
     /// window rollover between seeding and the POST (Pitfall 10) re-runs the scenario once.
     #[tokio::test(flavor = "multi_thread")]
-    #[serial_test::serial(paladin_run_api_wiring_openai_api_key)]
     async fn wired_treasurer_records_a_warn_notice_for_the_admitted_run() {
         use crate::application::services::treasurer::window_for;
         use paladin_core::platform::container::cost::{Cost, CurrencyCode};
@@ -3450,9 +4245,6 @@ mod tests {
             }
         }
 
-        unsafe {
-            std::env::set_var("OPENAI_API_KEY", "sk-test-run-api-wiring-hermetic");
-        }
         let (run_path, run_url) = temp_sqlite_url("wired_notice");
         let (wp_path, wp_url) = temp_sqlite_url("wired_notice_wp");
 
@@ -3500,7 +4292,10 @@ mod tests {
                     SettlementKey::new(RunId::new_v7(), 0, 0),
                     // 2.00 of a 2.50 window: exactly the default 80% warn threshold.
                     Cost::new(2_000_000_000, usd),
-                    std::collections::BTreeMap::from([("gpt-4".to_string(), 2_000_000_000_i64)]),
+                    std::collections::BTreeMap::from([(
+                        "gpt-4o-mini".to_string(),
+                        2_000_000_000_i64,
+                    )]),
                 ))
                 .await
                 .expect("seed the key at its warn threshold");
@@ -3549,9 +4344,6 @@ mod tests {
         );
 
         coordinator.cancel_and_wait(Duration::from_secs(1)).await;
-        unsafe {
-            std::env::remove_var("OPENAI_API_KEY");
-        }
         cleanup(&run_path);
         cleanup(&wp_path);
     }
@@ -3598,11 +4390,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[serial_test::serial(paladin_run_api_wiring_openai_api_key)]
     async fn build_run_api_rejects_a_private_operator_webhook_without_allow_private() {
-        unsafe {
-            std::env::set_var("OPENAI_API_KEY", "sk-test-run-api-wiring-hermetic");
-        }
         let settings = operator_webhook_settings("http://127.0.0.1:9/hook", Some("op-secret-xyz"));
         let (result, coordinator, run_path, wp_path) =
             build_with_webhook_settings("op_hook_private", &settings, false).await;
@@ -3623,38 +4411,24 @@ mod tests {
             "never echoes the secret: {message}"
         );
         coordinator.cancel_and_wait(Duration::from_secs(1)).await;
-        unsafe {
-            std::env::remove_var("OPENAI_API_KEY");
-        }
         cleanup(&run_path);
         cleanup(&wp_path);
     }
 
     #[tokio::test]
-    #[serial_test::serial(paladin_run_api_wiring_openai_api_key)]
     async fn build_run_api_accepts_a_private_operator_webhook_with_allow_private() {
-        unsafe {
-            std::env::set_var("OPENAI_API_KEY", "sk-test-run-api-wiring-hermetic");
-        }
         let settings = operator_webhook_settings("http://127.0.0.1:9/hook", Some("op-secret-xyz"));
         let (result, coordinator, run_path, wp_path) =
             build_with_webhook_settings("op_hook_allowed", &settings, true).await;
         let handles = result.expect("allow_private admits a loopback operator webhook");
         assert!(handles.treasurer.is_some());
         coordinator.cancel_and_wait(Duration::from_secs(1)).await;
-        unsafe {
-            std::env::remove_var("OPENAI_API_KEY");
-        }
         cleanup(&run_path);
         cleanup(&wp_path);
     }
 
     #[tokio::test]
-    #[serial_test::serial(paladin_run_api_wiring_openai_api_key)]
     async fn build_run_api_rejects_the_metadata_address_even_with_allow_private() {
-        unsafe {
-            std::env::set_var("OPENAI_API_KEY", "sk-test-run-api-wiring-hermetic");
-        }
         let settings = operator_webhook_settings("http://169.254.169.254/latest", None);
         let (result, coordinator, run_path, wp_path) =
             build_with_webhook_settings("op_hook_metadata", &settings, true).await;
@@ -3667,19 +4441,12 @@ mod tests {
             "{message}"
         );
         coordinator.cancel_and_wait(Duration::from_secs(1)).await;
-        unsafe {
-            std::env::remove_var("OPENAI_API_KEY");
-        }
         cleanup(&run_path);
         cleanup(&wp_path);
     }
 
     #[tokio::test]
-    #[serial_test::serial(paladin_run_api_wiring_openai_api_key)]
     async fn build_run_api_without_an_operator_webhook_builds_no_target() {
-        unsafe {
-            std::env::set_var("OPENAI_API_KEY", "sk-test-run-api-wiring-hermetic");
-        }
         // An allowance and no webhook: the Treasurer is built without a target and the delivery
         // drain loop still spawns (run webhooks need it). A private default needs no
         // `allow_private` because nothing is checked.
@@ -3693,9 +4460,6 @@ mod tests {
             "the worker pool and the webhook delivery loop both spawn"
         );
         coordinator.cancel_and_wait(Duration::from_secs(1)).await;
-        unsafe {
-            std::env::remove_var("OPENAI_API_KEY");
-        }
         cleanup(&run_path);
         cleanup(&wp_path);
     }
@@ -3707,7 +4471,6 @@ mod tests {
     /// `allowance_warning` POST whose HMAC verifies over the captured raw bytes. A UTC window
     /// rollover between seeding and the POST (Pitfall 10) re-runs the scenario once.
     #[tokio::test(flavor = "multi_thread")]
-    #[serial_test::serial(paladin_run_api_wiring_openai_api_key)]
     async fn build_run_api_wires_the_allowance_warn_path() {
         use crate::application::services::treasurer::window_for;
         use hmac::{Hmac, Mac};
@@ -3767,9 +4530,6 @@ mod tests {
                 .await;
         }
 
-        unsafe {
-            std::env::set_var("OPENAI_API_KEY", "sk-test-run-api-wiring-hermetic");
-        }
         let (run_path, run_url) = temp_sqlite_url("wired_operator");
         let (wp_path, wp_url) = temp_sqlite_url("wired_operator_wp");
 
@@ -3824,7 +4584,10 @@ mod tests {
                     SettlementKey::new(RunId::new_v7(), 0, 0),
                     // 0.80 of a 1.00 window: exactly the default 80% warn threshold.
                     Cost::new(800_000_000, usd),
-                    std::collections::BTreeMap::from([("gpt-4".to_string(), 800_000_000_i64)]),
+                    std::collections::BTreeMap::from([(
+                        "gpt-4o-mini".to_string(),
+                        800_000_000_i64,
+                    )]),
                 ))
                 .await
                 .expect("seed the key at its warn threshold");
@@ -3898,9 +4661,6 @@ mod tests {
         );
 
         coordinator.cancel_and_wait(Duration::from_secs(1)).await;
-        unsafe {
-            std::env::remove_var("OPENAI_API_KEY");
-        }
         cleanup(&run_path);
         cleanup(&wp_path);
     }
@@ -4003,7 +4763,9 @@ mod tests {
             EnginePortSource {
                 cadence: None,
                 paladin_port_override: Some(Arc::new(CannedAnswerPaladinPort)),
+                env: &no_env,
             },
+            ServerRole::Api,
         )
         .await
         .expect("sqlite run store wires");
@@ -4183,7 +4945,7 @@ mod tests {
             paladin_core::platform::container::cost::CurrencyCode::new("USD").unwrap(),
         );
         let mut breakdown = std::collections::BTreeMap::new();
-        breakdown.insert("gpt-4".to_string(), 45_000_000i64);
+        breakdown.insert("gpt-4o-mini".to_string(), 45_000_000i64);
         let scope = paladin_core::platform::container::treasury_ledger::LedgerScope::unattributed();
         let outcome = ledger
             .settle(
@@ -4217,6 +4979,395 @@ mod tests {
 
         cleanup(&path);
     }
+
+    // ---- Phase 69 (69-06): server role (HYG-04, D-18) ----
+
+    #[test]
+    fn server_role_unset_and_empty_mean_api() {
+        assert_eq!(ServerRole::from_env_value(None), Ok(ServerRole::Api));
+        assert_eq!(ServerRole::from_env_value(Some("")), Ok(ServerRole::Api));
+        assert_eq!(ServerRole::default(), ServerRole::Api);
+    }
+
+    #[test]
+    fn server_role_api_and_worker_parse_exactly() {
+        assert_eq!(ServerRole::from_env_value(Some("api")), Ok(ServerRole::Api));
+        assert_eq!(
+            ServerRole::from_env_value(Some("worker")),
+            Ok(ServerRole::Worker)
+        );
+    }
+
+    #[test]
+    fn server_role_refuses_anything_else_without_echoing_the_value() {
+        for given in ["Worker ", "admin", "WORKER", " worker", "api,worker"] {
+            let err = ServerRole::from_env_value(Some(given))
+                .expect_err("a value other than api or worker must be refused");
+            assert!(err.contains(SERVER_ROLE_ENV), "names the variable: {err}");
+            assert!(err.contains("api"), "names the accepted value api: {err}");
+            assert!(
+                err.contains("worker"),
+                "names the accepted value worker: {err}"
+            );
+            assert!(
+                !err.contains(given),
+                "never echoes the supplied value {given:?}: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn server_role_env_constant_is_the_documented_variable() {
+        assert_eq!(SERVER_ROLE_ENV, "PALADIN_SERVER_ROLE");
+    }
+
+    // ---- Phase 69 (69-06): role-aware allowance cross-check (HYG-04, D-19) ----
+
+    /// The deny-all auth configuration a worker serves: enabled, no key, no verifier, no tenant.
+    fn worker_deny_all_auth() -> AgentAuthConfig {
+        AgentAuthConfig {
+            enabled: true,
+            api_keys: std::collections::HashMap::new(),
+            token_verifier: None,
+            bearer_tenant: None,
+        }
+    }
+
+    /// `build_run_api_with_engine_port` for `role` with a scripted engine port, so no API key
+    /// is read and no process environment variable is touched.
+    async fn build_for_role(
+        configs: RunApiConfigs,
+        settings: &Settings,
+        waypoint_store: Option<Arc<dyn WaypointPort>>,
+        auth: AgentAuthConfig,
+        role: ServerRole,
+    ) -> Result<(RunApiHandles, ShutdownCoordinator), Box<dyn std::error::Error>> {
+        let coordinator = ShutdownCoordinator::new();
+        let handles = build_run_api_with_engine_port(
+            configs,
+            settings,
+            coordinator.clone(),
+            waypoint_store,
+            auth,
+            Arc::new(AgentRegistry::new()),
+            EnginePortSource {
+                cadence: None,
+                paladin_port_override: Some(Arc::new(CannedAnswerPaladinPort)),
+                env: &no_env,
+            },
+            role,
+        )
+        .await?;
+        Ok((handles, coordinator))
+    }
+
+    #[tokio::test]
+    async fn api_role_still_refuses_an_allowance_for_a_key_http_auth_does_not_name() {
+        let settings = allowance_settings(&[("ci", "1d", "2.50")], &[]);
+        let err = build_for_role(
+            sqlite_configs("sqlite::memory:"),
+            &settings,
+            None,
+            principal_auth(&[("secret-a", "svc-a", "acme")]),
+            ServerRole::Api,
+        )
+        .await
+        .err()
+        .expect("the API role keeps the allowance cross-check against http.auth")
+        .to_string();
+        assert!(err.contains("treasurer.allowance.api_keys.ci"), "{err}");
+        assert!(err.contains("http.auth.api_keys"), "{err}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn worker_role_boots_with_allowance_entries_and_no_http_auth_keys() {
+        let (run_path, run_url) = temp_sqlite_url("worker_role_boots");
+        let (wp_path, wp_url) = temp_sqlite_url("worker_role_boots_wp");
+        let settings = allowance_settings(&[("ci", "1d", "2.50")], &[("globex", "7d", "25.00")]);
+        let (handles, coordinator) = build_for_role(
+            sqlite_configs(&run_url),
+            &settings,
+            Some(sqlite_waypoints(&wp_url).await),
+            worker_deny_all_auth(),
+            ServerRole::Worker,
+        )
+        .await
+        .expect("a worker skips the membership cross-check: it holds no http.auth keys");
+        assert!(
+            handles.treasurer.is_some(),
+            "the allowance is still loaded: a Treasurer is built on the worker"
+        );
+        coordinator.cancel_and_wait(Duration::from_secs(1)).await;
+        cleanup(&run_path);
+        cleanup(&wp_path);
+    }
+
+    #[tokio::test]
+    async fn worker_role_still_refuses_allowance_entries_over_a_disabled_run_store() {
+        let settings = allowance_settings(&[("ci", "1d", "2.50")], &[]);
+        let err = build_for_role(
+            default_configs(),
+            &settings,
+            None,
+            worker_deny_all_auth(),
+            ServerRole::Worker,
+        )
+        .await
+        .err()
+        .expect("the run-store check still runs on a worker")
+        .to_string();
+        assert!(err.contains("treasurer.allowance"), "{err}");
+        assert!(err.contains("run_store.backend"), "{err}");
+    }
+
+    /// D-19: the worker's Treasurer applies the named key's allowance at admission. The key `ci`
+    /// is seeded at its ceiling and a submission attributed to it is refused. A UTC window
+    /// rollover between seeding and the admission (Pitfall 10) re-runs the scenario once.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn worker_role_admission_still_refuses_a_submission_over_the_allowance() {
+        use crate::application::services::treasurer::window_for;
+        use paladin_core::platform::container::cost::{Cost, CurrencyCode};
+        use paladin_core::platform::container::principal::RunAttribution;
+        use paladin_core::platform::container::run::RunId;
+        use paladin_core::platform::container::treasury_ledger::{
+            LedgerScope, SettleRequest, SettlementKey,
+        };
+        use paladin_ports::input::allowance_admission_port::AdmissionError;
+
+        let (run_path, run_url) = temp_sqlite_url("worker_role_admission");
+        let (wp_path, wp_url) = temp_sqlite_url("worker_role_admission_wp");
+        let configs = sqlite_configs(&run_url);
+        let ledger = build_treasury_ledger(&configs.run_store)
+            .await
+            .expect("ledger opens")
+            .expect("a sqlite run store yields a ledger");
+        let (handles, coordinator) = build_for_role(
+            configs,
+            // 1d per Pitfall 10: a short window would roll over mid-test.
+            &allowance_settings(&[("ci", "1d", "2.50")], &[]),
+            Some(sqlite_waypoints(&wp_url).await),
+            worker_deny_all_auth(),
+            ServerRole::Worker,
+        )
+        .await
+        .expect("a worker with allowance entries and no http.auth keys boots");
+        let treasurer = handles
+            .treasurer
+            .clone()
+            .expect("the worker loads the allowance");
+        let subject = RunAttribution::new(TenantId::new("acme").expect("tenant"), "ci");
+
+        let mut checked = false;
+        for _ in 0..2 {
+            let before =
+                window_for(ledger.store_now().await.expect("store clock"), 86_400).expect("window");
+            let usd = CurrencyCode::new("USD").expect("usd");
+            ledger
+                .settle(SettleRequest::unreserved(
+                    LedgerScope::new("acme", "ci"),
+                    SettlementKey::new(RunId::new_v7(), 0, 0),
+                    Cost::new(2_500_000_000, usd),
+                    std::collections::BTreeMap::from([(
+                        "gpt-4o-mini".to_string(),
+                        2_500_000_000_i64,
+                    )]),
+                ))
+                .await
+                .expect("seed the key at its ceiling");
+            let refused = treasurer.admit(&subject, None).await;
+            let after =
+                window_for(ledger.store_now().await.expect("store clock"), 86_400).expect("window");
+            if before != after {
+                continue;
+            }
+            let err = refused.expect_err("a key at its ceiling is refused on the worker");
+            assert!(matches!(err, AdmissionError::Refused(_)), "got {err:?}");
+            assert!(
+                err.to_string().contains("allowance exhausted"),
+                "the refusal is the allowance error: {err}"
+            );
+            // A key with no entry (and a tenant with none) is still admitted (D-03).
+            let other = RunAttribution::new(TenantId::new("acme").expect("tenant"), "svc-b");
+            treasurer
+                .admit(&other, None)
+                .await
+                .expect("a key with no allowance entry is admitted");
+            checked = true;
+            break;
+        }
+        assert!(
+            checked,
+            "a UTC window boundary was crossed on both attempts"
+        );
+
+        coordinator.cancel_and_wait(Duration::from_secs(1)).await;
+        cleanup(&run_path);
+        cleanup(&wp_path);
+    }
+
+    // ---- HYG-07, D-09: the store builders resolve their URL variable through the lookup ----
+
+    const PG_URL_VAR: &str = "APP_RUN_API_WIRING_TEST_PG_URL";
+    const PG_URL_VALUE: &str = "postgres://unused/db";
+    const REDIS_URL_VAR: &str = "APP_RUN_API_WIRING_TEST_REDIS_URL";
+    /// Deliberately not a parsable URL: with `redis-queue` on, the builder's connect attempt then
+    /// fails at once, where a well-formed `redis://` URL would wait on connection retries.
+    const REDIS_URL_VALUE: &str = "unusable redis url";
+
+    /// Run `configs` through the production builder over an in-memory waypoint store and a
+    /// scripted engine port, reading the environment only through `env`.
+    async fn build_over_env(
+        configs: RunApiConfigs,
+        env: EnvLookup<'_>,
+    ) -> Result<(RunApiHandles, ShutdownCoordinator), Box<dyn std::error::Error>> {
+        let waypoint_store: Arc<dyn WaypointPort> =
+            Arc::new(paladin_storage::waypoint::in_memory::InMemoryWaypointStore::new());
+        let coordinator = ShutdownCoordinator::new();
+        let handles = build_run_api_with_engine_port(
+            configs,
+            &Settings::default(),
+            coordinator.clone(),
+            Some(waypoint_store),
+            AgentAuthConfig::default(),
+            Arc::new(AgentRegistry::new()),
+            EnginePortSource {
+                cadence: None,
+                paladin_port_override: Some(Arc::new(CannedAnswerPaladinPort)),
+                env,
+            },
+            ServerRole::Api,
+        )
+        .await?;
+        Ok((handles, coordinator))
+    }
+
+    fn postgres_store_configs() -> RunApiConfigs {
+        let mut configs = default_configs();
+        configs.run_store.backend = RunStoreBackend::Postgres {
+            url_env: PG_URL_VAR.to_string(),
+        };
+        configs
+    }
+
+    /// A URL held by the lookup reaches the postgres builder (with the feature, as a connect
+    /// attempt that fails; without it, as the named-feature refusal) and is never echoed.
+    #[tokio::test]
+    async fn postgres_url_variable_is_resolved_through_the_lookup() {
+        let env = env_of(&[(PG_URL_VAR, PG_URL_VALUE)]);
+        let err = build_over_env(postgres_store_configs(), &env)
+            .await
+            .err()
+            .expect("an unreachable postgres store fails the build")
+            .to_string();
+        assert!(
+            !err.contains("which is not set"),
+            "the lookup held the variable, so it was found: {err}"
+        );
+        assert!(!err.contains(PG_URL_VALUE), "the URL value leaked: {err}");
+    }
+
+    /// An empty lookup is a fail-closed refusal naming the variable (T-69-29), never a value.
+    #[tokio::test]
+    async fn postgres_url_variable_missing_from_the_lookup_fails_closed_naming_it() {
+        let err = build_over_env(postgres_store_configs(), &no_env)
+            .await
+            .err()
+            .expect("a postgres store with no URL variable fails closed")
+            .to_string();
+        assert!(
+            err.contains(PG_URL_VAR),
+            "error must name the variable: {err}"
+        );
+        assert!(!err.contains(PG_URL_VALUE), "the URL value leaked: {err}");
+        #[cfg(feature = "storage-postgres")]
+        assert!(err.contains("which is not set"), "{err}");
+    }
+
+    /// The same two properties for the redis run queue.
+    #[tokio::test]
+    async fn redis_url_variable_is_resolved_through_the_lookup() {
+        let (run_path, run_url) = temp_sqlite_url("redis_lookup");
+        let mut configs = sqlite_configs(&run_url);
+        configs.run_queue.backend = RunQueueBackend::Redis {
+            url_env: REDIS_URL_VAR.to_string(),
+            key_prefix: "paladin:run_queue".to_string(),
+        };
+
+        let env = env_of(&[(REDIS_URL_VAR, REDIS_URL_VALUE)]);
+        let err = build_over_env(configs.clone(), &env)
+            .await
+            .err()
+            .expect("an unreachable redis queue fails the build")
+            .to_string();
+        assert!(
+            !err.contains("which is not set"),
+            "the lookup held the variable, so it was found: {err}"
+        );
+        assert!(
+            !err.contains(REDIS_URL_VALUE),
+            "the URL value leaked: {err}"
+        );
+
+        let err = build_over_env(configs, &no_env)
+            .await
+            .err()
+            .expect("a redis queue with no URL variable fails closed")
+            .to_string();
+        assert!(
+            err.contains(REDIS_URL_VAR),
+            "error must name the variable: {err}"
+        );
+        assert!(
+            !err.contains(REDIS_URL_VALUE),
+            "the URL value leaked: {err}"
+        );
+        #[cfg(feature = "redis-queue")]
+        assert!(err.contains("which is not set"), "{err}");
+        cleanup(&run_path);
+    }
+
+    /// The two public treasury builders keep their signatures and read the PROCESS environment
+    /// (T-69-30): a variable no process holds fails closed naming it, exactly as before, and the
+    /// `_with_env` siblings they delegate to answer the same from a lookup.
+    #[tokio::test]
+    async fn public_treasury_builders_still_read_the_process_and_siblings_read_the_lookup() {
+        let config = postgres_store_configs().run_store;
+
+        let err = build_treasury_ledger(&config)
+            .await
+            .err()
+            .expect("the process holds no such variable")
+            .to_string();
+        assert!(err.contains(PG_URL_VAR), "{err}");
+        let err = build_treasury_notices(&config)
+            .await
+            .err()
+            .expect("the process holds no such variable")
+            .to_string();
+        assert!(err.contains(PG_URL_VAR), "{err}");
+
+        let err = build_treasury_ledger_with_env(&config, &no_env)
+            .await
+            .err()
+            .expect("the lookup holds no such variable")
+            .to_string();
+        assert!(err.contains(PG_URL_VAR), "{err}");
+        let err = build_treasury_notices_with_env(&config, &no_env)
+            .await
+            .err()
+            .expect("the lookup holds no such variable")
+            .to_string();
+        assert!(err.contains(PG_URL_VAR), "{err}");
+
+        let env = env_of(&[(PG_URL_VAR, PG_URL_VALUE)]);
+        let err = build_treasury_ledger_with_env(&config, &env)
+            .await
+            .err()
+            .expect("an unreachable postgres store fails")
+            .to_string();
+        assert!(!err.contains(PG_URL_VALUE), "the URL value leaked: {err}");
+        assert!(!err.contains("which is not set"), "{err}");
+    }
 }
 
 #[cfg(all(test, not(feature = "storage-postgres")))]
@@ -4236,24 +5387,31 @@ mod postgres_feature_gate_tests {
         };
         // Named so `validate()` (not exercised here) would also pass, but
         // `build_run_api` itself must fail closed BEFORE ever touching the
-        // network, naming the missing cargo feature.
-        unsafe {
-            std::env::set_var("APP_RUN_API_WIRING_TEST_PG_URL", "postgres://unused/db");
-        }
+        // network, naming the missing cargo feature. The variable is held by a lookup,
+        // never by the process (HYG-07, D-09).
         configs.run_store.backend = RunStoreBackend::Postgres {
             url_env: "APP_RUN_API_WIRING_TEST_PG_URL".to_string(),
         };
 
         let waypoint_store: Arc<dyn WaypointPort> =
             Arc::new(paladin_storage::waypoint::in_memory::InMemoryWaypointStore::new());
+        let env = |name: &str| {
+            (name == "APP_RUN_API_WIRING_TEST_PG_URL").then(|| "postgres://unused/db".to_string())
+        };
 
-        let err = build_run_api(
+        let err = build_run_api_with_engine_port(
             configs,
             &Settings::default(),
             ShutdownCoordinator::new(),
             Some(waypoint_store),
             AgentAuthConfig::default(),
             Arc::new(AgentRegistry::new()),
+            EnginePortSource {
+                cadence: None,
+                paladin_port_override: None,
+                env: &env,
+            },
+            ServerRole::Api,
         )
         .await
         .err()
@@ -4262,10 +5420,6 @@ mod postgres_feature_gate_tests {
             err.to_string().contains("storage-postgres"),
             "error must name the missing feature: {err}"
         );
-
-        unsafe {
-            std::env::remove_var("APP_RUN_API_WIRING_TEST_PG_URL");
-        }
     }
 }
 
@@ -4287,9 +5441,6 @@ mod redis_feature_gate_tests {
         configs.run_store.backend = RunStoreBackend::Sqlite {
             path: "sqlite::memory:".to_string(),
         };
-        unsafe {
-            std::env::set_var("APP_RUN_API_WIRING_TEST_REDIS_URL", "redis://unused:6379");
-        }
         configs.run_queue.backend = RunQueueBackend::Redis {
             url_env: "APP_RUN_API_WIRING_TEST_REDIS_URL".to_string(),
             key_prefix: "paladin:run_queue".to_string(),
@@ -4297,14 +5448,23 @@ mod redis_feature_gate_tests {
 
         let waypoint_store: Arc<dyn WaypointPort> =
             Arc::new(paladin_storage::waypoint::in_memory::InMemoryWaypointStore::new());
+        let env = |name: &str| {
+            (name == "APP_RUN_API_WIRING_TEST_REDIS_URL").then(|| "redis://unused:6379".to_string())
+        };
 
-        let err = build_run_api(
+        let err = build_run_api_with_engine_port(
             configs,
             &Settings::default(),
             ShutdownCoordinator::new(),
             Some(waypoint_store),
             AgentAuthConfig::default(),
             Arc::new(AgentRegistry::new()),
+            EnginePortSource {
+                cadence: None,
+                paladin_port_override: None,
+                env: &env,
+            },
+            ServerRole::Api,
         )
         .await
         .err()
@@ -4313,9 +5473,5 @@ mod redis_feature_gate_tests {
             err.to_string().contains("redis-queue"),
             "error must name the missing feature: {err}"
         );
-
-        unsafe {
-            std::env::remove_var("APP_RUN_API_WIRING_TEST_REDIS_URL");
-        }
     }
 }

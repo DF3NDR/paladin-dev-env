@@ -276,13 +276,13 @@ id = "RUSTSEC-2024-0436"
 class = "unmaintained"
 crate = "paste"
 path = "paste 1.0.15 (proc-macro) -> tokenizers 0.23.2 -> fastembed 7.1.0 -> paladin-llm (optional `local-embeddings` feature)"
-why_present = "Transitive proc-macro dependency of tokenizers, reached through fastembed 7.1.0 under paladin-llm's optional `local-embeddings` feature, which deny.toml's all-features evaluation includes. Measured 2026-12-08 (Phase 64, D-19) with `cargo tree --locked --workspace --all-features -e normal,build,dev -i paste` on the utoipa 6 tree: paladin-llm is the only workspace parent; utoipa-axum is not."
-why_not_fixable = "Corrected 2026-12-08 (Phase 64, D-19): utoipa-axum 0.3.0 replaced paste with pastey, but tokenizers (pinned through fastembed =7.1.0, owned by Phase 68) still depends on paste, which has no maintained release. The review date is kept from the Phase 59 re-dating, and Phase 68 re-examines this row when it lands fastembed (ROADMAP Phase 68 criterion 5)."
+why_present = "Transitive proc-macro dependency of tokenizers, reached through fastembed 7.1.0 under paladin-llm's optional `local-embeddings` feature, which deny.toml's all-features evaluation includes. Measured 2026-12-08 (Phase 64, D-19) with `cargo tree --locked --workspace --all-features -e normal,build,dev -i paste` on the utoipa 6 tree: paladin-llm is the only workspace parent; utoipa-axum is not. Re-measured 2026-12-14 (Phase 68, EMBED-08) with `cargo tree --locked --offline --workspace --all-features -e normal,build,dev -i paste`: one path, `paste 1.0.15 -> tokenizers 0.23.2 -> fastembed 7.1.0 -> paladin-llm`; the facade's default feature set (`cargo tree -p paladin-ai -e normal,build`) contains no `fastembed`, `ort`, `tokenizers` or `paste`."
+why_not_fixable = "Corrected 2026-12-08 (Phase 64, D-19): utoipa-axum 0.3.0 replaced paste with pastey, but tokenizers (pinned through fastembed =7.1.0) still depends on paste, which has no maintained release. Re-examined in Phase 68 on 2026-12-14: tokenizers drops paste only from 1.0.0-rc.2, which fastembed 7.1.0's `^0.23.2` requirement does not allow, and `local-embeddings` is no longer in the facade's `full` feature, so only an explicit opt-in or deny.toml's all-features evaluation compiles it. The review date is kept from the Phase 59 re-dating."
 owner = "DF3NDR"
 review_date = "2027-03-01"
 scope = "compile-time macro expansion inside tokenizers in builds that enable paladin-llm's `local-embeddings` feature"
 compensating_control = "paste is a compile-time proc-macro token-pasting helper with no runtime behaviour whatsoever; it cannot process any request-time or attacker-supplied input."
-revisit_condition = "tokenizers drops paste, or fastembed changes its tokenizers requirement (Phase 68), or the advisory is upgraded to a vulnerability class; otherwise reviewed on the review date"
+revisit_condition = "tokenizers drops paste, or fastembed changes its tokenizers requirement, or the advisory is upgraded to a vulnerability class; otherwise reviewed on the review date"
 patched = []
 unaffected = []
 

@@ -339,7 +339,7 @@ arsenal:
 
 ```bash
 export API_KEY="your-token"
-paladin arsenal test --mcp-streamable-http "https://api.example.com/mcp" \
+paladin-cli arsenal test --mcp-streamable-http "https://api.example.com/mcp" \
     --mcp-auth-token-env API_KEY
 ```
 

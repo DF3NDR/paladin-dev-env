@@ -133,7 +133,7 @@ impl Drop for ProbeClaim<'_> {
 ///     Arc::new(InMemoryCadence::new(policy)),
 ///     InMemoryCadence::new(policy).with_multiplier(2.0),
 /// );
-/// let key = CadenceKey::new("openai", "gpt-4o");
+/// let key = CadenceKey::new("openai", "gpt-4o-mini");
 /// cadence.record_rate_limited(&key, None).await?;
 /// assert!(!cadence.gate(&key).await?.is_clear());
 /// assert!(!cadence.is_degraded());
@@ -189,7 +189,7 @@ impl Drop for ProbeClaim<'_> {
 ///     Arc::new(Down),
 ///     InMemoryCadence::new(policy).with_jitter(|| 0.0).with_multiplier(2.0),
 /// );
-/// let key = CadenceKey::new("openai", "gpt-4o");
+/// let key = CadenceKey::new("openai", "gpt-4o-mini");
 ///
 /// // The first delay-less 429 gates for 2 x the 500 ms base, from the fallback.
 /// let reading = cadence.record_rate_limited(&key, None).await?;

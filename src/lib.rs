@@ -189,7 +189,8 @@ pub use paladin_llm::openai::embedding::{OpenAIEmbeddingAdapter, OpenAIEmbedding
 
 #[cfg(feature = "local-embeddings")]
 pub use paladin_llm::local::embedding::{
-    LOCAL_BGE_SMALL_SPEC, LocalEmbeddingAdapter, LocalEmbeddingConfig, LocalModelSpec,
+    LOCAL_BGE_SMALL_SPEC, LocalEmbeddingAdapter, LocalEmbeddingConfig, LocalEmbeddingError,
+    LocalModelSpec,
 };
 
 #[cfg(feature = "llm-anthropic")]

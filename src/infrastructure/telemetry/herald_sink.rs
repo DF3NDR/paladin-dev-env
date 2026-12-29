@@ -229,7 +229,7 @@ mod tests {
     #[tokio::test]
     async fn herald_sink_hands_run_finished_to_the_herald() {
         let herald = Arc::new(RecordingHerald::default());
-        let sink = HeraldTraceSink::new(Arc::clone(&herald) as Arc<dyn Herald>, "gpt-4");
+        let sink = HeraldTraceSink::new(Arc::clone(&herald) as Arc<dyn Herald>, "gpt-4o-mini");
 
         let cost = Cost::new(22_500_000, CurrencyCode::new("USD").unwrap());
         let record = run_finished_record(Some(cost));
@@ -269,7 +269,7 @@ mod tests {
     #[tokio::test]
     async fn herald_sink_folds_allowance_warnings_into_run_finished_metadata() {
         let herald = Arc::new(RecordingHerald::default());
-        let sink = HeraldTraceSink::new(Arc::clone(&herald) as Arc<dyn Herald>, "gpt-4");
+        let sink = HeraldTraceSink::new(Arc::clone(&herald) as Arc<dyn Herald>, "gpt-4o-mini");
 
         sink.on_event(allowance_warning_record(1))
             .await
@@ -301,7 +301,7 @@ mod tests {
     #[tokio::test]
     async fn herald_sink_without_warnings_renders_as_before() {
         let herald = Arc::new(RecordingHerald::default());
-        let sink = HeraldTraceSink::new(Arc::clone(&herald) as Arc<dyn Herald>, "gpt-4");
+        let sink = HeraldTraceSink::new(Arc::clone(&herald) as Arc<dyn Herald>, "gpt-4o-mini");
 
         sink.on_event(run_finished_record(None))
             .await
@@ -343,7 +343,7 @@ mod tests {
         use paladin_core::platform::container::herald::HALT_REASON_METADATA_KEY;
 
         let herald = Arc::new(RecordingHerald::default());
-        let sink = HeraldTraceSink::new(Arc::clone(&herald) as Arc<dyn Herald>, "gpt-4");
+        let sink = HeraldTraceSink::new(Arc::clone(&herald) as Arc<dyn Herald>, "gpt-4o-mini");
         let usd = CurrencyCode::new("USD").unwrap();
         let reason = HaltReason::AllowanceExhausted(AllowanceRefusal {
             scope_kind: AllowanceScopeKind::ApiKey,
@@ -386,7 +386,7 @@ mod tests {
         use paladin_core::platform::container::waypoint::NodeOutcomeKind;
 
         let herald = Arc::new(RecordingHerald::default());
-        let sink = HeraldTraceSink::new(Arc::clone(&herald) as Arc<dyn Herald>, "gpt-4");
+        let sink = HeraldTraceSink::new(Arc::clone(&herald) as Arc<dyn Herald>, "gpt-4o-mini");
         let thread_id = ThreadId::new("herald-agent-shaped").unwrap();
         let run_id = RunId::new_v7();
         let record = |seq: u64, event: TraceEvent| TraceRecord {
@@ -504,7 +504,7 @@ mod tests {
 
     fn gpt4_price_table() -> Arc<PriceTable> {
         Arc::new(PriceTable::new(CurrencyCode::new("USD").unwrap()).with_row(
-            "gpt-4",
+            "gpt-4o-mini",
             PriceRow::new(2_500_000_000, 10_000_000_000).expect("valid price row"),
         ))
     }
@@ -545,10 +545,10 @@ mod tests {
 
         let herald = Arc::new(RecordingHerald::default());
         let engine = WarEngine::new(paladin_port, waypoints).with_trace_sink(Arc::new(
-            HeraldTraceSink::new(Arc::clone(&herald) as Arc<dyn Herald>, "gpt-4"),
+            HeraldTraceSink::new(Arc::clone(&herald) as Arc<dyn Herald>, "gpt-4o-mini"),
         ));
 
-        let graph = build_single_paladin_graph("gpt-4");
+        let graph = build_single_paladin_graph("gpt-4o-mini");
         let thread = ThreadId::new("priced-engine-run").unwrap();
         let outcome = engine
             .start(&graph, thread, StateDelta::new())
@@ -602,7 +602,7 @@ mod tests {
             ),
         ));
 
-        // No price row for this model -- the price table only carries "gpt-4".
+        // No price row for this model -- the price table only carries "gpt-4o-mini".
         let graph = build_single_paladin_graph("p38-engine-unpriced");
         let thread = ThreadId::new("unpriced-engine-run").unwrap();
         let outcome = engine

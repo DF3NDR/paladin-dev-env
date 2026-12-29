@@ -40,6 +40,7 @@ use paladin_ports::output::model_profile::{ModelProfile, StopSupport};
 use crate::compat::{
     CompatCapabilities, CompatEngine, CompatEngineConfig, CompatRequestParameters, ReasoningWire,
 };
+use crate::reasoning_budget::ReasoningBudget;
 use crate::registry::{
     DEFAULT_MAX_RETRIES, ModelOverride, ModelRegistry, config_knob_builders,
     default_timeout_seconds, fallback_from_compat, is_http_url, seeded,
@@ -115,6 +116,12 @@ pub struct OllamaConfig {
     /// not one the request's model accepts; a request's own fallback wins. `None` (the default)
     /// means refuse. Set with [`with_reasoning_fallback`](Self::with_reasoning_fallback).
     pub reasoning_fallback: Option<ReasoningFallback>,
+    /// The provider-level reasoning-budget policy and floor (Phase 67, REASON-08, D-02): YAML keys
+    /// `llm.ollama.reasoning_budget_policy` and `llm.ollama.reasoning_budget_floor`. A per-model
+    /// value in [`model_overrides`](Self::model_overrides) wins over it, field by field. Paladin ships
+    /// no floor (D-01), so the default is inert: nothing fires until an operator sets a floor. Set
+    /// with [`with_reasoning_budget`](Self::with_reasoning_budget).
+    pub reasoning_budget: ReasoningBudget,
     /// Where this endpoint parses a reasoning effort in the request body (Phase 51, D-10).
     ///
     /// Declared by the operator, who proves it with `live_vendor_smoke --effort` against the
@@ -179,6 +186,7 @@ impl OllamaConfig {
             model_overrides: BTreeMap::new(),
             reasoning_effort: None,
             reasoning_fallback: None,
+            reasoning_budget: ReasoningBudget::default(),
             reasoning_wire: ReasoningWire::Unsupported,
         };
 
@@ -199,6 +207,7 @@ impl OllamaConfig {
             model_overrides: BTreeMap::new(),
             reasoning_effort: None,
             reasoning_fallback: None,
+            reasoning_budget: ReasoningBudget::default(),
             reasoning_wire: ReasoningWire::Unsupported,
         }
     }
@@ -327,6 +336,10 @@ impl OllamaAdapter {
             StopSupport::Supported { max: None },
         );
 
+        // Phase 67 (REASON-08): the registry keeps profile fields only, so each model's
+        // reasoning-budget statement is read here, before `model_overrides` moves into it.
+        let model_budgets = crate::registry::budgets_by_model(&config.model_overrides);
+
         // The Ollama table is empty by design: the 2026-10-15 probe skipped Ollama (no daemon was
         // configured), so every model runs on the adapter-wide fallback.
         // PARITY-03: the operator's adapter-wide window, then the per-model overrides, are laid
@@ -345,6 +358,7 @@ impl OllamaAdapter {
                 .with_provider_name(OLLAMA_PROVIDER)
                 .with_default_max_tokens(config.max_tokens)
                 .with_default_reasoning(config.reasoning_effort, config.reasoning_fallback)
+                .with_reasoning_budget(config.reasoning_budget, model_budgets)
                 .with_model_registry(registry),
         })
     }
@@ -822,6 +836,29 @@ mod tests {
                 Arc::new(OllamaAdapter::new(config).expect("test config must build"))
             }
 
+            /// The adapter of [`Self::adapter`], with an override that makes the default model
+            /// reasoning and carries the reasoning-budget policy and floor (plan 67-13).
+            fn adapter_with_reasoning_budget(
+                base_url: &str,
+                policy: crate::reasoning_budget::ReasoningBudgetPolicy,
+                floor: u32,
+            ) -> Option<Arc<dyn LlmPort>> {
+                let budgeted = ModelOverride {
+                    reasoning: Some(true),
+                    reasoning_budget_policy: Some(policy),
+                    reasoning_budget_floor: Some(floor),
+                    ..ModelOverride::default()
+                };
+                let config = OllamaConfig::new(base_url.to_string(), "llama3".to_string())
+                    .with_model_overrides(BTreeMap::from([(
+                        Self::default_model().to_string(),
+                        budgeted,
+                    )]));
+                Some(Arc::new(
+                    OllamaAdapter::new(config).expect("test config must build"),
+                ))
+            }
+
             fn success_body() -> String {
                 json!({
                     "id": "cmpl-1",
@@ -863,6 +900,68 @@ mod tests {
 
     fn knob_config(url: &str, model: &str) -> OllamaConfig {
         OllamaConfig::new(url.to_string(), model.to_string())
+    }
+
+    /// Phase 67 (REASON-08, T-67-28): a per-model reasoning-budget statement survives the move of
+    /// `model_overrides` into the registry and reaches the engine, so a per-model refusal names
+    /// the per-model key and a per-model raise lifts the wire cap; no cap is ever invented.
+    #[tokio::test]
+    async fn ollama_per_model_reasoning_budget_refuses_and_raises() {
+        use crate::compat::test_support::{mock_completion, send_with_max_tokens, server};
+        use crate::reasoning_budget::ReasoningBudgetPolicy;
+
+        let budgeted = |policy| {
+            BTreeMap::from([(
+                UNSEEDED.to_string(),
+                ModelOverride {
+                    reasoning: Some(true),
+                    reasoning_budget_policy: Some(policy),
+                    reasoning_budget_floor: Some(256),
+                    ..ModelOverride::default()
+                },
+            )])
+        };
+
+        let mut server = server().await;
+        let captured = mock_completion(&mut server).await;
+
+        let refusing = OllamaAdapter::new(
+            knob_config(&server.url(), UNSEEDED)
+                .with_model_overrides(budgeted(ReasoningBudgetPolicy::Refuse)),
+        )
+        .unwrap();
+        let Err(LlmError::UnsupportedParameter { param, .. }) =
+            send_with_max_tokens(&refusing, &captured, UNSEEDED, Some(64)).await
+        else {
+            panic!("a cap below the per-model floor must be refused");
+        };
+        assert_eq!(param, "max_tokens");
+        assert!(captured.lock().unwrap().is_none(), "nothing was sent");
+        let message = send_with_max_tokens(&refusing, &captured, UNSEEDED, Some(64))
+            .await
+            .unwrap_err()
+            .to_string();
+        let key = format!("llm.ollama.models.{UNSEEDED}.reasoning_budget_floor");
+        for needle in [UNSEEDED, "64", "256", key.as_str()] {
+            assert!(
+                message.contains(needle),
+                "`{needle}` missing from: {message}"
+            );
+        }
+
+        let raising = OllamaAdapter::new(
+            knob_config(&server.url(), UNSEEDED)
+                .with_model_overrides(budgeted(ReasoningBudgetPolicy::Raise)),
+        )
+        .unwrap();
+        let body = send_with_max_tokens(&raising, &captured, UNSEEDED, Some(64))
+            .await
+            .unwrap();
+        assert_eq!(body["max_tokens"], 256, "{body}");
+        let body = send_with_max_tokens(&raising, &captured, UNSEEDED, None)
+            .await
+            .unwrap();
+        assert!(body.get("max_tokens").is_none(), "{body}");
     }
 
     #[tokio::test]

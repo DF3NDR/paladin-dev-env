@@ -1,6 +1,6 @@
 //! Configuration for the Herald output formatting system.
 
-use crate::config::env_utils::EnvOverridable;
+use crate::config::env_utils::{EnvLookup, EnvOverridable, read_env_from};
 use serde::{Deserialize, Serialize};
 
 /// Configuration for JSON Herald formatter
@@ -109,41 +109,33 @@ impl HeraldConfig {
 }
 
 impl EnvOverridable for HeraldConfig {
-    fn apply_env_overrides(&mut self) {
-        if let Ok(v) = std::env::var("HERALD_DEFAULT_FORMATTER") {
+    fn apply_env_overrides_from(&mut self, env: EnvLookup<'_>) {
+        if let Some(v) = env("HERALD_DEFAULT_FORMATTER") {
             self.default_formatter = v;
         }
-        if let Ok(v) = std::env::var("APP_HERALD_DEFAULT_FORMATTER") {
+        if let Some(v) = env("APP_HERALD_DEFAULT_FORMATTER") {
             self.default_formatter = v;
         }
-        if let Ok(v) = std::env::var("APP_HERALD_JSON_PRETTY")
-            && let Ok(b) = v.parse::<bool>()
-        {
+        if let Some(b) = read_env_from::<bool>(env, "APP_HERALD_JSON_PRETTY") {
             self.json.pretty = b;
         }
-        if let Ok(v) = std::env::var("APP_HERALD_JSON_INCLUDE_METADATA")
-            && let Ok(b) = v.parse::<bool>()
-        {
+        if let Some(b) = read_env_from::<bool>(env, "APP_HERALD_JSON_INCLUDE_METADATA") {
             self.json.include_metadata = b;
         }
-        if let Ok(v) = std::env::var("APP_HERALD_MARKDOWN_INCLUDE_COLORS")
-            && let Ok(b) = v.parse::<bool>()
-        {
+        if let Some(b) = read_env_from::<bool>(env, "APP_HERALD_MARKDOWN_INCLUDE_COLORS") {
             self.markdown.include_colors = b;
         }
-        if let Ok(v) = std::env::var("APP_HERALD_MARKDOWN_HEADING_LEVEL")
-            && let Ok(h) = v.parse::<u8>()
+        if let Some(h) = read_env_from::<u8>(env, "APP_HERALD_MARKDOWN_HEADING_LEVEL")
             && (1..=6).contains(&h)
         {
             self.markdown.heading_level = h;
         }
-        if let Ok(v) = std::env::var("APP_HERALD_TABLE_MAX_COLUMN_WIDTH")
-            && let Ok(w) = v.parse::<usize>()
+        if let Some(w) = read_env_from::<usize>(env, "APP_HERALD_TABLE_MAX_COLUMN_WIDTH")
             && w > 0
         {
             self.table.max_column_width = w;
         }
-        if let Ok(v) = std::env::var("APP_HERALD_TABLE_BORDER_STYLE") {
+        if let Some(v) = env("APP_HERALD_TABLE_BORDER_STYLE") {
             self.table.border_style = v;
         }
     }
@@ -152,8 +144,16 @@ impl EnvOverridable for HeraldConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serial_test::serial;
-    use std::env;
+    use std::collections::HashMap;
+
+    /// Applies the overlay to `config` through a lookup over `vars` only.
+    fn overlay(config: &mut HeraldConfig, vars: &[(&str, &str)]) {
+        let map: HashMap<String, String> = vars
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect();
+        config.apply_env_overrides_from(&|name: &str| map.get(name).cloned());
+    }
 
     #[test]
     fn test_herald_config_default() {
@@ -256,20 +256,20 @@ mod tests {
     }
 
     #[test]
-    #[serial]
     fn test_herald_config_env_override() {
-        unsafe {
-            env::set_var("HERALD_DEFAULT_FORMATTER", "markdown");
-            env::set_var("APP_HERALD_JSON_PRETTY", "false");
-            env::set_var("APP_HERALD_JSON_INCLUDE_METADATA", "false");
-            env::set_var("APP_HERALD_MARKDOWN_INCLUDE_COLORS", "false");
-            env::set_var("APP_HERALD_MARKDOWN_HEADING_LEVEL", "4");
-            env::set_var("APP_HERALD_TABLE_MAX_COLUMN_WIDTH", "100");
-            env::set_var("APP_HERALD_TABLE_BORDER_STYLE", "modern");
-        }
-
         let mut config = HeraldConfig::default();
-        config.apply_env_overrides();
+        overlay(
+            &mut config,
+            &[
+                ("HERALD_DEFAULT_FORMATTER", "markdown"),
+                ("APP_HERALD_JSON_PRETTY", "false"),
+                ("APP_HERALD_JSON_INCLUDE_METADATA", "false"),
+                ("APP_HERALD_MARKDOWN_INCLUDE_COLORS", "false"),
+                ("APP_HERALD_MARKDOWN_HEADING_LEVEL", "4"),
+                ("APP_HERALD_TABLE_MAX_COLUMN_WIDTH", "100"),
+                ("APP_HERALD_TABLE_BORDER_STYLE", "modern"),
+            ],
+        );
 
         assert_eq!(config.default_formatter, "markdown");
         assert!(!config.json.pretty);
@@ -278,33 +278,59 @@ mod tests {
         assert_eq!(config.markdown.heading_level, 4);
         assert_eq!(config.table.max_column_width, 100);
         assert_eq!(config.table.border_style, "modern");
-
-        unsafe {
-            env::remove_var("HERALD_DEFAULT_FORMATTER");
-            env::remove_var("APP_HERALD_JSON_PRETTY");
-            env::remove_var("APP_HERALD_JSON_INCLUDE_METADATA");
-            env::remove_var("APP_HERALD_MARKDOWN_INCLUDE_COLORS");
-            env::remove_var("APP_HERALD_MARKDOWN_HEADING_LEVEL");
-            env::remove_var("APP_HERALD_TABLE_MAX_COLUMN_WIDTH");
-            env::remove_var("APP_HERALD_TABLE_BORDER_STYLE");
-        }
     }
 
     #[test]
-    #[serial]
     fn test_herald_config_app_prefix_override() {
-        unsafe {
-            env::set_var("APP_HERALD_DEFAULT_FORMATTER", "table");
-        }
-
         let mut config = HeraldConfig::default();
-        config.apply_env_overrides();
+        overlay(&mut config, &[("APP_HERALD_DEFAULT_FORMATTER", "table")]);
 
         assert_eq!(config.default_formatter, "table");
+    }
 
-        unsafe {
-            env::remove_var("APP_HERALD_DEFAULT_FORMATTER");
-        }
+    /// When both spellings are set the `APP_` one wins (it is applied last).
+    #[test]
+    fn app_prefixed_formatter_wins_over_the_bare_name() {
+        let mut config = HeraldConfig::default();
+        overlay(
+            &mut config,
+            &[
+                ("HERALD_DEFAULT_FORMATTER", "markdown"),
+                ("APP_HERALD_DEFAULT_FORMATTER", "table"),
+            ],
+        );
+
+        assert_eq!(config.default_formatter, "table");
+    }
+
+    #[test]
+    fn an_empty_lookup_leaves_the_defaults() {
+        let mut config = HeraldConfig::default();
+        overlay(&mut config, &[]);
+
+        assert_eq!(config.default_formatter, "json");
+        assert!(config.json.pretty);
+        assert_eq!(config.markdown.heading_level, 2);
+        assert_eq!(config.table.max_column_width, 60);
+        assert_eq!(config.table.border_style, "rounded");
+    }
+
+    /// Out-of-range and unparseable values keep the existing field value.
+    #[test]
+    fn invalid_values_are_ignored() {
+        let mut config = HeraldConfig::default();
+        overlay(
+            &mut config,
+            &[
+                ("APP_HERALD_JSON_PRETTY", "perhaps"),
+                ("APP_HERALD_MARKDOWN_HEADING_LEVEL", "9"),
+                ("APP_HERALD_TABLE_MAX_COLUMN_WIDTH", "0"),
+            ],
+        );
+
+        assert!(config.json.pretty);
+        assert_eq!(config.markdown.heading_level, 2);
+        assert_eq!(config.table.max_column_width, 60);
     }
 
     #[test]

@@ -4,7 +4,7 @@
 # Parallel execution: All Paladins execute simultaneously on the same input.
 # Perfect for getting multiple perspectives or processing tasks concurrently.
 #
-# For use with: paladin battalion run -c phalanx.yaml -i "Input text"
+# For use with: paladin-cli battalion run -c phalanx.yaml -i "Input text"
 #
 # Flow: Input → [Summarizer | Sentiment | Keywords] → Combined Output
 # ============================================================================
@@ -185,19 +185,19 @@ paladins:
 # ============================================================================
 
 # Example 1: Analyze text from multiple angles
-#   paladin battalion run -c phalanx.yaml \
+#   paladin-cli battalion run -c phalanx.yaml \
 #     -i "Your text to analyze from multiple perspectives"
 
 # Example 2: With verbose output (see each Paladin's execution)
-#   paladin battalion run -c phalanx.yaml \
+#   paladin-cli battalion run -c phalanx.yaml \
 #     -i "Input text" --verbose
 
 # Example 3: Save combined results
-#   paladin battalion run -c phalanx.yaml \
+#   paladin-cli battalion run -c phalanx.yaml \
 #     -i "Input text" -o phalanx_results.json
 
 # Example 4: Process file content
-#   paladin battalion run -c phalanx.yaml \
+#   paladin-cli battalion run -c phalanx.yaml \
 #     -i "$(cat document.txt)"
 
 # ============================================================================

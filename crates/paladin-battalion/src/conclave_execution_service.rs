@@ -896,16 +896,20 @@ mod tests {
 
     // ---- Aegis runner / engine backoff tests (44-07, D-12) -----------------------------
 
-    /// One scripted call for a named Paladin: wait `delay`, then answer `result`.
+    /// One scripted call for a named Paladin: wait `delay`, then answer `result`. A step that
+    /// `marks_send` arms the Responses-wire send guard first, as the adapter does, and settles it
+    /// only when the call is not cut before `delay` ends.
     struct Step {
         delay: Duration,
         result: Result<(), PaladinError>,
+        marks_send: bool,
     }
 
     fn fail(error: PaladinError) -> Step {
         Step {
             delay: Duration::ZERO,
             result: Err(error),
+            marks_send: false,
         }
     }
 
@@ -913,6 +917,14 @@ mod tests {
         Step {
             delay,
             result: Ok(()),
+            marks_send: false,
+        }
+    }
+
+    fn marking_slow_ok(delay: Duration) -> Step {
+        Step {
+            marks_send: true,
+            ..slow_ok(delay)
         }
     }
 
@@ -981,7 +993,13 @@ mod tests {
                 .get_mut(&name)
                 .and_then(|script| script.pop_front());
             let step = step.unwrap_or_else(|| slow_ok(Duration::ZERO));
+            let send = step
+                .marks_send
+                .then(paladin_ports::output::spend_scope::mark_send_in_flight);
             tokio::time::sleep(step.delay).await;
+            if let Some(send) = send {
+                send.settle();
+            }
             step.result.map(|()| PaladinResult {
                 output: format!("Analysis from {}", name),
                 usage: TokenUsage::new(10, 0),
@@ -1085,6 +1103,53 @@ mod tests {
         assert_eq!(result.status, ConclaveStatus::Success);
         assert_eq!(result.retry_counts.get("Expert1"), Some(&1));
         assert_eq!(port.calls_for("Expert1").len(), 2);
+    }
+
+    /// Phase 66 D-21 (M-B-09 path): an expert whose attempt was cut by its Aegis bound while a
+    /// Responses-wire send was in flight is not retried, because the attempt's error is a
+    /// `Permanent` `LlmFailure`, which `is_retryable_error` refuses. An expert with no send in
+    /// flight keeps today's retries.
+    #[tokio::test(start_paused = true)]
+    async fn conclave_expert_cut_with_a_send_in_flight_is_not_retried() {
+        let port = ScriptedPort::new(vec![
+            (
+                "Expert1",
+                vec![
+                    marking_slow_ok(Duration::from_secs(5)),
+                    marking_slow_ok(Duration::from_secs(5)),
+                    marking_slow_ok(Duration::from_secs(5)),
+                ],
+            ),
+            (
+                "Expert2",
+                vec![
+                    slow_ok(Duration::from_secs(5)),
+                    slow_ok(Duration::from_secs(5)),
+                    slow_ok(Duration::from_secs(5)),
+                ],
+            ),
+        ]);
+        let conclave = conclave_with(run_timeout_aegis(Duration::from_secs(1)), 2);
+        let service = ConclaveExecutionService::new(port.clone());
+
+        // Both experts are cut on every attempt, so the run itself fails; the counts are the point.
+        let outcome = service.execute(&conclave, "task").await;
+
+        assert!(
+            matches!(outcome, Err(ConclaveError::AllExpertsFailed)),
+            "{:?}",
+            outcome.map(|_| ())
+        );
+        assert_eq!(
+            port.calls_for("Expert1").len(),
+            1,
+            "a cut send is never sent again"
+        );
+        assert_eq!(
+            port.calls_for("Expert2").len(),
+            3,
+            "no send in flight: retried unchanged"
+        );
     }
 
     /// Open Question 2: a timed-out aggregator attempt ends the run as `AggregatorFailed`.

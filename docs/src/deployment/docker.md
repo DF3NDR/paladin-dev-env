@@ -712,22 +712,30 @@ docker run -d \
 
 ### Secrets Management
 
+Paladin reads each API key from the variable itself (`OPENAI_API_KEY`), never from a file that
+another variable points to. Both examples below set that variable at run time, and both provide
+`config.yml`, which the image does not contain.
+
 ```bash
-# Use Docker secrets (Swarm mode)
+# Use Docker secrets (Swarm mode). The secret is mounted as a file, and the
+# container's start command reads it into the variable Paladin reads.
 echo "$OPENAI_API_KEY" | docker secret create openai_key -
+docker config create paladin_config ./config.yml
 
 docker service create \
   --name paladin \
   --secret openai_key \
-  -e OPENAI_API_KEY_FILE=/run/secrets/openai_key \
-  ghcr.io/your-org/paladin:latest
+  --config source=paladin_config,target=/app/config.yml \
+  --entrypoint /bin/sh \
+  ghcr.io/your-org/paladin:latest \
+  -c 'OPENAI_API_KEY="$(cat /run/secrets/openai_key)" exec /usr/local/bin/paladin'
 
-# Use external secrets manager
+# Use an external secrets manager. The stored secret is a JSON object whose keys
+# are the variable names Paladin reads, for example {"OPENAI_API_KEY": "..."}.
 docker run -d \
   --name paladin \
-  -e AWS_REGION=us-east-1 \
-  -e SECRET_NAME=paladin/openai \
-  --env-file <(aws secretsmanager get-secret-value --secret-id paladin/openai --query SecretString --output text | jq -r 'to_entries|map("\(.key)=\(.value|tostring)")|.[]') \
+  -v ./config.yml:/app/config.yml:ro \
+  --env-file <(aws secretsmanager get-secret-value --region us-east-1 --secret-id paladin/openai --query SecretString --output text | jq -r 'to_entries|map("\(.key)=\(.value|tostring)")|.[]') \
   ghcr.io/your-org/paladin:latest
 ```
 

@@ -23,7 +23,7 @@ fn create_minimal_config(temp_dir: &TempDir, name: &str) -> PathBuf {
     let config_content = r#"
 name: "test-paladin"
 system_prompt: "You are a helpful assistant"
-model: "gpt-4"
+model: "gpt-4o-mini"
 temperature: 0.7
 max_loops: 3
 
@@ -104,7 +104,7 @@ fn test_config_missing_required_paladin_name() {
     let config_path = temp_dir.path().join("missing_name.yaml");
     let config_content = r#"
 system_prompt: "Test"
-model: "gpt-4"
+model: "gpt-4o-mini"
 
 provider:
   type: "openai"
@@ -129,7 +129,7 @@ fn test_config_missing_provider() {
     let config_content = r#"
 name: "test"
 system_prompt: "Test"
-model: "gpt-4"
+model: "gpt-4o-mini"
 "#;
     fs::write(&config_path, config_content).expect("Failed to write config");
 
@@ -196,7 +196,7 @@ fn test_yaml_with_duplicate_keys() {
 name: "first"
 name: "second"
 system_prompt: "Test"
-model: "gpt-4"
+model: "gpt-4o-mini"
 
 provider:
   type: "openai"
@@ -239,7 +239,7 @@ fn test_config_with_empty_system_prompt() {
     let config_content = r#"
 name: "test"
 system_prompt: ""
-model: "gpt-4"
+model: "gpt-4o-mini"
 
 provider:
   type: "openai"
@@ -298,7 +298,7 @@ fn test_config_with_very_large_system_prompt() {
         r#"
 name: "test"
 system_prompt: "{}"
-model: "gpt-4"
+model: "gpt-4o-mini"
 
 provider:
   type: "openai"
@@ -335,7 +335,7 @@ fn test_config_with_large_file_size() {
         r#"
 name: "test"
 system_prompt: "Test"
-model: "gpt-4"
+model: "gpt-4o-mini"
 stop_words:
 "#,
     );
@@ -414,7 +414,7 @@ fn test_config_with_invalid_provider_type() {
     let config_content = r#"
 name: "test"
 system_prompt: "Test"
-model: "gpt-4"
+model: "gpt-4o-mini"
 
 provider:
   type: "invalid_provider_type"
@@ -441,7 +441,7 @@ fn test_config_with_negative_temperature() {
     let config_content = r#"
 name: "test"
 system_prompt: "Test"
-model: "gpt-4"
+model: "gpt-4o-mini"
 temperature: -0.5
 
 provider:
@@ -467,7 +467,7 @@ fn test_config_with_temperature_above_2() {
     let config_content = r#"
 name: "test"
 system_prompt: "Test"
-model: "gpt-4"
+model: "gpt-4o-mini"
 temperature: 5.0
 
 provider:
@@ -1116,7 +1116,7 @@ name: "my-custom-researcher"
 system_prompt: |
   You are a research assistant specialized in AI papers.
   Always cite sources and provide detailed analysis.
-model: "gpt-4-turbo"
+model: "gpt-5.4-mini"
 temperature: 0.3
 max_loops: 5
 timeout_seconds: 600
@@ -1134,7 +1134,7 @@ provider:
         load_paladin_config(&template_path).expect("Customized config should load successfully");
 
     assert_eq!(config.name, "my-custom-researcher");
-    assert_eq!(config.model, "gpt-4-turbo");
+    assert_eq!(config.model, "gpt-5.4-mini");
     assert!((config.temperature - 0.3).abs() < f32::EPSILON);
     assert_eq!(
         config.max_loops,

@@ -265,7 +265,7 @@ pub async fn reserve_then_settle_contributes_actual_minus_hold(port: &dyn Treasu
             scope: scope.clone(),
             key,
             amount: Cost::new(7, currency.clone()),
-            model_breakdown: BTreeMap::from([("gpt-4".to_string(), 7)]),
+            model_breakdown: BTreeMap::from([("gpt-4o-mini".to_string(), 7)]),
             reservation: Some(reservation),
         })
         .await
@@ -307,7 +307,7 @@ pub async fn unreserved_settle_contributes_actual(port: &dyn TreasuryLedgerPort)
             key,
             4,
             currency.clone(),
-            "gpt-4",
+            "gpt-4o-mini",
         ))
         .await
         .unwrap();
@@ -371,7 +371,7 @@ pub async fn release_returns_the_hold_and_is_idempotent(port: &dyn TreasuryLedge
         scope: scope.clone(),
         key,
         amount: Cost::new(6, currency.clone()),
-        model_breakdown: BTreeMap::from([("gpt-4".to_string(), 6)]),
+        model_breakdown: BTreeMap::from([("gpt-4o-mini".to_string(), 6)]),
         reservation: Some(reservation2.clone()),
     })
     .await
@@ -422,7 +422,7 @@ pub async fn settle_after_release_charges_actual_only(port: &dyn TreasuryLedgerP
             scope: scope.clone(),
             key,
             amount: Cost::new(3, currency.clone()),
-            model_breakdown: BTreeMap::from([("gpt-4".to_string(), 3)]),
+            model_breakdown: BTreeMap::from([("gpt-4o-mini".to_string(), 3)]),
             reservation: Some(reservation),
         })
         .await
@@ -468,7 +468,7 @@ pub async fn settle_is_attributed_to_its_reservation_window(port: &dyn TreasuryL
         scope: scope.clone(),
         key,
         amount: Cost::new(7, currency.clone()),
-        model_breakdown: BTreeMap::from([("gpt-4".to_string(), 7)]),
+        model_breakdown: BTreeMap::from([("gpt-4o-mini".to_string(), 7)]),
         reservation: Some(reservation),
     })
     .await
@@ -498,9 +498,15 @@ pub async fn reserve_refuses_a_second_currency_in_scope_and_window(port: &dyn Tr
     let window_end = now + chrono::Duration::hours(1);
 
     let eur_key = SettlementKey::new(RunId::new_v7(), 1, 1);
-    port.settle(settle_request(scope.clone(), eur_key, 5, eur(), "gpt-4"))
-        .await
-        .unwrap();
+    port.settle(settle_request(
+        scope.clone(),
+        eur_key,
+        5,
+        eur(),
+        "gpt-4o-mini",
+    ))
+    .await
+    .unwrap();
 
     let mismatch = port
         .reserve(ReserveRequest {
@@ -554,7 +560,7 @@ pub async fn reserve_refuses_a_second_currency_in_scope_and_window(port: &dyn Tr
             scope: reservation_scope,
             key: reservation_key,
             amount: Cost::new(5, eur()),
-            model_breakdown: BTreeMap::from([("gpt-4".to_string(), 5)]),
+            model_breakdown: BTreeMap::from([("gpt-4o-mini".to_string(), 5)]),
             reservation: Some(reservation),
         })
         .await;
@@ -710,7 +716,7 @@ pub async fn duplicate_settle_is_already_settled_and_charges_once(port: &dyn Tre
             key.clone(),
             5,
             currency.clone(),
-            "gpt-4",
+            "gpt-4o-mini",
         ))
         .await
         .unwrap();
@@ -720,7 +726,7 @@ pub async fn duplicate_settle_is_already_settled_and_charges_once(port: &dyn Tre
             key,
             9,
             currency.clone(),
-            "gpt-4",
+            "gpt-4o-mini",
         ))
         .await
         .unwrap();
@@ -759,7 +765,7 @@ pub async fn bumped_attempt_is_a_distinct_settlement(port: &dyn TreasuryLedgerPo
             SettlementKey::new(run_id.clone(), 3, 1),
             5,
             currency.clone(),
-            "gpt-4",
+            "gpt-4o-mini",
         ))
         .await
         .unwrap();
@@ -769,7 +775,7 @@ pub async fn bumped_attempt_is_a_distinct_settlement(port: &dyn TreasuryLedgerPo
             SettlementKey::new(run_id.clone(), 3, 2),
             6,
             currency.clone(),
-            "gpt-4",
+            "gpt-4o-mini",
         ))
         .await
         .unwrap();
@@ -801,7 +807,13 @@ pub async fn concurrent_duplicate_settles_charge_once(port: Arc<dyn TreasuryLedg
     let mut handles = Vec::new();
     for _ in 0..10 {
         let port = Arc::clone(&port);
-        let request = settle_request(scope.clone(), key.clone(), 5, currency.clone(), "gpt-4");
+        let request = settle_request(
+            scope.clone(),
+            key.clone(),
+            5,
+            currency.clone(),
+            "gpt-4o-mini",
+        );
         handles.push(tokio::spawn(async move { port.settle(request).await }));
     }
 
@@ -847,7 +859,7 @@ pub async fn concurrent_duplicate_settles_charge_once(port: Arc<dyn TreasuryLedg
             SettlementKey::new(run_id.clone(), 2 + i, 1),
             1,
             currency.clone(),
-            "gpt-4",
+            "gpt-4o-mini",
         );
         distinct_handles.push(tokio::spawn(async move { port.settle(request).await }));
     }
@@ -885,7 +897,7 @@ pub async fn concurrent_duplicate_settles_charge_once(port: Arc<dyn TreasuryLedg
 
 // ── Spend grouping, ordering, windows (LEDGR-04) ──────────────────────────
 
-/// Rows across 2 tenants, 2 API keys, 3 runs, and models `gpt-4` / `gpt-4o-mini` /
+/// Rows across 2 tenants, 2 API keys, 3 runs, and models `gpt-4o-mini` / `gpt-5.4-mini` /
 /// `claude-sonnet` (one row with a two-model breakdown): grouping by tenant, API key, run, and
 /// model each returns the expected sums and settlement counts, and `tenant_id`/`api_key_id`/
 /// `run_ids` filters narrow the result.
@@ -910,7 +922,7 @@ pub async fn spend_groups_by_every_dimension_over_a_window(port: &dyn TreasuryLe
         SettlementKey::new(run_1.clone(), 1, 1),
         10,
         currency.clone(),
-        "gpt-4",
+        "gpt-4o-mini",
     ))
     .await
     .unwrap();
@@ -919,7 +931,7 @@ pub async fn spend_groups_by_every_dimension_over_a_window(port: &dyn TreasuryLe
         SettlementKey::new(run_2.clone(), 1, 1),
         20,
         currency.clone(),
-        "gpt-4o-mini",
+        "gpt-5.4-mini",
     ))
     .await
     .unwrap();
@@ -928,7 +940,7 @@ pub async fn spend_groups_by_every_dimension_over_a_window(port: &dyn TreasuryLe
         key: SettlementKey::new(run_3.clone(), 1, 1),
         amount: Cost::new(12, currency.clone()),
         model_breakdown: BTreeMap::from([
-            ("gpt-4".to_string(), 5),
+            ("gpt-4o-mini".to_string(), 5),
             ("claude-sonnet".to_string(), 7),
         ]),
         reservation: None,
@@ -1025,10 +1037,10 @@ pub async fn spend_groups_by_every_dimension_over_a_window(port: &dyn TreasuryLe
         })
         .await
         .unwrap();
-    let gpt4_row = by_model.iter().find(|r| r.group == "gpt-4").unwrap();
-    assert_eq!(gpt4_row.amount.nanos(), 15);
-    assert_eq!(gpt4_row.settlements, 2);
-    let mini_row = by_model.iter().find(|r| r.group == "gpt-4o-mini").unwrap();
+    let primary_row = by_model.iter().find(|r| r.group == "gpt-4o-mini").unwrap();
+    assert_eq!(primary_row.amount.nanos(), 15);
+    assert_eq!(primary_row.settlements, 2);
+    let mini_row = by_model.iter().find(|r| r.group == "gpt-5.4-mini").unwrap();
     assert_eq!(mini_row.amount.nanos(), 20);
     assert_eq!(mini_row.settlements, 1);
     let claude_row = by_model
@@ -1102,7 +1114,7 @@ pub async fn spend_orders_groups_then_currencies_ascending(port: &dyn TreasuryLe
         SettlementKey::new(run_ids[0].clone(), 1, 1),
         1,
         usd(),
-        "gpt-4",
+        "gpt-4o-mini",
     ))
     .await
     .unwrap();
@@ -1111,7 +1123,7 @@ pub async fn spend_orders_groups_then_currencies_ascending(port: &dyn TreasuryLe
         SettlementKey::new(run_ids[1].clone(), 1, 1),
         3,
         eur(),
-        "gpt-4",
+        "gpt-4o-mini",
     ))
     .await
     .unwrap();
@@ -1120,7 +1132,7 @@ pub async fn spend_orders_groups_then_currencies_ascending(port: &dyn TreasuryLe
         SettlementKey::new(run_ids[2].clone(), 1, 1),
         4,
         usd(),
-        "gpt-4",
+        "gpt-4o-mini",
     ))
     .await
     .unwrap();
@@ -1129,7 +1141,7 @@ pub async fn spend_orders_groups_then_currencies_ascending(port: &dyn TreasuryLe
         SettlementKey::new(run_ids[3].clone(), 1, 1),
         2,
         usd(),
-        "gpt-4",
+        "gpt-4o-mini",
     ))
     .await
     .unwrap();
@@ -1193,7 +1205,7 @@ pub async fn spend_window_is_half_open(port: &dyn TreasuryLedgerPort) {
         SettlementKey::new(run_a.clone(), 1, 1),
         1,
         currency.clone(),
-        "gpt-4",
+        "gpt-4o-mini",
     ))
     .await
     .unwrap();
@@ -1205,7 +1217,7 @@ pub async fn spend_window_is_half_open(port: &dyn TreasuryLedgerPort) {
         SettlementKey::new(run_b.clone(), 1, 1),
         1,
         currency.clone(),
-        "gpt-4",
+        "gpt-4o-mini",
     ))
     .await
     .unwrap();
@@ -1217,7 +1229,7 @@ pub async fn spend_window_is_half_open(port: &dyn TreasuryLedgerPort) {
         SettlementKey::new(run_c.clone(), 1, 1),
         1,
         currency,
-        "gpt-4",
+        "gpt-4o-mini",
     ))
     .await
     .unwrap();
@@ -1285,7 +1297,7 @@ pub async fn spend_splits_currencies_into_separate_rows(port: &dyn TreasuryLedge
         SettlementKey::new(run_id.clone(), 1, 1),
         5,
         usd(),
-        "gpt-4",
+        "gpt-4o-mini",
     ))
     .await
     .unwrap();
@@ -1294,7 +1306,7 @@ pub async fn spend_splits_currencies_into_separate_rows(port: &dyn TreasuryLedge
         SettlementKey::new(run_id.clone(), 2, 1),
         3,
         eur(),
-        "gpt-4",
+        "gpt-4o-mini",
     ))
     .await
     .unwrap();
@@ -1340,7 +1352,7 @@ pub async fn settle_rejects_a_breakdown_that_does_not_sum_to_the_amount(
             scope: scope.clone(),
             key: SettlementKey::new(RunId::new_v7(), 1, 1),
             amount: Cost::new(10, currency.clone()),
-            model_breakdown: BTreeMap::from([("gpt-4".to_string(), 1)]),
+            model_breakdown: BTreeMap::from([("gpt-4o-mini".to_string(), 1)]),
             reservation: None,
         })
         .await;
@@ -1413,7 +1425,7 @@ pub async fn unattributed_scope_is_grouped_under_the_sentinel(port: &dyn Treasur
         SettlementKey::new(run_id.clone(), 1, 1),
         5,
         usd(),
-        "gpt-4",
+        "gpt-4o-mini",
     ))
     .await
     .unwrap();
@@ -1450,7 +1462,7 @@ pub async fn tenant_balance_equals_sum_of_key_balances(port: &dyn TreasuryLedger
         SettlementKey::new(RunId::new_v7(), 1, 1),
         3,
         currency.clone(),
-        "gpt-4",
+        "gpt-4o-mini",
     ))
     .await
     .unwrap();
@@ -1459,7 +1471,7 @@ pub async fn tenant_balance_equals_sum_of_key_balances(port: &dyn TreasuryLedger
         SettlementKey::new(RunId::new_v7(), 1, 1),
         4,
         currency.clone(),
-        "gpt-4",
+        "gpt-4o-mini",
     ))
     .await
     .unwrap();
@@ -1468,7 +1480,7 @@ pub async fn tenant_balance_equals_sum_of_key_balances(port: &dyn TreasuryLedger
         SettlementKey::new(RunId::new_v7(), 1, 1),
         100,
         currency.clone(),
-        "gpt-4",
+        "gpt-4o-mini",
     ))
     .await
     .unwrap();
@@ -1540,7 +1552,7 @@ pub async fn balance_sums_signed_contributions_in_window(port: &dyn TreasuryLedg
         scope: scope.clone(),
         key,
         amount: Cost::new(7, currency.clone()),
-        model_breakdown: BTreeMap::from([("gpt-4".to_string(), 7)]),
+        model_breakdown: BTreeMap::from([("gpt-4o-mini".to_string(), 7)]),
         reservation: Some(held),
     })
     .await
@@ -1596,7 +1608,7 @@ pub async fn key_balance_excludes_other_keys_and_tenants(port: &dyn TreasuryLedg
             SettlementKey::new(RunId::new_v7(), 1, 1),
             nanos,
             currency.clone(),
-            "gpt-4",
+            "gpt-4o-mini",
         ))
         .await
         .unwrap();
@@ -1652,7 +1664,7 @@ pub async fn balance_window_is_half_open(port: &dyn TreasuryLedgerPort) {
         SettlementKey::new(RunId::new_v7(), 1, 1),
         1,
         currency.clone(),
-        "gpt-4",
+        "gpt-4o-mini",
     ))
     .await
     .unwrap();
@@ -1664,7 +1676,7 @@ pub async fn balance_window_is_half_open(port: &dyn TreasuryLedgerPort) {
         SettlementKey::new(RunId::new_v7(), 1, 1),
         2,
         currency.clone(),
-        "gpt-4",
+        "gpt-4o-mini",
     ))
     .await
     .unwrap();
@@ -1710,7 +1722,7 @@ pub async fn balance_unbounded_counts_every_row(port: &dyn TreasuryLedgerPort) {
         SettlementKey::new(RunId::new_v7(), 1, 1),
         2,
         currency.clone(),
-        "gpt-4",
+        "gpt-4o-mini",
     ))
     .await
     .unwrap();
@@ -1722,7 +1734,7 @@ pub async fn balance_unbounded_counts_every_row(port: &dyn TreasuryLedgerPort) {
         SettlementKey::new(RunId::new_v7(), 1, 1),
         3,
         currency.clone(),
-        "gpt-4",
+        "gpt-4o-mini",
     ))
     .await
     .unwrap();
@@ -1764,7 +1776,7 @@ pub async fn balance_mixed_currency_is_currency_mismatch(port: &dyn TreasuryLedg
         SettlementKey::new(run_id.clone(), 1, 1),
         5,
         usd(),
-        "gpt-4",
+        "gpt-4o-mini",
     ))
     .await
     .unwrap();
@@ -1773,7 +1785,7 @@ pub async fn balance_mixed_currency_is_currency_mismatch(port: &dyn TreasuryLedg
         SettlementKey::new(run_id, 2, 1),
         3,
         eur(),
-        "gpt-4",
+        "gpt-4o-mini",
     ))
     .await
     .unwrap();
@@ -1889,7 +1901,7 @@ pub async fn balance_is_read_only(port: &dyn TreasuryLedgerPort) {
             SettlementKey::new(RunId::new_v7(), 1, 1),
             nanos,
             currency.clone(),
-            "gpt-4",
+            "gpt-4o-mini",
         ))
         .await
         .unwrap();

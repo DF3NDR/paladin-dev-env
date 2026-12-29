@@ -8,17 +8,16 @@
 //!
 //! `graph_export_assistant_resolves_through_the_store` seeds a real
 //! `SqliteAssistantRepository` (never a mock) and points `--assistant`'s
-//! store resolution at it via the SAME `APP_RUN_STORE_*` env vars
-//! `paladin-server` reads (ADR-0023) -- serialized with
-//! `#[serial_test::serial]` under the shared `paladin_cli_run_store_env` key
-//! (shared with `tests/cli/run_export_test.rs`, which reads the identical
-//! process-global env vars) so no two tests race each other's backend
-//! configuration.
+//! store resolution at it via the SAME `APP_RUN_STORE_*` variables
+//! `paladin-server` reads (ADR-0023), handed to `render_graph_export_with_env`
+//! as a per-test map (HYG-07, D-10) rather than written to the process
+//! environment, so the test shares no lock with any other.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use paladin::application::cli::commands::graph::{
-    ExportFormat, render_graph_export, run_graph_export,
+    ExportFormat, render_graph_export, render_graph_export_with_env, run_graph_export,
 };
 use paladin_battalion::engine::graph_doc::WarGraphDoc;
 use paladin_core::platform::container::assistant::{
@@ -59,22 +58,13 @@ fn cleanup_sqlite(path: &std::path::Path) {
     let _ = std::fs::remove_file(format!("{}-shm", path.display()));
 }
 
-/// Shared with `tests/cli/run_export_test.rs`: both files mutate the SAME
-/// process-global `APP_RUN_STORE_*` env vars `RunStoreConfig::
-/// apply_env_overrides` reads, so every test that touches them must be
-/// serialized under this one key.
-fn set_run_store_env(url: &str) {
-    unsafe {
-        std::env::set_var("APP_RUN_STORE_BACKEND", "sqlite");
-        std::env::set_var("APP_RUN_STORE_PATH", url);
-    }
-}
-
-fn clear_run_store_env() {
-    unsafe {
-        std::env::remove_var("APP_RUN_STORE_BACKEND");
-        std::env::remove_var("APP_RUN_STORE_PATH");
-    }
+/// The `APP_RUN_STORE_*` variables pointing the run store at `url`, as the
+/// lookup `render_graph_export_with_env` takes (never the process env).
+fn run_store_env(url: &str) -> HashMap<String, String> {
+    HashMap::from([
+        ("APP_RUN_STORE_BACKEND".to_string(), "sqlite".to_string()),
+        ("APP_RUN_STORE_PATH".to_string(), url.to_string()),
+    ])
 }
 
 #[tokio::test]
@@ -196,10 +186,10 @@ async fn graph_export_unreadable_document_is_an_error() {
 }
 
 #[tokio::test]
-#[serial_test::serial(paladin_cli_run_store_env)]
 async fn graph_export_assistant_resolves_through_the_store() {
     let (db_path, db_url) = temp_sqlite_url("assistant");
-    set_run_store_env(&db_url);
+    let env = run_store_env(&db_url);
+    let lookup = |name: &str| env.get(name).cloned();
 
     let store = paladin_storage::assistant::sqlite::SqliteAssistantRepository::new(&db_url)
         .await
@@ -225,10 +215,11 @@ async fn graph_export_assistant_resolves_through_the_store() {
         .await
         .expect("create assistant version");
 
-    let rendered = render_graph_export(
+    let rendered = render_graph_export_with_env(
         ExportFormat::Mermaid,
         None,
         Some("linear-workflow".to_string()),
+        &lookup,
     )
     .await
     .expect("assistant-resolved render succeeds");
@@ -239,10 +230,11 @@ async fn graph_export_assistant_resolves_through_the_store() {
     );
 
     // An unknown assistant id is a distinct, naming error.
-    let unknown_err = render_graph_export(
+    let unknown_err = render_graph_export_with_env(
         ExportFormat::Mermaid,
         None,
         Some("totally-unknown-assistant".to_string()),
+        &lookup,
     )
     .await
     .expect_err("an unknown assistant id must error");
@@ -253,6 +245,22 @@ async fn graph_export_assistant_resolves_through_the_store() {
         "must name the unresolved assistant id: {unknown_err}"
     );
 
-    clear_run_store_env();
     cleanup_sqlite(&db_path);
+}
+
+#[tokio::test]
+async fn graph_export_assistant_with_an_empty_env_fails_closed() {
+    let none = |_: &str| None;
+    let err = render_graph_export_with_env(
+        ExportFormat::Mermaid,
+        None,
+        Some("any-assistant".to_string()),
+        &none,
+    )
+    .await
+    .expect_err("no store configured must error, never fall back to the process env");
+    assert!(
+        err.to_string().contains("no assistant store is configured"),
+        "the error must say the assistant store is unconfigured: {err}"
+    );
 }

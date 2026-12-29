@@ -7,6 +7,9 @@
 //! `OpenAIEmbeddingAdapter`.
 
 pub mod adapter;
+mod http;
+mod responses;
+pub(crate) mod wire;
 
 #[cfg(feature = "openai-embeddings")]
 pub mod embedding;

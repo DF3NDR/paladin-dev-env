@@ -4,7 +4,7 @@
 # Multi-agent deliberation with round-robin turn-taking.
 # Perfect for collaborative decision-making and consensus building.
 #
-# For use with: paladin battalion run -c council_basic.yaml -i "Topic to discuss"
+# For use with: paladin-cli battalion run -c council_basic.yaml -i "Topic to discuss"
 #
 # Pattern: Round-robin discussion among 3 experts with max 5 rounds
 # ============================================================================
@@ -70,7 +70,7 @@ participants:
 
         Be collaborative and constructive in your contributions.
 
-      model: "gpt-4o"
+      model: "gpt-4o-mini"
       temperature: 0.7
       max_loops: 1
       timeout_seconds: 120
@@ -104,7 +104,7 @@ participants:
 
         Focus on practical business outcomes and stakeholder value.
 
-      model: "gpt-4o"
+      model: "gpt-4o-mini"
       temperature: 0.7
       max_loops: 1
       timeout_seconds: 120
@@ -138,7 +138,7 @@ participants:
 
         Balance security rigor with practical implementation constraints.
 
-      model: "gpt-4o"
+      model: "gpt-4o-mini"
       temperature: 0.7
       max_loops: 1
       timeout_seconds: 120

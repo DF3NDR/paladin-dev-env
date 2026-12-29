@@ -1,0 +1,1 @@
+No external API integration: HYG-01 only moves the existing News API key from the query string to an `X-Api-Key` header; no new endpoint, verb or capability. Other keys in scope (HYG-04) are local config.

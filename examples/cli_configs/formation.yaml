@@ -4,7 +4,7 @@
 # Sequential execution: Output from one Paladin flows to the next in a chain.
 # Perfect for multi-stage processing pipelines.
 #
-# For use with: paladin battalion run -c formation.yaml -i "Input text"
+# For use with: paladin-cli battalion run -c formation.yaml -i "Input text"
 #
 # Flow: Input → Analyzer → Summarizer → Output
 # ============================================================================
@@ -134,19 +134,19 @@ pass_output_to_next: true
 # ============================================================================
 
 # Example 1: Analyze and summarize a document
-#   paladin battalion run -c formation.yaml \
+#   paladin-cli battalion run -c formation.yaml \
 #     -i "$(cat document.txt)"
 
 # Example 2: Process with verbose output (see each stage)
-#   paladin battalion run -c formation.yaml \
+#   paladin-cli battalion run -c formation.yaml \
 #     -i "Long text to analyze" --verbose
 
 # Example 3: Save results to file
-#   paladin battalion run -c formation.yaml \
+#   paladin-cli battalion run -c formation.yaml \
 #     -i "Input text" -o analysis_results.json
 
 # Example 4: Interactive mode
-#   paladin battalion run -c formation.yaml
+#   paladin-cli battalion run -c formation.yaml -t formation
 
 # ============================================================================
 # WHEN TO USE FORMATIONS

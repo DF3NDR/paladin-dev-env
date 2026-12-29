@@ -185,7 +185,11 @@ impl VisionRequest {
 }
 
 /// Vision-specific errors.
+///
+/// Marked `#[non_exhaustive]` (plan 66-22, WR-06, D-23): later variants are additive, so a
+/// downstream `match` needs a wildcard arm.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum VisionError {
     /// Unsupported image format.
     #[error("Unsupported image format: {0}")]
@@ -226,6 +230,29 @@ pub enum VisionError {
     /// Provider-specific error (5xx server errors).
     #[error("Provider error: {0}")]
     ProviderError(String),
+
+    /// The request was sent and the call then failed (for example a 5xx after the send, or a
+    /// body cut mid-read) on a model whose call may have been billed. The request was **not
+    /// re-sent and must not be retried**: a retry could bill the call a second time. Unlike
+    /// [`VisionError::ProviderError`], which a caller may retry, this variant is the typed
+    /// do-not-re-send signal; its text names the billed token counts when the provider reported
+    /// any.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use paladin_core::platform::container::vision::VisionError;
+    ///
+    /// fn may_retry(error: &VisionError) -> bool {
+    ///     !matches!(error, VisionError::PostSendFailure(_))
+    /// }
+    ///
+    /// let error = VisionError::PostSendFailure("the request was not re-sent".to_string());
+    /// assert!(!may_retry(&error));
+    /// assert!(error.to_string().contains("not re-sent"));
+    /// ```
+    #[error("Request failed after it was sent and was not re-sent: {0}")]
+    PostSendFailure(String),
 
     /// Request timeout.
     #[error("Request timeout after {0} seconds")]

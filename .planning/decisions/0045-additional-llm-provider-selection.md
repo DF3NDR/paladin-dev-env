@@ -172,3 +172,28 @@ same marginal-cost bar (D-01) and the same nine criteria, in the original table'
   the provider swap matrix, which builds every provider from its config block.
 - Z.ai documents a separate endpoint and key family for its GLM Coding Plan. The preset defaults to
   the general endpoint and reaches the other only through `ZAI_BASE_URL`.
+
+## Amendment (2026-12, Phase 65, ZAI-01/ZAI-02)
+
+The original bullets above, and the 2026-11-17 amendment, are not edited; this section records what
+Phase 65 supersedes. History stays as written.
+
+- **Superseded: "no `llm.zai` config block" and "not in the provider swap matrix".** `LlmConfig.zai`
+  landed in Phase 65 (plan 65-01) as the v0.12.0 milestone's one registered `LlmConfig` break: the
+  field was measured with `cargo-semver-checks` on `paladin-llm` (`constructible_struct_adds_field`),
+  allowlisted there, and registered in `MIGRATION.md` section 12.2 (the facade `paladin-ai`
+  measured clean and is a manual `N` row; plan 65-04). Z.ai is now configured through an `llm.zai`
+  block, with `ZAI_API_KEY`, `ZAI_BASE_URL`, `ZAI_MODEL` and `ZAI_TIMEOUT_SECONDS` as the per-field
+  fallback (MIGRATION 12.1 M-B-61, 12.5). It is in the provider swap matrix and the config
+  roundtrip fixtures (plan 65-06). The quick-task deferral (261117-t5c, option-b, env-only-now) is
+  closed.
+- **Superseded: "it declares no `error_override`".** Plan 65-05 added one: a 429 whose business
+  code is on a closed list of 14 documented balance or plan codes is `UsageLimitExceeded`
+  (MIGRATION 12.1 M-B-63). The list is inferred from docs.z.ai's business-code page and unit-tested
+  against scripted bodies; it is not live-captured.
+- **Added behaviour:** the shared engine maps the finish values `sensitive`,
+  `model_context_window_exceeded` and `network_error` (plan 65-02; MIGRATION 12.1 M-B-62).
+- **Still true: the no-live-evidence bullet.** No seed probe, effort probe, usage probe or captured
+  quota body exists for Z.ai until the dated operator probe (ZAI-05) runs. Every model stays
+  unprofiled, every explicit effort stays refused, and the Coding Plan endpoint is still reached
+  only by pointing `base_url` (or `ZAI_BASE_URL`) at it with a Coding Plan key.

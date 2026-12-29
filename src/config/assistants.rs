@@ -19,7 +19,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::env_utils::{EnvOverridable, read_env};
+use crate::config::env_utils::{EnvLookup, EnvOverridable, read_env_from};
 
 /// Configuration for the Assistants discovery surface (PLAT-04, D-32, D-50,
 /// X-09). See the module-level documentation for why `expose_code_registry`
@@ -77,8 +77,8 @@ impl AssistantsConfig {
 }
 
 impl EnvOverridable for AssistantsConfig {
-    fn apply_env_overrides(&mut self) {
-        if let Some(v) = read_env::<bool>("APP_ASSISTANTS_EXPOSE_CODE_REGISTRY") {
+    fn apply_env_overrides_from(&mut self, env: EnvLookup<'_>) {
+        if let Some(v) = read_env_from::<bool>(env, "APP_ASSISTANTS_EXPOSE_CODE_REGISTRY") {
             self.expose_code_registry = v;
         }
     }
@@ -87,8 +87,16 @@ impl EnvOverridable for AssistantsConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serial_test::serial;
-    use std::env;
+    use std::collections::HashMap;
+
+    /// Applies the overlay to `config` through a lookup over `vars` only.
+    fn overlay(config: &mut AssistantsConfig, vars: &[(&str, &str)]) {
+        let map: HashMap<String, String> = vars
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect();
+        config.apply_env_overrides_from(&|name: &str| map.get(name).cloned());
+    }
 
     /// Test 1: the default config exposes the code registry and validates
     /// cleanly.
@@ -102,20 +110,28 @@ mod tests {
     /// Test 2: `APP_ASSISTANTS_EXPOSE_CODE_REGISTRY` overrides the field,
     /// including turning it off.
     #[test]
-    #[serial]
     fn env_override_applies() {
-        unsafe {
-            env::set_var("APP_ASSISTANTS_EXPOSE_CODE_REGISTRY", "false");
-        }
-
         let mut config = AssistantsConfig::default();
-        config.apply_env_overrides();
+        overlay(
+            &mut config,
+            &[("APP_ASSISTANTS_EXPOSE_CODE_REGISTRY", "false")],
+        );
 
         assert!(!config.expose_code_registry);
+    }
 
-        unsafe {
-            env::remove_var("APP_ASSISTANTS_EXPOSE_CODE_REGISTRY");
-        }
+    /// An empty lookup and an unparseable value both leave the on-by-default value.
+    #[test]
+    fn empty_and_unparseable_lookups_leave_the_default() {
+        let mut config = AssistantsConfig::default();
+        overlay(&mut config, &[]);
+        assert_eq!(config, AssistantsConfig::default());
+
+        overlay(
+            &mut config,
+            &[("APP_ASSISTANTS_EXPOSE_CODE_REGISTRY", "off-ish")],
+        );
+        assert_eq!(config, AssistantsConfig::default());
     }
 
     /// Test 3: a document omitting the `assistants` section deserialises to

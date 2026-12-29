@@ -7,6 +7,13 @@ and this project follows lockstep workspace versioning.
 
 ## [Unreleased]
 
+### Security
+
+- `s3_error_code` (behind the `s3` feature) reports the S3 `<Code>` only when the whole token matches
+  `[A-Za-z][A-Za-z0-9_.-]*`, is at most 64 bytes and is not shaped like an access-key id; any other
+  server text now reads `unknown` in errors, logs and health output instead of being cut to 64
+  characters. Real codes such as `AccessDenied`, `NoSuchKey` and `SlowDown` are unchanged (HYG-05).
+
 ### Added
 
 - `InMemoryRunRepository`, `SqliteRunRepository` and `PostgresRunRepository` implement

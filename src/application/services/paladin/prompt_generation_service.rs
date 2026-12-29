@@ -25,7 +25,7 @@
 //! let prompt = service.generate_prompt(
 //!     "DataAnalyst",
 //!     "An AI agent specialized in analyzing CSV data and generating insights",
-//!     "gpt-4o", // model
+//!     "gpt-4o-mini", // model
 //! ).await?;
 //! # Ok(())
 //! # }
@@ -84,7 +84,7 @@ impl PromptGenerationService {
     ///
     /// * `agent_name` - Name of the agent (e.g., "DataAnalyst", "CodeReviewer")
     /// * `agent_description` - Description of agent's role and capabilities
-    /// * `model` - LLM model to use for generation (e.g., "gpt-4", "claude-3")
+    /// * `model` - LLM model to use for generation (e.g., "gpt-4o-mini", "claude-3")
     ///
     /// # Returns
     ///
@@ -321,7 +321,7 @@ mod tests {
             .generate_prompt(
                 "DataAnalyst",
                 "An AI agent specialized in analyzing CSV data and generating insights",
-                "gpt-4",
+                "gpt-4o-mini",
             )
             .await;
 
@@ -342,12 +342,12 @@ mod tests {
 
         // When: Generating the same prompt twice
         let result1 = service
-            .generate_prompt("CodeReviewer", "Reviews Rust code", "gpt-4")
+            .generate_prompt("CodeReviewer", "Reviews Rust code", "gpt-4o-mini")
             .await
             .unwrap();
 
         let result2 = service
-            .generate_prompt("CodeReviewer", "Reviews Rust code", "gpt-4")
+            .generate_prompt("CodeReviewer", "Reviews Rust code", "gpt-4o-mini")
             .await
             .unwrap();
 
@@ -365,7 +365,7 @@ mod tests {
 
         // When: Generating prompts with the same inputs
         let result1 = service
-            .generate_prompt("TestAgent", "A test agent", "gpt-4")
+            .generate_prompt("TestAgent", "A test agent", "gpt-4o-mini")
             .await
             .unwrap();
 
@@ -373,7 +373,7 @@ mod tests {
         service.clear_cache();
 
         let result2 = service
-            .generate_prompt("TestAgent", "A test agent", "gpt-4")
+            .generate_prompt("TestAgent", "A test agent", "gpt-4o-mini")
             .await
             .unwrap();
 
@@ -388,7 +388,7 @@ mod tests {
         let service = PromptGenerationService::new(llm_port);
 
         // When: Trying to generate with empty description
-        let result = service.generate_prompt("Agent", "", "gpt-4").await;
+        let result = service.generate_prompt("Agent", "", "gpt-4o-mini").await;
 
         // Then: Should return error
         assert!(result.is_err());
@@ -407,7 +407,7 @@ mod tests {
         let service = PromptGenerationService::new(llm_port);
 
         let _first = service
-            .generate_prompt("Agent", "Description", "gpt-4")
+            .generate_prompt("Agent", "Description", "gpt-4o-mini")
             .await
             .unwrap();
 
@@ -428,7 +428,7 @@ mod tests {
 
         // When: Generating a prompt (logging happens internally)
         let result = service
-            .generate_prompt("LogTest", "Test logging", "gpt-4")
+            .generate_prompt("LogTest", "Test logging", "gpt-4o-mini")
             .await;
 
         // Then: Should succeed (logging is tested by presence of log! calls in code)
@@ -443,7 +443,7 @@ mod tests {
 
         // When: Generating a prompt with different models
         let gpt4_result = service
-            .generate_prompt("Agent1", "A helpful assistant", "gpt-4")
+            .generate_prompt("Agent1", "A helpful assistant", "gpt-4o-mini")
             .await;
         let claude_result = service
             .generate_prompt("Agent2", "A code reviewer", "claude-3")

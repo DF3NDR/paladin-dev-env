@@ -1578,8 +1578,8 @@ Requirement IDs are minted in `.planning/REQUIREMENTS.md`; the scope is *Current
       `cancel_tests`, F-58-03, FIXES-04) — done, Phase 61.
 - [ ] The remaining Phase 58 re-home register items (hygiene, gate scripts, semver re-pin,
       base-layer retirement, model-id sweep, docs).
-- [ ] Provider completion: PROV-05 OpenAI Responses API, z.ai full config integration, the
-      reasoning-budget hint.
+- [ ] Provider completion: PROV-05 OpenAI Responses API, ~~z.ai full config integration~~ (done,
+      Phase 65), the reasoning-budget hint.
 - [ ] Local embedding adapter from PR #68 behind `local-embeddings`.
 - [ ] Maintainer items (R-72, R-73, bare-host coverage walk) and the `v0.12.0` release.
 
@@ -2631,6 +2631,83 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
+*Last updated: 2026-12-15 after **Phase 68: Local Embeddings (PR #68)** completed and verified — 9 plans;
+EMBED-01..10. The local ONNX embedder sits behind `local-embeddings` (off by default, not in `full`,
+Linux x86_64 only); every setup failure is a typed permanent error; `Embedding` gained `truncated`
+and is `#[non_exhaustive]`. UAT 2/2 passed on `68-HUMAN-EVIDENCE.md`: real-weights run with all five
+ignored tests green, token counts equal to the reference tokenizer, cosine 1.000000 against
+`sentence-transformers`, no outbound connect over the 150-second hold; `Coverage` 93.33 % on the
+push run for `1ecad0f2` (no phase PR was open). The evidence run was executed by an AI agent in the
+owner's devcontainer and accepted by the owner on review. `68-SECURITY.md`: 24 threats, 0 open.
+Carried forward: the TOCTOU residual on the runtime library (T-68-12), Sanctum embedder identity
+documented but not enforced (D-07), and the evidence file's corrections to runbook steps 4 and 8.
+Next: Phase 69 Credential & Config Hygiene.*
+
+*Last updated: 2026-12-14 after **Phase 67: Model Registry, Pricing & Reasoning Budget** completed and
+verified — 19 plans; MODEL-01..MODEL-05 and REASON-08..REASON-10 validated (VERIFICATION 5/5 `passed`,
+8/8 requirement IDs). An unpriced model named by a workflow graph is now refused with 422
+`model_unpriced` at run admission and at assistant create/publish when a Treasurer ceiling is active
+(reported once, never refused, without one); the boot warning enumerates stored workflow assistants'
+node models and the warn-once set is shared between boot and settle time through the additive
+`paladin_llm::pricing::claim_unpriced_model_warning`. An operator reasoning-budget policy
+(`ignore`/`warn`/`refuse`/opt-in `raise`, with a floor, at provider and per-model level) runs on all
+eleven wires and is inert by default; an explicit `max_tokens` is never lowered and never raised unless
+`raise` is set. An empty completion caused by reasoning now names the effort, `reasoning_tokens` and
+the cap. Every default moved from the retired `gpt-4` to the served `gpt-4o-mini`, and the model-id
+gate now enforces registry membership over docs, examples and non-test Rust (807 files). The docs
+explain the OpenAI compiled 4096 default and how to budget a reasoning model; the three vendor quotes
+in them were supplied by the owner at the D-08 checkpoint, not fetched in the build environment. Final
+tree: `make test` 6,044 and a full-workspace `cargo test` 9,796 passed / 0 failed, workspace clippy,
+semver, `make security` and API-surface (4,346 items) green. Not run in the build environment: the 82%
+coverage floor (left to CI's `coverage` job) and `benches/config_benchmarks.rs` (needs the gitignored
+`config.yml`). Code review advisory: 0 critical / 4 warning (WR-01 unbounded `warn` log volume once 256
+distinct (model, cap) pairs are seen, WR-02 admin create/publish traffic can fill the shared warn-once
+set, WR-03 and WR-04 gate scan scope and a fail-open seeded-block parser) / 5 info, none breaking a
+success criterion. Next: Phase 68 Local Embeddings (PR #68).*
+
+*Last updated: 2026-12-12 after **Phase 66: OpenAI Responses Wire** completed and verified — 23 plans
+(16 + 7 gap closure); PROV-05 and RESP-01..RESP-10 validated (re-VERIFICATION 11/11 `passed`, RESP-09
+by recorded owner override D-22 `fail-closed`, 2026-12-12: no pro price rows seeded, pro ids refused
+under a Treasurer ceiling until an operator adds a row). Pro-tier ids (gpt-5.5-pro, gpt-5.4-pro,
+gpt-5.2-pro) run over `/responses` through `OpenAIAdapter` with `store:false`, usage settled once, and
+chat requests byte-identical. Gap closure: a dated served snapshot is priced from its undated row;
+a Responses call cut in flight by any timer (adapter, legacy Aegis attempt, superstep engine, the
+execution-service wall clock and its vision twin) is never re-sent, via the new
+`paladin_ports::output::spend_scope` send-in-flight guard; `VisionError` gains `PostSendFailure` and is
+now `#[non_exhaustive]` (owner choice `variant-non-exhaustive`, registered 0.12.0 break). Final tree:
+every gate green, `cargo test --workspace` 8,265 passed / 0 failed. Code review advisory: 0 critical /
+1 warning (WR-01, a request-build failure classed `InvalidPrompt`, no re-send risk) / 3 info; WR-02 and
+WR-03 deferred as ruled. Next: Phase 67 Model Registry, Pricing & Reasoning Budget.*
+
+*Last updated: 2026-12-10 after **Phase 65: z.ai Full Provider** completed and verified — 12 plans;
+ZAI-01..ZAI-06 validated (VERIFICATION 5/5 `passed`, SC5 by recorded owner override on the
+quota-body clause; UAT 2/2; SECURITY 41/41 closed, 3 accepted risks). z.ai is configured through an
+`llm.zai` block (`LlmConfig.zai`, the deliberate 0.12.0 semver break, registered in MIGRATION 12.2 with
+a crate-wide `constructible_struct_adds_field` allow for paladin-llm only, retired at the 0.12.0
+re-pin), joins the provider swap matrix, maps `sensitive` and `model_context_window_exceeded`
+explicitly, and splits 429 quota/balance walls (`UsageLimitExceeded`, ignored by Cadence) from
+transient rate limits. A dated 140-call owner-run probe (2026-12-09, ADR-0061) seeded `seeded::ZAI`
+for glm-5..glm-5.4 and the effort profile; default model is now `glm-5.4` by owner choice. The probe
+drew no 429, so the 14-code quota mapping stays owner-accepted unverified. Code review advisory:
+0 critical / 2 warnings — WR-01 (empty context-window / network_error finishes lose their name in the
+`EmptyCompletion` detail) and WR-02 (config.example.yml billing sentence wider than docs.z.ai) were
+accepted by the owner at UAT, not fixed. Next: Phase 66 OpenAI Responses wire.*
+
+*Last updated: 2026-12-09 after **Phase 64: utoipa Trio & Advisory Register Close-Out** completed and
+verified — 7 plans; SEC-13, SEC-14, SEC-15, SEC-16, SEC-17, SEC-19 and SEC-20 validated (VERIFICATION
+5/5 `passed`, UAT 2/2, SECURITY 28/28 closed). `paladin-web` moved to `utoipa` 6 / `utoipa-axum` 0.3 /
+`utoipa-swagger-ui` 10 with the `openapi.json` diff measured and classified (`64-SPEC-DIFF.md`); `zip`
+is at 9.4.1 and its six exception rows are retired. Lockfile bumps cleared the `event-listener`,
+`rustix` and `scc` unsound warnings (`bae2cdb`) and `serde_with` went to 3.21.0 (`65d8252`);
+`make security` now fails on unsound advisories. SEC-16 took the D-11 fallback: `chrono-tz` is carried
+under the governed RUSTSEC-2026-0555 exception (review 2027-06-30) because the D-09 gate could not be
+measured (croner-rust tracker HTTP 403), not because a `croner` 5 + `jiff` spike failed; the owner
+accepted that basis. Phases 60-64 merged to `main` in PR #71 (`d7b3bcb`) and the owner confirmed OSV
+alerts 23, 24 and 25 closed. The stale `check-migration-allowlist_test.sh` carried from Phase 62 is
+fixed (`9936a26`, 51/51). Code review advisory: 0 critical / 2 warnings. Carried over: 13 CodeQL
+alerts raised on PR #71 (advisory-only, triaged as false positives) are open on `main` with no
+`CODEQL-DISMISSALS.md` rows yet. Next: Phase 65 z.ai full provider.*
+
 *Last updated: 2026-12-08 after **Phase 63: sqlx 0.9 & MSRV 1.94** completed and verified — 6 plans;
 SEC-10, SEC-11 and SEC-12 validated (VERIFICATION 7/7 `passed`, SC2 floor wording accepted by override
 per D-16). One atomic commit (`5484bfc`) moved the workspace to sqlx 0.9.1 and MSRV 1.94, floored

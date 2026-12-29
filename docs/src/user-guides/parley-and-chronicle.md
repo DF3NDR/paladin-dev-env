@@ -292,8 +292,8 @@ returns immediately. A client polls `GET .../state`, or `GET /v1/runs/{run_id}` 
 present, for the outcome. Two distinct `409` conflict codes share the same HTTP status:
 `thread_not_awaiting_input` (the thread is not suspended) and `graph_not_registered` (the thread's
 graph fingerprint has no `WarGraph` registered in this process). Every route answers `501
-not_implemented`, naming the config key to set, when no waypoint backend (`APP_WAYPOINT_STORE_
-BACKEND=sqlite|postgres`) is wired.
+not_implemented`, naming the config key to set, when no waypoint backend
+(`APP_WAYPOINT_STORE_BACKEND=sqlite|postgres`) is wired.
 
 > **The full run lifecycle — submission, cancellation, streaming, assistants, schedules and
 > webhooks — is documented separately.** This page covers the thread-level pause/resume/history

@@ -889,6 +889,17 @@ impl Orchestrator {
         workflow_listener: WorkflowListener,
         workflow_id: Uuid,
     ) -> Result<Box<dyn EventListener>, OrchestratorError> {
+        // Payload conditions and cooldowns are not implemented; a listener carrying one would
+        // produce triggers that act on an unevaluated condition, so refuse the whole listener.
+        // Conditions are checked in declaration order and the first failure names its index.
+        for (index, condition) in workflow_listener.conditions.iter().enumerate() {
+            condition.validate().map_err(|e| {
+                OrchestratorError::ConfigurationError(format!(
+                    "workflow listener condition {index}: {e}"
+                ))
+            })?;
+        }
+
         Ok(Box::new(WorkflowEventListener {
             name: workflow_listener.name,
             conditions: workflow_listener.conditions,
@@ -995,6 +1006,12 @@ impl EventListener for WorkflowEventListener {
                 ListenerError::InvalidConfiguration("No conditions defined".to_string())
             })?
             .clone();
+
+        // A listener built around the registration check still must not emit a trigger that
+        // carries an unevaluated payload condition or cooldown.
+        condition.validate().map_err(|e| {
+            ListenerError::InvalidConfiguration(format!("workflow listener condition 0: {e}"))
+        })?;
 
         Ok(Trigger::new(
             format!("Workflow Trigger: {}", self.name),
@@ -1836,5 +1853,141 @@ mod tests {
         let persisted = repo.load(workflow_id).await.unwrap().unwrap();
         assert_eq!(persisted.status, WorkflowPersistenceStatus::Completed);
         assert_eq!(persisted.completed_job_ids.len(), 3);
+    }
+
+    fn listener_condition(
+        payload_conditions: Vec<String>,
+        cooldown_seconds: Option<u64>,
+    ) -> TriggerCondition {
+        TriggerCondition {
+            event_type_pattern: "*".to_string(),
+            source_pattern: None,
+            payload_conditions,
+            min_priority: None,
+            time_conditions: cooldown_seconds.map(|cooldown| {
+                crate::core::platform::container::trigger::TimeCondition {
+                    active_hours: None,
+                    active_days: None,
+                    cooldown_seconds: Some(cooldown),
+                }
+            }),
+        }
+    }
+
+    fn workflow_listener(conditions: Vec<TriggerCondition>) -> WorkflowListener {
+        WorkflowListener {
+            name: "guarded".to_string(),
+            conditions,
+            target_job_id: None,
+            target_queue: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn create_workflow_listener_accepts_valid_conditions() {
+        let orchestrator = Orchestrator::new();
+        let listener = workflow_listener(vec![listener_condition(vec![], None)]);
+        assert!(
+            orchestrator
+                .create_workflow_listener(listener, Uuid::new_v4())
+                .await
+                .is_ok()
+        );
+    }
+
+    #[tokio::test]
+    async fn create_workflow_listener_refuses_payload_condition_naming_index() {
+        let orchestrator = Orchestrator::new();
+        let listener = workflow_listener(vec![
+            listener_condition(vec![], None),
+            listener_condition(vec!["$.secret.path_value".to_string()], None),
+        ]);
+        let err = orchestrator
+            .create_workflow_listener(listener, Uuid::new_v4())
+            .await
+            .err()
+            .expect("a payload condition must be refused");
+        let text = err.to_string();
+        assert!(matches!(err, OrchestratorError::ConfigurationError(_)));
+        assert!(text.contains("condition 1"), "{text}");
+        assert!(text.contains("not implemented"), "{text}");
+        assert!(!text.contains("secret.path_value"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn create_workflow_listener_names_first_invalid_condition_in_order() {
+        let orchestrator = Orchestrator::new();
+        let listener = workflow_listener(vec![
+            listener_condition(vec![], None),
+            listener_condition(vec![], Some(30)),
+            listener_condition(vec!["$.a".to_string()], None),
+        ]);
+        let err = orchestrator
+            .create_workflow_listener(listener, Uuid::new_v4())
+            .await
+            .err()
+            .expect("a cooldown must be refused");
+        let text = err.to_string();
+        assert!(text.contains("condition 1"), "{text}");
+        assert!(text.contains("cooldown_seconds"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn create_workflow_refuses_listener_with_cooldown() {
+        let orchestrator = Orchestrator::new();
+        let context = OrchestrationContext::new("test_user".to_string(), "test".to_string());
+        let workflow = Workflow {
+            id: Uuid::new_v4(),
+            name: "guarded workflow".to_string(),
+            description: "refuses a cooldown listener".to_string(),
+            jobs: Vec::new(),
+            listeners: vec![workflow_listener(vec![listener_condition(
+                vec![],
+                Some(300),
+            )])],
+            queues: Vec::new(),
+            execution_order: WorkflowExecutionOrder::Sequential,
+            context,
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        };
+        let err = orchestrator
+            .create_workflow(workflow)
+            .await
+            .expect_err("workflow with a cooldown listener must be refused");
+        assert!(err.to_string().contains("not implemented"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn create_trigger_refuses_listener_holding_cooldown_condition() {
+        // Built directly: a `WorkflowEventListener` cannot be reached through
+        // `create_workflow_listener` with an invalid condition any more.
+        let listener = WorkflowEventListener {
+            name: "direct".to_string(),
+            conditions: vec![listener_condition(vec![], Some(10))],
+            target_job_id: None,
+            target_queue: None,
+            workflow_id: Uuid::new_v4(),
+            config: ListenerConfig::default(),
+        };
+        let err = listener
+            .create_trigger(Event::default())
+            .await
+            .expect_err("a cooldown condition must be refused");
+        assert!(matches!(err, ListenerError::InvalidConfiguration(_)));
+        assert!(err.to_string().contains("not implemented"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn create_trigger_still_works_for_valid_condition() {
+        let listener = WorkflowEventListener {
+            name: "direct".to_string(),
+            conditions: vec![listener_condition(vec![], None)],
+            target_job_id: None,
+            target_queue: None,
+            workflow_id: Uuid::new_v4(),
+            config: ListenerConfig::default(),
+        };
+        assert!(listener.create_trigger(Event::default()).await.is_ok());
     }
 }

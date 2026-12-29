@@ -90,6 +90,7 @@ use paladin_ports::output::rate_limit_hints::RateLimitHints;
 use crate::http_status::map_http_status_with_hints;
 use crate::rate_limit_headers::{RateLimitHeaderFamily, hints_from_headers};
 use crate::reasoning::{self, SubstitutionLog, WireCaps, mask_effort};
+use crate::reasoning_budget::{BudgetLog, ReasoningBudget};
 use crate::redaction::{
     RESPONSE_EXCERPT_CHAR_BUDGET, RedactedKey, bounded_excerpt, diagnostic_excerpt,
     redact_credentials,
@@ -98,7 +99,7 @@ use crate::registry::{
     DEFAULT_MAX_RETRIES, ModelOverride, ModelRegistry, config_knob_builders,
     default_timeout_seconds, is_http_url, seeded, seeded_window,
 };
-use crate::response_guards::{StreamCompletion, bill, classify_completion};
+use crate::response_guards::{CompletionFacts, StreamCompletion, bill, classify_completion};
 use crate::sampling::{self, FormatLog, OmissionLog, RequestNotes};
 use crate::sse::SseLines;
 use crate::usage_reconcile::{USAGE_UNRECONCILED_METADATA_KEY, UsageLog};
@@ -261,6 +262,12 @@ pub struct GeminiConfig {
     /// not one the request's model accepts; a request's own fallback wins. `None` (the default)
     /// means refuse. Set with [`with_reasoning_fallback`](Self::with_reasoning_fallback).
     pub reasoning_fallback: Option<ReasoningFallback>,
+    /// The provider-level reasoning-budget policy and floor (Phase 67, REASON-08, D-02): YAML keys
+    /// `llm.gemini.reasoning_budget_policy` and `llm.gemini.reasoning_budget_floor`. A per-model
+    /// value in [`model_overrides`](Self::model_overrides) wins over it, field by field. Paladin ships
+    /// no floor (D-01), so the default is inert: nothing fires until an operator sets a floor. Set
+    /// with [`with_reasoning_budget`](Self::with_reasoning_budget).
+    pub reasoning_budget: ReasoningBudget,
 }
 
 /// Prints every field except the API key, which is shown as `<redacted>` (D-00a): the key is a
@@ -279,6 +286,7 @@ impl std::fmt::Debug for GeminiConfig {
             .field("model_overrides", &self.model_overrides)
             .field("reasoning_effort", &self.reasoning_effort)
             .field("reasoning_fallback", &self.reasoning_fallback)
+            .field("reasoning_budget", &self.reasoning_budget)
             .finish()
     }
 }
@@ -341,6 +349,7 @@ impl GeminiConfig {
             model_overrides: BTreeMap::new(),
             reasoning_effort: None,
             reasoning_fallback: None,
+            reasoning_budget: ReasoningBudget::default(),
         };
 
         config.validate()?;
@@ -385,6 +394,7 @@ impl GeminiConfig {
             model_overrides: BTreeMap::new(),
             reasoning_effort: None,
             reasoning_fallback: None,
+            reasoning_budget: ReasoningBudget::default(),
         }
     }
 
@@ -424,6 +434,9 @@ pub struct GeminiAdapter {
     format_log: FormatLog,
     /// Which (model, check) usage findings this instance has already warned about (G-50-5a).
     usage_log: UsageLog,
+    /// Which (model, cap) reasoning-budget `warn` verdicts this instance has already logged
+    /// (Phase 67, REASON-08).
+    budget_log: BudgetLog,
 }
 
 /// What this adapter declares to the port, stated once so the adapter-wide fallback profile and
@@ -536,6 +549,7 @@ impl GeminiAdapter {
             substitutions: SubstitutionLog::new(),
             format_log: FormatLog::new(),
             usage_log: UsageLog::new(),
+            budget_log: BudgetLog::new(),
         })
     }
 
@@ -644,6 +658,23 @@ impl GeminiAdapter {
         // The caller's value, else the configured default; either is held to the model's
         // maximum output before anything is sent.
         let max_tokens = params.max_tokens.or(self.config.max_tokens);
+
+        // Phase 67 (REASON-08): the operator's reasoning floor is judged on that cap before the
+        // profile's maximum is checked, so a `raise` is itself held to that maximum. The
+        // provider-level statement is `GeminiConfig::reasoning_budget`; a per-model value
+        // overrides it field by field. With no floor in force nothing fires.
+        let budget = self.budget_log.apply(
+            GEMINI_PROVIDER,
+            &request.model,
+            self.config.reasoning_budget,
+            self.config
+                .model_overrides
+                .get(&request.model)
+                .map_or_else(ReasoningBudget::default, |over| over.reasoning_budget()),
+            &profile,
+            max_tokens,
+        )?;
+        let max_tokens = budget.cap;
         sampling::check_max_tokens(GEMINI_PROVIDER, &request.model, &profile, max_tokens)?;
 
         // Phase 51 (REASON-02, REASON-06): an explicit effort is sent in the form the model's
@@ -736,6 +767,9 @@ impl GeminiAdapter {
             unprofiled_model,
             reasoning_requested: resolved.map(|r| r.requested.to_string()),
             reasoning_effective: resolved.map(|r| r.effective.to_string()),
+            max_tokens_requested: budget.requested,
+            max_tokens_effective: budget.effective,
+            output_cap: max_tokens,
         };
         Ok((body, notes))
     }
@@ -766,6 +800,7 @@ impl GeminiAdapter {
         &self,
         request_id: Uuid,
         model: &str,
+        notes: &RequestNotes,
         response: GeminiResponse,
     ) -> Result<LlmResponse, LlmError> {
         // G-50-5a: usage is mapped BEFORE the guard (and before the no-candidates check), so a
@@ -793,6 +828,13 @@ impl GeminiAdapter {
             &finish_reason,
             None,
             &self.config.api_key,
+            // REASON-09: effort and cap this request sent, and the thoughts count the vendor
+            // reported (`None` when it reported none, which reads `not reported`, FA-67-11).
+            &CompletionFacts::for_request(notes).with_reasoning_tokens(
+                mapped
+                    .as_ref()
+                    .and_then(|(usage, _)| usage.reasoning_tokens),
+            ),
         )
         .map_err(|err| bill(err, model, billed()))?;
 
@@ -1193,7 +1235,7 @@ impl LlmPort for GeminiAdapter {
                 ))
             })?;
 
-            self.parse_response(request.id, &request.model, gemini_response)
+            self.parse_response(request.id, &request.model, &notes, gemini_response)
         };
 
         let mut response = self
@@ -1254,6 +1296,8 @@ impl LlmPort for GeminiAdapter {
         // terminal (finish-reason) chunk, only that chunk, as the buffered path stamps
         // `LlmResponse.metadata`.
         let (gemini_request, notes) = self.build_request(&request)?;
+        // REASON-09: the request-side facts a length-truncated empty answer reports.
+        let request_facts = CompletionFacts::for_request(&notes);
         let stream_metadata = notes.into_metadata();
         let url = format!(
             "{}/models/{}:streamGenerateContent",
@@ -1329,7 +1373,13 @@ impl LlmPort for GeminiAdapter {
                 let items: Vec<Result<StreamingResponse, LlmError>> = match chunk_result {
                     Ok(lines) => {
                         let mut items = parse_sse_lines(&lines, &mut held_vendor_total);
-                        classify_stream_items(&mut items, &mut completion, &model, &api_key);
+                        classify_stream_items(
+                            &mut items,
+                            &mut completion,
+                            &model,
+                            &api_key,
+                            &request_facts,
+                        );
                         reconcile_terminal_usage(
                             &mut items,
                             &usage_log,
@@ -1805,6 +1855,7 @@ fn classify_stream_items(
     completion: &mut StreamCompletion,
     model: &str,
     api_key: &str,
+    request_facts: &CompletionFacts,
 ) {
     for item in items.iter_mut() {
         let verdict = match item {
@@ -1814,7 +1865,16 @@ fn classify_stream_items(
                     // G-50-5a: a rejected terminal carries the finish frame's usage as its
                     // bill on the request model, `None` when that frame reported none.
                     Some(finish) => completion
-                        .finish(GEMINI_PROVIDER, model, finish, api_key)
+                        .finish(
+                            GEMINI_PROVIDER,
+                            model,
+                            finish,
+                            api_key,
+                            // The reasoning count rides on the finish frame's usage.
+                            &request_facts.with_reasoning_tokens(
+                                chunk.usage.as_ref().and_then(|u| u.reasoning_tokens),
+                            ),
+                        )
                         .map_err(|err| bill(err, model, chunk.usage.clone())),
                     None => Ok(()),
                 }
@@ -2018,6 +2078,77 @@ mod tests {
 
     fn build_request(model: &str, prompt_type: PromptType) -> LlmRequest {
         LlmRequest::new(model, PromptItem::new(prompt_type).unwrap())
+    }
+
+    // ── Phase 67 (REASON-08): the operator's reasoning-budget policy ──
+
+    fn budgeted_gemini(
+        policy: crate::reasoning_budget::ReasoningBudgetPolicy,
+        floor: u32,
+    ) -> GeminiAdapter {
+        let over = crate::registry::ModelOverride {
+            reasoning: Some(true),
+            reasoning_budget_policy: Some(policy),
+            reasoning_budget_floor: Some(floor),
+            ..crate::registry::ModelOverride::default()
+        };
+        GeminiAdapter::new(
+            test_config("http://127.0.0.1:1")
+                .with_model_overrides(BTreeMap::from([(GEMINI_DEFAULT_MODEL.to_string(), over)])),
+        )
+        .expect("test config must build a valid adapter")
+    }
+
+    fn capped_user_request(max_tokens: Option<u32>) -> LlmRequest {
+        let mut request = build_request(
+            GEMINI_DEFAULT_MODEL,
+            PromptType::User(UserPrompt {
+                query: "Hello".to_string(),
+                context: None,
+            }),
+        );
+        request.prompt.entity.data.parameters.max_tokens = max_tokens;
+        request
+    }
+
+    #[test]
+    fn refuse_names_the_floor_key_before_any_body_is_built() {
+        let adapter = budgeted_gemini(crate::reasoning_budget::ReasoningBudgetPolicy::Refuse, 256);
+        let error = adapter
+            .build_request(&capped_user_request(Some(64)))
+            .expect_err("64 is below the floor of 256");
+        let text = error.to_string();
+        for needle in [
+            "max_tokens",
+            GEMINI_DEFAULT_MODEL,
+            "64",
+            "256",
+            "llm.gemini.models.gemini-3.5-flash-lite.reasoning_budget_floor",
+        ] {
+            assert!(text.contains(needle), "`{needle}` missing from: {text}");
+        }
+    }
+
+    #[test]
+    fn raise_lifts_an_explicit_cap_and_never_invents_one() {
+        let adapter = budgeted_gemini(crate::reasoning_budget::ReasoningBudgetPolicy::Raise, 256);
+        let (body, notes) = adapter
+            .build_request(&capped_user_request(Some(64)))
+            .unwrap();
+        let sent = body
+            .generation_config
+            .expect("a cap makes a generationConfig");
+        assert_eq!(sent.max_output_tokens, Some(256));
+        assert_eq!(notes.max_tokens_requested.as_deref(), Some("64"));
+        assert_eq!(notes.max_tokens_effective.as_deref(), Some("256"));
+
+        // The adapter has no configured default cap, so a request with none sends none.
+        let (body, notes) = adapter.build_request(&capped_user_request(None)).unwrap();
+        assert!(
+            body.generation_config
+                .is_none_or(|config| config.max_output_tokens.is_none())
+        );
+        assert!(notes.max_tokens_requested.is_none() && notes.max_tokens_effective.is_none());
     }
 
     // ── Dated registry wiring (plan 50-06, D-05/D-08) ──
@@ -2427,7 +2558,12 @@ mod tests {
             usage_metadata: None,
         };
 
-        let result = adapter.parse_response(Uuid::new_v4(), "gemini-2.5-flash", response);
+        let result = adapter.parse_response(
+            Uuid::new_v4(),
+            "gemini-2.5-flash",
+            &RequestNotes::default(),
+            response,
+        );
         assert!(matches!(result, Err(LlmError::EmptyCompletion { .. })));
     }
 
@@ -2448,7 +2584,12 @@ mod tests {
         let response: GeminiResponse = serde_json::from_value(body).unwrap();
 
         let llm_response = adapter
-            .parse_response(Uuid::new_v4(), "gemini-2.5-flash", response)
+            .parse_response(
+                Uuid::new_v4(),
+                "gemini-2.5-flash",
+                &RequestNotes::default(),
+                response,
+            )
             .unwrap();
 
         assert_eq!(llm_response.content, "Hello there");
@@ -2479,7 +2620,12 @@ mod tests {
         let response: GeminiResponse = serde_json::from_value(body).unwrap();
 
         let llm_response = adapter
-            .parse_response(Uuid::new_v4(), "gemini-2.5-flash", response)
+            .parse_response(
+                Uuid::new_v4(),
+                "gemini-2.5-flash",
+                &RequestNotes::default(),
+                response,
+            )
             .unwrap();
 
         assert_eq!(llm_response.usage.prompt_tokens, 310);
@@ -2508,7 +2654,12 @@ mod tests {
         let response: GeminiResponse = serde_json::from_value(body).unwrap();
 
         let llm_response = adapter
-            .parse_response(Uuid::new_v4(), "gemini-2.5-flash", response)
+            .parse_response(
+                Uuid::new_v4(),
+                "gemini-2.5-flash",
+                &RequestNotes::default(),
+                response,
+            )
             .unwrap();
 
         // completion_tokens == candidates alone when thoughts is absent.
@@ -2533,7 +2684,12 @@ mod tests {
         let response: GeminiResponse = serde_json::from_value(body).unwrap();
 
         let llm_response = adapter
-            .parse_response(Uuid::new_v4(), "gemini-2.5-flash", response)
+            .parse_response(
+                Uuid::new_v4(),
+                "gemini-2.5-flash",
+                &RequestNotes::default(),
+                response,
+            )
             .unwrap();
 
         assert_eq!(llm_response.usage, TokenUsage::new(0, 0));
@@ -2682,6 +2838,101 @@ mod tests {
         );
     }
 
+    /// REASON-09: a `MAX_TOKENS` empty answer names the effort in force, the thoughts count the
+    /// vendor reported and the cap the request sent, on the buffered and the streamed path
+    /// alike; a body with no `thoughtsTokenCount` reads `not reported` (FA-67-11).
+    #[tokio::test]
+    async fn gemini_max_tokens_empty_answer_names_effort_reasoning_tokens_and_the_cap() {
+        let detail_of = |err: LlmError| match err {
+            LlmError::EmptyCompletion { detail, .. } => detail,
+            other => panic!("expected EmptyCompletion, got {other:?}"),
+        };
+        let notes = RequestNotes {
+            reasoning_effective: Some("high".to_string()),
+            output_cap: Some(1000),
+            ..RequestNotes::default()
+        };
+        let body = |usage: &str| -> GeminiResponse {
+            serde_json::from_str(&format!(
+                "{{\"candidates\":[{{\"content\":{{\"parts\":[{{\"text\":\"\"}}],\"role\":\"model\"}},\
+                 \"finishReason\":\"MAX_TOKENS\"}}],\"usageMetadata\":{usage}}}"
+            ))
+            .expect("the body must deserialize")
+        };
+        let adapter = test_adapter("https://example.invalid");
+
+        let detail = detail_of(
+            adapter
+                .parse_response(
+                    Uuid::new_v4(),
+                    "gemini-2.5-flash",
+                    &notes,
+                    body(
+                        "{\"promptTokenCount\":9,\"candidatesTokenCount\":0,\
+                         \"thoughtsTokenCount\":1000,\"totalTokenCount\":1009}",
+                    ),
+                )
+                .expect_err("an empty MAX_TOKENS answer is an error"),
+        );
+        assert!(
+            detail.contains("(effort: high; reasoning_tokens: 1000; max_tokens: 1000)"),
+            "{detail}"
+        );
+
+        let detail = detail_of(
+            adapter
+                .parse_response(
+                    Uuid::new_v4(),
+                    "gemini-2.5-flash",
+                    &notes,
+                    body("{\"promptTokenCount\":9,\"totalTokenCount\":9}"),
+                )
+                .expect_err("an empty MAX_TOKENS answer is an error"),
+        );
+        assert!(
+            detail.contains("reasoning_tokens: not reported"),
+            "{detail}"
+        );
+
+        let sse_body = concat!(
+            "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"\"}],\"role\":\"model\"},",
+            "\"finishReason\":\"MAX_TOKENS\"}],\"usageMetadata\":{\"promptTokenCount\":9,",
+            "\"candidatesTokenCount\":0,\"thoughtsTokenCount\":1000,",
+            "\"totalTokenCount\":1009}}\n\n",
+        );
+        let mut server = Server::new_async().await;
+        server
+            .mock("POST", "/models/gemini-2.5-flash:streamGenerateContent")
+            .match_query(Matcher::Any)
+            .with_status(200)
+            .with_header("content-type", "text/event-stream")
+            .with_body(sse_body)
+            .create_async()
+            .await;
+        let streamed = test_adapter(&server.url());
+        let request = build_request(
+            "gemini-2.5-flash",
+            PromptType::User(UserPrompt {
+                query: "Hello".to_string(),
+                context: None,
+            }),
+        );
+        let mut stream = Box::into_pin(streamed.generate_stream(request).await.unwrap());
+        let mut detail = None;
+        while let Some(item) = stream.next().await {
+            if let Err(err) = item {
+                detail = Some(detail_of(err));
+            }
+        }
+        let detail = detail.expect("the terminal item is an EmptyCompletion");
+        assert!(
+            detail.contains(
+                "(effort: not set (vendor default); reasoning_tokens: 1000; max_tokens: 1000)"
+            ),
+            "{detail}"
+        );
+    }
+
     #[tokio::test]
     async fn gemini_stream_terminal_usage_is_folded_and_reconciled() {
         use crate::usage_reconcile::USAGE_UNRECONCILED_METADATA_KEY;
@@ -2762,7 +3013,12 @@ mod tests {
         });
         let response: GeminiResponse = serde_json::from_value(body).unwrap();
 
-        let result = adapter.parse_response(Uuid::new_v4(), "gemini-2.5-flash", response);
+        let result = adapter.parse_response(
+            Uuid::new_v4(),
+            "gemini-2.5-flash",
+            &RequestNotes::default(),
+            response,
+        );
 
         assert!(
             matches!(result, Err(LlmError::EmptyCompletion { .. })),
@@ -2790,7 +3046,12 @@ mod tests {
         });
         let response: GeminiResponse = serde_json::from_value(body).unwrap();
 
-        let result = adapter.parse_response(Uuid::new_v4(), "gemini-2.5-flash", response);
+        let result = adapter.parse_response(
+            Uuid::new_v4(),
+            "gemini-2.5-flash",
+            &RequestNotes::default(),
+            response,
+        );
 
         assert!(
             matches!(result, Err(LlmError::EmptyCompletion { .. })),
@@ -2814,7 +3075,12 @@ mod tests {
         let response: GeminiResponse = serde_json::from_value(body).unwrap();
 
         let llm_response = adapter
-            .parse_response(Uuid::new_v4(), "gemini-2.5-flash", response)
+            .parse_response(
+                Uuid::new_v4(),
+                "gemini-2.5-flash",
+                &RequestNotes::default(),
+                response,
+            )
             .expect("a truncated response with real text must still be Ok");
 
         assert_eq!(llm_response.content, "partial answer");
@@ -2836,7 +3102,12 @@ mod tests {
             });
             let response: GeminiResponse = serde_json::from_value(body).unwrap();
 
-            match adapter.parse_response(Uuid::new_v4(), "gemini-2.5-flash", response) {
+            match adapter.parse_response(
+                Uuid::new_v4(),
+                "gemini-2.5-flash",
+                &RequestNotes::default(),
+                response,
+            ) {
                 Err(LlmError::EmptyCompletion { detail: msg, .. }) => {
                     assert!(msg.contains("finish_reason=stop"), "{msg}");
                     assert!(!msg.contains("max_tokens"), "{msg}");
@@ -2863,7 +3134,12 @@ mod tests {
         });
         let response: GeminiResponse = serde_json::from_value(body).unwrap();
 
-        let result = adapter.parse_response(Uuid::new_v4(), "gemini-2.5-flash", response);
+        let result = adapter.parse_response(
+            Uuid::new_v4(),
+            "gemini-2.5-flash",
+            &RequestNotes::default(),
+            response,
+        );
 
         assert!(
             !matches!(result, Err(LlmError::EmptyCompletion { .. })),
@@ -2892,7 +3168,12 @@ mod tests {
             let response: GeminiResponse = serde_json::from_value(body).unwrap();
 
             let parsed = adapter
-                .parse_response(Uuid::new_v4(), "gemini-2.5-flash", response)
+                .parse_response(
+                    Uuid::new_v4(),
+                    "gemini-2.5-flash",
+                    &RequestNotes::default(),
+                    response,
+                )
                 .unwrap_or_else(|e| panic!("{finish} with no text must stay Ok, got {e:?}"));
             assert!(parsed.content.is_empty(), "{finish}");
             assert!(
@@ -5697,6 +5978,27 @@ mod tests {
 
             fn adapter(base_url: &str) -> Arc<dyn LlmPort> {
                 Arc::new(test_adapter(base_url))
+            }
+
+            /// The adapter of [`Self::adapter`], with an override that makes the default model
+            /// reasoning and carries the reasoning-budget policy and floor (plan 67-12).
+            fn adapter_with_reasoning_budget(
+                base_url: &str,
+                policy: crate::reasoning_budget::ReasoningBudgetPolicy,
+                floor: u32,
+            ) -> Option<Arc<dyn LlmPort>> {
+                let budgeted = crate::registry::ModelOverride {
+                    reasoning: Some(true),
+                    reasoning_budget_policy: Some(policy),
+                    reasoning_budget_floor: Some(floor),
+                    ..crate::registry::ModelOverride::default()
+                };
+                Some(Arc::new(
+                    GeminiAdapter::new(test_config(base_url).with_model_overrides(BTreeMap::from(
+                        [(Self::default_model().to_string(), budgeted)],
+                    )))
+                    .expect("test config must build a valid adapter"),
+                ))
             }
 
             fn success_body() -> String {

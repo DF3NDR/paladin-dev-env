@@ -372,7 +372,7 @@ mod tests {
                     kind: "paladin".to_string(),
                     paladin: Some(PaladinNodeDoc {
                         name: "A".to_string(),
-                        model: "gpt-4".to_string(),
+                        model: "gpt-4o-mini".to_string(),
                         system_prompt: "step a: {topic}".to_string(),
                         temperature: None,
                         max_loops: None,
@@ -391,7 +391,7 @@ mod tests {
                     kind: "paladin".to_string(),
                     paladin: Some(PaladinNodeDoc {
                         name: "B".to_string(),
-                        model: "gpt-4".to_string(),
+                        model: "gpt-4o-mini".to_string(),
                         system_prompt: "step b: {out_a}".to_string(),
                         temperature: None,
                         max_loops: None,
@@ -410,7 +410,7 @@ mod tests {
                     kind: "paladin".to_string(),
                     paladin: Some(PaladinNodeDoc {
                         name: "C".to_string(),
-                        model: "gpt-4".to_string(),
+                        model: "gpt-4o-mini".to_string(),
                         system_prompt: "step c: {out_b}".to_string(),
                         temperature: None,
                         max_loops: None,

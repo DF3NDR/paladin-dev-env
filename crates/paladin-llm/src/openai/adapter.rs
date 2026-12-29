@@ -11,23 +11,21 @@ use paladin_ports::output::llm_port::{
     FinishReason, LlmError, LlmPort, LlmRequest, LlmResponse, ModelProfile, ParamSupport,
     ProviderCapabilities, ResponseFormat, StopSupport, StreamingResponse, TokenUsage,
 };
-use rand::Rng;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::env;
 use std::pin::Pin;
-use std::time::{Duration, SystemTime};
+use std::sync::Mutex;
+use std::time::Duration;
 
-use crate::backoff::exponential_backoff;
-use crate::http_status::map_http_status_with_hints;
-use crate::rate_limit_headers::{RateLimitHeaderFamily, hints_from_headers};
 use crate::reasoning::{self, SubstitutionLog, WireCaps, mask_effort};
+use crate::reasoning_budget::{self, BudgetLog, BudgetVerdict, ReasoningBudget};
 use crate::redaction::RedactedKey;
 use crate::registry::{
     DEFAULT_MAX_RETRIES, ModelOverride, ModelRegistry, config_knob_builders, is_http_url, seeded,
 };
-use crate::response_guards::{StreamCompletion, bill, classify_completion};
+use crate::response_guards::{CompletionFacts, StreamCompletion, bill, classify_completion};
 use crate::sampling::{self, FormatLog, OmissionLog, RequestNotes};
 use crate::sse::SseLines;
 use crate::usage_reconcile::{USAGE_UNRECONCILED_METADATA_KEY, UsageLog};
@@ -35,9 +33,17 @@ use paladin_ports::output::llm_port::{ReasoningEffort, ReasoningFallback};
 use paladin_ports::output::model_profile::ResolvedEffort;
 use paladin_ports::output::rate_limit_hints::RateLimitHints;
 
+use super::http::{
+    authed_post, map_chat_status_error, map_status_error, run_with_retries,
+    snapshot_rate_limit_hints,
+};
+use super::responses;
+use super::wire::{chat_timeout_override, wire_for};
+use crate::registry::OpenAiWire;
+
 /// The provider name this adapter reports through [`LlmPort::get_provider_name`]
 /// and stamps on every [`LlmError::ProviderError`] it emits.
-const OPENAI_PROVIDER: &str = "openai";
+pub(super) const OPENAI_PROVIDER: &str = "openai";
 
 /// The `max_tokens` [`OpenAIConfig::new`] and [`OpenAIConfig::from_env`] configure: a compiled
 /// default, not a fabricated sampling value (ADR-0061 permits a documented configuration
@@ -70,47 +76,6 @@ pub const OPENAI_DEFAULT_BASE_URL: &str = "https://api.openai.com/v1";
 /// `maxItems: 4` in the openai-openapi specification). A longer list is omitted and recorded,
 /// never truncated (ADR-0061 (a)).
 const OPENAI_MAX_STOP_SEQUENCES: u32 = 4;
-
-/// The OpenAI error identifier of an account-level quota wall, carried as `error.code` (and, on
-/// some responses, `error.type`).
-///
-/// Verified against <https://platform.openai.com/docs/guides/error-codes> on 2026-10-09 (plan 43-12; evidence:
-/// .planning/phases/43-rate-pacing/43-PROVIDER-HEADER-EVIDENCE.md): the operator confirmed that a
-/// quota/billing 429 carries the code `insufficient_quota`. Were the string ever to change, the
-/// mapping would simply stop firing and the 429 would be paced and bounded by `max_backoff_ms`.
-const INSUFFICIENT_QUOTA: &str = "insufficient_quota";
-
-/// Whether a `429` body identifies an exhausted quota rather than a transient rate limit.
-///
-/// Compares only the short `error.code` / `error.type` identifiers of the parsed JSON; it never
-/// renders or stores any body text, and a body that is not JSON (or has no such field) is simply
-/// "not a quota error".
-fn signals_insufficient_quota(body: &str) -> bool {
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(body) else {
-        return false;
-    };
-    let Some(error) = value.get("error") else {
-        return false;
-    };
-    ["code", "type"]
-        .iter()
-        .any(|field| error.get(field).and_then(|v| v.as_str()) == Some(INSUFFICIENT_QUOTA))
-}
-
-/// Parse a `429` response's rate-limit headers. Must run BEFORE `response.text()` consumes the
-/// response (research Pitfall 2). Only a 429 is parsed: no other status carries hints, and no
-/// credential header is read.
-fn snapshot_rate_limit_hints(
-    status: reqwest::StatusCode,
-    headers: &reqwest::header::HeaderMap,
-) -> Option<RateLimitHints> {
-    if status != reqwest::StatusCode::TOO_MANY_REQUESTS {
-        return None;
-    }
-    hints_from_headers(RateLimitHeaderFamily::OpenAi, SystemTime::now(), |name| {
-        headers.get(name).and_then(|v| v.to_str().ok())
-    })
-}
 
 /// Configuration for the OpenAI adapter.
 ///
@@ -171,6 +136,24 @@ pub struct OpenAIConfig {
     /// not one the request's model accepts; a request's own fallback wins. `None` (the default)
     /// means refuse. Set with [`with_reasoning_fallback`](Self::with_reasoning_fallback).
     pub reasoning_fallback: Option<ReasoningFallback>,
+    /// The provider-level reasoning-budget policy and floor (Phase 67, REASON-08, D-02): YAML keys
+    /// `llm.openai.reasoning_budget_policy` and `llm.openai.reasoning_budget_floor`. A per-model
+    /// value in [`model_overrides`](Self::model_overrides) wins over it, field by field. Paladin ships
+    /// no floor (D-01), so the default is inert: nothing fires until an operator sets a floor. Set
+    /// with [`with_reasoning_budget`](Self::with_reasoning_budget).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use paladin_llm::openai::adapter::{OPENAI_DEFAULT_MODEL, OpenAIConfig};
+    /// use paladin_llm::reasoning_budget::{ReasoningBudget, ReasoningBudgetPolicy};
+    ///
+    /// let budget = ReasoningBudget::new(Some(ReasoningBudgetPolicy::Refuse), Some(2048));
+    /// let config = OpenAIConfig::new("sk-example".to_string(), OPENAI_DEFAULT_MODEL.to_string())
+    ///     .with_reasoning_budget(budget);
+    /// assert_eq!(config.reasoning_budget, budget);
+    /// ```
+    pub reasoning_budget: ReasoningBudget,
 }
 
 /// Prints every field except the API key, which is shown as `<redacted>` (D-00a): the key is a
@@ -190,6 +173,7 @@ impl std::fmt::Debug for OpenAIConfig {
             .field("model_overrides", &self.model_overrides)
             .field("reasoning_effort", &self.reasoning_effort)
             .field("reasoning_fallback", &self.reasoning_fallback)
+            .field("reasoning_budget", &self.reasoning_budget)
             .finish()
     }
 }
@@ -241,6 +225,7 @@ impl OpenAIConfig {
             model_overrides: BTreeMap::new(),
             reasoning_effort: None,
             reasoning_fallback: None,
+            reasoning_budget: ReasoningBudget::default(),
         })
     }
 
@@ -280,6 +265,7 @@ impl OpenAIConfig {
             model_overrides: BTreeMap::new(),
             reasoning_effort: None,
             reasoning_fallback: None,
+            reasoning_budget: ReasoningBudget::default(),
         }
     }
 
@@ -377,7 +363,10 @@ const OPENAI_REASONING_WIRE: WireCaps = WireCaps {
 /// # Errors
 ///
 /// [`LlmError::UnsupportedParameter`] for an effort with no wire form here (a budget).
-fn map_reasoning(model: &str, resolved: &ResolvedEffort) -> Result<Option<&'static str>, LlmError> {
+pub(super) fn map_reasoning(
+    model: &str,
+    resolved: &ResolvedEffort,
+) -> Result<Option<&'static str>, LlmError> {
     if !resolved.on_wire {
         return Ok(None);
     }
@@ -449,10 +438,13 @@ fn to_openai_response_format(format: &ResponseFormat) -> OpenAIResponseFormat {
 }
 
 /// A message on the REQUEST path: always a role and a plain string.
+///
+/// `pub(super)` so the Responses wire (`openai/responses/`) reads the same converted turn the
+/// chat builder does, rather than converting a prompt a second way.
 #[derive(Debug, Serialize)]
-struct OpenAIMessage {
-    role: String,
-    content: String,
+pub(super) struct OpenAIMessage {
+    pub(super) role: String,
+    pub(super) content: String,
 }
 
 /// The assistant message on the RESPONSE path.
@@ -568,17 +560,24 @@ pub struct OpenAIAdapter {
     pub(crate) config: OpenAIConfig,
     pub(crate) client: Client,
     /// Resolves the request model to the profile that decides what reaches the wire (ADR-0061).
-    model_registry: ModelRegistry,
+    pub(super) model_registry: ModelRegistry,
     /// Which (model, parameter) omissions this instance has already warned about.
-    omissions: OmissionLog,
+    pub(super) omissions: OmissionLog,
     /// Which (model, adjustment) `response_format` changes this instance has already warned
-    /// about.
-    format_log: FormatLog,
+    /// about. `pub(super)` so the Responses builder records its format adjustments in the same
+    /// log, once per (model, adjustment) per instance.
+    pub(super) format_log: FormatLog,
     /// Which (model, check) usage findings this instance has already warned about (G-50-5a).
-    usage_log: UsageLog,
+    pub(super) usage_log: UsageLog,
     /// Which (model, requested, effective) effort substitutions this instance has already warned
     /// about (Phase 51, D-06).
-    substitutions: SubstitutionLog,
+    pub(super) substitutions: SubstitutionLog,
+    /// Which (model, cap) reasoning-budget `warn` verdicts this instance has already logged
+    /// (Phase 67, D-05); `raise` lines are never deduplicated.
+    pub(super) budget_log: BudgetLog,
+    /// The models this instance has already warned are running on the unmeasured built-in
+    /// Responses timeout (Phase 66, D-02): one warning per model per instance.
+    pub(super) responses_timeout_warned: Mutex<HashSet<String>>,
 }
 
 /// What this adapter's request builder carries today, stated once so [`OpenAIAdapter::new`]'s
@@ -668,16 +667,30 @@ impl OpenAIAdapter {
             format_log: FormatLog::new(),
             usage_log: UsageLog::new(),
             substitutions: SubstitutionLog::new(),
+            budget_log: BudgetLog::new(),
+            responses_timeout_warned: Mutex::new(HashSet::new()),
         })
     }
 
     /// The request model's profile as this adapter's wire can honour it: the effort data has
     /// whatever OpenAI's body cannot carry removed ([`OPENAI_REASONING_WIRE`]), so a caller
     /// reading [`LlmPort::model_profile`] judges exactly what `build_request` will send.
-    fn wire_profile(&self, model: &str) -> ModelProfile {
+    pub(super) fn wire_profile(&self, model: &str) -> ModelProfile {
         let mut profile = self.model_registry.profile(model);
         profile.effort = mask_effort(std::mem::take(&mut profile.effort), OPENAI_REASONING_WIRE);
         profile
+    }
+
+    /// The profile of `model` on the wire that will serve it: the Responses profile (no stop
+    /// sequences) for a Responses-wire model, [`wire_profile`](Self::wire_profile) otherwise.
+    /// What [`LlmPort::model_profile`] and [`LlmPort::check_reasoning`] judge, so both agree with
+    /// the builder of the wire the call actually takes.
+    fn profile_on_its_wire(&self, model: &str) -> ModelProfile {
+        if wire_for(&self.config.model_overrides, model) == OpenAiWire::Responses {
+            responses::request::responses_profile(self, model)
+        } else {
+            self.wire_profile(model)
+        }
     }
 
     /// Build the outgoing request body for `request`, plus the notes the buffered path records
@@ -711,6 +724,49 @@ impl OpenAIAdapter {
         // `None` sends no output-cap key. Either is held to the model's maximum output. The wire
         // name is `max_completion_tokens` (the `OpenAIRequest` field's serde rename).
         let max_tokens = params.max_tokens.or(self.config.max_tokens);
+
+        // Phase 67 (REASON-08): the operator's reasoning floor is judged on the effective cap
+        // before the profile's maximum is checked, so a `raise` is itself held to that maximum.
+        // The provider-level statement is `OpenAIConfig::reasoning_budget`; a per-model value
+        // overrides it field by field. With no floor in force nothing fires and the body, the
+        // log and the metadata are unchanged.
+        let model_budget = self
+            .config
+            .model_overrides
+            .get(&request.model)
+            .map_or_else(ReasoningBudget::default, |over| over.reasoning_budget());
+        let budget = reasoning_budget::resolve(
+            OPENAI_PROVIDER,
+            &request.model,
+            self.config.reasoning_budget,
+            model_budget,
+        );
+        let mut max_tokens_requested = None;
+        let mut max_tokens_effective = None;
+        let max_tokens = match reasoning_budget::judge(
+            &budget,
+            OPENAI_PROVIDER,
+            &request.model,
+            &profile,
+            max_tokens,
+        )? {
+            BudgetVerdict::Pass => max_tokens,
+            BudgetVerdict::Warn { cap, floor } => {
+                self.budget_log
+                    .record_warn(OPENAI_PROVIDER, &request.model, cap, floor);
+                max_tokens
+            }
+            BudgetVerdict::Raise {
+                requested,
+                effective,
+            } => {
+                self.budget_log
+                    .record_raise(OPENAI_PROVIDER, &request.model, requested, effective);
+                max_tokens_requested = Some(requested.to_string());
+                max_tokens_effective = Some(effective.to_string());
+                Some(effective)
+            }
+        };
         sampling::check_max_tokens(OPENAI_PROVIDER, &request.model, &profile, max_tokens)?;
 
         // Phase 51 (D-00f): an explicit effort is sent exactly or refused here, before any HTTP
@@ -775,6 +831,9 @@ impl OpenAIAdapter {
             unprofiled_model,
             reasoning_requested: resolved.map(|r| r.requested.to_string()),
             reasoning_effective: resolved.map(|r| r.effective.to_string()),
+            max_tokens_requested,
+            max_tokens_effective,
+            output_cap: max_tokens,
         };
         Ok((body, notes))
     }
@@ -807,31 +866,21 @@ impl OpenAIAdapter {
         body: &str,
         hints: Option<RateLimitHints>,
     ) -> LlmError {
-        match status {
-            300..=399 => LlmError::ProviderError {
-                provider: OPENAI_PROVIDER.to_string(),
-                status,
-                message: format!(
-                    "the configured base URL responded with a redirect (HTTP {status}), which \
-                     this client refuses to follow because doing so would forward the \
-                     credential header to a different, potentially attacker-influenced host. \
-                     Correct the configured base-URL setting to point directly at the intended \
-                     endpoint. Response excerpt: {}",
-                    crate::redaction::diagnostic_excerpt(body, &self.config.api_key)
-                ),
-            },
-            429 if signals_insufficient_quota(body) => LlmError::UsageLimitExceeded {
-                provider: OPENAI_PROVIDER.to_string(),
-                regain_hint: None,
-            },
-            _ => map_http_status_with_hints(
-                OPENAI_PROVIDER,
-                status,
-                body,
-                &self.config.api_key,
-                hints,
-            ),
-        }
+        map_status_error(&self.config.api_key, status, body, hints)
+    }
+
+    /// [`Self::map_error_with_hints`] for a chat-wire request to `model`: the same mapping, except
+    /// that a `404` carrying OpenAI's Responses-only wording becomes the typed
+    /// [`LlmError::UnsupportedParameter`] naming `llm.openai.models.<model>.wire: responses`
+    /// (RESP-06, D-11). Used by the two chat request paths only.
+    fn map_chat_error_with_hints(
+        &self,
+        model: &str,
+        status: u16,
+        body: &str,
+        hints: Option<RateLimitHints>,
+    ) -> LlmError {
+        map_chat_status_error(&self.config.api_key, model, status, body, hints)
     }
 
     /// Create an adapter by loading configuration from environment variables.
@@ -840,7 +889,7 @@ impl OpenAIAdapter {
     }
 
     /// Convert a [`PromptItem`] and optional attachments into OpenAI messages.
-    fn convert_to_messages(
+    pub(super) fn convert_to_messages(
         &self,
         prompt: &PromptItem,
         attachments: &[ContentItem],
@@ -990,8 +1039,9 @@ impl OpenAIAdapter {
     /// Send `request`, retrying transient failures with jittered exponential back-off.
     ///
     /// Network, timeout and 5xx failures are retried up to `max_retries` times. An
-    /// authentication failure, a rate limit ([`LlmError::RateLimitExceeded`]) and a spend cap
-    /// ([`LlmError::UsageLimitExceeded`]) are NOT: they return on the first attempt, with no
+    /// authentication failure, a rate limit ([`LlmError::RateLimitExceeded`]), a spend cap
+    /// ([`LlmError::UsageLimitExceeded`]) and the typed Responses-only refusal
+    /// ([`LlmError::UnsupportedParameter`], D-11) are NOT: they return on the first attempt, with no
     /// sleep and no second request (D-02, PACE-02). Retrying a 429 inside this loop would
     /// multiply the attempts `RetryPolicy` and `FallbackLlmAdapter` count above the adapter;
     /// the Cadence decorator paces the next call instead.
@@ -999,47 +1049,38 @@ impl OpenAIAdapter {
         &self,
         request: &OpenAIRequest,
     ) -> Result<OpenAIResponse, LlmError> {
-        let mut last_error = None;
+        run_with_retries(
+            self.config.max_retries,
+            || self.make_single_request(request),
+            |e| {
+                !matches!(
+                    e,
+                    LlmError::AuthenticationError(_)
+                        | LlmError::RateLimitExceeded { .. }
+                        | LlmError::UsageLimitExceeded { .. }
+                        // The Responses-only 404 (D-11) is a configuration fault that no second
+                        // attempt can change.
+                        | LlmError::UnsupportedParameter { .. }
+                )
+            },
+        )
+        .await
+    }
 
-        for attempt in 0..=self.config.max_retries {
-            match self.make_single_request(request).await {
-                Ok(response) => return Ok(response),
-                Err(e) => {
-                    last_error = Some(e.clone());
-
-                    // Surfaced on the first attempt, with no sleep and no further request
-                    // (D-02, PACE-02): a rate limit or a spend cap cannot be cured by
-                    // re-asking within seconds, and retrying it here would multiply the
-                    // attempts `RetryPolicy` and `FallbackLlmAdapter` count above this
-                    // adapter. The Cadence decorator paces the NEXT call instead.
-                    if matches!(
-                        e,
-                        LlmError::AuthenticationError(_)
-                            | LlmError::RateLimitExceeded { .. }
-                            | LlmError::UsageLimitExceeded { .. }
-                    ) {
-                        return Err(e);
-                    }
-
-                    if attempt < self.config.max_retries {
-                        let base_delay = Duration::from_secs(1);
-                        let max_delay = Duration::from_secs(10);
-                        let delay = exponential_backoff(base_delay, attempt, max_delay);
-
-                        let jitter_ms = {
-                            let mut rng = rand::thread_rng();
-                            rng.gen_range(0..=(delay.as_millis() / 5)) as u64
-                        };
-                        let total_delay = delay + Duration::from_millis(jitter_ms);
-
-                        tokio::time::sleep(total_delay).await;
-                    }
-                }
-            }
+    /// The authenticated `POST` to `url` for a chat-wire call to `model`. When the model has a
+    /// `timeout_seconds` override it is applied as the request's own total timeout (FA-10);
+    /// without one nothing is added and the client-wide timeout applies, as before Phase 66.
+    fn chat_post(&self, url: &str, model: &str) -> reqwest::RequestBuilder {
+        let builder = authed_post(
+            &self.client,
+            url,
+            &self.config.api_key,
+            self.config.organization.as_deref(),
+        );
+        match chat_timeout_override(&self.config, model) {
+            Some(timeout) => builder.timeout(timeout),
+            None => builder,
         }
-
-        Err(last_error
-            .unwrap_or_else(|| LlmError::ProcessingError("Maximum retries exceeded".to_string())))
     }
 
     async fn make_single_request(
@@ -1048,17 +1089,8 @@ impl OpenAIAdapter {
     ) -> Result<OpenAIResponse, LlmError> {
         let url = format!("{}/chat/completions", self.config.base_url);
 
-        let mut req = self
-            .client
-            .post(&url)
-            .header("Authorization", format!("Bearer {}", self.config.api_key))
-            .header("Content-Type", "application/json");
-
-        if let Some(org) = &self.config.organization {
-            req = req.header("OpenAI-Organization", org);
-        }
-
-        let response = req
+        let response = self
+            .chat_post(&url, &request.model)
             .json(request)
             .send()
             .await
@@ -1076,7 +1108,12 @@ impl OpenAIAdapter {
             // Shared status-to-variant mapping for every adapter (D-03,
             // FT-FR-01), with a `300..=399` pre-check (CR-02) since this
             // client refuses to follow redirects.
-            return Err(self.map_error_with_hints(status.as_u16(), &response_text, hints));
+            return Err(self.map_chat_error_with_hints(
+                &request.model,
+                status.as_u16(),
+                &response_text,
+                hints,
+            ));
         }
 
         serde_json::from_str::<OpenAIResponse>(&response_text)
@@ -1087,21 +1124,13 @@ impl OpenAIAdapter {
         &self,
         request: &OpenAIRequest,
         stream_metadata: HashMap<String, String>,
+        request_facts: CompletionFacts,
     ) -> Result<Pin<Box<dyn Stream<Item = Result<StreamingResponse, LlmError>> + Send>>, LlmError>
     {
         let url = format!("{}/chat/completions", self.config.base_url);
 
-        let mut req = self
-            .client
-            .post(&url)
-            .header("Authorization", format!("Bearer {}", self.config.api_key))
-            .header("Content-Type", "application/json");
-
-        if let Some(org) = &self.config.organization {
-            req = req.header("OpenAI-Organization", org);
-        }
-
-        let response = req
+        let response = self
+            .chat_post(&url, &request.model)
             .json(request)
             .send()
             .await
@@ -1115,7 +1144,12 @@ impl OpenAIAdapter {
             let error_text = response.text().await.unwrap_or_default();
             // Same shared mapping as the generate path, so a status yields
             // the same typed variant whether or not the call streams.
-            return Err(self.map_error_with_hints(status.as_u16(), &error_text, hints));
+            return Err(self.map_chat_error_with_hints(
+                &request.model,
+                status.as_u16(),
+                &error_text,
+                hints,
+            ));
         }
 
         // `flat_map` rather than `map`: a single network chunk can carry more
@@ -1171,8 +1205,18 @@ impl OpenAIAdapter {
                             if data.trim() == "[DONE]" {
                                 let finish_reason =
                                     held_finish_reason.take().unwrap_or(FinishReason::Stop);
-                                match completion.finish(provider, &model, &finish_reason, &api_key)
-                                {
+                                // REASON-09: the same facts the buffered path reports, with
+                                // the reasoning count from the held usage frame.
+                                let facts = request_facts.with_reasoning_tokens(
+                                    held_usage.as_ref().and_then(|u| u.reasoning_tokens),
+                                );
+                                match completion.finish(
+                                    provider,
+                                    &model,
+                                    &finish_reason,
+                                    &api_key,
+                                    &facts,
+                                ) {
                                     Ok(()) => {
                                         let mut terminal =
                                             StreamingResponse::terminal(finish_reason);
@@ -1254,6 +1298,12 @@ impl OpenAIAdapter {
 #[async_trait]
 impl LlmPort for OpenAIAdapter {
     async fn generate(&self, request: LlmRequest) -> Result<LlmResponse, LlmError> {
+        // The wire is a per-model decision (Phase 66, D-09, D-10): the operator's `wire` override,
+        // else the measured Responses-only list, else chat. The chat branch below is the
+        // pre-Phase-66 body, untouched.
+        if wire_for(&self.config.model_overrides, &request.model) == OpenAiWire::Responses {
+            return responses::generate(self, request).await;
+        }
         let (openai_request, notes) = self.build_request(&request, false)?;
 
         let response = self.make_request_with_retries(&openai_request).await?;
@@ -1283,6 +1333,10 @@ impl LlmPort for OpenAIAdapter {
 
         // One rule for refusal, content filter, function call and empty text on any finish
         // reason -- OpenAI included (PARITY-05, D-09/D-11a). It used to return `Ok("")`.
+        // REASON-09: the effort in force, the cap this request sent and the vendor's own
+        // reasoning count enrich a length-truncated empty answer.
+        let facts =
+            CompletionFacts::for_request(&notes).with_reasoning_tokens(usage.reasoning_tokens);
         classify_completion(
             self.get_provider_name(),
             &request.model,
@@ -1290,6 +1344,7 @@ impl LlmPort for OpenAIAdapter {
             &finish_reason,
             choice.message.refusal.as_deref(),
             &self.config.api_key,
+            &facts,
         )
         .map_err(|err| bill(err, billed_model, Some(usage.clone())))?;
         // G-50-5a: OpenAI's own total is the check on the mapping -- a disagreement is warned
@@ -1321,13 +1376,21 @@ impl LlmPort for OpenAIAdapter {
         &self,
         request: LlmRequest,
     ) -> Result<Box<dyn Stream<Item = Result<StreamingResponse, LlmError>> + Send>, LlmError> {
+        // The wire is a per-model decision, as for `generate` (Phase 66, RESP-02). The chat
+        // branch below is the pre-Phase-66 body, untouched.
+        if wire_for(&self.config.model_overrides, &request.model) == OpenAiWire::Responses {
+            return Ok(Box::new(
+                responses::stream::generate_stream(self, request).await?,
+            ));
+        }
         // ADR-0061 (h), owner reading R-1 (option-b): the omissions, format changes and
         // unprofiled model `build_request` `warn!`s about are also stamped on the stream's
         // terminal chunk (only that chunk), as the buffered path stamps `LlmResponse.metadata`.
         let (openai_request, notes) = self.build_request(&request, true)?;
+        let facts = CompletionFacts::for_request(&notes);
 
         let stream = self
-            .make_streaming_request(&openai_request, notes.into_metadata())
+            .make_streaming_request(&openai_request, notes.into_metadata(), facts)
             .await?;
         Ok(Box::new(stream))
     }
@@ -1388,7 +1451,7 @@ impl LlmPort for OpenAIAdapter {
     }
 
     fn model_profile(&self, model: &str) -> Option<ModelProfile> {
-        Some(self.wire_profile(model))
+        Some(self.profile_on_its_wire(model))
     }
 
     /// The pre-judging twin of the send-time `in_force` + `admit` in `build_request`:
@@ -1403,7 +1466,7 @@ impl LlmPort for OpenAIAdapter {
         reasoning::check(
             OPENAI_PROVIDER,
             model,
-            || self.wire_profile(model),
+            || self.profile_on_its_wire(model),
             effort,
             fallback,
             self.config.reasoning_effort,
@@ -1477,6 +1540,7 @@ mod tests {
             model_overrides: BTreeMap::new(),
             reasoning_effort: None,
             reasoning_fallback: None,
+            reasoning_budget: ReasoningBudget::default(),
         };
         assert!(invalid_config.validate().is_err());
     }
@@ -1617,6 +1681,7 @@ mod tests {
             model_overrides: BTreeMap::new(),
             reasoning_effort: None,
             reasoning_fallback: None,
+            reasoning_budget: ReasoningBudget::default(),
         };
         assert!(config.validate().is_err());
     }
@@ -1669,6 +1734,7 @@ mod tests {
                 model_overrides: BTreeMap::new(),
                 reasoning_effort: None,
                 reasoning_fallback: None,
+                reasoning_budget: ReasoningBudget::default(),
             })
             .expect("test config must build a valid adapter")
         }
@@ -1768,6 +1834,7 @@ mod tests {
                 model_overrides: BTreeMap::new(),
                 reasoning_effort: None,
                 reasoning_fallback: None,
+                reasoning_budget: ReasoningBudget::default(),
             })
             .expect("test config must build a valid adapter");
 
@@ -1877,6 +1944,7 @@ mod tests {
                 model_overrides: BTreeMap::new(),
                 reasoning_effort: None,
                 reasoning_fallback: None,
+                reasoning_budget: ReasoningBudget::default(),
             })
             .expect("test config must build a valid adapter")
         }
@@ -2172,6 +2240,7 @@ mod tests {
                 model_overrides: BTreeMap::new(),
                 reasoning_effort: None,
                 reasoning_fallback: None,
+                reasoning_budget: ReasoningBudget::default(),
             })
             .expect("test config must build a valid adapter")
         }
@@ -2316,6 +2385,7 @@ mod tests {
                 model_overrides: BTreeMap::new(),
                 reasoning_effort: None,
                 reasoning_fallback: None,
+                reasoning_budget: ReasoningBudget::default(),
             })
             .expect("test config must build a valid adapter")
         }
@@ -2422,6 +2492,7 @@ mod tests {
                 model_overrides: BTreeMap::new(),
                 reasoning_effort: None,
                 reasoning_fallback: None,
+                reasoning_budget: ReasoningBudget::default(),
             })
             .expect("test config must build a valid adapter")
         }
@@ -2656,6 +2727,7 @@ mod tests {
                 model_overrides: BTreeMap::new(),
                 reasoning_effort: None,
                 reasoning_fallback: None,
+                reasoning_budget: ReasoningBudget::default(),
             })
             .expect("test config must build a valid adapter")
         }
@@ -3125,6 +3197,124 @@ mod tests {
                     .with_base_url(base_url)
                     .with_model_overrides(BTreeMap::from([(ASTRA.to_string(), over)]));
             OpenAIAdapter::new(config).expect("a valid override builds")
+        }
+
+        // The cap in the three tests below is 1000: the `max_tokens` a default prompt carries,
+        // which wins over the adapter's configured 4096.
+        fn length_body(usage: serde_json::Value) -> Vec<u8> {
+            json!({
+                "id": "cmpl-1",
+                "model": ASTRA,
+                "choices": [{
+                    "index": 0,
+                    "message": {"role": "assistant", "content": ""},
+                    "finish_reason": "length"
+                }],
+                "usage": usage
+            })
+            .to_string()
+            .into_bytes()
+        }
+
+        /// REASON-09: a `finish_reason=length` empty answer names the effort in force, the
+        /// vendor's reasoning count and the cap this request sent.
+        #[tokio::test]
+        async fn a_length_truncated_empty_answer_names_effort_reasoning_tokens_and_the_cap() {
+            let mut server = Server::new_async().await;
+            server
+                .mock("POST", "/chat/completions")
+                .with_status(200)
+                .with_body(length_body(json!({
+                    "prompt_tokens": 9,
+                    "completion_tokens": 4096,
+                    "total_tokens": 4105,
+                    "completion_tokens_details": {"reasoning_tokens": 4096}
+                })))
+                .create_async()
+                .await;
+
+            let err = adapter_over(&server.url(), astra(false))
+                .generate(request_for(ASTRA).with_reasoning(High))
+                .await
+                .expect_err("an empty length-truncated answer is an error");
+            let LlmError::EmptyCompletion { detail, .. } = err else {
+                panic!("expected EmptyCompletion, got {err:?}");
+            };
+            assert!(
+                detail.contains("(effort: high; reasoning_tokens: 4096; max_tokens: 1000)"),
+                "{detail}"
+            );
+            assert!(detail.contains("larger max_tokens"), "{detail}");
+        }
+
+        /// A vendor that sent no reasoning count is reported as `not reported`, and a request
+        /// with no effort says the vendor default applied.
+        #[tokio::test]
+        async fn a_length_truncated_empty_answer_without_a_reasoning_count_says_not_reported() {
+            let mut server = Server::new_async().await;
+            server
+                .mock("POST", "/chat/completions")
+                .with_status(200)
+                .with_body(length_body(
+                    json!({"prompt_tokens": 9, "completion_tokens": 4096, "total_tokens": 4105}),
+                ))
+                .create_async()
+                .await;
+
+            let err = adapter_over(&server.url(), astra(false))
+                .generate(request_for(ASTRA))
+                .await
+                .expect_err("an empty length-truncated answer is an error");
+            let LlmError::EmptyCompletion { detail, .. } = err else {
+                panic!("expected EmptyCompletion, got {err:?}");
+            };
+            assert!(
+                detail.contains(
+                    "(effort: not set (vendor default); reasoning_tokens: not reported; \
+                     max_tokens: 1000)"
+                ),
+                "{detail}"
+            );
+        }
+
+        /// The streamed terminal reports the same facts, with the count from the usage frame.
+        #[tokio::test]
+        async fn a_streamed_length_truncated_empty_answer_reports_the_same_facts() {
+            use futures::StreamExt;
+            let mut server = Server::new_async().await;
+            let sse = format!(
+                "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
+                json!({"choices": [{"index": 0, "delta": {"content": ""}, "finish_reason": "length"}]}),
+                json!({"choices": [], "usage": {
+                    "prompt_tokens": 9,
+                    "completion_tokens": 4096,
+                    "total_tokens": 4105,
+                    "completion_tokens_details": {"reasoning_tokens": 4096}
+                }}),
+            );
+            server
+                .mock("POST", "/chat/completions")
+                .with_status(200)
+                .with_body(sse)
+                .create_async()
+                .await;
+
+            let stream = adapter_over(&server.url(), astra(false))
+                .generate_stream(request_for(ASTRA).with_reasoning(High))
+                .await
+                .expect("the stream opens");
+            let mut stream = Box::into_pin(stream);
+            let mut detail = None;
+            while let Some(item) = stream.next().await {
+                if let Err(LlmError::EmptyCompletion { detail: d, .. }) = item {
+                    detail = Some(d);
+                }
+            }
+            let detail = detail.expect("the terminal item is an EmptyCompletion");
+            assert!(
+                detail.contains("(effort: high; reasoning_tokens: 4096; max_tokens: 1000)"),
+                "{detail}"
+            );
         }
 
         /// D-09: `check_reasoning` answers with this adapter's own `llm.openai.reasoning_*`
@@ -3605,6 +3795,306 @@ mod tests {
         }
     }
 
+    // ── Phase 67 (REASON-08, D-01..D-05): the operator's reasoning-budget policy and floor ──
+
+    mod reasoning_budget_wiring {
+        use super::*;
+        use crate::registry::ModelOverride;
+        use crate::sampling::{
+            MAX_TOKENS_EFFECTIVE_METADATA_KEY, MAX_TOKENS_REQUESTED_METADATA_KEY,
+        };
+        use mockito::Server;
+        use paladin_core::platform::container::prompt::UserPrompt;
+        use serde_json::json;
+        use std::sync::{Arc, Mutex};
+
+        const MODEL: &str = "gpt-4o-mini";
+        const FLOOR_KEY: &str = "llm.openai.models.gpt-4o-mini.reasoning_budget_floor";
+
+        fn ok_body() -> Vec<u8> {
+            json!({
+                "id": "cmpl-1",
+                "model": MODEL,
+                "choices": [{
+                    "index": 0,
+                    "message": {"role": "assistant", "content": "ok"},
+                    "finish_reason": "stop"
+                }],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}
+            })
+            .to_string()
+            .into_bytes()
+        }
+
+        /// A `ModelOverride` read from YAML text, through the loader application settings use.
+        fn override_from(yaml: &str) -> ModelOverride {
+            config::Config::builder()
+                .add_source(config::File::from_str(yaml, config::FileFormat::Yaml))
+                .build()
+                .expect("the YAML builds")
+                .try_deserialize()
+                .expect("the block deserializes")
+        }
+
+        fn request_capped(max_tokens: Option<u32>) -> LlmRequest {
+            let mut request = LlmRequest::new(
+                MODEL,
+                PromptItem::new(PromptType::User(UserPrompt {
+                    query: "Hello".to_string(),
+                    context: None,
+                }))
+                .expect("a user prompt must build"),
+            );
+            request.prompt.entity.data.parameters.max_tokens = max_tokens;
+            request
+        }
+
+        /// Send a request with `max_tokens` through an adapter whose `gpt-4o-mini` block is
+        /// `yaml`. Returns the raw body (`None` when no HTTP request was made) and the result.
+        async fn send(
+            yaml: &str,
+            max_tokens: Option<u32>,
+        ) -> (Option<String>, Result<LlmResponse, LlmError>) {
+            send_with_provider_budget(yaml, ReasoningBudget::default(), max_tokens).await
+        }
+
+        /// [`send`] with a provider-level budget on the adapter config as well (plan 67-05).
+        async fn send_with_provider_budget(
+            yaml: &str,
+            provider_budget: ReasoningBudget,
+            max_tokens: Option<u32>,
+        ) -> (Option<String>, Result<LlmResponse, LlmError>) {
+            let mut server = Server::new_async().await;
+            let captured: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+            let slot = Arc::clone(&captured);
+            server
+                .mock("POST", "/chat/completions")
+                .with_status(200)
+                .with_body_from_request(move |req| {
+                    *slot.lock().unwrap() =
+                        Some(req.utf8_lossy_body().unwrap_or_default().into_owned());
+                    ok_body()
+                })
+                .expect_at_least(0)
+                .create_async()
+                .await;
+            let config =
+                OpenAIConfig::new("test-key".to_string(), OPENAI_DEFAULT_MODEL.to_string())
+                    .with_base_url(server.url())
+                    .with_reasoning_budget(provider_budget)
+                    .with_model_overrides(BTreeMap::from([(
+                        MODEL.to_string(),
+                        override_from(yaml),
+                    )]));
+            let adapter = OpenAIAdapter::new(config).expect("a valid override builds");
+            let result = adapter.generate(request_capped(max_tokens)).await;
+            let body = captured.lock().unwrap().take();
+            (body, result)
+        }
+
+        fn sent_cap(body: Option<String>) -> serde_json::Value {
+            let body: serde_json::Value =
+                serde_json::from_str(&body.expect("a request reached the wire")).unwrap();
+            body["max_completion_tokens"].clone()
+        }
+
+        fn block(policy: &str, floor: u32) -> String {
+            format!(
+                "reasoning: true\nreasoning_budget_policy: {policy}\nreasoning_budget_floor: {floor}\n"
+            )
+        }
+
+        #[tokio::test]
+        async fn refuse_fails_before_http_naming_the_model_cap_floor_and_key() {
+            let (body, result) = send(&block("refuse", 2048), Some(1000)).await;
+            assert!(body.is_none(), "a refused call sends no HTTP request");
+            let error = result.expect_err("1000 is below the floor of 2048");
+            assert!(
+                matches!(&error, LlmError::UnsupportedParameter { param, .. } if param == "max_tokens"),
+                "{error:?}"
+            );
+            let text = error.to_string();
+            for needle in ["max_tokens", MODEL, "1000", "2048", FLOOR_KEY] {
+                assert!(text.contains(needle), "`{needle}` missing from: {text}");
+            }
+        }
+
+        // ── Plan 67-05 (D-02): the provider-level statement, with a per-model override ──
+
+        const PROVIDER_FLOOR_KEY: &str = "llm.openai.reasoning_budget_floor";
+
+        fn provider_refuse(floor: u32) -> ReasoningBudget {
+            use crate::reasoning_budget::ReasoningBudgetPolicy;
+            ReasoningBudget::new(Some(ReasoningBudgetPolicy::Refuse), Some(floor))
+        }
+
+        #[tokio::test]
+        async fn a_provider_level_floor_applies_to_a_reasoning_model_and_names_its_own_key() {
+            let (body, result) =
+                send_with_provider_budget("reasoning: true\n", provider_refuse(2048), Some(1000))
+                    .await;
+            assert!(body.is_none(), "a refused call sends no HTTP request");
+            let text = result
+                .expect_err("1000 is below the provider-level floor of 2048")
+                .to_string();
+            for needle in [MODEL, "1000", "2048", PROVIDER_FLOOR_KEY] {
+                assert!(text.contains(needle), "`{needle}` missing from: {text}");
+            }
+        }
+
+        #[tokio::test]
+        async fn a_per_model_policy_overrides_the_provider_level_policy_field_by_field() {
+            // The per-model `ignore` wins for the policy; the floor still comes from the provider.
+            let (body, result) = send_with_provider_budget(
+                "reasoning: true\nreasoning_budget_policy: ignore\n",
+                provider_refuse(2048),
+                Some(1000),
+            )
+            .await;
+            result.expect("the per-model `ignore` lets the request through");
+            assert_eq!(sent_cap(body), 1000);
+
+            // A per-model floor replaces the provider floor: 500 is below 1000 but a cap of 1000
+            // meets it.
+            let (body, result) = send_with_provider_budget(
+                "reasoning: true\nreasoning_budget_floor: 500\n",
+                provider_refuse(2048),
+                Some(1000),
+            )
+            .await;
+            result.expect("the per-model floor of 500 is met");
+            assert_eq!(sent_cap(body), 1000);
+        }
+
+        #[tokio::test]
+        async fn a_provider_level_floor_leaves_a_non_reasoning_model_alone() {
+            let (body, result) =
+                send_with_provider_budget("reasoning: false\n", provider_refuse(2048), Some(1000))
+                    .await;
+            result.expect("a model that does not reason is not judged");
+            assert_eq!(sent_cap(body), 1000);
+        }
+
+        #[tokio::test]
+        async fn refuse_lets_a_cap_equal_to_the_floor_through() {
+            let (body, result) = send(&block("refuse", 2048), Some(2048)).await;
+            result.expect("a cap equal to the floor does not fire");
+            assert_eq!(sent_cap(body), 2048);
+        }
+
+        #[tokio::test]
+        async fn raise_sends_the_floor_and_records_both_values() {
+            let (body, result) = send(&block("raise", 2048), Some(1000)).await;
+            let response = result.expect("a raised call succeeds");
+            assert_eq!(sent_cap(body), 2048);
+            assert_eq!(response.metadata[MAX_TOKENS_REQUESTED_METADATA_KEY], "1000");
+            assert_eq!(response.metadata[MAX_TOKENS_EFFECTIVE_METADATA_KEY], "2048");
+        }
+
+        #[tokio::test]
+        async fn warn_and_ignore_send_the_explicit_cap_unchanged_and_add_no_metadata() {
+            for policy in ["warn", "ignore"] {
+                let (body, result) = send(&block(policy, 2048), Some(1000)).await;
+                let response = result.expect("the call is sent");
+                assert_eq!(sent_cap(body), 1000, "{policy}");
+                assert!(
+                    !response
+                        .metadata
+                        .contains_key(MAX_TOKENS_REQUESTED_METADATA_KEY)
+                        && !response
+                            .metadata
+                            .contains_key(MAX_TOKENS_EFFECTIVE_METADATA_KEY),
+                    "{policy}: {:?}",
+                    response.metadata
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn an_unset_policy_defaults_to_warn() {
+            let (body, result) = send(
+                "reasoning: true\nreasoning_budget_floor: 2048\n",
+                Some(1000),
+            )
+            .await;
+            result.expect("warn sends the request");
+            assert_eq!(sent_cap(body), 1000);
+        }
+
+        #[tokio::test]
+        async fn with_no_floor_every_policy_is_inert() {
+            for policy in ["ignore", "warn", "refuse", "raise"] {
+                let yaml = format!("reasoning: true\nreasoning_budget_policy: {policy}\n");
+                let (body, result) = send(&yaml, Some(1000)).await;
+                let response = result.expect("no floor, nothing fires");
+                assert_eq!(sent_cap(body), 1000, "{policy}");
+                assert!(
+                    !response
+                        .metadata
+                        .contains_key(MAX_TOKENS_REQUESTED_METADATA_KEY),
+                    "{policy}"
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn raise_lifts_the_compiled_default_only_when_the_floor_is_above_it() {
+            // No cap on the request: the 4096 default is the effective cap.
+            let (body, result) = send(&block("raise", 8000), None).await;
+            let response = result.expect("raised");
+            assert_eq!(sent_cap(body), 8000);
+            assert_eq!(response.metadata[MAX_TOKENS_REQUESTED_METADATA_KEY], "4096");
+            assert_eq!(response.metadata[MAX_TOKENS_EFFECTIVE_METADATA_KEY], "8000");
+
+            let (body, result) = send(&block("raise", 3000), None).await;
+            let response = result.expect("not raised");
+            assert_eq!(sent_cap(body), 4096);
+            assert!(
+                !response
+                    .metadata
+                    .contains_key(MAX_TOKENS_REQUESTED_METADATA_KEY)
+            );
+        }
+
+        #[tokio::test]
+        async fn a_non_reasoning_model_is_never_judged() {
+            let yaml =
+                "reasoning: false\nreasoning_budget_policy: refuse\nreasoning_budget_floor: 2048\n";
+            let (body, result) = send(yaml, Some(1000)).await;
+            result.expect("a model that does not reason is not judged");
+            assert_eq!(sent_cap(body), 1000);
+        }
+
+        #[tokio::test]
+        async fn raise_to_a_floor_above_the_profile_maximum_is_refused_before_http() {
+            let yaml = format!("{}max_output_tokens: 3000\n", block("raise", 5000));
+            let (body, result) = send(&yaml, Some(1000)).await;
+            assert!(body.is_none(), "no HTTP request");
+            let text = result.expect_err("5000 cannot be reached").to_string();
+            for needle in ["5000", "3000", FLOOR_KEY] {
+                assert!(text.contains(needle), "`{needle}` missing from: {text}");
+            }
+        }
+
+        #[tokio::test]
+        async fn the_effective_cap_is_still_held_to_the_profile_maximum_after_the_judgement() {
+            // A cap above the floor is not the policy's business, but the profile maximum still
+            // refuses it afterwards (`check_max_tokens`).
+            let yaml = format!("{}max_output_tokens: 3000\n", block("raise", 2000));
+            let (body, result) = send(&yaml, Some(5000)).await;
+            assert!(body.is_none(), "no HTTP request");
+            assert!(
+                matches!(result, Err(LlmError::InvalidPrompt(_))),
+                "{result:?}"
+            );
+
+            // A raise to a floor at or under the maximum is sent.
+            let (body, result) = send(&yaml, Some(100)).await;
+            result.expect("raised within the maximum");
+            assert_eq!(sent_cap(body), 2000);
+        }
+    }
+
     // ── Shared conformance suite (D-19, plan 31-04) ──
     //
     // Nested in its own module (rather than inline in `mod tests`) so every generated test's
@@ -3655,9 +4145,45 @@ mod tests {
                         model_overrides: BTreeMap::new(),
                         reasoning_effort: None,
                         reasoning_fallback: None,
+                        reasoning_budget: ReasoningBudget::default(),
                     })
                     .expect("test config must build a valid adapter"),
                 )
+            }
+
+            /// The chat adapter of [`Self::adapter`], with a `gpt-4o` override that makes the
+            /// model reasoning and carries the reasoning-budget policy and floor.
+            fn adapter_with_reasoning_budget(
+                base_url: &str,
+                policy: crate::reasoning_budget::ReasoningBudgetPolicy,
+                floor: u32,
+            ) -> Option<Arc<dyn LlmPort>> {
+                let budgeted = crate::registry::ModelOverride {
+                    reasoning: Some(true),
+                    reasoning_budget_policy: Some(policy),
+                    reasoning_budget_floor: Some(floor),
+                    ..crate::registry::ModelOverride::default()
+                };
+                Some(Arc::new(
+                    OpenAIAdapter::new(OpenAIConfig {
+                        api_key: "test-key".to_string(),
+                        base_url: base_url.to_string(),
+                        organization: None,
+                        timeout_seconds: 5,
+                        max_retries: 0,
+                        max_tokens: Some(4096),
+                        context_window: None,
+                        model: OPENAI_DEFAULT_MODEL.to_string(),
+                        model_overrides: BTreeMap::from([(
+                            Self::default_model().to_string(),
+                            budgeted,
+                        )]),
+                        reasoning_effort: None,
+                        reasoning_fallback: None,
+                        reasoning_budget: ReasoningBudget::default(),
+                    })
+                    .expect("test config must build a valid adapter"),
+                ))
             }
 
             fn success_body() -> String {
@@ -3699,6 +4225,568 @@ mod tests {
         crate::llm_conformance_suite!(OpenAiFixture);
     }
 
+    // ── Shared conformance suite on the Responses wire (Phase 66, plan 66-11) ──
+    //
+    // The same fixed case list as `conformance_suite`, with the adapter's seeded ids, the suite's
+    // request model and its unprofiled id all moved onto the Responses wire by a `wire:
+    // responses` override, so every case is measured against `/responses` rather than silently
+    // re-measuring the chat wire. The per-wire expectations (post-send statuses are `Permanent`,
+    // a frame past the terminal event is never read, the unset body is its own golden file) are
+    // stated in `conformance.rs` against `Wire::OpenAiResponses`, never skipped.
+    mod responses_conformance_suite {
+        use super::*;
+        use crate::registry::{ModelOverride, seeded};
+        use serde_json::json;
+        use std::sync::Arc;
+
+        struct OpenAiResponsesFixture;
+
+        /// The Responses body every non-streaming case answers: `"Hi there"` with usage 5/3/8.
+        fn completed_body() -> String {
+            json!({
+                "id": "resp_1",
+                "object": "response",
+                "status": "completed",
+                "model": "gpt-5.5-pro",
+                "output": [{"type": "message", "role": "assistant", "content": [
+                    {"type": "output_text", "text": "Hi there"}
+                ]}],
+                "usage": {"input_tokens": 5, "output_tokens": 3, "total_tokens": 8}
+            })
+            .to_string()
+        }
+
+        /// One SSE event as the vendor frames it: `event:` then `data:` carrying the same `type`.
+        fn event(data: serde_json::Value) -> String {
+            let name = data["type"].as_str().unwrap_or("unknown").to_string();
+            format!("event: {name}\ndata: {data}\n\n")
+        }
+
+        fn text_delta(text: &str) -> String {
+            event(json!({
+                "type": "response.output_text.delta",
+                "output_index": 0,
+                "delta": text
+            }))
+        }
+
+        impl crate::conformance::ConformanceFixture for OpenAiResponsesFixture {
+            const WIRE: crate::conformance::Wire = crate::conformance::Wire::OpenAiResponses;
+
+            /// The level sits at `reasoning.effort` on this wire.
+            fn effort_wire_value(body: &serde_json::Value) -> Option<String> {
+                body.get("reasoning")
+                    .and_then(|reasoning| reasoning.get("effort"))
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_string)
+            }
+
+            /// A pro model: served over `/responses` with no override at all.
+            fn default_model() -> &'static str {
+                "gpt-5.5-pro"
+            }
+
+            fn provider_name() -> &'static str {
+                "openai"
+            }
+
+            /// The Responses wire's unset-effort body is its own golden file; `openai.json` pins
+            /// the chat wire and is never touched.
+            fn golden_name() -> &'static str {
+                "openai-responses"
+            }
+
+            /// The parser stops reading at the terminal event (plan 66-10), so a malformed frame
+            /// appended to a complete stream is past the end, not an error.
+            fn malformed_frame() -> crate::conformance::MalformedFrame {
+                crate::conformance::MalformedFrame::IgnoredAfterTerminal
+            }
+
+            fn adapter(base_url: &str) -> Arc<dyn LlmPort> {
+                let responses = ModelOverride {
+                    wire: Some(OpenAiWire::Responses),
+                    ..ModelOverride::default()
+                };
+                let model_overrides: BTreeMap<String, ModelOverride> = seeded::OPENAI
+                    .iter()
+                    .map(|row| row.model)
+                    .chain([
+                        crate::conformance::REQUEST_MODEL,
+                        crate::conformance::UNPROFILED_MODEL,
+                    ])
+                    .map(|id| (id.to_string(), responses.clone()))
+                    .collect();
+                Arc::new(
+                    OpenAIAdapter::new(OpenAIConfig {
+                        api_key: "test-key".to_string(),
+                        base_url: base_url.to_string(),
+                        organization: None,
+                        timeout_seconds: 5,
+                        max_retries: 0,
+                        max_tokens: Some(4096),
+                        context_window: None,
+                        model: OPENAI_DEFAULT_MODEL.to_string(),
+                        model_overrides,
+                        reasoning_effort: None,
+                        reasoning_fallback: None,
+                        reasoning_budget: ReasoningBudget::default(),
+                    })
+                    .expect("test config must build a valid adapter"),
+                )
+            }
+
+            /// The Responses adapter of [`Self::adapter`], with the default model made reasoning
+            /// and carrying the reasoning-budget policy and floor (plan 67-12).
+            fn adapter_with_reasoning_budget(
+                base_url: &str,
+                policy: crate::reasoning_budget::ReasoningBudgetPolicy,
+                floor: u32,
+            ) -> Option<Arc<dyn LlmPort>> {
+                let responses = ModelOverride {
+                    wire: Some(OpenAiWire::Responses),
+                    ..ModelOverride::default()
+                };
+                let mut model_overrides: BTreeMap<String, ModelOverride> = seeded::OPENAI
+                    .iter()
+                    .map(|row| row.model)
+                    .chain([
+                        crate::conformance::REQUEST_MODEL,
+                        crate::conformance::UNPROFILED_MODEL,
+                    ])
+                    .map(|id| (id.to_string(), responses.clone()))
+                    .collect();
+                model_overrides.insert(
+                    Self::default_model().to_string(),
+                    ModelOverride {
+                        reasoning: Some(true),
+                        reasoning_budget_policy: Some(policy),
+                        reasoning_budget_floor: Some(floor),
+                        ..responses
+                    },
+                );
+                Some(Arc::new(
+                    OpenAIAdapter::new(OpenAIConfig {
+                        api_key: "test-key".to_string(),
+                        base_url: base_url.to_string(),
+                        organization: None,
+                        timeout_seconds: 5,
+                        max_retries: 0,
+                        max_tokens: Some(4096),
+                        context_window: None,
+                        model: OPENAI_DEFAULT_MODEL.to_string(),
+                        model_overrides,
+                        reasoning_effort: None,
+                        reasoning_fallback: None,
+                        reasoning_budget: ReasoningBudget::default(),
+                    })
+                    .expect("test config must build a valid adapter"),
+                ))
+            }
+
+            fn success_body() -> String {
+                completed_body()
+            }
+
+            fn stream_body() -> String {
+                // D-19: the terminal event carries the SAME usage figures (5/3/8) as
+                // `success_body()` -- the shared parity case asserts equality.
+                [
+                    event(json!({"type": "response.created",
+                        "response": {"status": "in_progress", "usage": null}})),
+                    text_delta("Hel"),
+                    text_delta("lo "),
+                    text_delta("world"),
+                    event(json!({"type": "response.completed", "response": {
+                        "status": "completed",
+                        "model": "gpt-5.5-pro",
+                        "output": [],
+                        "usage": {"input_tokens": 5, "output_tokens": 3, "total_tokens": 8}
+                    }})),
+                ]
+                .concat()
+            }
+
+            fn error_body(status: u16) -> String {
+                json!({"error": {"message": format!("mock error for status {status}"), "type": "mock_error"}})
+                    .to_string()
+            }
+        }
+
+        crate::llm_conformance_suite!(OpenAiResponsesFixture);
+
+        /// The Responses wire's unset-effort golden body is pinned: it asks the vendor not to
+        /// store the response, carries no `reasoning` key (no effort was requested), and carries
+        /// the request's own output cap under the Responses name -- never the chat wire's name and
+        /// never the adapter-wide 4096 default (D-20).
+        #[test]
+        fn the_unset_golden_carries_store_false_the_requests_cap_and_no_reasoning() {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/golden/reasoning_unset/openai-responses.json");
+            let text = std::fs::read_to_string(&path).expect("the Responses golden body exists");
+            assert_eq!(text.matches("\"store\":false").count(), 1, "{text}");
+            let body: serde_json::Value = serde_json::from_str(&text).expect("the golden is JSON");
+            assert!(body.get("reasoning").is_none(), "{body}");
+            assert_eq!(body["max_output_tokens"], 1000, "{body}");
+            assert!(body.get("max_completion_tokens").is_none(), "{body}");
+            assert!(body.get("max_tokens").is_none(), "{body}");
+        }
+
+        // ---- Composition across the request, response and stream plans (66-06, 66-07, 66-08,
+        // 66-10): the pieces each plan tested alone, run end to end through the public port. ----
+
+        use futures::StreamExt;
+        use mockito::Server;
+        use paladin_core::platform::container::prompt::{PromptItem, PromptType, UserPrompt};
+        use paladin_ports::output::llm_port::StreamingResponse;
+        use std::sync::Mutex as StdMutex;
+
+        const PRO: &str = "gpt-5.5-pro";
+
+        /// An adapter at `base_url` with `max_retries: 3`, so a second request would show, and
+        /// `overrides` as its per-model table.
+        fn adapter_with(
+            base_url: &str,
+            overrides: BTreeMap<String, ModelOverride>,
+        ) -> OpenAIAdapter {
+            OpenAIAdapter::new(OpenAIConfig {
+                api_key: "test-key".to_string(),
+                base_url: base_url.to_string(),
+                organization: None,
+                timeout_seconds: 5,
+                max_retries: 3,
+                max_tokens: Some(4096),
+                context_window: None,
+                model: OPENAI_DEFAULT_MODEL.to_string(),
+                model_overrides: overrides,
+                reasoning_effort: None,
+                reasoning_fallback: None,
+                reasoning_budget: ReasoningBudget::default(),
+            })
+            .expect("test config must build a valid adapter")
+        }
+
+        fn request_for(model: &str) -> LlmRequest {
+            LlmRequest::new(
+                model,
+                PromptItem::new(PromptType::User(UserPrompt {
+                    query: "Hello".to_string(),
+                    context: None,
+                }))
+                .expect("a user prompt must build"),
+            )
+        }
+
+        type Captured = Arc<StdMutex<Vec<String>>>;
+
+        /// A `/responses` mock answering `body` with `content_type`, recording every request
+        /// body, expected to be hit exactly `expect` times.
+        async fn responses_mock(
+            server: &mut mockito::ServerGuard,
+            content_type: &str,
+            body: String,
+            expect: usize,
+        ) -> (mockito::Mock, Captured) {
+            let captured: Captured = Arc::new(StdMutex::new(Vec::new()));
+            let writer = Arc::clone(&captured);
+            let mock = server
+                .mock("POST", "/responses")
+                .with_status(200)
+                .with_header("content-type", content_type)
+                .with_body_from_request(move |req| {
+                    writer
+                        .lock()
+                        .expect("capture lock")
+                        .push(req.utf8_lossy_body().unwrap_or_default().into_owned());
+                    body.clone().into_bytes()
+                })
+                .expect(expect)
+                .create_async()
+                .await;
+            (mock, captured)
+        }
+
+        async fn no_chat(server: &mut mockito::ServerGuard) -> mockito::Mock {
+            server
+                .mock("POST", "/chat/completions")
+                .with_status(200)
+                .expect(0)
+                .create_async()
+                .await
+        }
+
+        fn only_body(captured: &Captured) -> serde_json::Value {
+            let bodies = captured.lock().expect("capture lock");
+            assert_eq!(bodies.len(), 1, "exactly one request: {bodies:?}");
+            serde_json::from_str(&bodies[0]).expect("the captured body is JSON")
+        }
+
+        fn summary_overrides() -> BTreeMap<String, ModelOverride> {
+            BTreeMap::from([(
+                PRO.to_string(),
+                ModelOverride {
+                    reasoning_summary: Some(crate::registry::ReasoningSummary::Auto),
+                    ..ModelOverride::default()
+                },
+            )])
+        }
+
+        /// RESP-08 across plans 66-06 (the request carries `reasoning.summary`), 66-07 (the
+        /// buffered summary reaches `LlmResponse.reasoning`) and 66-10 (a streamed summary
+        /// reaches `StreamingResponse.reasoning`), end to end through `generate` and
+        /// `generate_stream`.
+        #[tokio::test]
+        async fn a_summary_opt_in_round_trips_buffered_and_streamed() {
+            // Buffered: the summary text of the `reasoning` item comes back typed.
+            let buffered_body = json!({
+                "id": "resp_1",
+                "object": "response",
+                "status": "completed",
+                "model": PRO,
+                "output": [
+                    {"type": "reasoning", "summary": [
+                        {"type": "summary_text", "text": "Weighed two readings."}
+                    ]},
+                    {"type": "message", "role": "assistant", "content": [
+                        {"type": "output_text", "text": "Hi there"}
+                    ]}
+                ],
+                "usage": {"input_tokens": 5, "output_tokens": 3, "total_tokens": 8}
+            })
+            .to_string();
+            let mut server = Server::new_async().await;
+            let (mock, captured) =
+                responses_mock(&mut server, "application/json", buffered_body, 1).await;
+            let chat = no_chat(&mut server).await;
+
+            let response = adapter_with(&server.url(), summary_overrides())
+                .generate(request_for(PRO))
+                .await
+                .expect("an opted-in buffered call succeeds");
+
+            mock.assert_async().await;
+            chat.assert_async().await;
+            assert_eq!(only_body(&captured)["reasoning"]["summary"], "auto");
+            assert_eq!(response.content, "Hi there");
+            assert_eq!(response.reasoning.as_deref(), Some("Weighed two readings."));
+
+            // Streamed: two summary deltas in order, then the text, then the terminal item.
+            let stream_body = [
+                event(json!({"type": "response.created",
+                    "response": {"status": "in_progress", "usage": null}})),
+                event(json!({"type": "response.reasoning_summary_text.delta",
+                    "delta": "Weighed "})),
+                event(json!({"type": "response.reasoning_summary_text.delta",
+                    "delta": "two readings."})),
+                text_delta("Hi there"),
+                event(json!({"type": "response.completed", "response": {
+                    "status": "completed",
+                    "model": PRO,
+                    "output": [],
+                    "usage": {"input_tokens": 5, "output_tokens": 3, "total_tokens": 8}
+                }})),
+            ]
+            .concat();
+            let mut server = Server::new_async().await;
+            let (mock, captured) =
+                responses_mock(&mut server, "text/event-stream", stream_body, 1).await;
+            let chat = no_chat(&mut server).await;
+
+            let stream = adapter_with(&server.url(), summary_overrides())
+                .generate_stream(request_for(PRO))
+                .await
+                .expect("an opted-in stream opens");
+            let items: Vec<Result<StreamingResponse, LlmError>> =
+                Box::into_pin(stream).collect().await;
+
+            mock.assert_async().await;
+            chat.assert_async().await;
+            assert_eq!(only_body(&captured)["reasoning"]["summary"], "auto");
+            let chunks: Vec<&StreamingResponse> = items
+                .iter()
+                .map(|item| item.as_ref().expect("no stream item is an error"))
+                .collect();
+            let fragments: Vec<&str> = chunks
+                .iter()
+                .filter_map(|chunk| chunk.reasoning.as_deref())
+                .collect();
+            assert_eq!(fragments, ["Weighed ", "two readings."]);
+            let text: String = chunks.iter().map(|chunk| chunk.delta.as_str()).collect();
+            assert_eq!(text, "Hi there");
+        }
+
+        /// D-14 (owner ruling, 2026-12-10, 66-SEED-PROBE.md P-09): each probe-accepted level,
+        /// written as `llm.openai.models.gpt-5.5-pro.reasoning_summary` in YAML, loads through
+        /// `openai_from_layers` and reaches the wire as `reasoning.summary` on a mock
+        /// `/responses`, buffered and streamed.
+        #[tokio::test]
+        async fn a_yaml_summary_level_loads_and_reaches_the_wire() {
+            for level in ["auto", "concise", "detailed"] {
+                let yaml = format!(
+                    "llm:\n  openai:\n    api_key: \"sk-block\"\n    models:\n      {PRO}:\n        \
+                     reasoning_summary: {level}\n"
+                );
+                let llm = config::Config::builder()
+                    .add_source(config::File::from_str(&yaml, config::FileFormat::Yaml))
+                    .build()
+                    .expect("the YAML must parse")
+                    .get::<crate::config::llm::LlmConfig>("llm")
+                    .expect("the llm section must deserialize");
+                let block = llm.openai.expect("the openai block");
+                let mut config = crate::config::bridge::openai_from_layers(
+                    Some(&block),
+                    Some(PRO),
+                    &|_: &str| None,
+                )
+                .unwrap_or_else(|error| panic!("{level}: the level must load: {error}"));
+
+                // Buffered.
+                let mut server = Server::new_async().await;
+                let (mock, captured) =
+                    responses_mock(&mut server, "application/json", completed_body(), 1).await;
+                let chat = no_chat(&mut server).await;
+                config.base_url = server.url();
+                OpenAIAdapter::new(config.clone())
+                    .expect("the loaded config builds an adapter")
+                    .generate(request_for(PRO))
+                    .await
+                    .unwrap_or_else(|error| panic!("{level}: buffered call failed: {error:?}"));
+                mock.assert_async().await;
+                chat.assert_async().await;
+                assert_eq!(only_body(&captured)["reasoning"]["summary"], level);
+
+                // Streamed.
+                let body = [
+                    event(json!({"type": "response.created",
+                        "response": {"status": "in_progress", "usage": null}})),
+                    text_delta("Hi"),
+                    event(json!({"type": "response.completed", "response": {
+                        "status": "completed",
+                        "output": [],
+                        "usage": {"input_tokens": 5, "output_tokens": 3, "total_tokens": 8}
+                    }})),
+                ]
+                .concat();
+                let mut server = Server::new_async().await;
+                let (mock, captured) =
+                    responses_mock(&mut server, "text/event-stream", body, 1).await;
+                let chat = no_chat(&mut server).await;
+                config.base_url = server.url();
+                let stream = OpenAIAdapter::new(config)
+                    .expect("the loaded config builds an adapter")
+                    .generate_stream(request_for(PRO))
+                    .await
+                    .unwrap_or_else(|error| panic!("{level}: the stream must open: {error:?}"));
+                let items: Vec<Result<StreamingResponse, LlmError>> =
+                    Box::into_pin(stream).collect().await;
+                assert!(items.iter().all(Result::is_ok), "{level}: {items:?}");
+                mock.assert_async().await;
+                chat.assert_async().await;
+                assert_eq!(only_body(&captured)["reasoning"]["summary"], level);
+            }
+        }
+
+        /// D-10: the four measured pro ids reach `/responses` once, buffered and streamed, with
+        /// no override at all, and never reach `/chat/completions`.
+        #[tokio::test]
+        async fn the_pro_ids_never_reach_chat_without_an_override() {
+            for id in crate::openai::wire::RESPONSES_ONLY_MODELS {
+                let mut server = Server::new_async().await;
+                let (mock, _) =
+                    responses_mock(&mut server, "application/json", completed_body(), 1).await;
+                let chat = no_chat(&mut server).await;
+                adapter_with(&server.url(), BTreeMap::new())
+                    .generate(request_for(id))
+                    .await
+                    .unwrap_or_else(|error| panic!("{id}: buffered call failed: {error:?}"));
+                mock.assert_async().await;
+                chat.assert_async().await;
+
+                let mut server = Server::new_async().await;
+                let body = [
+                    event(json!({"type": "response.created",
+                        "response": {"status": "in_progress", "usage": null}})),
+                    text_delta("Hi"),
+                    event(json!({"type": "response.completed", "response": {
+                        "status": "completed",
+                        "output": [],
+                        "usage": {"input_tokens": 5, "output_tokens": 3, "total_tokens": 8}
+                    }})),
+                ]
+                .concat();
+                let (mock, _) = responses_mock(&mut server, "text/event-stream", body, 1).await;
+                let chat = no_chat(&mut server).await;
+                let stream = adapter_with(&server.url(), BTreeMap::new())
+                    .generate_stream(request_for(id))
+                    .await
+                    .unwrap_or_else(|error| panic!("{id}: the stream must open: {error:?}"));
+                let items: Vec<Result<StreamingResponse, LlmError>> =
+                    Box::into_pin(stream).collect().await;
+                assert!(items.iter().all(Result::is_ok), "{id}: {items:?}");
+                mock.assert_async().await;
+                chat.assert_async().await;
+            }
+        }
+
+        /// Plan 66-08's vision path settles through the shared `finish` and plan 66-07's refusal
+        /// handling: a `refusal` content part is a `Refusal` that carries what the call billed,
+        /// never an `Ok` answer.
+        #[cfg(feature = "vision")]
+        #[tokio::test]
+        async fn a_responses_vision_refusal_carries_its_bill() {
+            use paladin_core::platform::container::token_usage::TokenUsage;
+            use paladin_core::platform::container::vision::{
+                ImageDetail, VisionContent, VisionRequest,
+            };
+            use paladin_ports::output::vision_llm_port::VisionCapableLlm;
+
+            let body = json!({
+                "id": "resp_v",
+                "object": "response",
+                "status": "completed",
+                "model": "gpt-5.5-pro-2026-04-23",
+                "output": [{"type": "message", "role": "assistant", "content": [
+                    {"type": "refusal", "refusal": "I can't describe that image."}
+                ]}],
+                "usage": {
+                    "input_tokens": 81,
+                    "input_tokens_details": {"cached_tokens": 40},
+                    "output_tokens": 20,
+                    "output_tokens_details": {"reasoning_tokens": 12},
+                    "total_tokens": 101
+                }
+            })
+            .to_string();
+            let mut server = Server::new_async().await;
+            let (mock, _) = responses_mock(&mut server, "application/json", body, 1).await;
+            let chat = no_chat(&mut server).await;
+            let vision = VisionRequest::new(
+                "What is shown?".to_string(),
+                vec![VisionContent::ImageUrl {
+                    url: "https://example.com/a.png".to_string(),
+                    detail: ImageDetail::Auto,
+                }],
+            )
+            .expect("a valid vision request");
+
+            let error = adapter_with(&server.url(), BTreeMap::new())
+                .generate_with_vision(request_for(PRO), vision)
+                .await
+                .expect_err("a refusal is never an Ok answer");
+
+            mock.assert_async().await;
+            chat.assert_async().await;
+            assert!(matches!(error, LlmError::Refusal { .. }), "{error:?}");
+            let billed = error.billed_usage().expect("the bill rides on the refusal");
+            assert_eq!(
+                billed.usage,
+                TokenUsage::new(81, 20)
+                    .with_cache_read(40)
+                    .with_reasoning(12)
+            );
+            assert_eq!(billed.model, "gpt-5.5-pro-2026-04-23");
+        }
+    }
+
     /// PARITY-05: refusal, empty output and `tool_calls` on the buffered and streaming paths,
     /// all decided by the shared `classify_completion` (D-09, D-11a).
     mod response_guard_wiring {
@@ -3721,6 +4809,7 @@ mod tests {
                 model_overrides: BTreeMap::new(),
                 reasoning_effort: None,
                 reasoning_fallback: None,
+                reasoning_budget: ReasoningBudget::default(),
             })
             .expect("test config must build a valid adapter")
         }
@@ -3998,6 +5087,7 @@ mod tests {
                 model_overrides: BTreeMap::new(),
                 reasoning_effort: None,
                 reasoning_fallback: None,
+                reasoning_budget: ReasoningBudget::default(),
             })
             .expect("test config must build a valid adapter")
         }
@@ -4241,6 +5331,492 @@ mod tests {
             assert_eq!(body["response_format"]["type"], "json_schema", "{body}");
             assert_eq!(body["max_completion_tokens"], 1000, "{body}");
             assert!(body.get("max_tokens").is_none(), "{body}");
+        }
+    }
+
+    // ── Phase 66 plan 66-02 (RESP-01): the pre-Responses chat request bytes ──
+    //
+    // Pins, byte for byte, the Chat Completions body this adapter sends for every id in
+    // `seeded::OPENAI` plus one unprofiled id, on both delivery paths, and a structured-output
+    // body for two ids. The files were captured from the adapter as it stood before the shared
+    // HTTP plumbing moved into `openai/http.rs` and before any Responses code existed. The
+    // comparison is on the raw body text, so a reordered or reformatted serialization fails it.
+    mod golden {
+        use super::*;
+        use mockito::Server;
+        use paladin_core::platform::container::prompt::{
+            PromptItem, PromptParameters, PromptType, SystemPrompt, UserPrompt,
+        };
+        use serde_json::json;
+        use std::path::{Path, PathBuf};
+        use std::sync::{Arc, Mutex};
+
+        /// An id no seeded table lists: the wire body the adapter-wide fallback profile yields.
+        const UNPROFILED: &str = "golden-unprofiled-model";
+
+        /// The two ids that also pin a structured-output (`response_format`) body.
+        const FORMAT_IDS: [&str; 2] = ["gpt-5.4-nano", UNPROFILED];
+
+        /// The switch that writes the golden files instead of comparing against them.
+        const BLESS_SWITCH: &str = "UPDATE_OPENAI_CHAT_GOLDEN";
+
+        fn golden_dir() -> PathBuf {
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/openai_chat_requests")
+        }
+
+        /// The conformance fixture's config shape: the shape every other wire test in this file
+        /// builds, with the base URL pointing at the mock.
+        fn adapter_at(base_url: &str) -> OpenAIAdapter {
+            OpenAIAdapter::new(OpenAIConfig {
+                api_key: "test-key".to_string(),
+                base_url: base_url.to_string(),
+                organization: None,
+                timeout_seconds: 5,
+                max_retries: 0,
+                max_tokens: Some(4096),
+                context_window: None,
+                model: OPENAI_DEFAULT_MODEL.to_string(),
+                model_overrides: BTreeMap::new(),
+                reasoning_effort: None,
+                reasoning_fallback: None,
+                reasoning_budget: ReasoningBudget::default(),
+            })
+            .expect("test config must build a valid adapter")
+        }
+
+        /// Shape A: a user turn (query plus context) carrying temperature, top-p and one stop
+        /// sequence, with no output cap of its own and no `response_format`.
+        fn shape_a(model: &str) -> LlmRequest {
+            let mut request = LlmRequest::new(
+                model,
+                PromptItem::new(PromptType::User(UserPrompt {
+                    query: "Summarise the garrison report.".to_string(),
+                    context: Some("The report covers three battalions.".to_string()),
+                }))
+                .expect("a user prompt must build"),
+            );
+            request.prompt.entity.data.parameters = PromptParameters {
+                max_tokens: None,
+                temperature: Some(0.5),
+                top_p: Some(0.9),
+                frequency_penalty: None,
+                presence_penalty: None,
+                stop_sequences: Some(vec!["END".to_string()]),
+            };
+            request
+        }
+
+        /// Shape B: a system turn (instructions plus constraints), shape A's parameters with an
+        /// output cap of 256, and a JSON-schema `response_format`.
+        fn shape_b(model: &str) -> LlmRequest {
+            let mut request = LlmRequest::new(
+                model,
+                PromptItem::new(PromptType::System(SystemPrompt {
+                    instructions: "Answer as a JSON object.".to_string(),
+                    constraints: Some(vec!["Keep it short.".to_string()]),
+                }))
+                .expect("a system prompt must build"),
+            )
+            .with_response_format(ResponseFormat::JsonSchema {
+                name: "answer_schema".to_string(),
+                schema: json!({
+                    "type": "object",
+                    "properties": {"answer": {"type": "string"}},
+                    "required": ["answer"],
+                    "additionalProperties": false
+                }),
+                strict: true,
+            });
+            request.prompt.entity.data.parameters = PromptParameters {
+                max_tokens: Some(256),
+                temperature: Some(0.5),
+                top_p: Some(0.9),
+                frequency_penalty: None,
+                presence_penalty: None,
+                stop_sequences: Some(vec!["END".to_string()]),
+            };
+            request
+        }
+
+        fn chat_success() -> Vec<u8> {
+            json!({
+                "id": "cmpl-golden",
+                "model": "golden",
+                "choices": [{
+                    "index": 0,
+                    "message": {"role": "assistant", "content": "ok"},
+                    "finish_reason": "stop"
+                }],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}
+            })
+            .to_string()
+            .into_bytes()
+        }
+
+        fn stream_success() -> Vec<u8> {
+            concat!(
+                "data: {\"id\":\"1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},",
+                "\"finish_reason\":\"stop\"}]}\n\n",
+                "data: [DONE]\n\n",
+            )
+            .as_bytes()
+            .to_vec()
+        }
+
+        /// The exact UTF-8 request body one `generate` call puts on `POST /chat/completions`.
+        async fn capture_buffered(request: LlmRequest) -> String {
+            let mut server = Server::new_async().await;
+            let slot: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+            let writer = Arc::clone(&slot);
+            server
+                .mock("POST", "/chat/completions")
+                .with_status(200)
+                .with_header("content-type", "application/json")
+                .with_body_from_request(move |req| {
+                    *writer.lock().expect("the capture slot is never poisoned") =
+                        Some(req.utf8_lossy_body().unwrap_or_default().into_owned());
+                    chat_success()
+                })
+                .create_async()
+                .await;
+
+            let model = request.model.clone();
+            adapter_at(&server.url())
+                .generate(request)
+                .await
+                .unwrap_or_else(|error| panic!("{model}: generate must succeed: {error:?}"));
+            let body = slot
+                .lock()
+                .expect("the capture slot is never poisoned")
+                .take();
+            body.unwrap_or_else(|| panic!("{model}: the adapter sent no request body"))
+        }
+
+        /// The exact UTF-8 request body one `generate_stream` call puts on the wire; the stream
+        /// is drained so the request has certainly been made and answered.
+        async fn capture_stream(request: LlmRequest) -> String {
+            let mut server = Server::new_async().await;
+            let slot: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+            let writer = Arc::clone(&slot);
+            server
+                .mock("POST", "/chat/completions")
+                .with_status(200)
+                .with_header("content-type", "text/event-stream")
+                .with_body_from_request(move |req| {
+                    *writer.lock().expect("the capture slot is never poisoned") =
+                        Some(req.utf8_lossy_body().unwrap_or_default().into_owned());
+                    stream_success()
+                })
+                .create_async()
+                .await;
+
+            let model = request.model.clone();
+            let stream = adapter_at(&server.url())
+                .generate_stream(request)
+                .await
+                .unwrap_or_else(|error| panic!("{model}: the stream must open: {error:?}"));
+            let mut stream = Box::into_pin(stream);
+            while let Some(chunk) = stream.next().await {
+                chunk.unwrap_or_else(|error| panic!("{model}: a stream chunk failed: {error:?}"));
+            }
+            let body = slot
+                .lock()
+                .expect("the capture slot is never poisoned")
+                .take();
+            body.unwrap_or_else(|| panic!("{model}: the adapter sent no request body"))
+        }
+
+        /// Compare `actual` with the golden file `file`, or write it under the bless switch.
+        /// One trailing newline in the file is ignored (the end-of-file hook adds one).
+        fn check(file: &str, actual: &str, failures: &mut Vec<String>) {
+            let path = golden_dir().join(file);
+            if std::env::var(BLESS_SWITCH).is_ok_and(|v| v == "1") {
+                std::fs::create_dir_all(golden_dir()).expect("create the golden directory");
+                std::fs::write(&path, format!("{actual}\n")).expect("write the golden body");
+                return;
+            }
+            let golden = match std::fs::read_to_string(&path) {
+                Ok(text) => text,
+                Err(error) => {
+                    failures.push(format!("{file}: cannot read {}: {error}", path.display()));
+                    return;
+                }
+            };
+            let golden = golden.strip_suffix('\n').unwrap_or(&golden);
+            if actual != golden {
+                failures.push(format!(
+                    "{file}: the chat request body changed.\n  golden: {golden}\n  actual: {actual}"
+                ));
+            }
+        }
+
+        #[tokio::test]
+        async fn chat_request_bytes_match_the_pre_phase_66_golden_files() {
+            let ids: Vec<&str> = seeded::OPENAI
+                .iter()
+                .map(|row| row.model)
+                .chain(std::iter::once(UNPROFILED))
+                // The golden files pin the chat wire; an id the selector sends elsewhere has no
+                // chat body to pin (all of them are chat today, see `wire::tests`).
+                .filter(|id| wire_for(&BTreeMap::new(), id) == OpenAiWire::Chat)
+                .collect();
+            let mut failures = Vec::new();
+
+            for id in &ids {
+                let buffered = capture_buffered(shape_a(id)).await;
+                check(&format!("{id}.buffered.json"), &buffered, &mut failures);
+
+                let streamed = capture_stream(shape_a(id).with_stream(true)).await;
+                check(&format!("{id}.stream.json"), &streamed, &mut failures);
+
+                if FORMAT_IDS.contains(id) {
+                    let formatted = capture_buffered(shape_b(id)).await;
+                    check(
+                        &format!("{id}.format.buffered.json"),
+                        &formatted,
+                        &mut failures,
+                    );
+                }
+            }
+
+            assert!(
+                failures.is_empty(),
+                "{} golden file(s) differ (RESP-01: no existing chat model's request may change). \
+                 Golden directory {} (bless switch {BLESS_SWITCH}=1, allowed only from an \
+                 unmodified adapter, never to make this test pass after an edit):\n{}",
+                failures.len(),
+                golden_dir().display(),
+                failures.join("\n")
+            );
+        }
+    }
+
+    /// RESP-06 / D-11 / D-17: an explicit `wire: chat` reaches `/chat/completions`, and when OpenAI
+    /// answers that request with its Responses-only 404 the typed error names the fix.
+    mod wire_chat_override {
+        use super::*;
+        use crate::registry::ModelOverride;
+        use mockito::Server;
+        use paladin_core::platform::container::prompt::{PromptItem, PromptType, UserPrompt};
+        use serde_json::json;
+
+        const PRO: &str = "gpt-5.5-pro";
+        const SNAPSHOT: &str = "gpt-5.5-pro-2026-04-23";
+
+        const NOT_A_CHAT_MODEL: &str = r#"{"error":{"message":"This is not a chat model and thus not supported in the v1/chat/completions endpoint. Did you mean to use v1/completions?","type":"invalid_request_error","param":"model","code":null}}"#;
+        const ONLY_IN_RESPONSES: &str = r#"{"error":{"message":"This model is only supported in v1/responses and not in v1/chat/completions.","type":"invalid_request_error","param":"model","code":null}}"#;
+
+        /// An adapter at `base_url` that forces `wire: chat` on every id in `forced`. Two retries are
+        /// allowed so a request wrongly retried shows up as a second hit on a mock that expects one.
+        fn adapter_at(base_url: &str, forced: &[&str], max_retries: u32) -> OpenAIAdapter {
+            let mut config =
+                OpenAIConfig::new("test-key".to_string(), OPENAI_DEFAULT_MODEL.to_string());
+            config.base_url = base_url.to_string();
+            config.timeout_seconds = 5;
+            config.max_retries = max_retries;
+            for id in forced {
+                config.model_overrides.insert(
+                    (*id).to_string(),
+                    ModelOverride {
+                        wire: Some(OpenAiWire::Chat),
+                        ..ModelOverride::default()
+                    },
+                );
+            }
+            OpenAIAdapter::new(config).expect("test config must build a valid adapter")
+        }
+
+        fn request_for(model: &str, stream: bool) -> LlmRequest {
+            LlmRequest::new(
+                model,
+                PromptItem::new(PromptType::User(UserPrompt {
+                    query: "Hello".to_string(),
+                    context: None,
+                }))
+                .expect("a user prompt must build"),
+            )
+            .with_stream(stream)
+        }
+
+        fn assert_names_the_fix(error: LlmError, model: &str) {
+            match error {
+                LlmError::UnsupportedParameter {
+                    param,
+                    value,
+                    provider,
+                    model: error_model,
+                    reason,
+                    ..
+                } => {
+                    assert_eq!(param, "wire");
+                    assert_eq!(value, "chat");
+                    assert_eq!(provider, "openai");
+                    assert_eq!(error_model, model);
+                    assert!(
+                        reason.contains(&format!("llm.openai.models.{model}.wire: responses")),
+                        "{reason}"
+                    );
+                }
+                other => panic!("expected UnsupportedParameter, got {other:?}"),
+            }
+        }
+
+        #[tokio::test]
+        async fn an_explicit_wire_chat_override_is_honoured_and_the_responses_only_404_names_the_fix()
+         {
+            // Both measured bodies, on the listed pro id forced to chat (the override) and on an
+            // unlisted dated snapshot (no override: it is chat by default).
+            for (model, body) in [
+                (PRO, NOT_A_CHAT_MODEL),
+                (PRO, ONLY_IN_RESPONSES),
+                (SNAPSHOT, NOT_A_CHAT_MODEL),
+                (SNAPSHOT, ONLY_IN_RESPONSES),
+            ] {
+                let mut server = Server::new_async().await;
+                let chat = server
+                    .mock("POST", "/chat/completions")
+                    .with_status(404)
+                    .with_header("content-type", "application/json")
+                    .with_body(body)
+                    .expect(1)
+                    .create_async()
+                    .await;
+                let responses = server
+                    .mock("POST", "/responses")
+                    .with_status(200)
+                    .expect(0)
+                    .create_async()
+                    .await;
+
+                let adapter = adapter_at(&server.url(), &[PRO], 2);
+                let error = adapter
+                    .generate(request_for(model, false))
+                    .await
+                    .expect_err("the chat 404 must be an error");
+                assert_names_the_fix(error, model);
+
+                chat.assert_async().await;
+                responses.assert_async().await;
+            }
+        }
+
+        #[tokio::test]
+        async fn the_responses_only_404_names_the_fix_through_generate_stream() {
+            for (model, body) in [
+                (PRO, NOT_A_CHAT_MODEL),
+                (PRO, ONLY_IN_RESPONSES),
+                (SNAPSHOT, ONLY_IN_RESPONSES),
+            ] {
+                let mut server = Server::new_async().await;
+                let chat = server
+                    .mock("POST", "/chat/completions")
+                    .with_status(404)
+                    .with_header("content-type", "application/json")
+                    .with_body(body)
+                    .expect(1)
+                    .create_async()
+                    .await;
+                let responses = server
+                    .mock("POST", "/responses")
+                    .with_status(200)
+                    .expect(0)
+                    .create_async()
+                    .await;
+
+                let adapter = adapter_at(&server.url(), &[PRO], 2);
+                let error = match adapter.generate_stream(request_for(model, true)).await {
+                    Ok(_) => panic!("{model}: the chat 404 must fail the stream open"),
+                    Err(error) => error,
+                };
+                assert_names_the_fix(error, model);
+
+                chat.assert_async().await;
+                responses.assert_async().await;
+            }
+        }
+
+        /// A forced `wire: chat` on a built-in Responses-only id is not refused before HTTP: the
+        /// request is sent to `/chat/completions` and its answer is returned.
+        #[tokio::test]
+        async fn a_forced_chat_wire_on_a_pro_id_reaches_the_chat_endpoint() {
+            let mut server = Server::new_async().await;
+            let chat = server
+                .mock("POST", "/chat/completions")
+                .with_status(200)
+                .with_header("content-type", "application/json")
+                .with_body(
+                    json!({
+                        "id": "cmpl-1",
+                        "model": PRO,
+                        "choices": [{
+                            "index": 0,
+                            "message": {"role": "assistant", "content": "chat answer"},
+                            "finish_reason": "stop"
+                        }],
+                        "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}
+                    })
+                    .to_string(),
+                )
+                .expect(1)
+                .create_async()
+                .await;
+            let responses = server
+                .mock("POST", "/responses")
+                .with_status(200)
+                .expect(0)
+                .create_async()
+                .await;
+
+            let adapter = adapter_at(&server.url(), &[PRO], 0);
+            let response = adapter
+                .generate(request_for(PRO, false))
+                .await
+                .expect("a forced chat call to a serving endpoint succeeds");
+            assert_eq!(response.content, "chat answer");
+
+            chat.assert_async().await;
+            responses.assert_async().await;
+        }
+
+        /// A 404 that does not carry the measured phrases in `error.message` stays
+        /// `ModelNotAvailable`: empty body, not JSON, a generic `model_not_found`, the phrase only
+        /// in `error.code`, or a different letter case.
+        #[tokio::test]
+        async fn a_404_without_the_measured_phrases_stays_model_not_available() {
+            for body in [
+                "",
+                "not json",
+                r#"{"error":{"message":"The model x does not exist","code":"model_not_found"}}"#,
+                r#"{"error":{"message":"nope","code":"not a chat model"}}"#,
+                r#"{"error":{"message":"This is Not A Chat Model"}}"#,
+            ] {
+                let mut server = Server::new_async().await;
+                server
+                    .mock("POST", "/chat/completions")
+                    .with_status(404)
+                    .with_body(body)
+                    .create_async()
+                    .await;
+
+                let adapter = adapter_at(&server.url(), &[PRO], 0);
+                let error = adapter
+                    .generate(request_for(PRO, false))
+                    .await
+                    .expect_err("a 404 is an error");
+                assert!(
+                    matches!(error, LlmError::ModelNotAvailable(_)),
+                    "{body:?}: {error:?}"
+                );
+
+                let error = match adapter.generate_stream(request_for(PRO, true)).await {
+                    Ok(_) => panic!("{body:?}: a 404 must fail the stream open"),
+                    Err(error) => error,
+                };
+                assert!(
+                    matches!(error, LlmError::ModelNotAvailable(_)),
+                    "{body:?}: {error:?}"
+                );
+            }
         }
     }
 }

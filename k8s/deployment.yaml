@@ -117,12 +117,12 @@ spec:
                   name: paladin-secrets
                   key: REDIS_PASSWORD
                   optional: true
-            - name: MINIO_ACCESS_KEY
+            - name: APP_MINIO_ACCESS_KEY
               valueFrom:
                 secretKeyRef:
                   name: paladin-secrets
                   key: MINIO_ACCESS_KEY
-            - name: MINIO_SECRET_KEY
+            - name: APP_MINIO_SECRET_KEY
               valueFrom:
                 secretKeyRef:
                   name: paladin-secrets

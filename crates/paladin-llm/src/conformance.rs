@@ -49,7 +49,11 @@
 //! last two driven by [`ConformanceFixture::effort_wire_value`]. Plan 51-20 (gap closure G-2)
 //! added `check_reasoning_agrees_with_send_time_admission`, for twenty-five: on every adapter,
 //! [`LlmPort::check_reasoning`] refuses exactly when `generate` refuses `reasoning_effort`, with
-//! equal error text, across models, efforts and fallbacks. A
+//! equal error text, across models, efforts and fallbacks. Phase 67 (plan 67-01, REASON-08) added
+//! three reasoning-budget cases, for twenty-eight: `reasoning_budget_warn_and_ignore_leave_the_body_unchanged`,
+//! `reasoning_budget_refuse_sends_nothing` and `reasoning_budget_raise_sends_the_floor`, driven by
+//! [`ConformanceFixture::adapter_with_reasoning_budget`], a required method since plan 67-15: a
+//! fixture that returns `None` from it fails these cases rather than skipping them. A
 //! vendor that
 //! lacks a feature never skips a case: it states its documented alternative shape through the
 //! fixture ([`RefusalShape::ContentFilterOnly`], [`MalformedFrame::SkippedWithWarning`]), so every
@@ -74,18 +78,24 @@ use paladin_ports::output::llm_port::{
 use paladin_ports::output::model_profile::EffortSupport;
 use serde_json::Value;
 
+use crate::reasoning_budget::ReasoningBudgetPolicy;
 use crate::redaction::RESPONSE_EXCERPT_CHAR_BUDGET;
-use crate::sampling::{PARAMS_OMITTED_METADATA_KEY, RESPONSE_FORMAT_ADJUSTED_METADATA_KEY};
+use crate::sampling::{
+    MAX_TOKENS_EFFECTIVE_METADATA_KEY, MAX_TOKENS_REQUESTED_METADATA_KEY,
+    PARAMS_OMITTED_METADATA_KEY, RESPONSE_FORMAT_ADJUSTED_METADATA_KEY,
+};
 use crate::usage_reconcile::USAGE_UNRECONCILED_METADATA_KEY;
 
 /// Which response-wire shape a [`ConformanceFixture`]'s adapter speaks.
 ///
-/// Three shapes exist in this crate: the OpenAI-style `choices[].message.content` /
+/// Four shapes exist in this crate: the OpenAI-style `choices[].message.content` /
 /// `choices[].delta.content` framing every `CompatEngine`-based preset (and the OpenAI and
 /// DeepSeek adapters) speaks, terminated by a `data: [DONE]` sentinel; Gemini's bespoke
 /// `candidates[].content.parts[].text` framing, which has no `[DONE]` sentinel (the stream simply
 /// ends when the body ends); and Anthropic's Messages API (`content[]` blocks; an SSE stream of
-/// `message_start`, `content_block_delta`, `message_delta` and `message_stop` events).
+/// `message_start`, `content_block_delta`, `message_delta` and `message_stop` events); and (Phase
+/// 66) OpenAI's Responses API (`output[]` items; typed SSE events ending at a terminal `response.*`
+/// event).
 ///
 /// Phase 50 plan 50-15: the cases branch on it for the bodies a fixture does not override (the
 /// empty-completion, refusal and usage bodies, and where a parameter sits on the wire), so a
@@ -103,6 +113,9 @@ pub enum Wire {
     /// Anthropic's Messages API framing (`content[]` blocks, `event:`/`data:` SSE events ending
     /// at `message_stop`).
     Anthropic,
+    /// OpenAI's Responses API framing (`output[]` items; typed `type` SSE events ending at a
+    /// terminal `response.*` event, with no `[DONE]` sentinel). Phase 66.
+    OpenAiResponses,
 }
 
 /// How a fixture's vendor signals that the model declined to answer (plan 50-15, D-09).
@@ -136,6 +149,11 @@ pub enum MalformedFrame {
     /// know, so one unparsable event does not end an otherwise complete response; the adapter
     /// warns instead of skipping silently, plan 50-13).
     SkippedWithWarning,
+    /// The frame arrives after the wire's terminal event and is never read: the stream finished
+    /// normally at its terminal event, so there is no error and no change to the assembled text
+    /// (the Responses wire, whose parser ignores every line after the terminal event, plan
+    /// 66-10). The frame is not skipped for being malformed; it is simply past the end.
+    IgnoredAfterTerminal,
 }
 
 /// The usage figures a fixture's [`ConformanceFixture::usage_body`] must map to.
@@ -202,6 +220,30 @@ pub trait ConformanceFixture {
     /// [`LlmError::Refusal`] must carry. Declared by the fixture rather than read back from the
     /// adapter, so a renamed or mistyped provider fails the refusal case.
     fn provider_name() -> &'static str;
+
+    /// The file stem of this fixture's unset-effort golden body under
+    /// `tests/golden/reasoning_unset/`. It is the provider name unless one provider has two
+    /// wires with two request bodies (OpenAI Chat and Responses, Phase 66): the second wire's
+    /// body is its own file, and the first one's file is never touched.
+    fn golden_name() -> &'static str {
+        Self::provider_name()
+    }
+
+    /// Build the same adapter as [`Self::adapter`], with a `model_overrides` entry for
+    /// [`Self::default_model`] that sets `reasoning: Some(true)`, the given reasoning-budget
+    /// `policy` and the given `floor` (Phase 67, REASON-08).
+    ///
+    /// Required: there is no default body, so the compiler proves every fixture states its
+    /// stance (plan 67-15, REASON-08). An adapter fixture returns `Some`. Only a fixture that
+    /// runs the transport group alone (`TrivialFixture`, a bare transport with no profile,
+    /// sampling or budget seam) returns `None`, because the three reasoning-budget cases are
+    /// generated by the behaviour group it never runs. If a full-suite fixture returns `None`
+    /// those cases FAIL naming it; they never skip.
+    fn adapter_with_reasoning_budget(
+        base_url: &str,
+        policy: ReasoningBudgetPolicy,
+        floor: u32,
+    ) -> Option<Arc<dyn LlmPort>>;
 
     /// What the adapter does with an unparsable frame after valid ones; see [`MalformedFrame`].
     fn malformed_frame() -> MalformedFrame {
@@ -343,6 +385,37 @@ pub mod wire_defaults {
         body.to_string()
     }
 
+    /// A Responses body: one `completed` response with `output` items and `usage`.
+    fn responses_body(output: serde_json::Value, usage: serde_json::Value) -> String {
+        json!({
+            "id": "resp_1",
+            "object": "response",
+            "status": "completed",
+            "model": "conformance-model",
+            "output": output,
+            "usage": usage
+        })
+        .to_string()
+    }
+
+    /// One Responses SSE event as the vendor frames it: `event:` then `data:` carrying the same
+    /// `type`.
+    fn responses_event(data: serde_json::Value) -> String {
+        let name = data["type"].as_str().unwrap_or("unknown").to_string();
+        format!("event: {name}\ndata: {data}\n\n")
+    }
+
+    /// The two events every Responses stream opens with.
+    fn responses_opening() -> String {
+        [
+            responses_event(json!({"type": "response.created",
+                "response": {"status": "in_progress", "usage": null}})),
+            responses_event(json!({"type": "response.in_progress",
+                "response": {"status": "in_progress", "usage": null}})),
+        ]
+        .concat()
+    }
+
     /// Gemini's `usageMetadata` for the empty and refusal bodies.
     fn gemini_usage() -> serde_json::Value {
         json!({"promptTokenCount": 5, "candidatesTokenCount": 0, "totalTokenCount": 5})
@@ -361,6 +434,13 @@ pub mod wire_defaults {
                 "usageMetadata": gemini_usage()
             })
             .to_string(),
+            // A `completed` response whose one message carries an empty answer, with input billed.
+            Wire::OpenAiResponses => responses_body(
+                json!([{"type": "message", "role": "assistant", "content": [
+                    {"type": "output_text", "text": ""}
+                ]}]),
+                json!({"input_tokens": 5, "output_tokens": 0, "total_tokens": 5}),
+            ),
         }
     }
 
@@ -389,6 +469,17 @@ pub mod wire_defaults {
                 "\"candidatesTokenCount\":0,\"totalTokenCount\":5}}\n\n",
             )
             .to_string(),
+            // `response.created`, then `response.completed` with its usage and no text delta.
+            Wire::OpenAiResponses => [
+                responses_opening(),
+                responses_event(json!({"type": "response.completed", "response": {
+                    "status": "completed",
+                    "model": "conformance-model",
+                    "output": [],
+                    "usage": {"input_tokens": 5, "output_tokens": 0, "total_tokens": 5}
+                }})),
+            ]
+            .concat(),
         }
     }
 
@@ -422,6 +513,14 @@ pub mod wire_defaults {
                 })
                 .to_string(),
             ),
+            // A typed `refusal` content part of an otherwise `completed` message.
+            Wire::OpenAiResponses => RefusalShape::Typed(responses_body(
+                json!([{"type": "message", "role": "assistant", "content": [
+                    {"type": "refusal",
+                     "refusal": format!("I can't help with that request (ref {secret}).")}
+                ]}]),
+                json!({"input_tokens": 5, "output_tokens": 0, "total_tokens": 5}),
+            )),
         }
     }
 
@@ -496,6 +595,23 @@ pub mod wire_defaults {
                 }
             })
             .to_string(),
+            // `input_tokens` already contains the cached tokens, and `output_tokens` the
+            // reasoning tokens, so the mapped prompt is 100 and the completion 40. No
+            // `cache_write_tokens`: a reported count is flagged as unreconciled before the
+            // probe measures where it sits (plan 66-07, FA-08), and this case requires an
+            // agreeing body to carry no finding.
+            Wire::OpenAiResponses => responses_body(
+                json!([{"type": "message", "role": "assistant", "content": [
+                    {"type": "output_text", "text": "Hi there"}
+                ]}]),
+                json!({
+                    "input_tokens": 100,
+                    "input_tokens_details": {"cached_tokens": 30},
+                    "output_tokens": 40,
+                    "output_tokens_details": {"reasoning_tokens": 15},
+                    "total_tokens": 140
+                }),
+            ),
         }
     }
 
@@ -521,14 +637,14 @@ pub mod wire_defaults {
     /// See [`super::ConformanceFixture::expected_usage`].
     pub fn expected_usage(wire: Wire) -> ExpectedUsage {
         let (cache_read, cache_write, reasoning) = match wire {
-            Wire::OpenAiChat | Wire::Gemini => (Some(30), None, Some(15)),
+            Wire::OpenAiChat | Wire::OpenAiResponses | Wire::Gemini => (Some(30), None, Some(15)),
             Wire::Anthropic => (Some(30), Some(20), Some(15)),
         };
         // Gemini's prompt carries the 50 tool-use prompt tokens its body reports beside
         // `promptTokenCount`.
         let prompt = match wire {
             Wire::Gemini => 150,
-            Wire::OpenAiChat | Wire::Anthropic => 100,
+            Wire::OpenAiChat | Wire::OpenAiResponses | Wire::Anthropic => 100,
         };
         ExpectedUsage {
             prompt,
@@ -541,10 +657,18 @@ pub mod wire_defaults {
     }
 }
 
+/// The model id of the single [`LlmRequest`] most cases in this suite send. Public to the crate so
+/// a fixture whose provider routes by model id (OpenAI's two wires, Phase 66) can name the id
+/// instead of copying the literal.
+pub const REQUEST_MODEL: &str = "conformance-test-model";
+
+/// A model id no seeded table lists, so it carries no effort data on any adapter.
+pub const UNPROFILED_MODEL: &str = "conformance-unprofiled-model";
+
 /// Build the single [`LlmRequest`] every case in this suite sends.
 fn conformance_request() -> LlmRequest {
     LlmRequest::new(
-        "conformance-test-model",
+        REQUEST_MODEL,
         PromptItem::new(PromptType::User(UserPrompt {
             query: "Hello".to_string(),
             context: None,
@@ -790,6 +914,17 @@ pub mod cases {
                     "the terminal chunk must still arrive when an unparsable frame is skipped"
                 );
             }
+            MalformedFrame::IgnoredAfterTerminal => {
+                assert!(
+                    !saw_error,
+                    "a fixture declaring IgnoredAfterTerminal must finish at its terminal event \
+                     and never read the frame past it"
+                );
+                assert!(
+                    saw_terminal,
+                    "the terminal item must arrive before the ignored frame"
+                );
+            }
         }
         assert_eq!(
             assembled, "Hello world",
@@ -829,12 +964,22 @@ pub mod cases {
     /// `LlmError::transience()`; other 4xx (403, 422) map to [`Transience::Permanent`]. Asserted
     /// on the returned value, never by parsing a rendered string (Phase 25 D-03, FT-FR-01).
     pub async fn transience_by_value<F: ConformanceFixture>() {
+        // On the Responses wire a request that reached the vendor and then timed out or failed
+        // (408, 500, 502, 503) may already be billed and is never re-sent: it is a
+        // `PostSendFailure`, `Permanent` by value (D-03, D-04). 429 stays `Transient` (a
+        // rate limit is refused before work starts, and Cadence owns the waiting), and 403 and
+        // 422 stay `Permanent`. Every other wire keeps the rows below unchanged.
+        let post_send = if F::WIRE == Wire::OpenAiResponses {
+            Transience::Permanent
+        } else {
+            Transience::Transient
+        };
         for (status, expected) in [
-            (408u16, Transience::Transient),
+            (408u16, post_send),
             (429, Transience::Transient),
-            (500, Transience::Transient),
-            (502, Transience::Transient),
-            (503, Transience::Transient),
+            (500, post_send),
+            (502, post_send),
+            (503, post_send),
             (403, Transience::Permanent),
             (422, Transience::Permanent),
         ] {
@@ -860,6 +1005,13 @@ pub mod cases {
                 "status {status}: expected transience {expected:?}, got {:?} (err: {err:?})",
                 err.transience()
             );
+            if F::WIRE == Wire::OpenAiResponses && matches!(status, 408 | 500 | 502 | 503) {
+                assert!(
+                    matches!(err, LlmError::PostSendFailure { .. }),
+                    "status {status}: a post-send status on the Responses wire must be a \
+                     PostSendFailure, got {err:?}"
+                );
+            }
         }
     }
 
@@ -1186,7 +1338,10 @@ pub mod cases {
         let unknown =
             || -> ! { panic!("the conformance suite does not place {param:?} on a wire") };
         match wire {
-            Wire::OpenAiChat => body.get(match param {
+            // The Responses body names the same sampling keys; its stop sequences are never sent
+            // (the profile says `NotSent`), so `stop` is absent from it and the case measures
+            // exactly that.
+            Wire::OpenAiChat | Wire::OpenAiResponses => body.get(match param {
                 SamplingParam::Temperature => "temperature",
                 SamplingParam::TopP => "top_p",
                 SamplingParam::FrequencyPenalty => "frequency_penalty",
@@ -1368,6 +1523,18 @@ pub mod cases {
             Wire::OpenAiChat => {
                 let kind = wire_body
                     .get("response_format")
+                    .and_then(|f| f.get("type"))
+                    .and_then(Value::as_str);
+                if profile.json_object {
+                    assert_eq!(kind, Some("json_object"), "{wire_body}");
+                }
+                kind == Some("json_object")
+            }
+            Wire::OpenAiResponses => {
+                // The Responses wire carries the mode as the flat `text.format.type`.
+                let kind = wire_body
+                    .get("text")
+                    .and_then(|t| t.get("format"))
                     .and_then(|f| f.get("type"))
                     .and_then(Value::as_str);
                 if profile.json_object {
@@ -1848,7 +2015,9 @@ pub mod cases {
     /// Case (Phase 51, D-00i, REASON-01): a request that sets no reasoning effort leaves the
     /// adapter's wire body **byte for byte** what the adapter sent before the effort feature
     /// existed. The expected body is `tests/golden/reasoning_unset/<provider_name>.json`,
-    /// captured from the unmodified adapters before any of them was edited. `Auto` is a set
+    /// captured from the unmodified adapters before any of them was edited (a fixture whose
+    /// provider speaks a second wire names that wire's file with
+    /// [`ConformanceFixture::golden_name`]). `Auto` is a set
     /// value and is not exercised here: this case sends `None`.
     ///
     /// Run with `UPDATE_REASONING_GOLDEN=1` to (re)write the file instead of comparing; the
@@ -1865,7 +2034,7 @@ pub mod cases {
 
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/golden/reasoning_unset")
-            .join(format!("{}.json", F::provider_name()));
+            .join(format!("{}.json", F::golden_name()));
         if std::env::var("UPDATE_REASONING_GOLDEN").is_ok_and(|v| v == "1") {
             if let Some(dir) = path.parent() {
                 std::fs::create_dir_all(dir).expect("create the golden directory");
@@ -1891,10 +2060,221 @@ pub mod cases {
         );
     }
 
-    // ── Phase 51 plan 51-12: effort admission and the seeded wire round trip ──
+    // ── Phase 67 plan 67-01: the operator reasoning-budget policy (REASON-08) ──
 
-    /// A model id no seeded table lists, so it carries no effort data on any adapter.
-    const UNPROFILED_MODEL: &str = "conformance-unprofiled-model";
+    /// The output cap the budget cases send: below [`BUDGET_FLOOR`], so every policy fires.
+    const BUDGET_CAP: u32 = 64;
+    /// The operator floor the budget cases configure.
+    const BUDGET_FLOOR: u32 = 256;
+
+    /// The failure for a full-suite fixture whose
+    /// [`ConformanceFixture::adapter_with_reasoning_budget`] returned `None` (plan 67-15,
+    /// REASON-08): the three budget cases never skip, so no adapter fixture can opt out.
+    fn no_budget_adapter<F: ConformanceFixture>() -> ! {
+        panic!(
+            "{}: adapter_with_reasoning_budget returned None; a fixture that runs the behaviour \
+             group must build an adapter with the reasoning-budget policy",
+            F::provider_name()
+        )
+    }
+
+    /// What one budget-case request did: the raw body the adapter put on the wire (`None` when no
+    /// HTTP request reached the mock) and the call's result.
+    struct BudgetSend {
+        raw_body: Option<String>,
+        result: Result<LlmResponse, LlmError>,
+    }
+
+    /// Send the conformance request, capped at [`BUDGET_CAP`], through the adapter `build` makes
+    /// for the mock's URL. Returns `None` when `build` yields no adapter; the caller turns that
+    /// into a failure naming the fixture ([`no_budget_adapter`]), never a skip.
+    async fn send_with_budget<F: ConformanceFixture>(
+        build: impl FnOnce(&str) -> Option<Arc<dyn LlmPort>>,
+        response_body: String,
+    ) -> Option<BudgetSend> {
+        use std::sync::Mutex;
+
+        let captured: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+        let slot = Arc::clone(&captured);
+        let mut server = Server::new_async().await;
+        server
+            .mock("POST", Matcher::Any)
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body_from_request(move |req| {
+                let text = req.utf8_lossy_body().unwrap_or_default().into_owned();
+                if let Ok(mut guard) = slot.lock() {
+                    *guard = Some(text);
+                }
+                response_body.clone().into_bytes()
+            })
+            .expect_at_least(0)
+            .create_async()
+            .await;
+
+        let adapter = build(&server.url())?;
+        let mut request = request_for_model(F::default_model());
+        request.prompt.entity.data.parameters.max_tokens = Some(BUDGET_CAP);
+        let result = adapter.generate(request).await;
+        let raw_body = captured
+            .lock()
+            .expect("the capture slot is never poisoned")
+            .take();
+        Some(BudgetSend { raw_body, result })
+    }
+
+    /// Case (Phase 67, REASON-08, D-01/D-05): under `warn` and under `ignore` a reasoning model
+    /// whose cap is below the operator's floor is sent exactly the body an adapter with no budget
+    /// setting sends for the same request. The policy never edits a request it does not raise.
+    pub async fn reasoning_budget_warn_and_ignore_leave_the_body_unchanged<
+        F: ConformanceFixture,
+    >() {
+        let Some(baseline) =
+            send_with_budget::<F>(|url| Some(F::adapter(url)), F::success_body()).await
+        else {
+            no_budget_adapter::<F>()
+        };
+        baseline.result.expect("the baseline request must succeed");
+        let baseline_body = baseline
+            .raw_body
+            .expect("the baseline adapter must have sent a request body");
+
+        for policy in [ReasoningBudgetPolicy::Warn, ReasoningBudgetPolicy::Ignore] {
+            let Some(sent) = send_with_budget::<F>(
+                |url| F::adapter_with_reasoning_budget(url, policy, BUDGET_FLOOR),
+                F::success_body(),
+            )
+            .await
+            else {
+                no_budget_adapter::<F>()
+            };
+            let response = sent.result.unwrap_or_else(|error| {
+                panic!(
+                    "{}: `{policy}` must send the call: {error}",
+                    F::provider_name()
+                )
+            });
+            assert_eq!(
+                sent.raw_body.as_deref(),
+                Some(baseline_body.as_str()),
+                "{}: `{policy}` changed the wire body",
+                F::provider_name()
+            );
+            assert!(
+                !response
+                    .metadata
+                    .contains_key(MAX_TOKENS_REQUESTED_METADATA_KEY)
+                    && !response
+                        .metadata
+                        .contains_key(MAX_TOKENS_EFFECTIVE_METADATA_KEY),
+                "{}: `{policy}` must not record a raise: {:?}",
+                F::provider_name(),
+                response.metadata
+            );
+        }
+    }
+
+    /// Case (Phase 67, REASON-08, D-05): under `refuse` the call fails with
+    /// [`LlmError::UnsupportedParameter`] naming `max_tokens`, and no HTTP request is made.
+    pub async fn reasoning_budget_refuse_sends_nothing<F: ConformanceFixture>() {
+        let Some(sent) = send_with_budget::<F>(
+            |url| {
+                F::adapter_with_reasoning_budget(url, ReasoningBudgetPolicy::Refuse, BUDGET_FLOOR)
+            },
+            F::success_body(),
+        )
+        .await
+        else {
+            no_budget_adapter::<F>()
+        };
+        let error = sent
+            .result
+            .expect_err("a cap below the floor must be refused");
+        assert!(
+            matches!(&error, LlmError::UnsupportedParameter { param, .. } if param == "max_tokens"),
+            "{}: expected UnsupportedParameter for max_tokens, got {error:?}",
+            F::provider_name()
+        );
+        assert!(
+            sent.raw_body.is_none(),
+            "{}: a refused call must send no HTTP request",
+            F::provider_name()
+        );
+    }
+
+    /// Case (Phase 67, REASON-08, D-03): under `raise` the wire body is
+    /// `tests/golden/reasoning_budget_raise/<golden_name>.json` (the request's cap lifted to the
+    /// floor) and the response metadata records the requested and the effective cap.
+    ///
+    /// Run with `UPDATE_REASONING_BUDGET_GOLDEN=1` to (re)write the file instead of comparing;
+    /// the compared text ignores one trailing newline, as for the unset-effort goldens.
+    pub async fn reasoning_budget_raise_sends_the_floor<F: ConformanceFixture>() {
+        let Some(sent) = send_with_budget::<F>(
+            |url| F::adapter_with_reasoning_budget(url, ReasoningBudgetPolicy::Raise, BUDGET_FLOOR),
+            F::success_body(),
+        )
+        .await
+        else {
+            no_budget_adapter::<F>()
+        };
+        let response = sent.result.unwrap_or_else(|error| {
+            panic!(
+                "{}: a raised call must succeed: {error}",
+                F::provider_name()
+            )
+        });
+        let raw_body = sent
+            .raw_body
+            .expect("the raised call must have sent a request body");
+
+        assert_eq!(
+            response
+                .metadata
+                .get(MAX_TOKENS_REQUESTED_METADATA_KEY)
+                .map(String::as_str),
+            Some(BUDGET_CAP.to_string().as_str()),
+            "{}: the requested cap is recorded",
+            F::provider_name()
+        );
+        assert_eq!(
+            response
+                .metadata
+                .get(MAX_TOKENS_EFFECTIVE_METADATA_KEY)
+                .map(String::as_str),
+            Some(BUDGET_FLOOR.to_string().as_str()),
+            "{}: the effective cap is recorded",
+            F::provider_name()
+        );
+
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/golden/reasoning_budget_raise")
+            .join(format!("{}.json", F::golden_name()));
+        if std::env::var("UPDATE_REASONING_BUDGET_GOLDEN").is_ok_and(|v| v == "1") {
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir).expect("create the golden directory");
+            }
+            std::fs::write(&path, format!("{raw_body}\n")).expect("write the golden body");
+            return;
+        }
+        let golden = std::fs::read_to_string(&path).unwrap_or_else(|error| {
+            panic!(
+                "{}: cannot read the golden body {}: {error}. Bless it with \
+                 UPDATE_REASONING_BUDGET_GOLDEN=1 only from an adapter whose raise is intended.",
+                F::provider_name(),
+                path.display()
+            )
+        });
+        let golden = golden.strip_suffix('\n').unwrap_or(&golden);
+        assert!(
+            raw_body == golden,
+            "{}: the raised wire body changed. Golden file {} (bless switch \
+             UPDATE_REASONING_BUDGET_GOLDEN=1, only for an intended change).\n  golden: {golden}\n  actual: {raw_body}",
+            F::provider_name(),
+            path.display()
+        );
+    }
+
+    // ── Phase 51 plan 51-12: effort admission and the seeded wire round trip ──
 
     /// The model ids `provider`'s seeded table lists, in table order (empty for a provider with
     /// no table: Ollama and OpenAI-compatible).
@@ -1921,6 +2301,27 @@ pub mod cases {
             _ => &[],
         };
         table.iter().map(|entry| entry.model).collect()
+    }
+
+    /// [`seeded_models`] for `F`'s provider, restricted to the ids `F`'s wire serves.
+    ///
+    /// OpenAI's seeded ids are all Chat Completions models today, and its Responses fixture moves
+    /// every one of them onto the Responses wire with an override. A chat fixture therefore keeps
+    /// only the ids whose built-in wire is chat: seeding a pro row later (which the built-in
+    /// selector sends to `/responses`) cannot route a chat case onto the wrong wire (Phase 66).
+    fn seeded_models_on_wire<F: ConformanceFixture>() -> Vec<&'static str> {
+        let ids = seeded_models(F::provider_name());
+        #[cfg(feature = "openai")]
+        if F::provider_name() == "openai" && F::WIRE == Wire::OpenAiChat {
+            use crate::openai::wire::wire_for;
+            use crate::registry::OpenAiWire;
+            let no_overrides = std::collections::BTreeMap::new();
+            return ids
+                .into_iter()
+                .filter(|id| wire_for(&no_overrides, id) == OpenAiWire::Chat)
+                .collect();
+        }
+        ids
     }
 
     /// One mock server that records the last request body it received, and an adapter of `F`
@@ -1978,8 +2379,8 @@ pub mod cases {
     }
 
     /// `body` with every field an effort can add removed: the top-level `reasoning_effort`,
-    /// `thinking`, `enable_thinking`, `thinking_budget` and `output_config`, and Gemini's
-    /// `generationConfig.thinkingConfig`. What is left must be identical with and without an
+    /// `thinking`, `enable_thinking`, `thinking_budget` and `output_config`, Gemini's
+    /// `generationConfig.thinkingConfig` and the Responses wire's `reasoning.effort`. What is left must be identical with and without an
     /// effort.
     fn without_effort_fields(mut body: Value) -> Value {
         if let Some(object) = body.as_object_mut() {
@@ -1997,6 +2398,14 @@ pub mod cases {
                 .and_then(Value::as_object_mut)
             {
                 config.remove("thinkingConfig");
+            }
+            // The Responses wire (Phase 66) nests the level at `reasoning.effort`; the object
+            // goes with it when the level was its only member (a summary opt-in would remain).
+            if let Some(reasoning) = object.get_mut("reasoning").and_then(Value::as_object_mut) {
+                reasoning.remove("effort");
+                if reasoning.is_empty() {
+                    object.remove("reasoning");
+                }
             }
         }
         body
@@ -2049,7 +2458,7 @@ pub mod cases {
     /// one of its ids refuses an explicit level before HTTP.
     pub async fn seeded_effort_levels_reach_the_wire<F: ConformanceFixture>() {
         let provider = F::provider_name();
-        let mut ids = seeded_models(provider);
+        let mut ids = seeded_models_on_wire::<F>();
         if ids.is_empty() {
             ids.push(F::default_model());
         }
@@ -2114,7 +2523,7 @@ pub mod cases {
     pub async fn every_seeded_effort_level_round_trips_to_its_wire_body<F: ConformanceFixture>() {
         let provider = F::provider_name();
         let session = Session::new::<F>().await;
-        for id in seeded_models(provider) {
+        for id in seeded_models_on_wire::<F>() {
             let Some(EffortSupport::Supported(levels)) =
                 session.adapter.model_profile(id).map(|p| p.effort)
             else {
@@ -2220,14 +2629,14 @@ pub mod cases {
 /// [`ConformanceFixture`], plus a `CASE_COUNT` derived from the SAME identifier lists the tests
 /// are generated from -- so a case silently dropped from the lists shrinks `CASE_COUNT` too,
 /// which `suite_generates_the_full_case_list_for_a_fixture` (below) pins against the documented
-/// `25`, turning a silently-dropped case into a build/test failure rather than a quiet pass.
+/// `28`, turning a silently-dropped case into a build/test failure rather than a quiet pass.
 ///
 /// The lists are split in two groups: the ten transport cases (status mapping, streaming
-/// framing, redaction, redirects, rate limits) and the fifteen behaviour cases
+/// framing, redaction, redirects, rate limits) and the eighteen behaviour cases
 /// (capability truthfulness, structured output, empty completion, refusal, usage, vendor-total
 /// reconciliation, billed failures, the parameter policy, the unset-effort golden body, the
-/// unprofiled-model effort refusal, the seeded effort wire body, the seeded round trip and the
-/// pre-judging-equals-send-time parity).
+/// unprofiled-model effort refusal, the seeded effort wire body, the seeded round trip, the
+/// pre-judging-equals-send-time parity and the three reasoning-budget policy cases).
 /// `llm_conformance_suite!(Fixture)` generates both.
 /// `llm_conformance_suite!(Fixture, transport_only)` generates only the first group and exists
 /// for one caller, the macro's own
@@ -2273,6 +2682,9 @@ macro_rules! llm_conformance_suite {
                 seeded_effort_levels_reach_the_wire,
                 every_seeded_effort_level_round_trips_to_its_wire_body,
                 check_reasoning_agrees_with_send_time_admission,
+                reasoning_budget_warn_and_ignore_leave_the_body_unchanged,
+                reasoning_budget_refuse_sends_nothing,
+                reasoning_budget_raise_sends_the_floor,
             ]
         );
     };
@@ -2503,6 +2915,16 @@ mod tests {
     struct TrivialFixture;
 
     impl ConformanceFixture for TrivialFixture {
+        /// `TrivialFixture` has no profile, sampling or budget seam and runs the transport group
+        /// only, which never calls this hook, so it builds no budgeted adapter.
+        fn adapter_with_reasoning_budget(
+            _base_url: &str,
+            _policy: ReasoningBudgetPolicy,
+            _floor: u32,
+        ) -> Option<Arc<dyn LlmPort>> {
+            None
+        }
+
         /// The bare transport has no effort wire.
         fn effort_wire_value(_body: &serde_json::Value) -> Option<String> {
             None
@@ -2565,8 +2987,8 @@ mod tests {
     #[test]
     fn suite_generates_the_full_case_list_for_a_fixture() {
         assert_eq!(
-            CASE_COUNT, 25,
-            "llm_conformance_suite! must generate exactly the documented 25 fixed cases -- if this \
+            CASE_COUNT, 28,
+            "llm_conformance_suite! must generate exactly the documented 28 fixed cases -- if this \
              fails, a case was added to or removed from the macro's list without updating this \
              pinned expectation"
         );

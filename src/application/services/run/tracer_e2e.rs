@@ -159,7 +159,7 @@ impl PaladinPort for PricedPaladinPort {
 }
 
 /// A single-node, single-superstep workflow with one Paladin node, modeled
-/// `"gpt-4"`, priced by [`PricedPaladinPort`] -- the instrument for
+/// `"gpt-4o-mini"`, priced by [`PricedPaladinPort`] -- the instrument for
 /// `priced_run_cost_reaches_get_run_through_the_ledger`.
 fn build_priced_graph() -> Arc<WarGraph> {
     let schema = BattlefieldSchema::new(vec![FieldSpec::new(
@@ -172,7 +172,7 @@ fn build_priced_graph() -> Arc<WarGraph> {
     let node_id = NodeId::new("summarizer");
     let data = PaladinData {
         name: "summarizer".to_string(),
-        model: "gpt-4".to_string(),
+        model: "gpt-4o-mini".to_string(),
         ..Default::default()
     };
     let paladin = Entity::new(data, Some("summarizer".to_string()));

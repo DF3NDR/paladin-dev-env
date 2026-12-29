@@ -33,7 +33,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-use crate::config::env_utils::{EnvOverridable, read_env};
+use crate::config::env_utils::{EnvLookup, EnvOverridable, read_env_from};
 
 /// Configuration for the runtime trace pipeline (X-09, D-36). See the
 /// module-level documentation for the backward-compatibility and env-prefix
@@ -254,32 +254,32 @@ impl TraceConfig {
 }
 
 impl EnvOverridable for TraceConfig {
-    fn apply_env_overrides(&mut self) {
-        if let Some(v) = read_env::<bool>("PALADIN_TRACE_LOG_SINK") {
+    fn apply_env_overrides_from(&mut self, env: EnvLookup<'_>) {
+        if let Some(v) = read_env_from::<bool>(env, "PALADIN_TRACE_LOG_SINK") {
             self.log_sink = v;
         }
-        if let Some(v) = read_env::<usize>("PALADIN_TRACE_CHANNEL_CAPACITY") {
+        if let Some(v) = read_env_from::<usize>(env, "PALADIN_TRACE_CHANNEL_CAPACITY") {
             self.channel_capacity = v;
         }
-        if let Some(v) = read_env::<bool>("PALADIN_TRACE_PERSIST") {
+        if let Some(v) = read_env_from::<bool>(env, "PALADIN_TRACE_PERSIST") {
             self.persist = v;
         }
-        if let Some(v) = read_env::<bool>("PALADIN_TRACE_STATE_VALUES") {
+        if let Some(v) = read_env_from::<bool>(env, "PALADIN_TRACE_STATE_VALUES") {
             self.state_values = v;
         }
-        if let Some(v) = read_env::<usize>("PALADIN_TRACE_VALUE_CAP_BYTES") {
+        if let Some(v) = read_env_from::<usize>(env, "PALADIN_TRACE_VALUE_CAP_BYTES") {
             self.value_cap_bytes = v;
         }
-        if let Some(v) = read_env::<u64>("PALADIN_TRACE_HEARTBEAT_INTERVAL_SECS") {
+        if let Some(v) = read_env_from::<u64>(env, "PALADIN_TRACE_HEARTBEAT_INTERVAL_SECS") {
             self.heartbeat_interval_secs = v;
         }
-        if let Some(v) = read_env::<bool>("PALADIN_TRACE_OTEL_ENABLED") {
+        if let Some(v) = read_env_from::<bool>(env, "PALADIN_TRACE_OTEL_ENABLED") {
             self.otel.enabled = v;
         }
-        if let Some(v) = read_env::<String>("PALADIN_TRACE_OTEL_ENDPOINT") {
+        if let Some(v) = read_env_from::<String>(env, "PALADIN_TRACE_OTEL_ENDPOINT") {
             self.otel.endpoint = v;
         }
-        if let Some(v) = read_env::<String>("PALADIN_TRACE_OTEL_SERVICE_NAME") {
+        if let Some(v) = read_env_from::<String>(env, "PALADIN_TRACE_OTEL_SERVICE_NAME") {
             self.otel.service_name = v;
         }
     }
@@ -290,8 +290,7 @@ mod tests {
     use super::*;
     use crate::config::env_utils::EnvOverridable;
     use config::{Config, File, FileFormat};
-    use serial_test::serial;
-    use std::env;
+    use std::collections::HashMap;
 
     /// A minimal `Settings`-shaped wrapper used to exercise `trace`'s
     /// deserialization behavior in isolation, mirroring
@@ -318,7 +317,6 @@ mod tests {
     /// `channel_capacity`, yields that override on `settings.trace` and
     /// house defaults for every other field.
     #[test]
-    #[serial]
     fn trace_section_partial_override_applies_and_defaults_rest() {
         let settings = crate::config::settings::Settings::load_from_file("config.test.yml")
             .expect("config.test.yml should load");
@@ -419,28 +417,34 @@ mod tests {
         assert!(config.validate_typed().is_ok());
     }
 
-    /// Behavior: setting all nine `PALADIN_TRACE_*` variables and calling
-    /// `apply_env_overrides` changes exactly those fields.
+    /// A default `TraceConfig` with `vars` applied through an injected lookup: no
+    /// process-environment read and no mutation (D-09, D-10).
+    fn overlay(vars: &[(&str, &str)]) -> TraceConfig {
+        let map: HashMap<&str, &str> = vars.iter().copied().collect();
+        let lookup = |name: &str| map.get(name).map(|v| (*v).to_string());
+        let mut config = TraceConfig::default();
+        config.apply_env_overrides_from(&lookup);
+        config
+    }
+
+    /// Behavior: setting all nine `PALADIN_TRACE_*` variables in the lookup and calling
+    /// `apply_env_overrides_from` changes exactly those fields.
     #[test]
-    #[serial]
     fn trace_env_overrides_apply() {
-        unsafe {
-            env::set_var("PALADIN_TRACE_LOG_SINK", "false");
-            env::set_var("PALADIN_TRACE_CHANNEL_CAPACITY", "64");
-            env::set_var("PALADIN_TRACE_PERSIST", "true");
-            env::set_var("PALADIN_TRACE_STATE_VALUES", "true");
-            env::set_var("PALADIN_TRACE_VALUE_CAP_BYTES", "64");
-            env::set_var("PALADIN_TRACE_HEARTBEAT_INTERVAL_SECS", "1");
-            env::set_var("PALADIN_TRACE_OTEL_ENABLED", "true");
-            env::set_var(
+        let config = overlay(&[
+            ("PALADIN_TRACE_LOG_SINK", "false"),
+            ("PALADIN_TRACE_CHANNEL_CAPACITY", "64"),
+            ("PALADIN_TRACE_PERSIST", "true"),
+            ("PALADIN_TRACE_STATE_VALUES", "true"),
+            ("PALADIN_TRACE_VALUE_CAP_BYTES", "64"),
+            ("PALADIN_TRACE_HEARTBEAT_INTERVAL_SECS", "1"),
+            ("PALADIN_TRACE_OTEL_ENABLED", "true"),
+            (
                 "PALADIN_TRACE_OTEL_ENDPOINT",
                 "https://collector.example.com/v1/traces",
-            );
-            env::set_var("PALADIN_TRACE_OTEL_SERVICE_NAME", "paladin-test");
-        }
-
-        let mut config = TraceConfig::default();
-        config.apply_env_overrides();
+            ),
+            ("PALADIN_TRACE_OTEL_SERVICE_NAME", "paladin-test"),
+        ]);
 
         assert!(!config.log_sink);
         assert_eq!(config.channel_capacity, 64);
@@ -454,17 +458,40 @@ mod tests {
             "https://collector.example.com/v1/traces"
         );
         assert_eq!(config.otel.service_name, "paladin-test");
+    }
 
-        unsafe {
-            env::remove_var("PALADIN_TRACE_LOG_SINK");
-            env::remove_var("PALADIN_TRACE_CHANNEL_CAPACITY");
-            env::remove_var("PALADIN_TRACE_PERSIST");
-            env::remove_var("PALADIN_TRACE_STATE_VALUES");
-            env::remove_var("PALADIN_TRACE_VALUE_CAP_BYTES");
-            env::remove_var("PALADIN_TRACE_HEARTBEAT_INTERVAL_SECS");
-            env::remove_var("PALADIN_TRACE_OTEL_ENABLED");
-            env::remove_var("PALADIN_TRACE_OTEL_ENDPOINT");
-            env::remove_var("PALADIN_TRACE_OTEL_SERVICE_NAME");
-        }
+    /// An empty lookup leaves every field at its default.
+    #[test]
+    fn an_empty_lookup_leaves_every_field_at_its_default() {
+        assert_eq!(overlay(&[]), TraceConfig::default());
+    }
+
+    /// An unparseable value leaves the field at its prior value.
+    #[test]
+    fn unparseable_values_leave_the_fields_unchanged() {
+        let config = overlay(&[
+            ("PALADIN_TRACE_CHANNEL_CAPACITY", "lots"),
+            ("PALADIN_TRACE_PERSIST", "maybe"),
+            ("PALADIN_TRACE_HEARTBEAT_INTERVAL_SECS", "-3"),
+        ]);
+        assert_eq!(config, TraceConfig::default());
+    }
+
+    /// `PALADIN_TRACE_CHANNEL_CAPACITY=0` still overlays (the parse succeeds) and is then
+    /// refused by `validate`, as before.
+    #[test]
+    fn a_zero_channel_capacity_in_the_lookup_is_refused_by_validate() {
+        let config = overlay(&[("PALADIN_TRACE_CHANNEL_CAPACITY", "0")]);
+        assert_eq!(config.channel_capacity, 0);
+        assert!(
+            config
+                .validate()
+                .expect_err("zero channel_capacity should be rejected")
+                .contains("channel_capacity")
+        );
+        assert!(matches!(
+            config.validate_typed(),
+            Err(TraceConfigError::ZeroChannelCapacity)
+        ));
     }
 }

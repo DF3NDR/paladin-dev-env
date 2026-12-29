@@ -486,7 +486,7 @@ mod tests {
         mock.add_success("Response 1");
         mock.add_success("Response 2");
 
-        let request1 = LlmRequest::new("gpt-4", create_test_prompt());
+        let request1 = LlmRequest::new("gpt-4o-mini", create_test_prompt());
 
         let request2 = LlmRequest::new("gpt-3.5-turbo", create_test_prompt());
 
@@ -495,7 +495,7 @@ mod tests {
 
         let invocations = mock.invocations();
         assert_eq!(invocations.len(), 2);
-        assert_eq!(invocations[0].model, "gpt-4");
+        assert_eq!(invocations[0].model, "gpt-4o-mini");
         assert_eq!(invocations[1].model, "gpt-3.5-turbo");
 
         let last_prompt = mock.last_prompt();

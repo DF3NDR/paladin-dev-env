@@ -4,7 +4,7 @@
 # This configuration demonstrates how to enable memory/context retention
 # for your Paladin using the Garrison system.
 #
-# For use with: paladin agent run -c paladin_with_garrison.yaml -i "Your question"
+# For use with: paladin-cli agent run -c paladin_with_garrison.yaml -i "Your question"
 #
 # Learn more:
 # - Garrison documentation: docs/GARRISON.md
@@ -115,15 +115,15 @@ garrison:
 # ============================================================================
 
 # First conversation (stores in garrison):
-#   paladin agent run -c paladin_with_garrison.yaml -i "My favorite color is blue"
+#   paladin-cli agent run -c paladin_with_garrison.yaml -i "My favorite color is blue"
 #   Response: "I'll remember that your favorite color is blue!"
 
 # Second conversation (retrieves from garrison):
-#   paladin agent run -c paladin_with_garrison.yaml -i "What's my favorite color?"
+#   paladin-cli agent run -c paladin_with_garrison.yaml -i "What's my favorite color?"
 #   Response: "Based on our previous conversation, your favorite color is blue."
 
 # Verbose mode (see garrison operations):
-#   paladin agent run -c paladin_with_garrison.yaml -i "Query" --verbose
+#   paladin-cli agent run -c paladin_with_garrison.yaml -i "Query" --verbose
 
 # ============================================================================
 # GARRISON BEHAVIOR NOTES

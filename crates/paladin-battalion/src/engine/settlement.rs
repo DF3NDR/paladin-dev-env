@@ -296,9 +296,9 @@ mod tests {
     #[test]
     fn record_accumulates_amount_and_per_model_breakdown_then_take_resets() {
         let mut spend = SuperstepSpend::default();
-        spend.record("gpt-4", &Cost::new(10, usd()));
-        spend.record("gpt-4o-mini", &Cost::new(5, usd()));
-        spend.record("gpt-4", &Cost::new(3, usd()));
+        spend.record("gpt-4o-mini", &Cost::new(10, usd()));
+        spend.record("gpt-5.4-mini", &Cost::new(5, usd()));
+        spend.record("gpt-4o-mini", &Cost::new(3, usd()));
 
         match spend.take() {
             SuperstepCharge::Charge {
@@ -306,8 +306,8 @@ mod tests {
                 model_breakdown,
             } => {
                 assert_eq!(amount, Cost::new(18, usd()));
-                assert_eq!(model_breakdown.get("gpt-4"), Some(&13));
-                assert_eq!(model_breakdown.get("gpt-4o-mini"), Some(&5));
+                assert_eq!(model_breakdown.get("gpt-4o-mini"), Some(&13));
+                assert_eq!(model_breakdown.get("gpt-5.4-mini"), Some(&5));
             }
             other => panic!("expected a Charge, got {other:?}"),
         }
@@ -319,14 +319,14 @@ mod tests {
     fn resolve_model_key_maps_none_and_empty_to_unknown() {
         assert_eq!(resolve_model_key(None), "unknown");
         assert_eq!(resolve_model_key(Some("")), "unknown");
-        assert_eq!(resolve_model_key(Some("gpt-4")), "gpt-4");
+        assert_eq!(resolve_model_key(Some("gpt-4o-mini")), "gpt-4o-mini");
     }
 
     #[test]
     fn mismatched_currencies_report_a_mismatch_without_combining() {
         let mut spend = SuperstepSpend::default();
-        spend.record("gpt-4", &Cost::new(10, usd()));
-        spend.record("gpt-4", &Cost::new(1, eur()));
+        spend.record("gpt-4o-mini", &Cost::new(10, usd()));
+        spend.record("gpt-4o-mini", &Cost::new(1, eur()));
 
         match spend.take() {
             SuperstepCharge::CurrencyMismatch { first, other } => {
@@ -352,11 +352,11 @@ mod tests {
         let hook = SpendHook::top_level(ledger.clone(), context.clone());
         let child = hook.child();
 
-        child.record(Some("gpt-4"), &Cost::new(10, usd()));
+        child.record(Some("gpt-4o-mini"), &Cost::new(10, usd()));
         // A no-op: no ledger, and the shared accumulator is left untouched.
         assert_eq!(child.settle_boundary(1).await, SettleHealth::Healthy);
 
-        hook.record(Some("gpt-4o-mini"), &Cost::new(5, usd()));
+        hook.record(Some("gpt-5.4-mini"), &Cost::new(5, usd()));
         assert_eq!(hook.settle_boundary(1).await, SettleHealth::Healthy);
 
         let rows = ledger
@@ -422,7 +422,7 @@ mod tests {
     #[tokio::test]
     async fn a_ledger_error_reports_a_lost_charge() {
         let hook = SpendHook::top_level(Arc::new(FailingLedger), context());
-        hook.record(Some("gpt-4"), &Cost::new(10, usd()));
+        hook.record(Some("gpt-4o-mini"), &Cost::new(10, usd()));
         assert_eq!(hook.settle_boundary(1).await, SettleHealth::ChargeLost);
     }
 
@@ -430,8 +430,8 @@ mod tests {
     async fn a_currency_mismatch_reports_a_lost_charge() {
         let ledger = Arc::new(InMemoryTreasuryLedger::new());
         let hook = SpendHook::top_level(ledger, context());
-        hook.record(Some("gpt-4"), &Cost::new(10, usd()));
-        hook.record(Some("gpt-4"), &Cost::new(1, eur()));
+        hook.record(Some("gpt-4o-mini"), &Cost::new(10, usd()));
+        hook.record(Some("gpt-4o-mini"), &Cost::new(1, eur()));
         assert_eq!(hook.settle_boundary(1).await, SettleHealth::ChargeLost);
     }
 
@@ -443,10 +443,10 @@ mod tests {
         let hook = SpendHook::top_level(ledger.clone(), ctx.clone());
         assert_eq!(hook.settle_boundary(1).await, SettleHealth::Healthy);
 
-        hook.record(Some("gpt-4"), &Cost::new(10, usd()));
+        hook.record(Some("gpt-4o-mini"), &Cost::new(10, usd()));
         assert_eq!(hook.settle_boundary(2).await, SettleHealth::Healthy);
         // The same (run, superstep, attempt) again: `AlreadySettled`, not a loss.
-        hook.record(Some("gpt-4"), &Cost::new(10, usd()));
+        hook.record(Some("gpt-4o-mini"), &Cost::new(10, usd()));
         assert_eq!(hook.settle_boundary(2).await, SettleHealth::Healthy);
     }
 }

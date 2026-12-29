@@ -3,15 +3,8 @@
 // Unit tests for LLM provider factory
 
 use paladin_llm::provider_factory::{LlmProviderFactory, ProviderFactoryError, provider_names};
-use std::env;
-use std::sync::Mutex;
-
-/// Serializes access to every environment variable the ten-row registry
-/// reads (`REGISTRY_ENV_VARS`) across every test in this file that reads or
-/// mutates any of them. `cargo test` runs tests in parallel threads within
-/// one process by default, and every test below observes or mutates this
-/// same process-wide state (T-02-23).
-static PROVIDER_ENV_LOCK: Mutex<()> = Mutex::new(());
+use std::cell::RefCell;
+use std::collections::HashMap;
 
 /// The eleven environment variables the ten-row registry reads
 /// (`build_provider_registry`), in registry declaration order, followed by
@@ -19,10 +12,9 @@ static PROVIDER_ENV_LOCK: Mutex<()> = Mutex::new(());
 /// configuration variables (`OPENAI_COMPATIBLE_BASE_URL`,
 /// `OPENAI_COMPATIBLE_MODEL`) last.
 ///
-/// `get_default_provider()` and `list_available_providers()` both scan the
-/// *entire* registry, so every variable any row reads must be owned by this
-/// one list — a registry row whose variable this list omits is a test that
-/// can observe the ambient environment.
+/// `get_default_provider_with_env()` and `list_available_providers_with_env()`
+/// both scan the *entire* registry. [`ProviderEnv::set`] refuses a name outside
+/// this list, so a test cannot set a variable the registry does not read.
 const REGISTRY_ENV_VARS: [&str; 11] = [
     "OPENAI_API_KEY",
     "DEEPSEEK_API_KEY",
@@ -37,87 +29,40 @@ const REGISTRY_ENV_VARS: [&str; 11] = [
     "OPENAI_COMPATIBLE_MODEL",
 ];
 
-/// RAII guard that clears every variable in [`REGISTRY_ENV_VARS`] for its
-/// lifetime and restores each to its prior value (present-with-value or
-/// absent) on drop — including on panic/unwind, so a failing assertion
-/// never leaks state into a sibling test. Holds `PROVIDER_ENV_LOCK` for its
-/// entire lifetime so no other test in this file can observe or mutate
-/// these vars concurrently.
+/// An injected, in-memory environment for one test.
 ///
-/// This also neutralises ambient values some sandboxes/CI harnesses
-/// predefine (even an empty string counts as "set" to `std::env::var`,
-/// which would otherwise make assertions below observe a polluted
-/// environment rather than the clean one the tests intend).
+/// It starts empty, so every registry variable is unset and an ambient value a sandbox or CI
+/// harness predefines (even an empty string counts as "set" to `std::env::var`) can never reach
+/// the code under test. It replaces the former process-environment guard: nothing here reads or
+/// writes the process environment, so tests in this file share no lock and run in parallel.
 ///
-/// **One guard, one lock, over all ten variables — not two guards over two
-/// disjoint sets.** An earlier version of this file split the three
-/// original providers' vars from the seven newer providers' vars on the
-/// theory that the two sets were disjoint and therefore safe to guard
-/// independently. That theory is false for the two functions under test:
-/// `get_default_provider()` and `list_available_providers()` both scan the
-/// *whole* registry, so a test holding only one of two guards could still
-/// observe the ambient value of a variable the other guard owned — which is
-/// exactly how CR-01's regression hid behind a passing test suite. A second
-/// lock would also add an ordering hazard (two mutexes, no declared
-/// acquisition order) with no isolation benefit. One guard removes both
-/// problems.
-struct CleanProviderEnv<'a> {
-    _lock: std::sync::MutexGuard<'a, ()>,
-    saved: Vec<(&'static str, Option<String>)>,
+/// Pass [`ProviderEnv::lookup`] to the factory's `*_with_env` methods.
+struct ProviderEnv {
+    vars: RefCell<HashMap<String, String>>,
 }
 
-impl CleanProviderEnv<'_> {
-    fn acquire() -> Self {
-        let lock = PROVIDER_ENV_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-
-        let saved: Vec<(&'static str, Option<String>)> = REGISTRY_ENV_VARS
-            .iter()
-            .map(|&var| (var, env::var(var).ok()))
-            .collect();
-
-        for &var in &REGISTRY_ENV_VARS {
-            // SAFETY: PROVIDER_ENV_LOCK is held for this guard's lifetime
-            // (via `_lock`), so no other test in this binary can observe or
-            // mutate these process-wide vars while we hold it (T-02-23).
-            unsafe {
-                env::remove_var(var);
-            }
+impl ProviderEnv {
+    /// An environment in which every registry variable is unset.
+    fn empty() -> Self {
+        Self {
+            vars: RefCell::new(HashMap::new()),
         }
-
-        Self { _lock: lock, saved }
     }
 
-    /// Set one of the ten owned variables for the remainder of this
-    /// guard's lifetime.
+    /// Set one of the registry variables for the remainder of this environment's life.
     fn set(&self, var: &str, value: &str) {
         debug_assert!(
             REGISTRY_ENV_VARS.contains(&var),
-            "{var} is not one of the variables this guard owns and restores on drop"
+            "{var} is not one of the variables the provider registry reads"
         );
-        // SAFETY: `_lock` is held for this guard's entire lifetime, so no
-        // other test in this binary can observe or mutate `var`
-        // concurrently.
-        unsafe {
-            env::set_var(var, value);
-        }
+        self.vars
+            .borrow_mut()
+            .insert(var.to_string(), value.to_string());
     }
-}
 
-impl Drop for CleanProviderEnv<'_> {
-    fn drop(&mut self) {
-        // SAFETY: `_lock` (a sibling field) is still held for the duration
-        // of this `Drop::drop` call — Rust drops struct fields after the
-        // `Drop` impl runs — so this restore cannot race a sibling test.
-        for (var, value) in &self.saved {
-            unsafe {
-                match value.as_deref() {
-                    Some(v) => env::set_var(var, v),
-                    None => env::remove_var(var),
-                }
-            }
-        }
+    /// The lookup the factory's `*_with_env` methods take.
+    fn lookup(&self) -> impl Fn(&str) -> Option<String> + '_ {
+        |name| self.vars.borrow().get(name).cloned()
     }
 }
 
@@ -140,15 +85,15 @@ const CREDENTIALED_PROVIDERS: [(&str, &str); 9] = [
 
 /// The set of provider names `list_available_providers()` reports when
 /// every variable in [`REGISTRY_ENV_VARS`] is cleared — i.e. exactly the
-/// compiled-in rows that need no credential at all. Must be called while a
-/// [`CleanProviderEnv`] guard holds every variable cleared.
+/// compiled-in rows that need no credential at all.
 ///
 /// Under the root default feature set (`openai`, `anthropic`, `deepseek`
 /// only, D-11) this is empty. Under `--features llm-all` it is
 /// `["ollama"]`, because Ollama's row declares `env_var: None` (D-12) and
 /// therefore always qualifies, declaration order and nothing else.
 fn credential_free_baseline() -> Vec<String> {
-    LlmProviderFactory::list_available_providers()
+    let empty = ProviderEnv::empty();
+    LlmProviderFactory::list_available_providers_with_env(&empty.lookup())
 }
 
 /// The first entry of [`CREDENTIALED_PROVIDERS`] whose name is compiled
@@ -165,11 +110,11 @@ fn first_compiled_credentialed_provider() -> Option<(&'static str, &'static str)
 
 #[test]
 fn test_factory_provider_selection() {
-    let _env = CleanProviderEnv::acquire();
+    let env = ProviderEnv::empty();
     let factory = LlmProviderFactory::new();
 
     // Test unknown provider error
-    let result = factory.create("unknown_provider");
+    let result = factory.create_with_env("unknown_provider", &env.lookup());
     assert!(result.is_err());
     // `Arc<dyn LlmPort>` (the Ok type) is not `Debug`, so `Result::unwrap_err`
     // (which requires `T: Debug`) cannot be used here — go via `err()`
@@ -180,9 +125,9 @@ fn test_factory_provider_selection() {
     ));
 
     // Test that provider names are recognized (even if config is missing)
-    let result_openai = factory.create("openai");
-    let result_deepseek = factory.create("deepseek");
-    let result_anthropic = factory.create("anthropic");
+    let result_openai = factory.create_with_env("openai", &env.lookup());
+    let result_deepseek = factory.create_with_env("deepseek", &env.lookup());
+    let result_anthropic = factory.create_with_env("anthropic", &env.lookup());
 
     // All should fail with ConfigurationMissing (not UnknownProvider)
     assert!(matches!(
@@ -201,12 +146,12 @@ fn test_factory_provider_selection() {
 
 #[test]
 fn test_factory_config_validation() {
-    let _env = CleanProviderEnv::acquire();
+    let env = ProviderEnv::empty();
     // Test that factory properly validates configurations
     let factory = LlmProviderFactory::new();
 
     // Test with missing environment variables
-    let result = factory.create("deepseek");
+    let result = factory.create_with_env("deepseek", &env.lookup());
     assert!(result.is_err());
 
     let error = result.err().unwrap();
@@ -220,13 +165,13 @@ fn test_factory_config_validation() {
 
 #[test]
 fn test_factory_case_insensitive() {
-    let _env = CleanProviderEnv::acquire();
+    let env = ProviderEnv::empty();
     let factory = LlmProviderFactory::new();
 
     // All case variations should be recognized
-    let result1 = factory.create("OpenAI");
-    let result2 = factory.create("OPENAI");
-    let result3 = factory.create("openai");
+    let result1 = factory.create_with_env("OpenAI", &env.lookup());
+    let result2 = factory.create_with_env("OPENAI", &env.lookup());
+    let result3 = factory.create_with_env("openai", &env.lookup());
 
     // All should fail with ConfigurationMissing (not UnknownProvider)
     for result in [result1, result2, result3] {
@@ -253,10 +198,9 @@ fn test_factory_error_messages() {
 
 #[test]
 fn test_get_default_provider() {
-    // CleanProviderEnv::acquire() takes PROVIDER_ENV_LOCK, saves the current
-    // value of every registry-read var, clears them, and restores the
-    // saved values on drop (including on panic) — see its doc comment.
-    let _env = CleanProviderEnv::acquire();
+    // `ProviderEnv::empty()` is an injected environment with every registry-read
+    // var unset; nothing here touches the process environment.
+    let env = ProviderEnv::empty();
 
     // No providers configured — the answer is whatever credential-free
     // baseline row is compiled in (empty under the root default feature
@@ -265,7 +209,7 @@ fn test_get_default_provider() {
     // under any build that compiles Ollama in.
     let baseline = credential_free_baseline();
     assert_eq!(
-        LlmProviderFactory::get_default_provider(),
+        LlmProviderFactory::get_default_provider_with_env(&env.lookup()),
         baseline.first().cloned(),
         "with no credentials configured, get_default_provider() must return the first \
          credential-free baseline row (compiled providers: {:?}, baseline: {baseline:?})",
@@ -278,62 +222,46 @@ fn test_get_default_provider() {
     // credential-free row in `build_provider_registry` (placement
     // rationale documented there), so their expected values hold under any
     // feature set this test binary happens to be compiled with.
-    // SAFETY: test-owned registry var, restored at the end of this test.
-    unsafe {
-        env::set_var("ANTHROPIC_API_KEY", "test-key");
-    }
+    env.set("ANTHROPIC_API_KEY", "test-key");
     assert_eq!(
-        LlmProviderFactory::get_default_provider(),
+        LlmProviderFactory::get_default_provider_with_env(&env.lookup()),
         Some("anthropic".to_string())
     );
 
     // Add DeepSeek - should be selected over Anthropic
-    // SAFETY: test-owned registry var, restored at the end of this test.
-    unsafe {
-        env::set_var("DEEPSEEK_API_KEY", "test-key");
-    }
+    env.set("DEEPSEEK_API_KEY", "test-key");
     assert_eq!(
-        LlmProviderFactory::get_default_provider(),
+        LlmProviderFactory::get_default_provider_with_env(&env.lookup()),
         Some("deepseek".to_string())
     );
 
     // Add OpenAI - should be selected as highest priority
-    // SAFETY: test-owned registry var, restored at the end of this test.
-    unsafe {
-        env::set_var("OPENAI_API_KEY", "test-key");
-    }
+    env.set("OPENAI_API_KEY", "test-key");
     assert_eq!(
-        LlmProviderFactory::get_default_provider(),
+        LlmProviderFactory::get_default_provider_with_env(&env.lookup()),
         Some("openai".to_string())
     );
-
-    // `_env`'s Drop impl restores the pre-test environment when it goes out
-    // of scope at the end of this function.
 }
 
 #[test]
 fn test_list_available_providers() {
-    // See test_get_default_provider's comment: this guard clears every
-    // registry-read var for the duration of this test and restores their
-    // pre-test values (including on panic) when it is dropped.
-    let _env = CleanProviderEnv::acquire();
+    // See test_get_default_provider's comment: this injected environment starts
+    // with every registry-read var unset.
+    let env = ProviderEnv::empty();
 
     let baseline = credential_free_baseline();
 
     // No providers configured beyond whatever credential-free baseline rows
     // are compiled in.
-    let providers = LlmProviderFactory::list_available_providers();
+    let providers = LlmProviderFactory::list_available_providers_with_env(&env.lookup());
     assert_eq!(providers.len(), baseline.len());
     for name in &baseline {
         assert!(providers.contains(name));
     }
 
     // Add one provider
-    // SAFETY: test-owned registry var, restored at the end of this test.
-    unsafe {
-        env::set_var("DEEPSEEK_API_KEY", "test-key");
-    }
-    let providers = LlmProviderFactory::list_available_providers();
+    env.set("DEEPSEEK_API_KEY", "test-key");
+    let providers = LlmProviderFactory::list_available_providers_with_env(&env.lookup());
     assert_eq!(providers.len(), baseline.len() + 1);
     assert!(providers.contains(&"deepseek".to_string()));
     for name in &baseline {
@@ -341,15 +269,9 @@ fn test_list_available_providers() {
     }
 
     // Add all providers
-    // SAFETY: test-owned registry var, restored at the end of this test.
-    unsafe {
-        env::set_var("OPENAI_API_KEY", "test-key");
-    }
-    // SAFETY: test-owned registry var, restored at the end of this test.
-    unsafe {
-        env::set_var("ANTHROPIC_API_KEY", "test-key");
-    }
-    let providers = LlmProviderFactory::list_available_providers();
+    env.set("OPENAI_API_KEY", "test-key");
+    env.set("ANTHROPIC_API_KEY", "test-key");
+    let providers = LlmProviderFactory::list_available_providers_with_env(&env.lookup());
     assert_eq!(providers.len(), baseline.len() + 3);
     assert!(providers.contains(&"openai".to_string()));
     assert!(providers.contains(&"deepseek".to_string()));
@@ -372,9 +294,6 @@ fn test_list_available_providers() {
         expected_order,
         "list_available_providers() must preserve registry declaration order"
     );
-
-    // `_env`'s Drop impl restores the pre-test environment when it goes out
-    // of scope at the end of this function.
 }
 
 /// D-11 (amended 2026-08-17, option-b) / ADR-0046 regression guard: the
@@ -388,14 +307,14 @@ fn test_list_available_providers() {
 /// this test binary was compiled with.
 #[test]
 fn default_features_still_resolve_openai_anthropic_and_deepseek() {
-    let _env = CleanProviderEnv::acquire();
+    let env = ProviderEnv::empty();
     let factory = LlmProviderFactory::new();
 
     for name in ["openai", "anthropic", "deepseek"] {
         // `Arc<dyn LlmPort>` (the `Ok` type) is not `Debug`, so the whole
         // `Result` cannot be formatted with `{:?}` — match on a reference
         // and report only the `Err` variant when the assertion trips.
-        let result = factory.create(name);
+        let result = factory.create_with_env(name, &env.lookup());
         assert!(
             !matches!(result, Err(ProviderFactoryError::UnknownProvider(_))),
             "provider {name:?} must still resolve under default features (D-11/ADR-0046); got {:?}",
@@ -424,7 +343,7 @@ fn default_features_still_resolve_openai_anthropic_and_deepseek() {
 /// registry — instead of the env-mutating single-name form.
 #[test]
 fn test_compiled_out_provider_absent_from_list_available_providers() {
-    let _env = CleanProviderEnv::acquire();
+    let env = ProviderEnv::empty();
     let compiled = provider_names();
 
     let candidates: &[(&str, &str)] = &[
@@ -438,7 +357,7 @@ fn test_compiled_out_provider_absent_from_list_available_providers() {
     let Some(&(name, env_var)) = candidates.iter().find(|(name, _)| !compiled.contains(name))
     else {
         assert!(
-            LlmProviderFactory::list_available_providers()
+            LlmProviderFactory::list_available_providers_with_env(&env.lookup())
                 .iter()
                 .all(|available| compiled.contains(&available.as_str())),
             "every name list_available_providers() reports must be in the compiled-in registry \
@@ -448,10 +367,10 @@ fn test_compiled_out_provider_absent_from_list_available_providers() {
         return;
     };
 
-    _env.set(env_var, "test-key-set-despite-feature-being-compiled-out");
+    env.set(env_var, "test-key-set-despite-feature-being-compiled-out");
 
     assert!(
-        !LlmProviderFactory::list_available_providers()
+        !LlmProviderFactory::list_available_providers_with_env(&env.lookup())
             .iter()
             .any(|available| available == name),
         "{name} must be absent from list_available_providers() even with {env_var} set, because \
@@ -466,13 +385,13 @@ fn test_compiled_out_provider_absent_from_list_available_providers() {
 /// names.
 #[test]
 fn test_new_provider_names_resolve_through_create() {
-    let _env = CleanProviderEnv::acquire();
+    let env = ProviderEnv::empty();
     let compiled = provider_names();
     let factory = LlmProviderFactory::new();
 
     if compiled.contains(&"kimi") {
-        _env.set("MOONSHOT_API_KEY", "test-key");
-        let result = factory.create("kimi");
+        env.set("MOONSHOT_API_KEY", "test-key");
+        let result = factory.create_with_env("kimi", &env.lookup());
         assert!(
             !matches!(result, Err(ProviderFactoryError::UnknownProvider(_))),
             "kimi is compiled in and its credential is set; create() must not return \
@@ -481,8 +400,8 @@ fn test_new_provider_names_resolve_through_create() {
         );
     }
     if compiled.contains(&"qwen") {
-        _env.set("DASHSCOPE_API_KEY", "test-key");
-        let result = factory.create("qwen");
+        env.set("DASHSCOPE_API_KEY", "test-key");
+        let result = factory.create_with_env("qwen", &env.lookup());
         assert!(
             !matches!(result, Err(ProviderFactoryError::UnknownProvider(_))),
             "qwen is compiled in and its credential is set; create() must not return \
@@ -491,8 +410,8 @@ fn test_new_provider_names_resolve_through_create() {
         );
     }
     if compiled.contains(&"grok") {
-        _env.set("XAI_API_KEY", "test-key");
-        let result = factory.create("grok");
+        env.set("XAI_API_KEY", "test-key");
+        let result = factory.create_with_env("grok", &env.lookup());
         assert!(
             !matches!(result, Err(ProviderFactoryError::UnknownProvider(_))),
             "grok is compiled in and its credential is set; create() must not return \
@@ -501,8 +420,8 @@ fn test_new_provider_names_resolve_through_create() {
         );
     }
     if compiled.contains(&"gemini") {
-        _env.set("GEMINI_API_KEY", "test-key");
-        let result = factory.create("gemini");
+        env.set("GEMINI_API_KEY", "test-key");
+        let result = factory.create_with_env("gemini", &env.lookup());
         assert!(
             !matches!(result, Err(ProviderFactoryError::UnknownProvider(_))),
             "gemini is compiled in and its credential is set; create() must not return \
@@ -511,8 +430,8 @@ fn test_new_provider_names_resolve_through_create() {
         );
     }
     if compiled.contains(&"zai") {
-        _env.set("ZAI_API_KEY", "test-key");
-        let result = factory.create("zai");
+        env.set("ZAI_API_KEY", "test-key");
+        let result = factory.create_with_env("zai", &env.lookup());
         assert!(
             !matches!(result, Err(ProviderFactoryError::UnknownProvider(_))),
             "zai is compiled in and its credential is set; create() must not return \
@@ -522,7 +441,7 @@ fn test_new_provider_names_resolve_through_create() {
     }
     if compiled.contains(&"ollama") {
         // No credential env var to set — Ollama requires none (D-12).
-        let result = factory.create("ollama");
+        let result = factory.create_with_env("ollama", &env.lookup());
         assert!(
             !matches!(result, Err(ProviderFactoryError::UnknownProvider(_))),
             "ollama is compiled in and requires no credential; create() must not return \
@@ -531,10 +450,10 @@ fn test_new_provider_names_resolve_through_create() {
         );
     }
     if compiled.contains(&"openai-compatible") {
-        _env.set("OPENAI_COMPATIBLE_API_KEY", "test-key");
-        _env.set("OPENAI_COMPATIBLE_BASE_URL", "http://localhost:8080");
-        _env.set("OPENAI_COMPATIBLE_MODEL", "test-model");
-        let result = factory.create("openai-compatible");
+        env.set("OPENAI_COMPATIBLE_API_KEY", "test-key");
+        env.set("OPENAI_COMPATIBLE_BASE_URL", "http://localhost:8080");
+        env.set("OPENAI_COMPATIBLE_MODEL", "test-model");
+        let result = factory.create_with_env("openai-compatible", &env.lookup());
         assert!(
             !matches!(result, Err(ProviderFactoryError::UnknownProvider(_))),
             "openai-compatible is compiled in and its three required vars are set; create() \
@@ -547,7 +466,7 @@ fn test_new_provider_names_resolve_through_create() {
     // binary was built with — must always return UnknownProvider, with a
     // message that lists every compiled-in name and never the bogus one.
     let bogus_name = "definitely-not-a-registered-provider";
-    let result = factory.create(bogus_name);
+    let result = factory.create_with_env(bogus_name, &env.lookup());
     match result {
         Err(ProviderFactoryError::UnknownProvider(name)) => {
             assert_eq!(name, bogus_name);
@@ -595,7 +514,7 @@ fn test_new_provider_names_resolve_through_create() {
 
 #[test]
 fn an_empty_credential_env_var_is_not_a_configured_provider() {
-    let _env = CleanProviderEnv::acquire();
+    let env = ProviderEnv::empty();
     let Some((name, var)) = first_compiled_credentialed_provider() else {
         eprintln!(
             "skipping an_empty_credential_env_var_is_not_a_configured_provider — no \
@@ -605,23 +524,23 @@ fn an_empty_credential_env_var_is_not_a_configured_provider() {
     };
     let baseline = credential_free_baseline();
 
-    _env.set(var, "");
+    env.set(var, "");
 
     assert!(
-        !LlmProviderFactory::list_available_providers()
+        !LlmProviderFactory::list_available_providers_with_env(&env.lookup())
             .iter()
             .any(|p| p == name),
         "{name} must be absent from list_available_providers() when its credential variable \
          ({var}) is set to the empty string"
     );
     assert_eq!(
-        LlmProviderFactory::list_available_providers(),
+        LlmProviderFactory::list_available_providers_with_env(&env.lookup()),
         baseline,
         "list_available_providers() must equal the credential-free baseline when the only \
          configured credential is blank"
     );
     assert_ne!(
-        LlmProviderFactory::get_default_provider(),
+        LlmProviderFactory::get_default_provider_with_env(&env.lookup()),
         Some(name.to_string()),
         "get_default_provider() must not name {name} when its credential variable ({var}) is \
          blank"
@@ -630,7 +549,7 @@ fn an_empty_credential_env_var_is_not_a_configured_provider() {
 
 #[test]
 fn a_whitespace_only_credential_env_var_is_not_a_configured_provider() {
-    let _env = CleanProviderEnv::acquire();
+    let env = ProviderEnv::empty();
     let Some((name, var)) = first_compiled_credentialed_provider() else {
         eprintln!(
             "skipping a_whitespace_only_credential_env_var_is_not_a_configured_provider — no \
@@ -640,23 +559,23 @@ fn a_whitespace_only_credential_env_var_is_not_a_configured_provider() {
     };
     let baseline = credential_free_baseline();
 
-    _env.set(var, "   ");
+    env.set(var, "   ");
 
     assert!(
-        !LlmProviderFactory::list_available_providers()
+        !LlmProviderFactory::list_available_providers_with_env(&env.lookup())
             .iter()
             .any(|p| p == name),
         "{name} must be absent from list_available_providers() when its credential variable \
          ({var}) is set to ASCII whitespace only"
     );
     assert_eq!(
-        LlmProviderFactory::list_available_providers(),
+        LlmProviderFactory::list_available_providers_with_env(&env.lookup()),
         baseline,
         "list_available_providers() must equal the credential-free baseline when the only \
          configured credential is whitespace-only"
     );
     assert_ne!(
-        LlmProviderFactory::get_default_provider(),
+        LlmProviderFactory::get_default_provider_with_env(&env.lookup()),
         Some(name.to_string()),
         "get_default_provider() must not name {name} when its credential variable ({var}) is \
          whitespace-only"
@@ -665,7 +584,7 @@ fn a_whitespace_only_credential_env_var_is_not_a_configured_provider() {
 
 #[test]
 fn a_non_ascii_whitespace_credential_env_var_is_not_a_configured_provider() {
-    let _env = CleanProviderEnv::acquire();
+    let env = ProviderEnv::empty();
     let Some((name, var)) = first_compiled_credentialed_provider() else {
         eprintln!(
             "skipping a_non_ascii_whitespace_credential_env_var_is_not_a_configured_provider — \
@@ -678,23 +597,23 @@ fn a_non_ascii_whitespace_credential_env_var_is_not_a_configured_provider() {
     // A single U+00A0 NO-BREAK SPACE — non-ASCII Unicode whitespace. Rust's
     // `str::trim` strips the full Unicode `White_Space` set, not just ASCII
     // blanks, so this must behave identically to the ASCII-whitespace case.
-    _env.set(var, "\u{00A0}");
+    env.set(var, "\u{00A0}");
 
     assert!(
-        !LlmProviderFactory::list_available_providers()
+        !LlmProviderFactory::list_available_providers_with_env(&env.lookup())
             .iter()
             .any(|p| p == name),
         "{name} must be absent from list_available_providers() when its credential variable \
          ({var}) is a single U+00A0 NO-BREAK SPACE"
     );
     assert_eq!(
-        LlmProviderFactory::list_available_providers(),
+        LlmProviderFactory::list_available_providers_with_env(&env.lookup()),
         baseline,
         "list_available_providers() must equal the credential-free baseline when the only \
          configured credential is non-ASCII-whitespace-only"
     );
     assert_ne!(
-        LlmProviderFactory::get_default_provider(),
+        LlmProviderFactory::get_default_provider_with_env(&env.lookup()),
         Some(name.to_string()),
         "get_default_provider() must not name {name} when its credential variable ({var}) is \
          non-ASCII-whitespace-only"
@@ -705,7 +624,7 @@ fn a_non_ascii_whitespace_credential_env_var_is_not_a_configured_provider() {
 /// check does not become a rejection of everything.
 #[test]
 fn a_real_credential_env_var_is_a_configured_provider() {
-    let _env = CleanProviderEnv::acquire();
+    let env = ProviderEnv::empty();
     let Some((name, var)) = first_compiled_credentialed_provider() else {
         eprintln!(
             "skipping a_real_credential_env_var_is_a_configured_provider — no credentialed \
@@ -714,17 +633,17 @@ fn a_real_credential_env_var_is_a_configured_provider() {
         return;
     };
 
-    _env.set(var, "a-real-non-blank-credential-value");
+    env.set(var, "a-real-non-blank-credential-value");
 
     assert!(
-        LlmProviderFactory::list_available_providers()
+        LlmProviderFactory::list_available_providers_with_env(&env.lookup())
             .iter()
             .any(|p| p == name),
         "{name} must be present in list_available_providers() when its credential variable \
          ({var}) holds a real, non-blank value"
     );
     assert_eq!(
-        LlmProviderFactory::get_default_provider(),
+        LlmProviderFactory::get_default_provider_with_env(&env.lookup()),
         Some(name.to_string()),
         "get_default_provider() must name {name} when it is the first row (in \
          CREDENTIALED_PROVIDERS / registry declaration order) with a real credential and no \
@@ -746,7 +665,7 @@ fn a_real_credential_env_var_is_a_configured_provider() {
 
 #[test]
 fn list_available_providers_preserves_registry_declaration_order() {
-    let _env = CleanProviderEnv::acquire();
+    let env = ProviderEnv::empty();
     let compiled = provider_names();
 
     let compiled_credentialed: Vec<(&str, &str)> = CREDENTIALED_PROVIDERS
@@ -764,11 +683,11 @@ fn list_available_providers_preserves_registry_declaration_order() {
     }
 
     for &(_, var) in &compiled_credentialed {
-        _env.set(var, "test-credential-value");
+        env.set(var, "test-credential-value");
     }
     if compiled.contains(&"openai-compatible") {
-        _env.set("OPENAI_COMPATIBLE_BASE_URL", "http://localhost:8080");
-        _env.set("OPENAI_COMPATIBLE_MODEL", "test-model");
+        env.set("OPENAI_COMPATIBLE_BASE_URL", "http://localhost:8080");
+        env.set("OPENAI_COMPATIBLE_MODEL", "test-model");
     }
 
     // Every credentialed row now holds a real credential and Ollama (if
@@ -777,7 +696,7 @@ fn list_available_providers_preserves_registry_declaration_order() {
     // in registry declaration order.
     let expected: Vec<String> = compiled.iter().map(|s| s.to_string()).collect();
     assert_eq!(
-        LlmProviderFactory::list_available_providers(),
+        LlmProviderFactory::list_available_providers_with_env(&env.lookup()),
         expected,
         "list_available_providers() must return exactly provider_names() filtered to \
          compiled-in rows, element-for-element, in registry declaration order — this is what \
@@ -787,7 +706,7 @@ fn list_available_providers_preserves_registry_declaration_order() {
 
 #[test]
 fn get_default_provider_breaks_ties_by_declaration_order() {
-    let _env = CleanProviderEnv::acquire();
+    let env = ProviderEnv::empty();
     let compiled = provider_names();
 
     let compiled_credentialed: Vec<(&str, &str)> = CREDENTIALED_PROVIDERS
@@ -805,11 +724,11 @@ fn get_default_provider_breaks_ties_by_declaration_order() {
     }
 
     for &(_, var) in &compiled_credentialed {
-        _env.set(var, "test-credential-value");
+        env.set(var, "test-credential-value");
     }
     if compiled.contains(&"openai-compatible") {
-        _env.set("OPENAI_COMPATIBLE_BASE_URL", "http://localhost:8080");
-        _env.set("OPENAI_COMPATIBLE_MODEL", "test-model");
+        env.set("OPENAI_COMPATIBLE_BASE_URL", "http://localhost:8080");
+        env.set("OPENAI_COMPATIBLE_MODEL", "test-model");
     }
 
     // With every credentialed row configured, the answer is the very first
@@ -818,7 +737,7 @@ fn get_default_provider_breaks_ties_by_declaration_order() {
     // can never pre-empt a configured named provider here (see the
     // placement rationale on `build_provider_registry`).
     assert_eq!(
-        LlmProviderFactory::get_default_provider(),
+        LlmProviderFactory::get_default_provider_with_env(&env.lookup()),
         compiled.first().map(|s| s.to_string())
     );
     assert_eq!(
@@ -831,9 +750,9 @@ fn get_default_provider_breaks_ties_by_declaration_order() {
     // Clear the first compiled-in credentialed provider's variable; the
     // answer must advance to the next compiled-in credentialed name in
     // declaration order — never to Ollama's credential-free baseline row.
-    _env.set(compiled_credentialed[0].1, "");
+    env.set(compiled_credentialed[0].1, "");
     assert_eq!(
-        LlmProviderFactory::get_default_provider(),
+        LlmProviderFactory::get_default_provider_with_env(&env.lookup()),
         Some(compiled_credentialed[1].0.to_string()),
         "clearing {}'s credential must advance get_default_provider() to the next compiled-in \
          credentialed name in declaration order ({}), not to a credential-free baseline row",
@@ -844,9 +763,9 @@ fn get_default_provider_breaks_ties_by_declaration_order() {
     // Repeat the advance once more, proving a scan rather than a two-case
     // lookup — only when a third credentialed row is compiled in.
     if compiled_credentialed.len() >= 3 {
-        _env.set(compiled_credentialed[1].1, "");
+        env.set(compiled_credentialed[1].1, "");
         assert_eq!(
-            LlmProviderFactory::get_default_provider(),
+            LlmProviderFactory::get_default_provider_with_env(&env.lookup()),
             Some(compiled_credentialed[2].0.to_string()),
             "clearing {}'s credential too must advance get_default_provider() again, to {}, \
              proving a scan and not a two-case lookup",

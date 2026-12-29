@@ -30,7 +30,7 @@ fn create_test_paladin_data() -> PaladinData {
         system_prompt: "You are a helpful assistant".to_string(),
         name: "TestPaladin".to_string(),
         user_name: "TestUser".to_string(),
-        model: "gpt-4".to_string(),
+        model: "gpt-4o-mini".to_string(),
         temperature: 0.7,
         max_loops: MaxLoops::Fixed(3),
         stop_words: vec!["STOP".to_string()],
@@ -378,7 +378,7 @@ async fn test_paladin_restoration_via_builder() {
     let paladin = builder.build().await.expect("Failed to build paladin");
     assert_eq!(paladin.data.system_prompt, "You are a helpful assistant");
     assert_eq!(paladin.data.name, "TestPaladin");
-    assert_eq!(paladin.data.model, "gpt-4");
+    assert_eq!(paladin.data.model, "gpt-4o-mini");
 }
 
 #[tokio::test]

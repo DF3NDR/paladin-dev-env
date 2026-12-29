@@ -177,7 +177,7 @@ async fn custom_config_example() -> Result<(), Box<dyn std::error::Error>> {
         )
         .name("SpecializedAgent")
         .user_name("SeniorDeveloper")
-        .model("gpt-4-turbo")
+        .model("gpt-5.4-mini")
         .temperature(0.3) // Low temperature for deterministic output
         .max_loops(2)
         .add_stop_word("END")

@@ -395,7 +395,7 @@ mod tests {
             LedgerScope::unattributed(),
             base_key(),
             Cost::new(45_000_000, usd()),
-            BTreeMap::from([("gpt-4".to_string(), 45_000_000_i64)]),
+            BTreeMap::from([("gpt-4o-mini".to_string(), 45_000_000_i64)]),
         );
         assert!(validate_settle(&request).is_ok());
     }
@@ -473,7 +473,7 @@ mod tests {
             LedgerScope::unattributed(),
             base_key(),
             Cost::new(0, usd()),
-            BTreeMap::from([("gpt-4".to_string(), -1_i64)]),
+            BTreeMap::from([("gpt-4o-mini".to_string(), -1_i64)]),
         );
         assert!(matches!(
             validate_settle(&request),
@@ -487,7 +487,7 @@ mod tests {
             LedgerScope::unattributed(),
             base_key(),
             Cost::new(45_000_000, usd()),
-            BTreeMap::from([("gpt-4".to_string(), 1_000_i64)]),
+            BTreeMap::from([("gpt-4o-mini".to_string(), 1_000_i64)]),
         );
         assert!(matches!(
             validate_settle(&request),

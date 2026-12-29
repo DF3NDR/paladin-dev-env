@@ -98,7 +98,7 @@ kubectl create secret generic paladin-secrets \
 ```rust,ignore
 // Fix: Use valid model name
 let paladin = PaladinBuilder::new(llm_port)
-    .model("gpt-4o-mini")  // Not "gpt-4-invalid"
+    .model("gpt-4o-mini")  // An id the provider serves
     .build()?;
 ```
 
@@ -287,7 +287,7 @@ provider block, matching the Rate Limiting fix above.
 # Fix: Use faster model or increase timeout
 llm:
   openai:
-    default_model: "gpt-3.5-turbo"  # Faster than gpt-4
+    default_model: "gpt-4o-mini"  # Faster than a larger model
     timeout_seconds: 30
 ```
 
@@ -353,7 +353,7 @@ cargo build --release
 
 **Diagnosis:**
 
-**Corrected 2026-08-24:** there is no `config` subcommand on the shipped `paladin` CLI — the
+**Corrected 2026-08-24:** there is no `config` subcommand on the shipped `paladin-cli` CLI — the
 top-level commands are `agent`, `battalion`, `arsenal`, `maneuver`, `onboarding`,
 `setup-check`, `features`, `muster`, `council`, and others (`src/bin/paladin-cli.rs:32-`); none
 of them validates a YAML file directly.
@@ -500,8 +500,9 @@ kubectl exec deployment/paladin -- \
 **Solutions:**
 ```bash
 # Fix: Update credentials
-# RUSTFS_* are the store-side root credentials; MINIO_* are the application-side names
-# (unchanged) and must match unless you provision a separate RustFS IAM user.
+# RUSTFS_* are the store-side root credentials. k8s/deployment.yaml passes the MINIO_* keys to the
+# container as APP_MINIO_ACCESS_KEY and APP_MINIO_SECRET_KEY; they must match the RustFS root
+# credentials unless you provision a separate RustFS IAM user.
 kubectl create secret generic paladin-secrets \
   --from-literal=RUSTFS_ACCESS_KEY="<your-access-key>" \
   --from-literal=RUSTFS_SECRET_KEY="<your-secret-key>" \

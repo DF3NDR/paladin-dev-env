@@ -222,7 +222,7 @@ fn test_execution_metadata_has_all_telemetry_fields() {
         start_time: Utc::now(),
         end_time: Some(Utc::now()),
         duration_ms: Some(1500),
-        model_used: "gpt-4".to_string(),
+        model_used: "gpt-4o-mini".to_string(),
         token_usage: TokenUsage::new(100, 50),
         cost_estimate: Some(0.003),
         error_count: 0,
@@ -248,7 +248,7 @@ fn test_execution_metadata_calculate_duration() {
         start_time: start,
         end_time: Some(end),
         duration_ms: None, // Not set initially
-        model_used: "gpt-4".to_string(),
+        model_used: "gpt-4o-mini".to_string(),
         token_usage: TokenUsage::new(100, 50),
         cost_estimate: None,
         error_count: 0,
@@ -322,7 +322,7 @@ fn test_execution_metadata_builder_pattern() {
         .execution_id(Uuid::new_v4())
         .start_time(Utc::now())
         .end_time(Utc::now())
-        .model_used("gpt-4".to_string())
+        .model_used("gpt-4o-mini".to_string())
         .token_usage(TokenUsage::new(150, 75))
         .cost_estimate(0.0045)
         .error_count(1)
@@ -330,7 +330,7 @@ fn test_execution_metadata_builder_pattern() {
         .build()
         .expect("Builder should succeed");
 
-    assert_eq!(metadata.model_used, "gpt-4");
+    assert_eq!(metadata.model_used, "gpt-4o-mini");
     assert_eq!(metadata.token_usage.total_tokens, 225);
     assert_eq!(metadata.error_count, 1);
     assert_eq!(metadata.metadata.get("key1"), Some(&json!("value1")));

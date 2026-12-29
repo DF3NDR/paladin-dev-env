@@ -114,16 +114,16 @@ println!("Final output: {}", result.final_output);
 
 ```bash
 # Create a Maneuver template
-paladin battalion new my-workflow --type maneuver --output workflow.yaml
+paladin-cli battalion new --name my-workflow --type maneuver --output workflow.yaml
 
 # Edit the flow in workflow.yaml
 # flow: "analyzer -> (summarizer, translator) -> reviewer"
 
 # Run the workflow
-paladin battalion run --config workflow.yaml --type maneuver
+paladin-cli battalion run --config workflow.yaml --type maneuver
 
 # Visualize the flow
-paladin maneuver visualize --config workflow.yaml --format ascii
+paladin-cli maneuver visualize --config workflow.yaml --format ascii
 ```
 
 ---
@@ -433,13 +433,13 @@ Total: 500ms
 
 ```bash
 # ASCII format (default)
-paladin maneuver visualize --config workflow.yaml
+paladin-cli maneuver visualize --config workflow.yaml
 
 # Mermaid format
-paladin maneuver visualize --config workflow.yaml --format mermaid
+paladin-cli maneuver visualize --config workflow.yaml --format mermaid
 
 # Save to file
-paladin maneuver visualize --config workflow.yaml --format mermaid --output flow.md
+paladin-cli maneuver visualize --config workflow.yaml --format mermaid --output flow.md
 ```
 
 ---
@@ -494,7 +494,7 @@ paladin maneuver visualize --config workflow.yaml --format mermaid --output flow
 Always validate your flow expression before runtime:
 
 ```bash
-paladin maneuver validate --config workflow.yaml --verbose
+paladin-cli maneuver validate --config workflow.yaml --verbose
 ```
 
 Or in code:
@@ -511,7 +511,7 @@ let maneuver = Maneuver::new(name, agents, flow, config)?;
 Generate visualizations to verify your workflow logic:
 
 ```bash
-paladin maneuver visualize --config workflow.yaml --format ascii
+paladin-cli maneuver visualize --config workflow.yaml --format ascii
 ```
 
 Review the visualization before deploying to production.
@@ -669,7 +669,7 @@ agents.insert("c".to_string(), create_paladin("c", ...)?);
 #### 1. Use Verbose Validation
 
 ```bash
-paladin maneuver validate --config workflow.yaml --verbose
+paladin-cli maneuver validate --config workflow.yaml --verbose
 ```
 
 This shows:
@@ -681,7 +681,7 @@ This shows:
 #### 2. Visualize Before Running
 
 ```bash
-paladin maneuver visualize --config workflow.yaml
+paladin-cli maneuver visualize --config workflow.yaml
 ```
 
 Visual inspection can reveal logic errors that aren't syntax errors.
@@ -913,7 +913,7 @@ visualize: "ascii"
 
 Run with:
 ```bash
-paladin battalion run --config workflow.yaml --type maneuver
+paladin-cli battalion run --config workflow.yaml --type maneuver
 ```
 
 ---
@@ -923,7 +923,7 @@ paladin battalion run --config workflow.yaml --type maneuver
 - **API Documentation:** Run `cargo doc --open` for full API reference
 - **Battalion Guide:** See [BATTALION.md](../user-guides/battalion-patterns.md) for pattern comparisons
 - **Examples:** Check `examples/maneuver_*.rs` for runnable code
-- **CLI Reference:** Run `paladin maneuver --help` for all commands
+- **CLI Reference:** Run `paladin-cli maneuver --help` for all commands
 
 ---
 

@@ -25,7 +25,7 @@ async fn test_paladin_basic_execution() {
         system_prompt: "You are a helpful AI assistant.".to_string(),
         name: "TestPaladin".to_string(),
         user_name: "TestUser".to_string(),
-        model: "gpt-4".to_string(),
+        model: "gpt-4o-mini".to_string(),
         temperature: 0.7,
         max_loops: MaxLoops::Fixed(1),
         stop_words: vec![],
@@ -80,7 +80,7 @@ async fn test_paladin_multiple_loops() {
         system_prompt: "You are a test assistant.".to_string(),
         name: "MultiLoopPaladin".to_string(),
         user_name: "TestUser".to_string(),
-        model: "gpt-4".to_string(),
+        model: "gpt-4o-mini".to_string(),
         temperature: 0.7,
         max_loops: MaxLoops::Fixed(3),
         stop_words: vec![],
@@ -122,7 +122,7 @@ async fn test_paladin_with_stop_word() {
         system_prompt: "You are a test assistant.".to_string(),
         name: "StopWordPaladin".to_string(),
         user_name: "TestUser".to_string(),
-        model: "gpt-4".to_string(),
+        model: "gpt-4o-mini".to_string(),
         temperature: 0.7,
         max_loops: MaxLoops::Fixed(5),
         stop_words: vec!["STOP".to_string()],
@@ -174,7 +174,7 @@ async fn test_paladin_error_handling() {
         system_prompt: "You are a test assistant.".to_string(),
         name: "ErrorPaladin".to_string(),
         user_name: "TestUser".to_string(),
-        model: "gpt-4".to_string(),
+        model: "gpt-4o-mini".to_string(),
         temperature: 0.7,
         max_loops: MaxLoops::Fixed(1),
         stop_words: vec![],
@@ -210,7 +210,7 @@ async fn test_paladin_with_helper_factory() {
         system_prompt: "You are a helpful assistant.".to_string(),
         name: "FactoryPaladin".to_string(),
         user_name: "TestUser".to_string(),
-        model: "gpt-4".to_string(),
+        model: "gpt-4o-mini".to_string(),
         temperature: 0.7,
         max_loops: MaxLoops::Fixed(3),
         stop_words: vec![],
@@ -249,7 +249,7 @@ async fn test_paladin_invocation_tracking() {
         system_prompt: "You are a test assistant.".to_string(),
         name: "TrackingPaladin".to_string(),
         user_name: "TestUser".to_string(),
-        model: "gpt-4-turbo".to_string(), // Specific model
+        model: "gpt-5.4-mini".to_string(), // Specific model
         temperature: 0.7,
         max_loops: MaxLoops::Fixed(1),
         stop_words: vec![],
@@ -278,7 +278,7 @@ async fn test_paladin_invocation_tracking() {
 
     let invocation = &invocations[0];
     assert_eq!(
-        invocation.model, "gpt-4-turbo",
+        invocation.model, "gpt-5.4-mini",
         "Should track correct model"
     );
     assert!(

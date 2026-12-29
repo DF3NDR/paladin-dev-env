@@ -421,8 +421,12 @@ pub fn cost_of_call(usage: &TokenUsage, row: &PriceRow, currency: &CurrencyCode)
 /// A per-model set of [`PriceRow`]s sharing one [`CurrencyCode`] — an operator's price table
 /// (D-07).
 ///
-/// Keyed by the bare model name, matched exactly and case-sensitively against
-/// `LlmResponse.model` (D-05) — no normalization, no `provider/model` composite key.
+/// Keyed by the bare model name. The table itself matches exactly and case-sensitively (D-05) —
+/// no normalization, no `provider/model` composite key. The pricing decorator
+/// (`paladin_llm::pricing`) looks up the model that served the call (`LlmResponse.model`) and,
+/// after an exact miss on a provider-dated snapshot id ending in `-YYYY-MM-DD` (for example
+/// `gpt-5.5-pro-2026-04-23`), that id's undated form (`gpt-5.5-pro`); the lookup never uses the
+/// requested model, so a fallback hop is not priced at the requested model's rate.
 ///
 /// # Examples
 ///
@@ -431,9 +435,9 @@ pub fn cost_of_call(usage: &TokenUsage, row: &PriceRow, currency: &CurrencyCode)
 /// use paladin_core::platform::container::token_usage::TokenUsage;
 ///
 /// let table = PriceTable::new(CurrencyCode::new("USD")?)
-///     .with_row("gpt-4", PriceRow::new(2_500_000_000, 10_000_000_000)?);
+///     .with_row("gpt-4o-mini", PriceRow::new(2_500_000_000, 10_000_000_000)?);
 ///
-/// assert!(table.price("gpt-4", &TokenUsage::new(1_000, 2_000)).is_some());
+/// assert!(table.price("gpt-4o-mini", &TokenUsage::new(1_000, 2_000)).is_some());
 /// assert!(table.price("GPT-4", &TokenUsage::new(1_000, 2_000)).is_none());
 /// assert!(table.price("claude-3", &TokenUsage::new(1_000, 2_000)).is_none());
 /// # Ok::<(), CostError>(())
@@ -808,9 +812,9 @@ mod tests {
     fn zero_tokens_on_priced_row_is_some_zero() {
         let usd = CurrencyCode::new("USD").unwrap();
         let row = PriceRow::new(2_500_000_000, 10_000_000_000).unwrap();
-        let table = PriceTable::new(usd.clone()).with_row("gpt-4", row);
+        let table = PriceTable::new(usd.clone()).with_row("gpt-4o-mini", row);
 
-        let cost = table.price("gpt-4", &TokenUsage::default());
+        let cost = table.price("gpt-4o-mini", &TokenUsage::default());
 
         assert_eq!(cost, Some(Cost::new(0, usd)));
     }
@@ -919,10 +923,10 @@ mod tests {
     fn price_table_lookup_is_exact_and_case_sensitive() {
         let usd = CurrencyCode::new("USD").unwrap();
         let row = PriceRow::new(2_500_000_000, 10_000_000_000).unwrap();
-        let table = PriceTable::new(usd).with_row("gpt-4", row);
+        let table = PriceTable::new(usd).with_row("gpt-4o-mini", row);
         let usage = TokenUsage::new(1_000, 2_000);
 
-        assert!(table.price("gpt-4", &usage).is_some());
+        assert!(table.price("gpt-4o-mini", &usage).is_some());
         assert!(table.price("GPT-4", &usage).is_none());
         assert!(table.price("gpt-4-0613", &usage).is_none());
     }

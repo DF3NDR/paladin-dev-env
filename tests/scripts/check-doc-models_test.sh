@@ -7,10 +7,16 @@
 #
 #   docs/src/...   pages the gate scans
 #   examples/...   example files the gate scans
+#   src/, crates/<name>/src/, crates/doc-examples/   Rust the gate scans when it is
+#                  not test code (Phase 67, D-17)
 #   allowlist      optional allowlist (`<path>|<line substring>|<reason>`)
+#   seeded.rs      optional stand-in for registry/seeded.rs (the OPENAI block the
+#                  membership rule reads); a case without one uses the shared
+#                  fixtures/check-doc-models/seeded.rs
 #
-# The gate is pointed at a case through its --root and --allowlist flags; a case
-# without an `allowlist` file gets /dev/null, so no entry is in force.
+# The gate is pointed at a case through its --root, --allowlist and --seeded
+# flags; a case without an `allowlist` file gets /dev/null, so no entry is in
+# force.
 #
 # Failing cases are asserted first ("prove it fails"), then the passing cases,
 # and last the real repository tree.
@@ -49,11 +55,14 @@ indent_output() {
 
 # run_case CASE -> sets $LAST_OUTPUT and $LAST_STATUS
 run_case() {
-    local dir="${FIXTURES}/$1" allow="/dev/null"
+    local dir="${FIXTURES}/$1" allow="/dev/null" seeded="${FIXTURES}/seeded.rs"
     if [ -f "${dir}/allowlist" ]; then
         allow="${dir}/allowlist"
     fi
-    LAST_OUTPUT="$("${GUARD}" --root "${dir}" --allowlist "${allow}" 2>&1)"
+    if [ -f "${dir}/seeded.rs" ]; then
+        seeded="${dir}/seeded.rs"
+    fi
+    LAST_OUTPUT="$("${GUARD}" --root "${dir}" --allowlist "${allow}" --seeded "${seeded}" 2>&1)"
     LAST_STATUS=$?
 }
 
@@ -145,11 +154,57 @@ assert_fire zero_files 2 "an empty tree is a named failure, never a silent pass"
     "ZERO_FILES" \
     "FAIL: 0 file(s) scanned"
 
+assert_fire unseeded_openai 1 "a planted unseeded id in prose and in a YAML model: value is reported" \
+    "docs/src/page.md:3: unseeded OpenAI model id 'gpt-4-turbo' (no row in registry/seeded.rs)" \
+    "examples/config.yaml:2: unseeded OpenAI model id 'gpt-3.5-turbo' (no row in registry/seeded.rs)" \
+    "FAIL: 0 deprecated model literal(s) in 2 file(s); 2 unseeded OpenAI id(s)"
+
+assert_fire retired_in_prose 1 "a retired id in illustrative output prose is reported by the membership rule" \
+    "docs/src/page.md:6: unseeded OpenAI model id 'gpt-4'" \
+    "docs/src/page.md:6: unseeded OpenAI model id 'gpt-3.5-turbo'" \
+    "FAIL: 0 deprecated model literal(s) in 1 file(s); 2 unseeded OpenAI id(s)"
+
+assert_fire zero_seeded 2 "a seeded.rs with no OPENAI block is a named failure, never a silent pass" \
+    "ZERO_SEEDED: no OpenAI model id parsed from" \
+    "FAIL: 0 seeded OpenAI id(s) read"
+
+assert_fire rust_nontest 1 "a retired id and an unseeded id in non-test Rust are reported, test modules after a cfg(test) fn are not the cut point" \
+    "crates/demo/src/lib.rs:10: deprecated model id 'gpt-4' (double-quoted)" \
+    "crates/demo/src/lib.rs:14: unseeded OpenAI model id 'gpt-4o' (no row in registry/seeded.rs)" \
+    "FAIL: 1 deprecated model literal(s) in 1 file(s); 1 unseeded OpenAI id(s)"
+
+# The two hits above are the only ones: the same ids inside `#[cfg(test)] mod tests`
+# are not reported, and neither is the seeded id in the non-test code.
+ASSERTIONS=$((ASSERTIONS + 1))
+run_case rust_nontest
+if [ "$(grep -c '^crates/' <<<"${LAST_OUTPUT}")" -ne 2 ]; then
+    echo "FAIL: rust_nontest must report exactly two hit lines"
+    indent_output
+    FAILED=$((FAILED + 1))
+else
+    echo "PASS (fire): rust_nontest reports exactly its two non-test hits"
+fi
+
+assert_fire rust_lexing 1 "ids in a raw string, a block comment and a cfg(not(test)) module are reported; a char literal, a lifetime and an identifier are not" \
+    "src/lib.rs:11: deprecated model id 'gpt-4' (yaml value)" \
+    "src/lib.rs:14: unseeded OpenAI model id 'gpt-3.5-turbo' (no row in registry/seeded.rs)" \
+    "src/lib.rs:19: unseeded OpenAI model id 'gpt-4o' (no row in registry/seeded.rs)" \
+    "FAIL: 1 deprecated model literal(s) in 1 file(s); 2 unseeded OpenAI id(s)"
+
 # --- Passing cases -----------------------------------------------------------
 
 assert_silent prefix_lookalikes \
     "gpt-4o, gpt-4o-mini, gpt-4-turbo, gpt-4-32k, gpt-4-invalid and an output line are not flagged" \
     "OK: 2 file(s) scanned, 0 deprecated model literal(s) (allowlisted: 0)"
+
+assert_silent seeded_members \
+    "a seeded id, a dated snapshot of one, text-embedding-*, openai/<id> and mock-gpt-4 pass" \
+    "OK: 1 file(s) scanned, 0 deprecated model literal(s) (allowlisted: 0); 2 seeded OpenAI id(s) read from" \
+    "fixtures/check-doc-models/seeded.rs"
+
+assert_silent rust_test_code \
+    "ids in cfg(all(test, ..)) and cfg(test) modules, tests.rs, *_tests.rs, *_test.rs, tests/ dirs and a declared test module file are not gated" \
+    "OK: 1 file(s) scanned, 0 deprecated model literal(s) (allowlisted: 0)"
 
 assert_silent allowlisted "a hit on a line holding the allowlist substring is exempt and counted" \
     "OK: 1 file(s) scanned, 0 deprecated model literal(s) (allowlisted: 1)"
@@ -170,7 +225,7 @@ elif ! grep -qE '^OK: [1-9][0-9]* file\(s\) scanned, 0 deprecated model literal\
     indent_output
     FAILED=$((FAILED + 1))
 else
-    echo "PASS (silent): the real tree carries no deprecated model id"
+    echo "PASS (silent): the real tree carries no deprecated or unseeded OpenAI model id"
 fi
 
 echo ""

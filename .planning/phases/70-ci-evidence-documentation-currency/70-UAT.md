@@ -3,23 +3,24 @@ status: testing
 phase: 70-ci-evidence-documentation-currency
 source: [70-VERIFICATION.md]
 started: 2026-12-27T22:10:00Z
-updated: 2026-12-27T22:10:00Z
+updated: 2026-12-29T01:30:00Z
 ---
 
 ## Current Test
 
-number: 1
-name: Row 28 of CODEQL-DISMISSALS.md is on main before 2027-01-01
+number: 2
+name: Accept or reject CIREL-12 as met by the recorded bare-host walk
 expected: |
-  `git show origin/main:CODEQL-DISMISSALS.md` shows no review_date in 2026.
-  Merging is a maintainer action, by either route in 70-01-SUMMARY.md.
+  Accept (keep Complete), or reopen and repeat runbook steps 1-6 on the current head with cargo-llvm-cov 0.8.7.
+  The walk gave no coverage figure, ran on c3621020 (which does not contain the runbook) and used cargo-llvm-cov 0.7.1 (CI pins 0.8.7).
 awaiting: user response
 
 ## Tests
 
 ### 1. Row 28 of CODEQL-DISMISSALS.md is on main before 2027-01-01 (urgent)
 expected: `git show origin/main:CODEQL-DISMISSALS.md` shows no review_date in 2026. On 2026-12-27 origin/main (d7b3bcbb) still had 2026-12-31 and no pull request was open.
-result: [pending]
+result: pass
+note: Pull request #72 merged 2026-12-29T01:23:18Z; origin/main (cab84ffa) has no review_date in 2026 (5 rows 2027-03-31, 40 rows 2027-06-30).
 
 ### 2. Accept or reject CIREL-12 as met by the recorded bare-host walk
 expected: Accept (keep Complete), or reopen and repeat runbook steps 1-6 on the current head with cargo-llvm-cov 0.8.7. The walk gave no coverage figure, ran on c3621020 (which does not contain the runbook) and used cargo-llvm-cov 0.7.1 (CI pins 0.8.7).
@@ -52,9 +53,9 @@ result: [pending]
 ## Summary
 
 total: 8
-passed: 0
+passed: 1
 issues: 0
-pending: 8
+pending: 7
 skipped: 0
 blocked: 0
 

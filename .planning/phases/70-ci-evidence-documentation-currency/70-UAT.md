@@ -3,16 +3,16 @@ status: testing
 phase: 70-ci-evidence-documentation-currency
 source: [70-VERIFICATION.md]
 started: 2026-12-27T22:10:00Z
-updated: 2026-12-29T01:30:00Z
+updated: 2026-12-29T01:47:41Z
 ---
 
 ## Current Test
 
-number: 2
-name: Accept or reject CIREL-12 as met by the recorded bare-host walk
+number: 3
+name: Decide the 70-11 truth "guide, coverage.sh text and make help name the sequence that worked on that host"
 expected: |
-  Accept (keep Complete), or reopen and repeat runbook steps 1-6 on the current head with cargo-llvm-cov 0.8.7.
-  The walk gave no coverage figure, ran on c3621020 (which does not contain the runbook) and used cargo-llvm-cov 0.7.1 (CI pins 0.8.7).
+  Accept that the test-stack service steps are that sequence although `make coverage` still failed there, or require a completed bare-host run.
+  The cause of the two SQLite failures is not established.
 awaiting: user response
 
 ## Tests
@@ -24,7 +24,8 @@ note: Pull request #72 merged 2026-12-29T01:23:18Z; origin/main (cab84ffa) has n
 
 ### 2. Accept or reject CIREL-12 as met by the recorded bare-host walk
 expected: Accept (keep Complete), or reopen and repeat runbook steps 1-6 on the current head with cargo-llvm-cov 0.8.7. The walk gave no coverage figure, ran on c3621020 (which does not contain the runbook) and used cargo-llvm-cov 0.7.1 (CI pins 0.8.7).
-result: [pending]
+result: pass
+note: Maintainer accepted CIREL-12 as met by the recorded bare-host walk; it stays Complete.
 
 ### 3. Decide the 70-11 truth "guide, coverage.sh text and make help name the sequence that worked on that host"
 expected: Accept that the test-stack service steps are that sequence although `make coverage` still failed there, or require a completed bare-host run. The cause of the two SQLite failures is not established.
@@ -53,9 +54,9 @@ result: [pending]
 ## Summary
 
 total: 8
-passed: 1
+passed: 2
 issues: 0
-pending: 7
+pending: 6
 skipped: 0
 blocked: 0
 

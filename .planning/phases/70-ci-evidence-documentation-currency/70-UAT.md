@@ -3,15 +3,15 @@ status: testing
 phase: 70-ci-evidence-documentation-currency
 source: [70-VERIFICATION.md]
 started: 2026-12-27T22:10:00Z
-updated: 2026-12-29T23:22:34Z
+updated: 2026-12-29T23:26:58Z
 ---
 
 ## Current Test
 
-number: 5
-name: FA-70-10-b: two uploads of one commit do not turn each other red
+number: 6
+name: A fork pull request skips the Codecov upload
 expected: |
-  With a push run and a pull-request run of one commit, or a cancel and re-run, each Coverage job's result depends only on its own upload.
+  The upload step is skipped and the 82% floor still gates; or the `if:` condition is accepted as read (it is evaluated by tests/scripts/coverage_test.sh, not exercised by GitHub).
 awaiting: user response
 
 ## Tests
@@ -38,7 +38,8 @@ note: Maintainer saw 93.47% on codecov.io for 189830c1 (equal to the CI figure) 
 
 ### 5. FA-70-10-b: two uploads of one commit do not turn each other red
 expected: With a push run and a pull-request run of one commit, or a cancel and re-run, each Coverage job's result depends only on its own upload.
-result: [pending]
+result: pass
+note: Observed on pull request #72. For bc4af6ae the push run 52381954227 and the pull-request run 52381963669 had overlapping Coverage jobs (21:06-21:18Z and 21:10-21:21Z), both success, both with Upload coverage to Codecov success (21:18:17Z and 21:20:56Z). Same for acd9c35d (runs 52177689641 and 52362402297). Not observed: same-second uploads, or a cancel during the upload step followed by a re-run.
 
 ### 6. A fork pull request skips the Codecov upload
 expected: The upload step is skipped and the 82% floor still gates; or the `if:` condition is accepted as read (it is evaluated by tests/scripts/coverage_test.sh, not exercised by GitHub).
@@ -55,9 +56,9 @@ result: [pending]
 ## Summary
 
 total: 8
-passed: 3
+passed: 4
 issues: 0
-pending: 4
+pending: 3
 skipped: 1
 blocked: 0
 

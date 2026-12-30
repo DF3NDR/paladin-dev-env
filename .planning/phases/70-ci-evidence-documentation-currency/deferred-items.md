@@ -161,8 +161,8 @@ only and changes no product code. Both were read from the code; nothing was meas
 - **The application loads the `garrison` section of `config.yml` but does not use it.** A search of `src` and
   `crates` finds no caller of `Settings::get_garrison_config` or `GarrisonSettings::validate` outside tests.
   The section must still be complete or loading fails. So the `APP_GARRISON_*` variables, the `validate`
-  rules and the reduced limits under "Garrison Too Large" on the troubleshooting page change nothing at run
-  time.
+  rules and the reduced limits under "Garrison Too Large" on the troubleshooting page and under "High Memory
+  Usage" in `docs/src/deployment/docker.md` change nothing at run time.
 - **The "GarrisonConfig" table of `docs/src/user-guides/garrison-memory.md` is wrong.** It gives the default
   `eviction_strategy` as `Oldest`, which is not a variant of `EvictionStrategy`, and the default `max_tokens`
   as none. `GarrisonConfig::default()` in `paladin-core` uses `ImportanceBased` and `Some(4000)`.

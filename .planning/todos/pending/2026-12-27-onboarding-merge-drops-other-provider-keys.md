@@ -9,6 +9,7 @@ files:
   - docs/src/appendix/cli-onboarding.md
 owner: unassigned
 found_by: phase 70 plan 70-12 (not fixed there)
+settle_before: phase 71 (maintainer ruling in 70-UAT.md test 8, 2026-12-30; review finding CR-01)
 ---
 
 ## Problem

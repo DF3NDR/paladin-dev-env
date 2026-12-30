@@ -1,18 +1,14 @@
 ---
-status: testing
+status: diagnosed
 phase: 70-ci-evidence-documentation-currency
 source: [70-VERIFICATION.md]
 started: 2026-12-27T22:10:00Z
-updated: 2026-12-30T01:32:35Z
+updated: 2026-12-30T18:49:24Z
 ---
 
 ## Current Test
 
-number: 8
-name: Decide the review findings judged outside this phase's criteria
-expected: |
-  CR-01 (onboarding Merge deletes API keys), WR-03 (garrison YAML does not load), WR-05 (REDIS_PASSWORD in k8s), WR-06 (troubleshooting kubectl commands) and WR-08 (onboarding page describes resume and non-interactive modes that do not exist) each have a pending todo or a fix before Phase 71, or are accepted. Only CR-01 has a pending todo today. If the goal sentence covers product behaviour and YAML schema, not only Cargo features and environment variables, then WR-03, WR-08 and the CR-01 merge claim are gaps.
-awaiting: user response
+[testing complete]
 
 ## Tests
 
@@ -53,18 +49,67 @@ note: Maintainer asked for an audit of the plan 05 prohibition (marked Not check
 
 ### 8. Decide the review findings judged outside this phase's criteria
 expected: CR-01 (onboarding Merge deletes API keys), WR-03 (garrison YAML does not load), WR-05 (REDIS_PASSWORD in k8s), WR-06 (troubleshooting kubectl commands) and WR-08 (onboarding page describes resume and non-interactive modes that do not exist) each have a pending todo or a fix before Phase 71, or are accepted. Only CR-01 has a pending todo today. If the goal sentence covers product behaviour and YAML schema, not only Cargo features and environment variables, then WR-03, WR-08 and the CR-01 merge claim are gaps.
-result: [pending]
+result: issue
+reported: "WR-03, WR-06, WR-08 are gaps; CR-01 before Phase 71; WR-05 file a todo marked for phase 71"
+severity: major
+note: CR-01 is carried by todo 2026-12-27-onboarding-merge-drops-other-provider-keys and WR-05 by todo 2026-12-30-k8s-deployment-passes-redis-password-paladin-does-not-read, both marked settle_before phase 71. The maintainer read the goal sentence as covering documented YAML and documented behaviour.
 
 ## Summary
 
 total: 8
 passed: 6
-issues: 0
-pending: 1
+issues: 1
+pending: 0
 skipped: 1
 blocked: 0
 
 ## Gaps
+
+- gap_id: G-70-8-WR03
+  truth: "The garrison YAML examples in the docs load with the shipped loader"
+  status: failed
+  reason: "User reported: WR-03, WR-06, WR-08 are gaps; CR-01 before Phase 71; WR-05 file a todo marked for phase 71"
+  severity: major
+  test: 8
+  root_cause: "docs/src/appendix/cli-configuration.md puts path (and max_entries, ttl_seconds) directly under garrison; the schema is garrison.config.path (GarrisonConfig in paladin_config.rs), so the loader fails with 'garrison.config.path is required for type: sqlite'. examples/cli_configs/paladin_full_config.yaml:108 uses garrison_type where the struct requires type."
+  artifacts:
+    - path: "docs/src/appendix/cli-configuration.md"
+      issue: "garrison blocks at 71-76, 378-381 and the page's other garrison blocks use a shape the loader rejects"
+    - path: "examples/cli_configs/paladin_full_config.yaml"
+      issue: "line 108 uses garrison_type"
+  missing:
+    - "Rewrite every garrison block to type plus config.path, drop fields the struct does not have"
+    - "A check that the documented garrison YAML loads"
+  debug_session: ""  # root cause taken from 70-REVIEW.md WR-03 and the 70-VERIFICATION.md behaviour check; no debug agent run
+
+- gap_id: G-70-8-WR06
+  truth: "The troubleshooting page's kubectl commands for paladin-secrets leave the deployment working"
+  status: failed
+  reason: "User reported: WR-03, WR-06, WR-08 are gaps; CR-01 before Phase 71; WR-05 file a todo marked for phase 71"
+  severity: major
+  test: 8
+  root_cause: "docs/src/operations/troubleshooting.md uses the key openai-api-key where k8s/deployment.yaml requires OPENAI_API_KEY (one command pipes into kubectl apply and can replace the secret), creates paladin-secrets with the four store keys and no OPENAI_API_KEY, and passes no -n paladin."
+  artifacts:
+    - path: "docs/src/operations/troubleshooting.md"
+      issue: "lines 92-94, 397-398 and 506-510"
+  missing:
+    - "Replace the three commands with kubectl -n paladin patch secret ... --type merge on only the keys that change, then a restart"
+  debug_session: ""  # root cause taken from 70-REVIEW.md WR-06; no debug agent run
+
+- gap_id: G-70-8-WR08
+  truth: "The onboarding page describes only behaviour the wizard has"
+  status: failed
+  reason: "User reported: WR-03, WR-06, WR-08 are gaps; CR-01 before Phase 71; WR-05 file a todo marked for phase 71"
+  severity: major
+  test: 8
+  root_cause: "docs/src/appendix/cli-onboarding.md documents a resumable state file (.paladin/onboarding.state) that no code reads or writes, a non-interactive mode although ApiKeyInputStep always prompts, examples/.env.template which does not exist, Merge listed first although the code offers Overwrite first, and a merge that preserves settings and comments (it does not, CR-01)."
+  artifacts:
+    - path: "docs/src/appendix/cli-onboarding.md"
+      issue: "lines 137-148, 231-252, 295-301 and 327-341"
+  missing:
+    - "Delete the resume and non-interactive sections, use cp .env.example .env, correct the prompt order"
+    - "State what Merge does today; the code fix for CR-01 is out of this gap and is carried by a todo before Phase 71"
+  debug_session: ""  # root cause taken from 70-REVIEW.md WR-08; no debug agent run
 
 ## Deferred Follow-Ups
 

@@ -3,15 +3,16 @@ status: testing
 phase: 70-ci-evidence-documentation-currency
 source: [70-VERIFICATION.md]
 started: 2026-12-27T22:10:00Z
-updated: 2026-12-29T23:26:58Z
+updated: 2026-12-30T00:22:50Z
 ---
 
 ## Current Test
 
-number: 6
-name: A fork pull request skips the Codecov upload
+number: 7
+name: Review the 31 judgment-tier prohibitions
 expected: |
-  The upload step is skipped and the 82% floor still gates; or the `if:` condition is accepted as read (it is evaluated by tests/scripts/coverage_test.sh, not exercised by GitHub).
+  Each prohibition listed under "Prohibitions" in 70-VERIFICATION.md is confirmed held, or raised.
+  The verifier's verdicts are not authoritative.
 awaiting: user response
 
 ## Tests
@@ -43,7 +44,8 @@ note: Observed on pull request #72. For bc4af6ae the push run 52381954227 and th
 
 ### 6. A fork pull request skips the Codecov upload
 expected: The upload step is skipped and the 82% floor still gates; or the `if:` condition is accepted as read (it is evaluated by tests/scripts/coverage_test.sh, not exercised by GitHub).
-result: [pending]
+result: pass
+note: Maintainer accepted the `if:` condition as read. tests/scripts/coverage_test.sh (12 assertions, run 2026-12-29) evaluates it for a fork and a Dependabot pull request; no fork pull request has exercised it on GitHub.
 
 ### 7. Review the 31 judgment-tier prohibitions
 expected: Each prohibition listed under "Prohibitions" in 70-VERIFICATION.md is confirmed held, or raised. The verifier's verdicts are not authoritative.
@@ -56,9 +58,9 @@ result: [pending]
 ## Summary
 
 total: 8
-passed: 4
+passed: 5
 issues: 0
-pending: 3
+pending: 2
 skipped: 1
 blocked: 0
 

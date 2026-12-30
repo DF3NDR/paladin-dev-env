@@ -470,6 +470,10 @@ paladin-cli agent run vision_agent --config vision_config.yaml
 
 ## YAML Configuration
 
+The basic and the advanced file below are agent files of `paladin-cli`. Give the input on the
+command line with `-i`. `agent run` checks that the files listed under `images:` and `documents:`
+exist, but it does not send them to the model: pass those with `--image` and `--document`.
+
 ### Basic Vision Configuration
 
 ```yaml
@@ -477,6 +481,8 @@ paladin-cli agent run vision_agent --config vision_config.yaml
 name: "ImageAnalyzer"
 system_prompt: "You are an expert at analyzing images"
 model: "gpt-4o-mini"
+provider:
+  type: openai
 temperature: 0.7
 max_loops: 1
 vision_enabled: true
@@ -484,8 +490,6 @@ vision_enabled: true
 images:
   - "./photos/sample1.jpg"
   - "./photos/sample2.jpg"
-
-task: "Analyze these images and describe what you see"
 ```
 
 ### Advanced Configuration
@@ -497,6 +501,8 @@ system_prompt: |
   You are an advanced image analysis system.
   Provide detailed technical descriptions.
 model: "gpt-4o-mini"
+provider:
+  type: openai
 temperature: 0.3
 max_loops: 3
 timeout_seconds: 600
@@ -505,7 +511,7 @@ vision_enabled: true
 # Images to analyze
 images:
   - "./data/medical_scan.jpg"
-  - "https://example.com/reference.png"
+  - "./data/reference.png"
 
 # Documents for context
 documents:
@@ -514,17 +520,8 @@ documents:
 # Memory configuration
 garrison:
   type: "sqlite"
-  path: "./memory.db"
-
-# RAG configuration
-sanctum:
-  enabled: true
-  collection: "medical_knowledge"
-
-# Security
-encryption:
-  enabled: true
-  data_retention_days: 30
+  config:
+    path: "./memory.db"
 ```
 
 ### Configuration with Battalion

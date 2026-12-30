@@ -23,7 +23,11 @@ use std::fs;
 use std::path::Path;
 
 /// The pages that show an agent file of `paladin-cli`.
-const PAGES: [&str; 1] = ["docs/src/appendix/cli-configuration.md"];
+const PAGES: [&str; 3] = [
+    "docs/src/appendix/cli-configuration.md",
+    "docs/src/appendix/cli-usage.md",
+    "docs/src/appendix/sentinel.md",
+];
 
 /// Keys that name the reader's own files, or require some to be named.
 const OWN_FILE_KEYS: [&str; 3] = ["images", "documents", "vision_enabled"];

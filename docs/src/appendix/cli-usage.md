@@ -774,7 +774,6 @@ paladin-cli arsenal test --mcp-stdio "npx -y @modelcontextprotocol/server-filesy
 ```yaml
 # Identity
 name: "PaladinName"
-user_name: "UserName"
 
 # System prompt (most important!)
 system_prompt: |
@@ -794,8 +793,9 @@ provider:
 # Optional: Memory
 garrison:
   type: sqlite
-  path: ./garrison.db
-  max_entries: 1000
+  config:
+    path: ./garrison.db
+    max_entries: 1000
 
 # Optional: Tools
 arsenal:

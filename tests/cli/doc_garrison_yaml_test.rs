@@ -1,4 +1,5 @@
-//! The agent YAML that the docs show, run through the shipped loader (gap G-70-8-WR03, DOCS-11).
+//! The agent YAML that the docs and the example files show, run through the shipped loader (gap
+//! G-70-8-WR03, DOCS-11).
 //!
 //! `paladin-cli agent run -c` reads an agent file with `load_paladin_config` and builds its memory
 //! with `instantiate_garrison`. serde ignores unknown keys, so a wrong key gives no error and the
@@ -14,7 +15,12 @@
 //! are taken out before loading, because they name the reader's own files and the loader checks
 //! that these exist.
 //!
-//! Skip rule: a tree without `docs/` (the Docker test image) has no pages to check.
+//! In `examples/cli_configs` every file without a top-level `type` or `battalion` key is an agent
+//! file. It is loaded as it is, and its unknown top-level keys are not reported. Each commented
+//! `# garrison:` sample in it is checked as a fragment, with one comment level removed.
+//!
+//! Skip rule: a tree without `docs/` or without `examples/` (the Docker test image) has nothing
+//! to check there.
 
 use paladin::application::cli::config::loader::{instantiate_garrison, load_paladin_config};
 use serde_yaml::{Mapping, Value};
@@ -28,6 +34,17 @@ const PAGES: [&str; 3] = [
     "docs/src/appendix/cli-usage.md",
     "docs/src/appendix/sentinel.md",
 ];
+
+/// The directory of the example configuration files.
+const EXAMPLES: &str = "examples/cli_configs";
+
+/// Example agent files that do not load, each with its reason. A listed file that loads fails the
+/// test, so an entry cannot outlive the defect.
+const EXCEPTIONS: [(&str, &str); 1] = [(
+    "paladin_with_rag.yaml",
+    "written for another schema and for a garrison type that does not exist; recorded in the \
+     Phase 70 deferred-items.md under plan 70-06",
+)];
 
 /// Keys that name the reader's own files, or require some to be named.
 const OWN_FILE_KEYS: [&str; 3] = ["images", "documents", "vision_enabled"];
@@ -118,17 +135,26 @@ fn ignored_below(written: &Value, loaded: Option<&Value>, path: &str, problems: 
     }
 }
 
-/// Loads one documented block as `agent run` would and returns what is wrong with it.
-///
-/// `report_top_level` also reports an unknown top-level key; unknown keys under `garrison` are
-/// always reported.
-async fn problems_in(text: &str, report_top_level: bool) -> Vec<String> {
+/// Where a piece of YAML comes from, which decides how strictly it is read.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Source {
+    /// A block of a page, or a commented sample: a fragment is completed with a minimal agent, and
+    /// every top-level key has to be used.
+    Sample,
+    /// A whole example file: loaded as it is. Unknown keys under `garrison` are reported, unknown
+    /// top-level keys are not.
+    ExampleFile,
+}
+
+/// Loads the YAML as `agent run` would and returns what is wrong with it.
+async fn problems_in(text: &str, source: Source) -> Vec<String> {
     let mut written: Mapping = match serde_yaml::from_str(text) {
         Ok(mapping) => mapping,
         Err(error) => return vec![format!("not a YAML mapping: {error}")],
     };
 
-    let complete = written.contains_key("name") && written.contains_key("system_prompt");
+    let complete = source == Source::ExampleFile
+        || (written.contains_key("name") && written.contains_key("system_prompt"));
     let mut rewritten = !complete;
     if !complete {
         let mut agent: Mapping = serde_yaml::from_str(MINIMAL_AGENT).expect("minimal agent");
@@ -162,7 +188,7 @@ async fn problems_in(text: &str, report_top_level: bool) -> Vec<String> {
                 ignored_below(value, Some(kept), &name, &mut problems);
             }
             Some(_) => {}
-            None if report_top_level || name == "garrison" => {
+            None if source == Source::Sample || name == "garrison" => {
                 problems.push(format!("`{name}` is ignored by the loader"));
             }
             None => {}
@@ -206,7 +232,7 @@ async fn documented_agent_yaml_loads_as_written() {
             .collect();
         assert!(!blocks.is_empty(), "{page}: no agent YAML block found");
         for block in blocks {
-            for problem in problems_in(&block.text, true).await {
+            for problem in problems_in(&block.text, Source::Sample).await {
                 failures.push(format!("{page}:{}: {problem}", block.line));
             }
         }
@@ -219,9 +245,120 @@ async fn documented_agent_yaml_loads_as_written() {
     );
 }
 
+/// The commented `# garrison:` samples of a file, with one comment level removed. A sample ends at
+/// the first line that is not a comment or that is not indented below `garrison:`.
+fn commented_samples(file: &str) -> Vec<Block> {
+    let mut samples = Vec::new();
+    let mut lines = file.lines().enumerate().peekable();
+    while let Some((index, line)) = lines.next() {
+        if line.trim_end() != "# garrison:" {
+            continue;
+        }
+        let mut text = String::from("garrison:\n");
+        while let Some((_, next)) = lines.peek() {
+            let Some(rest) = next.strip_prefix('#') else {
+                break;
+            };
+            let body = rest.strip_prefix(' ').unwrap_or(rest);
+            if !body.trim().is_empty() && !body.starts_with(' ') {
+                break;
+            }
+            text.push_str(body);
+            text.push('\n');
+            lines.next();
+        }
+        samples.push(Block {
+            line: index + 1,
+            text,
+        });
+    }
+    samples
+}
+
+#[tokio::test]
+async fn example_agent_files_load() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    if !root.join("examples").is_dir() {
+        eprintln!("skipped: this tree has no examples/ directory");
+        return;
+    }
+
+    let mut files: Vec<_> = fs::read_dir(root.join(EXAMPLES))
+        .unwrap_or_else(|error| panic!("cannot read {EXAMPLES}: {error}"))
+        .map(|entry| entry.expect("directory entry").path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "yaml" || extension == "yml")
+        })
+        .collect();
+    files.sort();
+
+    let mut failures = Vec::new();
+    let mut excepted = 0;
+    let mut checked = 0;
+    let mut samples = 0;
+    for file in files {
+        let name = file
+            .file_name()
+            .expect("file name")
+            .to_string_lossy()
+            .into_owned();
+        let text =
+            fs::read_to_string(&file).unwrap_or_else(|error| panic!("cannot read {name}: {error}"));
+        let battalion = serde_yaml::from_str::<Mapping>(&text)
+            .is_ok_and(|top| top.contains_key("type") || top.contains_key("battalion"));
+        if battalion {
+            continue;
+        }
+
+        let problems = problems_in(&text, Source::ExampleFile).await;
+        if let Some((_, reason)) = EXCEPTIONS.iter().find(|(excluded, _)| *excluded == name) {
+            excepted += 1;
+            if problems.is_empty() {
+                failures.push(format!(
+                    "{EXAMPLES}/{name}: loads now; remove it from EXCEPTIONS ({reason})"
+                ));
+            }
+            continue;
+        }
+        checked += 1;
+        for problem in problems {
+            failures.push(format!("{EXAMPLES}/{name}: {problem}"));
+        }
+        for sample in commented_samples(&text) {
+            samples += 1;
+            for problem in problems_in(&sample.text, Source::Sample).await {
+                failures.push(format!("{EXAMPLES}/{name}:{}: {problem}", sample.line));
+            }
+        }
+    }
+
+    assert_eq!(excepted, EXCEPTIONS.len(), "an excepted file is gone");
+    assert!(checked > 0, "no example agent file found in {EXAMPLES}");
+    assert!(samples > 0, "no commented garrison sample found");
+    assert!(
+        failures.is_empty(),
+        "{} problem(s) in example agent files:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}
+
+#[test]
+fn commented_samples_lose_one_comment_level() {
+    let file = "# garrison:\n#   type: in_memory\n#\n#   # type: sqlite\n# Next part\n";
+    let samples = commented_samples(file);
+    assert_eq!(samples.len(), 1);
+    assert_eq!(samples[0].line, 1);
+    assert_eq!(
+        samples[0].text,
+        "garrison:\n  type: in_memory\n\n  # type: sqlite\n"
+    );
+}
+
 /// Asserts that the check reports `expected` for `text`.
 async fn assert_fires(text: &str, expected: &str) {
-    let problems = problems_in(text, true).await;
+    let problems = problems_in(text, Source::Sample).await;
     assert!(
         problems.iter().any(|problem| problem.contains(expected)),
         "expected a problem naming {expected:?}, got {problems:?}"
@@ -280,6 +417,9 @@ async fn passes_a_correct_fragment_without_opening_its_path() {
         parent.join("memory.db").display()
     );
 
-    assert_eq!(problems_in(&text, true).await, Vec::<String>::new());
+    assert_eq!(
+        problems_in(&text, Source::Sample).await,
+        Vec::<String>::new()
+    );
     assert!(!parent.exists(), "the documented path was opened");
 }

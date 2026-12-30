@@ -255,7 +255,7 @@ arsenal:
 #         - "mcp-web-search"
 
 # garrison:
-#   garrison_type: "sqlite"
+#   type: "sqlite"
 #   config:
 #     path: "./garrison.db"
 #     max_entries: 1000

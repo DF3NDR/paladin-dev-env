@@ -58,7 +58,7 @@ provider:
 
 garrison:
   # Garrison type: "in_memory" or "sqlite"
-  garrison_type: in_memory
+  type: in_memory
 
   # Optional configuration
   config:
@@ -76,7 +76,7 @@ garrison:
 
 # Uncomment to use persistent SQLite storage:
 # garrison:
-#   garrison_type: sqlite
+#   type: sqlite
 #
 #   config:
 #     # Database file path (will be created if doesn't exist)
@@ -88,12 +88,6 @@ garrison:
 #
 #     # Maximum entries (optional, default: 100)
 #     max_entries: 1000
-#
-#     # Maximum tokens (same as in-memory)
-#     max_tokens: 16000
-#
-#     # Eviction strategy (same as in-memory)
-#     eviction_strategy: lru
 
 # ============================================================================
 # GARRISON CONFIGURATION: MINIMAL (EXAMPLE 3)
@@ -102,11 +96,11 @@ garrison:
 
 # Minimal in-memory garrison (uses all defaults):
 # garrison:
-#   garrison_type: in_memory
+#   type: in_memory
 
 # Minimal SQLite garrison (only path required):
 # garrison:
-#   garrison_type: sqlite
+#   type: sqlite
 #   config:
 #     path: ./garrison.db
 
@@ -181,14 +175,11 @@ garrison:
 # TROUBLESHOOTING
 # ============================================================================
 
-# Error: "path is required for sqlite garrison"
-# → Add config.path when using garrison_type: sqlite
+# Error: "garrison.config.path is required for type: sqlite"
+# → Add path under garrison.config when using type: sqlite
 
-# Error: "garrison.type must be 'in_memory' or 'sqlite'"
-# → Check garrison_type is exactly "in_memory" or "sqlite" (case-sensitive)
-
-# Warning: "Garrison eviction threshold reached"
-# → Increase max_entries, or this is normal behavior
+# Error: "The field 'garrison.type' has an invalid value: must be one of: in_memory, sqlite"
+# → Check garrison.type is exactly "in_memory" or "sqlite" (case-sensitive)
 
 # SQLite file not found:
 # → Double-check path, ensure parent directories exist
@@ -200,7 +191,7 @@ garrison:
 # Parent directories are automatically created for SQLite databases:
 
 # garrison:
-#   garrison_type: sqlite
+#   type: sqlite
 #   config:
 #     # This will create ./data/paladins/ if it doesn't exist:
 #     path: ./data/paladins/memory.db

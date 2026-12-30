@@ -105,7 +105,7 @@ provider:
 
 garrison:
   # Type: "in_memory" (temporary) or "sqlite" (persistent)
-  garrison_type: sqlite
+  type: sqlite
 
   config:
     # Database path for persistent storage
@@ -117,7 +117,7 @@ garrison:
 
 # In-memory garrison alternative (faster, not persistent):
 # garrison:
-#   garrison_type: in_memory
+#   type: in_memory
 #   config:
 #     max_entries: 500
 

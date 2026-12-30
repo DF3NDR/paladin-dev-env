@@ -86,10 +86,11 @@ provider:
 #   # - sqlite: Persistent across sessions (stored in database)
 #   type: in_memory
 #
-#   # For persistent memory, specify database path:
+#   # For persistent memory, use these lines instead and give the database path:
 #   # type: sqlite
-#   # path: ./garrison.db
-#   # max_entries: 1000
+#   # config:
+#   #   path: ./garrison.db
+#   #   max_entries: 1000
 
 # ============================================================================
 # OPTIONAL: ARSENAL (EXTERNAL TOOLS)

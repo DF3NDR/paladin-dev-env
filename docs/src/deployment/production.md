@@ -255,8 +255,10 @@ let file_storage_config = FileStorageConfig {
 ```yaml
 garrison:
   garrison_type: "sqlite"
+  path: "/app/data/garrison.db"
   max_entries: 1000
   max_tokens: 8000
+  tokenizer: "gpt-4o-mini"
   eviction_strategy: "importance_based"  # "importance_based" | "fifo" | "sliding_window"
   preserve_recent_count: 10
 ```

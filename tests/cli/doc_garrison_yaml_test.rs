@@ -5,7 +5,13 @@
 //! A documented `config.yml` section replaces the `garrison` section of a copy of
 //! `config.test.yml`, which is loaded with `Settings::load_from_file` and validated. Every key of
 //! the section also has to survive serialising the loaded settings again. Only the section is
-//! checked: the documented files around it are not loaded, and no database is opened.
+//! checked: the documented files around it are not loaded, and no database is opened. In a
+//! Kubernetes ConfigMap the section is read from the `data."config.yml"` string.
+//!
+//! A walk over every page under `docs/src` keeps the two page lists complete. A `garrison` key at
+//! any depth of a `yaml` block has to be one that a check above reads, or be listed in
+//! `WALK_EXCEPTIONS` with its reason. A `yaml` block that says `garrison:` and does not parse
+//! fails, and so does a line starting with `garrison:` in a fence of another language.
 //!
 //! Agent files are read as follows.
 //!
@@ -32,10 +38,11 @@
 
 use paladin::application::cli::config::loader::{instantiate_garrison, load_paladin_config};
 use paladin::config::Settings;
+use serde::Deserialize;
 use serde_yaml::{Mapping, Value};
 use std::error::Error;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The pages that show an agent file of `paladin-cli`.
 const PAGES: [&str; 3] = [
@@ -45,11 +52,39 @@ const PAGES: [&str; 3] = [
 ];
 
 /// The pages that show the `garrison` section of the application's `config.yml`.
-const CONFIG_PAGES: [&str; 4] = [
+const CONFIG_PAGES: [&str; 7] = [
+    "docs/src/deployment/docker.md",
+    "docs/src/deployment/kubernetes.md",
+    "docs/src/deployment/production.md",
     "docs/src/getting-started/configuration.md",
     "docs/src/operations/performance-tuning.md",
     "docs/src/operations/troubleshooting.md",
     "docs/src/user-guides/garrison-memory.md",
+];
+
+/// The directory of the book's pages.
+const BOOK: &str = "docs/src";
+
+/// A `garrison` key of a page that is not a Paladin garrison section.
+struct Exception {
+    page: &'static str,
+    /// The keys that lead to it, joined with dots.
+    key: &'static str,
+    reason: &'static str,
+}
+
+/// A row that matches no block fails the walk, so an entry cannot outlive its block.
+const WALK_EXCEPTIONS: [Exception; 2] = [
+    Exception {
+        page: "docs/src/deployment/kubernetes.md",
+        key: "config.garrison",
+        reason: "values of an illustrative Helm chart; the page says that no chart is shipped",
+    },
+    Exception {
+        page: "docs/src/deployment/production.md",
+        key: "replication.garrison",
+        reason: "an illustrative region plan, not a Paladin setting",
+    },
 ];
 
 /// The directory of the example configuration files.
@@ -81,30 +116,54 @@ struct Block {
     text: String,
 }
 
-/// The `yaml` blocks of a markdown page, with the indentation of their fence removed.
-fn yaml_blocks(page: &str) -> Vec<Block> {
+/// The fenced blocks of a markdown page with their info strings, the indentation of the fence
+/// removed. A fence closes at a run of backticks at least as long as the one that opened it.
+fn fenced_blocks(page: &str) -> Vec<(String, Block)> {
     let mut blocks = Vec::new();
     let mut lines = page.lines().enumerate();
     while let Some((index, line)) = lines.next() {
         let fence = line.trim_start();
-        if !(fence.starts_with("```yaml") || fence.starts_with("```yml")) {
+        let info = fence.trim_start_matches('`');
+        let ticks = &fence[..fence.len() - info.len()];
+        if ticks.len() < 3 {
             continue;
         }
         let indent = line.len() - fence.len();
         let mut text = String::new();
         for (_, body) in lines.by_ref() {
-            if body.trim_start().starts_with("```") {
+            if body.trim_start().starts_with(ticks) {
                 break;
             }
             text.push_str(body.get(indent..).unwrap_or(""));
             text.push('\n');
         }
-        blocks.push(Block {
+        let block = Block {
             line: index + 1,
             text,
-        });
+        };
+        blocks.push((info.trim().to_string(), block));
     }
     blocks
+}
+
+fn is_yaml(info: &str) -> bool {
+    info.starts_with("yaml") || info.starts_with("yml")
+}
+
+/// The `yaml` blocks of a markdown page.
+fn yaml_blocks(page: &str) -> Vec<Block> {
+    fenced_blocks(page)
+        .into_iter()
+        .filter(|(info, _)| is_yaml(info))
+        .map(|(_, block)| block)
+        .collect()
+}
+
+/// The documents of a piece of YAML, which may hold several, separated by `---`.
+fn documents(text: &str) -> Result<Vec<Value>, serde_yaml::Error> {
+    serde_yaml::Deserializer::from_str(text)
+        .map(Value::deserialize)
+        .collect()
 }
 
 /// Whether a block shows an agent file or its memory. A block that does not parse is judged by
@@ -231,13 +290,23 @@ async fn problems_in(text: &str, source: Source) -> Vec<String> {
     problems
 }
 
-/// The `garrison` sections of a `yaml` block, or why a block that has one cannot be read.
+/// The `config.yml` sections of a `yaml` block, or why a block that has one cannot be read: a
+/// top-level `garrison`, or the one in a ConfigMap's `data."config.yml"` string.
 fn config_sections(text: &str) -> Result<Vec<Value>, String> {
-    match serde_yaml::from_str::<Value>(text) {
-        Ok(value) => Ok(value.get("garrison").cloned().into_iter().collect()),
-        Err(error) if text.contains("garrison:") => Err(format!("not YAML: {error}")),
-        Err(_) => Ok(Vec::new()),
+    let documents = match documents(text) {
+        Ok(documents) => documents,
+        Err(error) if text.contains("garrison:") => return Err(format!("not YAML: {error}")),
+        Err(_) => return Ok(Vec::new()),
+    };
+    let mut sections = Vec::new();
+    for document in documents {
+        sections.extend(document.get("garrison").cloned());
+        let embedded = document.get("data").and_then(|data| data.get("config.yml"));
+        if let Some(config) = embedded.and_then(Value::as_str) {
+            sections.extend(config_sections(config)?);
+        }
     }
+    Ok(sections)
 }
 
 /// Puts the section into a copy of `config.test.yml`, loads that as the application would and
@@ -309,6 +378,161 @@ fn documented_config_yml_garrison_sections_load() {
     assert!(
         failures.is_empty(),
         "{} problem(s) in documented config.yml garrison sections:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}
+
+/// Adds the path of every `garrison` key below `value`, at any depth. A string that holds a file
+/// with a `garrison:` line, as a ConfigMap does, is read as YAML too.
+fn garrison_paths(
+    value: &Value,
+    path: &str,
+    found: &mut Vec<String>,
+) -> Result<(), serde_yaml::Error> {
+    match value {
+        Value::Mapping(mapping) => {
+            for (key, value) in mapping {
+                let name = key_name(key);
+                let below = if path.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{path}.{name}")
+                };
+                if name == "garrison" {
+                    found.push(below);
+                } else {
+                    garrison_paths(value, &below, found)?;
+                }
+            }
+        }
+        Value::Sequence(items) => {
+            let below = format!("{path}[]");
+            for item in items {
+                garrison_paths(item, &below, found)?;
+            }
+        }
+        Value::Tagged(tagged) => garrison_paths(&tagged.value, path, found)?,
+        Value::String(text)
+            if text
+                .lines()
+                .any(|line| line.trim_start().starts_with("garrison:")) =>
+        {
+            for document in documents(text)? {
+                garrison_paths(&document, path, found)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// Whether one of the page checks reads the `garrison` key at `path` of `page`.
+fn is_checked(page: &str, path: &str) -> bool {
+    match path {
+        "garrison" => PAGES.contains(&page) || CONFIG_PAGES.contains(&page),
+        "data.config.yml.garrison" => CONFIG_PAGES.contains(&page),
+        _ => false,
+    }
+}
+
+/// What the page lists and the exceptions do not cover, over `(page, text)` pairs.
+fn walk_failures(pages: &[(&str, &str)], exceptions: &[Exception]) -> Vec<String> {
+    let mut failures = Vec::new();
+    let mut used = vec![false; exceptions.len()];
+    for &(page, text) in pages {
+        for (info, block) in fenced_blocks(text) {
+            let at = format!("{page}:{}", block.line);
+            if !is_yaml(&info) {
+                if block.text.lines().any(|line| line.starts_with("garrison:")) {
+                    failures.push(format!(
+                        "{at}: `garrison:` in a `{info}` block is not checked; \
+                         move it into a `yaml` block"
+                    ));
+                }
+                continue;
+            }
+            let mut found = Vec::new();
+            let read = documents(&block.text).and_then(|documents| {
+                documents
+                    .iter()
+                    .try_for_each(|document| garrison_paths(document, "", &mut found))
+            });
+            if let Err(error) = read {
+                if block.text.contains("garrison:") {
+                    failures.push(format!("{at}: not YAML: {error}"));
+                }
+                continue;
+            }
+            for path in found {
+                let exception = exceptions
+                    .iter()
+                    .position(|exception| exception.page == page && exception.key == path);
+                if let Some(index) = exception {
+                    used[index] = true;
+                } else if !is_checked(page, &path) {
+                    failures.push(format!(
+                        "{at}: `{path}` is read by no check; list the page in PAGES or \
+                         CONFIG_PAGES, or add an exception with its reason"
+                    ));
+                }
+            }
+        }
+    }
+    for (exception, used) in exceptions.iter().zip(used) {
+        if !used {
+            failures.push(format!(
+                "{}: no block has `{}`; remove the exception ({})",
+                exception.page, exception.key, exception.reason
+            ));
+        }
+    }
+    failures
+}
+
+/// Every markdown file under `dir`, at any depth.
+fn markdown_files(dir: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    let entries =
+        fs::read_dir(dir).unwrap_or_else(|error| panic!("cannot read {}: {error}", dir.display()));
+    for entry in entries {
+        let path = entry.expect("directory entry").path();
+        if path.is_dir() {
+            files.extend(markdown_files(&path));
+        } else if path.extension().is_some_and(|extension| extension == "md") {
+            files.push(path);
+        }
+    }
+    files.sort();
+    files
+}
+
+#[test]
+fn every_garrison_key_in_the_book_is_checked() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    if !root.join("docs").is_dir() {
+        eprintln!("skipped: this tree has no docs/ directory");
+        return;
+    }
+
+    let pages: Vec<(String, String)> = markdown_files(&root.join(BOOK))
+        .into_iter()
+        .map(|file| {
+            let page = file.strip_prefix(root).expect("a file of this tree");
+            let text = fs::read_to_string(&file)
+                .unwrap_or_else(|error| panic!("cannot read {}: {error}", file.display()));
+            (page.to_string_lossy().into_owned(), text)
+        })
+        .collect();
+    let pages: Vec<(&str, &str)> = pages
+        .iter()
+        .map(|(page, text)| (page.as_str(), text.as_str()))
+        .collect();
+
+    let failures = walk_failures(&pages, &WALK_EXCEPTIONS);
+    assert!(
+        failures.is_empty(),
+        "{} garrison example(s) under {BOOK} are not checked:\n{}",
         failures.len(),
         failures.join("\n")
     );
@@ -580,4 +804,116 @@ fn fires_on_a_listed_page_without_a_garrison_section() {
         config_page_failures("page.md", "```yaml\nserver:\n  port: 8080\n```\n"),
         vec!["page.md: no garrison section found".to_string()]
     );
+}
+
+/// A page that is in no list, for the walk's own cases.
+const UNLISTED: &str = "docs/src/unlisted.md";
+
+/// A page that both `config.yml` checks know, without an exception of its own.
+const LISTED: &str = "docs/src/getting-started/configuration.md";
+
+/// A page with one fenced block.
+fn fenced(info: &str, body: &str) -> String {
+    format!("Text.\n\n```{info}\n{body}```\n")
+}
+
+/// A ConfigMap block whose `config.yml` string is `config`.
+fn config_map(config: &str) -> String {
+    let mut block = "kind: ConfigMap\ndata:\n  config.yml: |\n".to_string();
+    for line in config.lines() {
+        block.push_str(&format!("    {line}\n"));
+    }
+    block
+}
+
+/// Asserts that the walk reports exactly one problem, naming `expected`, for `page`.
+fn assert_walk_fires(page: &str, text: &str, expected: &str) {
+    let failures = walk_failures(&[(page, text)], &[]);
+    assert_eq!(failures.len(), 1, "got {failures:?}");
+    assert!(
+        failures[0].contains(expected),
+        "expected a problem naming {expected:?}, got {failures:?}"
+    );
+}
+
+#[test]
+fn the_walk_fires_on_a_page_that_is_not_listed() {
+    let page = fenced("yaml", "garrison:\n  max_entries: 1\n");
+    assert_walk_fires(
+        UNLISTED,
+        &page,
+        "docs/src/unlisted.md:3: `garrison` is read",
+    );
+    let map = fenced("yaml", &config_map("garrison:\n  max_entries: 1\n"));
+    assert_walk_fires(UNLISTED, &map, "`data.config.yml.garrison` is read");
+}
+
+#[test]
+fn the_walk_fires_on_a_nested_key_of_a_listed_page() {
+    let page = fenced("yaml", "agents:\n  - garrison:\n      max_entries: 1\n");
+    assert_walk_fires(LISTED, &page, "`agents[].garrison` is read");
+    let second = fenced("yaml", "a: 1\n---\nconfig:\n  garrison: {}\n");
+    assert_walk_fires(LISTED, &second, "`config.garrison` is read");
+}
+
+#[test]
+fn the_walk_passes_on_what_the_page_checks_read() {
+    let mut page = fenced("yaml", "garrison:\n  max_entries: 1\n");
+    page.push_str(&fenced(
+        "yaml",
+        &config_map("garrison:\n  max_entries: 1\n"),
+    ));
+    page.push_str(&fenced(
+        "rust",
+        "struct Paladin {\n    garrison: Option<()>,\n}\n",
+    ));
+    assert_eq!(walk_failures(&[(LISTED, &page)], &[]), Vec::<String>::new());
+}
+
+#[test]
+fn the_walk_fires_on_a_garrison_line_outside_a_yaml_block() {
+    let page = fenced("bash", "docker stats\ngarrison:\n  max_entries: 500\n");
+    assert_walk_fires(LISTED, &page, "in a `bash` block is not checked");
+    let unlabelled = fenced("", "garrison:\n");
+    assert_walk_fires(LISTED, &unlabelled, "is not checked");
+}
+
+#[test]
+fn the_walk_fires_on_a_garrison_block_that_does_not_parse() {
+    let broken = "garrison:\n  max_entries: [\n";
+    assert_walk_fires(LISTED, &fenced("yaml", broken), "not YAML");
+    assert_walk_fires(LISTED, &fenced("yaml", &config_map(broken)), "not YAML");
+}
+
+#[test]
+fn the_walk_fires_on_an_exception_that_matches_no_block() {
+    let failures = walk_failures(&[(LISTED, "no block\n")], &WALK_EXCEPTIONS[..1]);
+    assert_eq!(failures.len(), 1, "got {failures:?}");
+    assert!(failures[0].contains("no block has `config.garrison`"));
+}
+
+#[test]
+fn the_config_yml_check_reads_a_config_map() {
+    let complete = fenced(
+        "yaml",
+        &config_map(&format!("garrison:\n{}", indented(SECTION))),
+    );
+    assert_eq!(
+        config_page_failures("page.md", &complete),
+        Vec::<String>::new()
+    );
+    let short = complete.replace("      tokenizer: gpt-4o-mini\n", "");
+    assert_ne!(short, complete);
+    let failures = config_page_failures("page.md", &short);
+    assert!(
+        failures
+            .iter()
+            .any(|failure| failure.contains("garrison.tokenizer")),
+        "got {failures:?}"
+    );
+}
+
+/// `text` with every line indented by two spaces.
+fn indented(text: &str) -> String {
+    text.lines().map(|line| format!("  {line}\n")).collect()
 }

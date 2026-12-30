@@ -1,14 +1,18 @@
 ---
-status: diagnosed
+status: testing
 phase: 70-ci-evidence-documentation-currency
-source: [70-VERIFICATION.md]
+source: [70-VERIFICATION.md]  # tests 9-12 from the re-verification of 2026-12-30
 started: 2026-12-27T22:10:00Z
-updated: 2026-12-30T18:49:24Z
+updated: 2026-12-30T21:51:35Z
 ---
 
 ## Current Test
 
-[testing complete]
+number: 9
+name: Rule on the new review findings WR-09 to WR-14 (documented YAML and documented behaviour, as in test 8)
+expected: |
+  Each is a gap, has a todo marked settle_before phase 71, or is accepted. The verifier recommends fixing the WR-12 sentence now (introduced by 3de45706) and filing todos for the others. If any is ruled a gap, the phase status is gaps_found. None has a todo today.
+awaiting: user response
 
 ## Tests
 
@@ -54,12 +58,28 @@ reported: "WR-03, WR-06, WR-08 are gaps; CR-01 before Phase 71; WR-05 file a tod
 severity: major
 note: CR-01 is carried by todo 2026-12-27-onboarding-merge-drops-other-provider-keys and WR-05 by todo 2026-12-30-k8s-deployment-passes-redis-password-paladin-does-not-read, both marked settle_before phase 71. The maintainer read the goal sentence as covering documented YAML and documented behaviour.
 
+### 9. Rule on the new review findings WR-09 to WR-14 (documented YAML and documented behaviour, as in test 8)
+expected: Each is a gap, has a todo marked settle_before phase 71, or is accepted. The verifier recommends fixing the WR-12 sentence now (introduced by 3de45706) and filing todos for the others. If any is ruled a gap, the phase status is gaps_found. None has a todo today.
+result: [pending]
+
+### 10. 70-16 cluster check of the paladin-secrets merge patch
+expected: With the k8s/ manifests and a secret made from k8s/secret.yaml.example, run the first pair of commands under "Invalid API Key" with a throwaway value, then `kubectl -n paladin get secret paladin-secrets -o jsonpath='{.data}'`. All eight keys are still there, only OPENAI_API_KEY changed, and the new pod starts. Not run in the session: no kubectl, no cluster.
+result: [pending]
+
+### 11. CI and docs.yml runs for 43e0a55e (or the first run that contains it)
+expected: Step `mdbook build docs/` is green with no broken link or undefined reference; CLI Snapshot Tests and the shell-guard step pass. mdbook is not installed in the session and CI runs were not read.
+result: [pending]
+
+### 12. Review the 9 judgment-tier prohibitions of plans 70-15 to 70-18
+expected: Each prohibition in the table under "Prohibitions" in 70-VERIFICATION.md is confirmed held, or raised. The verifier found no violation; its verdicts are not authoritative. Plan 70-15 passed its tracer gate on the owner approval of 2026-12-24, which predates the gap plans.
+result: [pending]
+
 ## Summary
 
-total: 8
+total: 12
 passed: 6
 issues: 1
-pending: 0
+pending: 4
 skipped: 1
 blocked: 0
 

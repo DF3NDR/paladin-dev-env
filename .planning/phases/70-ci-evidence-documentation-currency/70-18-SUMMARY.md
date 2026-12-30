@@ -99,7 +99,7 @@ that closes the three UAT gaps.**
 ## Task Commits
 
 1. **Task 1: The onboarding page describes the wizard that runs** (tracer) - `3de45706` (docs)
-2. **Task 2: Records and gate** - the commit that adds this file, `docs(70-18): records and gate for the UAT gap closure`
+2. **Task 2: Records and gate** - `2f1d4cdc` (docs)
 
 **Tracer gate:** the owner answered "Approve 70-17 and 70-18" on 2026-12-30, which approved this plan's tracer
 gate in advance. The Task 1 verify command was run after `3de45706` and exited 0, so Task 2 followed without
@@ -252,3 +252,9 @@ None that blocked a task.
 ## Next Phase Readiness
 
 All 18 plans of phase 70 have a summary. The phase can be verified again against the three closed gaps.
+
+## Self-Check: PASSED
+
+`tests/cli/onboarding_page_test.rs` and this file exist; commits `3de45706` and `2f1d4cdc` are in the log.
+The Task 2 verify command exited 0 before `2f1d4cdc`, and `git diff dcf5a834 -- .planning/codebase` changes no
+`last_mapped_commit` line. No todo was moved to `completed/`.

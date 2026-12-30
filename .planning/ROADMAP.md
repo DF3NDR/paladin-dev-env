@@ -914,7 +914,7 @@ Plans:
 
 **UAT gap closure, wave 3** *(blocked on wave 2: the gate runs on the finished tree)*
 
-- [ ] 70-18-PLAN.md — The onboarding page describes the wizard that runs, Merge losses included, with a test; records and local gate (G-70-8-WR08, DOCS-11, DOCS-14, D-19) (UAT gap closure, wave 3)
+- [x] 70-18-PLAN.md — The onboarding page describes the wizard that runs, Merge losses included, with a test; records and local gate (G-70-8-WR08, DOCS-11, DOCS-14, D-19) (UAT gap closure, wave 3)
 
 **Scope notes**:
 

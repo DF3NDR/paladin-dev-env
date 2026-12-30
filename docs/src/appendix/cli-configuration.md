@@ -24,17 +24,17 @@ Paladin agents can be configured entirely through YAML files, enabling:
 
 ## Configuration File Structure
 
-Basic Paladin YAML configuration:
+Basic Paladin YAML configuration (`name`, `system_prompt`, `model` and `provider.type` are
+required):
 
 ```yaml
 name: "my-agent"
 system_prompt: "You are a helpful AI assistant."
-llm:
-  provider: "openai"
-  model: "gpt-4o-mini"
-  temperature: 0.7
+model: "gpt-4o-mini"
+temperature: 0.7
+provider:
+  type: "openai"
 max_loops: 3
-user_name: "User"
 stop_words:
   - "TERMINATE"
   - "DONE"
@@ -44,6 +44,10 @@ stop_words:
 
 Garrison provides memory capabilities to Paladins, enabling context retention across interactions.
 
+The `garrison` blocks on this page belong to the agent file that `paladin-cli agent run -c` reads.
+The application's `config.yml` uses other keys; see
+[Garrison (Short-Term Memory)](../getting-started/configuration.md#garrison-short-term-memory).
+
 ### In-Memory Garrison
 
 Fast, non-persistent memory suitable for single-session use:
@@ -51,12 +55,13 @@ Fast, non-persistent memory suitable for single-session use:
 ```yaml
 garrison:
   type: "in_memory"
-  max_entries: 1000
+  config:
+    max_entries: 1000
 ```
 
 **Configuration Options:**
 - `type`: Must be `"in_memory"`
-- `max_entries`: Maximum number of memory entries (default: 1000)
+- `config.max_entries`: Maximum number of memory entries (default: 100)
 
 **Use cases:**
 - Development and testing
@@ -70,21 +75,31 @@ Persistent memory backed by SQLite database:
 ```yaml
 garrison:
   type: "sqlite"
-  path: "./data/agent_memory.db"
-  max_entries: 10000
-  ttl_seconds: 86400  # 24 hours
+  config:
+    path: "./data/agent_memory.db"
+    max_entries: 10000
 ```
 
 **Configuration Options:**
 - `type`: Must be `"sqlite"`
-- `path`: Database file path (will be created if it doesn't exist)
-- `max_entries`: Maximum number of entries before cleanup (default: 10000)
-- `ttl_seconds`: Entry time-to-live in seconds (optional, default: no expiration)
+- `config.path` (`garrison.config.path`): Database file path, required. The file and its parent
+  directory are created if they do not exist
+- `config.max_entries`: Maximum number of entries before cleanup (default: 100)
 
 **Use cases:**
 - Production deployments
 - Long-running agents with conversation history
 - Multi-session context retention
+
+### Limits an Agent File Cannot Set
+
+`type`, `config.path` and `config.max_entries` are the only garrison settings of an agent file. The
+loader fixes the rest: a limit of 4000 tokens and 10 preserved entries. A SQLite garrison that
+passes `max_entries` or the token limit is not trimmed back to the limit: it keeps the 10 most
+recent entries (fewer if `max_entries` is below 10) and the system messages. An in-memory garrison
+removes one entry at a time, the oldest non-system entry first, until it is within the limit. The
+token limit counts only entries that carry a token count, and the entries `paladin-cli agent run`
+stores carry none.
 
 ### Memory Operations
 
@@ -175,6 +190,9 @@ See [MCP Server Directory](https://github.com/modelcontextprotocol/servers) for 
 
 Configure scheduled task execution for async operations:
 
+This is a section of the application's `config.yml`; an agent file has no such section and ignores
+one.
+
 ```yaml
 scheduler:
   enabled: true
@@ -211,19 +229,18 @@ system_prompt: |
   You are a research assistant that helps users find and analyze information.
   You have access to web search tools and maintain conversation context.
 
-llm:
-  provider: "openai"
-  model: "gpt-4o-mini"
-  temperature: 0.7
+model: "gpt-4o-mini"
+temperature: 0.7
+provider:
+  type: "openai"
 
 max_loops: 5
-user_name: "Researcher"
 
 garrison:
   type: "sqlite"
-  path: "./data/research_memory.db"
-  max_entries: 5000
-  ttl_seconds: 604800  # 7 days
+  config:
+    path: "./data/research_memory.db"
+    max_entries: 5000
 ```
 
 ### Example 2: Paladin with Tools and Memory
@@ -235,18 +252,18 @@ system_prompt: |
   file system operations, and Git commands. Use tools to help users
   with coding tasks.
 
-llm:
-  provider: "openai"
-  model: "gpt-4o-mini"
-  temperature: 0.5
+model: "gpt-4o-mini"
+temperature: 0.5
+provider:
+  type: "openai"
 
 max_loops: 10
-user_name: "Developer"
 
 garrison:
   type: "sqlite"
-  path: "./data/dev_memory.db"
-  max_entries: 10000
+  config:
+    path: "./data/dev_memory.db"
+    max_entries: 10000
 
 arsenal:
   mcp_servers:
@@ -280,26 +297,24 @@ system_prompt: |
   You are a production AI agent with full capabilities:
   - Persistent memory for conversation context
   - Tool access for external operations
-  - Scheduled task execution
 
   Always maintain context across sessions and use tools when appropriate.
 
-llm:
-  provider: "openai"
-  model: "gpt-4o-mini"
-  temperature: 0.7
+model: "gpt-4o-mini"
+temperature: 0.7
+provider:
+  type: "openai"
 
 max_loops: 5
-user_name: "User"
 stop_words:
   - "TERMINATE"
   - "TASK_COMPLETE"
 
 garrison:
   type: "sqlite"
-  path: "/var/lib/paladin/memory/agent.db"
-  max_entries: 50000
-  ttl_seconds: 2592000  # 30 days
+  config:
+    path: "/var/lib/paladin/memory/agent.db"
+    max_entries: 50000
 
 arsenal:
   mcp_servers:
@@ -323,11 +338,6 @@ arsenal:
       type: "streamable_http"
       endpoint: "https://api.company.com/mcp"
       auth_token_env: "COMPANY_API_TOKEN"
-
-scheduler:
-  enabled: true
-  default_cron: "0 */6 * * *"  # Every 6 hours
-  channel_size: 200
 ```
 
 ## Environment Variables
@@ -378,7 +388,8 @@ reaches the command in three ways:
 ```yaml
 garrison:
   type: "sqlite"
-  path: "/var/lib/paladin/memory/agent.db"
+  config:
+    path: "/var/lib/paladin/memory/agent.db"
 
 arsenal:
   mcp_servers:
@@ -410,7 +421,6 @@ arsenal:
 **Solutions:**
 - Verify garrison type is `"sqlite"`, not `"in_memory"`
 - Check database file path is correct and writable
-- Verify `ttl_seconds` hasn't expired old entries
 - Check that the `agent` command actually built a garrison: it reads the config's `garrison`
   block and passes it to `instantiate_garrison` (`src/application/cli/config/loader.rs`), which
   constructs the `GarrisonPort` implementation (`InMemoryGarrison` or the SQLite-backed adapter)
@@ -500,15 +510,22 @@ arsenal:
 
 #### Required Field Missing
 
-**Symptom:** `ConfigError: Missing required field 'name'`
+**Symptom:** `paladin-cli` reports the missing field as a YAML error, for example:
+
+```text
+Error: Invalid YAML syntax
+
+Details: The configuration file 'config.yaml' contains invalid YAML:
+  missing field `model`
+```
 
 **Solutions:**
 - Review configuration file structure above
 - Ensure all required fields are present:
   - `name`
   - `system_prompt`
-  - `llm.provider`
-  - `llm.model`
+  - `model`
+  - `provider.type`
 
 #### Environment Variable Not Resolved
 
@@ -527,7 +544,7 @@ literal text.
 
 | Error | Cause | Solution |
 |-------|-------|----------|
-| `GarrisonConfigError: Unknown type 'postgres'` | Invalid garrison type | Use `"in_memory"` or `"sqlite"` |
+| `Invalid field value`: `The field 'garrison.type' has an invalid value: must be one of: in_memory, sqlite` | Invalid garrison type | Use `"in_memory"` or `"sqlite"` |
 | `ArsenalConfigError: Missing required field 'command'` | STDIO config incomplete | Add `command` and `args` fields |
 | `ArsenalConfigError: Missing required field 'endpoint'` | Streamable-HTTP config incomplete | Add `endpoint` field for `streamable_http` type |
 | `ArsenalConfigError: ... 'type' 'sse' is deprecated` | Config still uses the retired `sse` type | Change `type` to `"streamable_http"` and rename `url`/`auth_token` to `endpoint`/`auth_token_env` |

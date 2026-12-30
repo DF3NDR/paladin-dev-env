@@ -862,7 +862,7 @@ Plans:
   3. The docs name no environment variable that no code reads, the `paladin-cli` rename is complete including the CLI's own messages, and `paladin-cli setup-check` prints its sections in a stable order with no bare headings on a keyless run.
   4. The `EmbeddingPort` literal backslash-n, the split doc comment in `worker.rs` and the stale "latest run" wording are fixed, `CODEQL-DISMISSALS.md` line anchors are current, `.planning/codebase/CONCERNS.md` and `TESTING.md` are refreshed, and the OpenAI 429 header-name evidence rests on a fetched quote or is recorded as attestation-only.
 
-**Plans**: 14 plans
+**Plans**: 18 plans
 
 Plans:
 **Wave 1** *(disjoint files)*
@@ -902,6 +902,19 @@ Plans:
 **Gap closure, wave 2** *(blocked on gap-closure wave 1: describes the tree both plans leave)*
 
 - [x] 70-14-PLAN.md — Bare-host walk recorded in `CONCERNS.md`, guard descriptions restated, local gate run (DOCS-14, DOCS-11, D-19) (gap closure, wave 2)
+
+**UAT gap closure, wave 1** *(closes the gaps in 70-UAT.md; disjoint files)*
+
+- [ ] 70-15-PLAN.md — Agent-file garrison YAML on the CLI pages and in `examples/cli_configs` loads, checked by a test that runs the shipped loader (G-70-8-WR03 first half, DOCS-11) (UAT gap closure, wave 1)
+- [ ] 70-16-PLAN.md — The troubleshooting page patches `paladin-secrets` instead of replacing it, with a harness against the manifests (G-70-8-WR06, DOCS-11) (UAT gap closure, wave 1)
+
+**UAT gap closure, wave 2** *(blocked on wave 1: extends the 70-15 test, shares the troubleshooting page with 70-16)*
+
+- [ ] 70-17-PLAN.md — Garrison sections for the application's `config.yml` load on seven more pages, and unlisted examples fail the test (G-70-8-WR03 second half, DOCS-11) (UAT gap closure, wave 2)
+
+**UAT gap closure, wave 3** *(blocked on wave 2: the gate runs on the finished tree)*
+
+- [ ] 70-18-PLAN.md — The onboarding page describes the wizard that runs, Merge losses included, with a test; records and local gate (G-70-8-WR08, DOCS-11, DOCS-14, D-19) (UAT gap closure, wave 3)
 
 **Scope notes**:
 

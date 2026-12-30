@@ -73,6 +73,14 @@ created: 2026-12-24
 | 70-13-T2 | 70-13 (gap closure) | 1 | CIREL-11 | — | Guide and CI page describe the file as this run's own; todo closed | static + gate | `make check-gates` plus the greps in the plan | ✅ | ⬜ pending |
 | 70-14-T1 | 70-14 (gap closure) | 2 | DOCS-14, DOCS-11 | T-70-36, T-70-37 | Maps repeat no claim the finished tree disproves; no other map changed (D-19) | static | the greps and path check in the plan, `./scripts/check-key-shapes.sh` | ✅ | ⬜ pending |
 | 70-14-T2 | 70-14 (gap closure) | 2 | DOCS-14 (phase gate) | T-70-37 | Local gate and manual credential review recorded for the gap-closure diff | full suite | `cargo fmt --all --check && make check-gates && make test-shell-guards && cargo test -p paladin-ai --features cli --lib templates::env` | ✅ | ⬜ pending |
+| 70-15-T1 | 70-15 (UAT gap closure) | 1 | DOCS-11 (G-70-8-WR03) | T-70-38, T-70-40 | Every agent file and garrison block of the CLI configuration page loads and builds a garrison, no key is ignored, no documented path is opened | loader run over the page | `cargo test -p paladin-ai --features cli --test cli doc_garrison_yaml` | ❌ W0 (created here) | ⬜ pending |
+| 70-15-T2 | 70-15 (UAT gap closure) | 1 | DOCS-11 (G-70-8-WR03) | T-70-39 | The same for the usage and vision pages; no `encryption` or `sanctum` key an agent file ignores | loader run over the page | `cargo test -p paladin-ai --features cli --test cli doc_garrison_yaml` | ✅ (extend) | ⬜ pending |
+| 70-15-T3 | 70-15 (UAT gap closure) | 1 | DOCS-11 (G-70-8-WR03) | T-70-40 | Example agent files load; the one exception must still fail | loader run over the examples | `cargo test -p paladin-ai --features cli --test cli doc_garrison_yaml` | ✅ (extend) | ⬜ pending |
+| 70-16-T1 | 70-16 (UAT gap closure) | 1 | DOCS-11 (G-70-8-WR06) | T-70-41, T-70-42, T-70-43, T-70-44 | Secret commands are merge patches in the namespace `paladin`, on keys the manifests read, with a restart | harness | `./tests/scripts/doc-secret-commands_test.sh` | ❌ W0 (created here) | ⬜ pending |
+| 70-17-T1 | 70-17 (UAT gap closure) | 2 | DOCS-11 (G-70-8-WR03) | T-70-45, T-70-47 | Garrison sections for `config.yml` load and validate on four guide and operations pages | loader run over the page | `cargo test -p paladin-ai --features cli --test cli doc_garrison_yaml` | ✅ (extend) | ⬜ pending |
+| 70-17-T2 | 70-17 (UAT gap closure) | 2 | DOCS-11 (G-70-8-WR03) | T-70-45, T-70-46 | The same on three deployment pages; an unlisted garrison example or an unused exception fails | loader run over the book | `cargo test -p paladin-ai --features cli --test cli doc_garrison_yaml` | ✅ (extend) | ⬜ pending |
+| 70-18-T1 | 70-18 (UAT gap closure) | 3 | DOCS-11 (G-70-8-WR08) | T-70-48, T-70-49 | Prompts, option order and next steps match the source; the page names the Merge losses exactly while they exist | page against source and against `EnvTemplate` | `cargo test -p paladin-ai --features cli --test cli onboarding_page` | ❌ W0 (created here) | ⬜ pending |
+| 70-18-T2 | 70-18 (UAT gap closure) | 3 | DOCS-14 (phase gate) | T-70-50 | Records true of the finished tree; local gate and manual credential review recorded | full suite | `make check-gates && make test-shell-guards && make test-cli && make check-doc-config` plus the checks in the plan | ✅ | ⬜ pending |
 
 *Status: ⬜ pending · ✅ green · ❌ red · ⚠️ flaky*
 
@@ -86,6 +94,9 @@ created: 2026-12-24
 - [ ] `tests/cli/setup_check_test.rs` registered in `tests/cli/mod.rs` — snapshot for DOCS-12
 - [ ] fixture extensions in the version-strings and codeql-dismissals harnesses
 - [ ] `tests/scripts/coverage_test.sh` — harness for the stale coverage report (CIREL-11, gap closure 70-13)
+- [ ] `tests/cli/doc_garrison_yaml_test.rs` registered in `tests/cli/mod.rs` — documented garrison YAML run through the loaders (G-70-8-WR03, 70-15 and 70-17)
+- [ ] `tests/scripts/doc-secret-commands_test.sh` — harness for the `paladin-secrets` commands (G-70-8-WR06, 70-16)
+- [ ] `tests/cli/onboarding_page_test.rs` registered in `tests/cli/mod.rs` — onboarding page against the wizard (G-70-8-WR08, 70-18)
 
 ---
 
@@ -97,6 +108,8 @@ created: 2026-12-24
 | Authenticated Codecov upload goes green | CIREL-11 | Needs the `CODECOV_TOKEN` repository secret, which only the maintainer can add | Add the secret, let CI run on the branch, record the run id and the upload log line in `70-CI-EVIDENCE.md` |
 | Bare-host coverage path | CIREL-12 | Needs a Docker-capable bare host; the executor's container has no Docker daemon | Follow the runbook: `make services-up`, then `make coverage`; record host, commands, figure, date and any trap |
 | The upload step still runs under its new condition (70-13) | CIREL-11 | Needs a pushed commit and a finished CI run | On the first push run that contains 70-13, open job `Coverage`: `Upload coverage to Codecov` is green, not skipped, and its log lists one file, `lcov.info` |
+| A merge patch leaves the other keys of `paladin-secrets` in place (70-16) | DOCS-11 (G-70-8-WR06) | Needs a cluster and `kubectl`; neither is on the executor's host | With the `k8s/` manifests applied, run the first pair of commands with a throwaway value; `kubectl -n paladin get secret paladin-secrets -o jsonpath='{.data}'` still shows all eight keys |
+| `mdbook-linkcheck` passes on the changed pages (70-15 to 70-18) | DOCS-11 | mdbook is not installed on the executor's host | On the first push run, workflow `docs.yml`, step `mdbook build docs/` is green |
 
 ---
 

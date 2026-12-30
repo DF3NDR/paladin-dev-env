@@ -116,3 +116,21 @@ Seen while recording the bare-host walk. None is fixed.
 - **`docs/src/deployment/docker.md` says `make services-up` starts Redis and RustFS only.** On the walk it also
   started `paladin-app`. `docs/src/getting-started/installation.md` and `docs/src/appendix/cli-testing.md` say it
   starts MySQL; `docker/docker-compose.yml` defines no MySQL service.
+
+## From plan 70-15
+
+Seen while correcting the agent-file examples. None is fixed: the first two need product code, which the
+plan does not allow, and the third is outside its sections.
+
+- **`paladin-cli agent run` does not use `images`, `documents` or `vision_enabled` from the agent file.**
+  `load_paladin_config` checks that the listed files exist, but `src/application/cli/commands/agent.rs` sends
+  only what `--image` and `--document` name. `docs/src/appendix/sentinel.md` now says so above its two agent
+  files; the three `examples/cli_configs/vision_*.yaml` files and `document_processing.yaml`, which carry
+  those keys, were not edited. Read from the code; no run with a provider was made.
+- **The 4000-token limit of a CLI garrison never applies.** `instantiate_garrison` sets `max_tokens: 4000`,
+  but the entries `agent run` stores are built with `GarrisonEntry::new`, which sets no token count, so their
+  sum is zero. Only `max_entries` limits them. `examples/cli_configs/paladin_with_garrison.yaml` still says
+  the limit "controls total token usage". Read from the code; not measured in a run.
+- **`docs/src/appendix/sentinel.md` shows `agent run` forms the CLI rejects:** a positional agent name and
+  `--task`, above "YAML Configuration". `agent run` takes `-c` and `-i`; both forms were run and clap refused
+  them.

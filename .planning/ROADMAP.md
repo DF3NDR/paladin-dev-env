@@ -905,7 +905,7 @@ Plans:
 
 **UAT gap closure, wave 1** *(closes the gaps in 70-UAT.md; disjoint files)*
 
-- [ ] 70-15-PLAN.md — Agent-file garrison YAML on the CLI pages and in `examples/cli_configs` loads, checked by a test that runs the shipped loader (G-70-8-WR03 first half, DOCS-11) (UAT gap closure, wave 1)
+- [x] 70-15-PLAN.md — Agent-file garrison YAML on the CLI pages and in `examples/cli_configs` loads, checked by a test that runs the shipped loader (G-70-8-WR03 first half, DOCS-11) (UAT gap closure, wave 1)
 - [ ] 70-16-PLAN.md — The troubleshooting page patches `paladin-secrets` instead of replacing it, with a harness against the manifests (G-70-8-WR06, DOCS-11) (UAT gap closure, wave 1)
 
 **UAT gap closure, wave 2** *(blocked on wave 1: extends the 70-15 test, shares the troubleshooting page with 70-16)*

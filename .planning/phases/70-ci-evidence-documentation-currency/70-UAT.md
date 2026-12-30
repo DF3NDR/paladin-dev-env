@@ -81,6 +81,7 @@ blocked: 0
     - "Rewrite every garrison block to type plus config.path, drop fields the struct does not have"
     - "A check that the documented garrison YAML loads"
   debug_session: ""  # root cause taken from 70-REVIEW.md WR-03 and the 70-VERIFICATION.md behaviour check; no debug agent run
+  resolution_requires: [70-15-SUMMARY.md, 70-17-SUMMARY.md]  # both plans list this gap; it is resolved only when both have a SUMMARY. If 70-17 is dropped, narrow the truth to the paladin-cli agent YAML and file a todo for the config.yml pages.
 
 - gap_id: G-70-8-WR06
   truth: "The troubleshooting page's kubectl commands for paladin-secrets leave the deployment working"

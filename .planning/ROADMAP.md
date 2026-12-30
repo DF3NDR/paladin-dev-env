@@ -910,7 +910,7 @@ Plans:
 
 **UAT gap closure, wave 2** *(blocked on wave 1: extends the 70-15 test, shares the troubleshooting page with 70-16)*
 
-- [ ] 70-17-PLAN.md — Garrison sections for the application's `config.yml` load on seven more pages, and unlisted examples fail the test (G-70-8-WR03 second half, DOCS-11) (UAT gap closure, wave 2)
+- [x] 70-17-PLAN.md — Garrison sections for the application's `config.yml` load on seven more pages, and unlisted examples fail the test (G-70-8-WR03 second half, DOCS-11) (UAT gap closure, wave 2)
 
 **UAT gap closure, wave 3** *(blocked on wave 2: the gate runs on the finished tree)*
 

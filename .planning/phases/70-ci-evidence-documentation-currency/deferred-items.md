@@ -134,3 +134,21 @@ plan does not allow, and the third is outside its sections.
 - **`docs/src/appendix/sentinel.md` shows `agent run` forms the CLI rejects:** a positional agent name and
   `--task`, above "YAML Configuration". `agent run` takes `-c` and `-i`; both forms were run and clap refused
   them.
+
+## From plan 70-16
+
+Seen while closing the troubleshooting page's secret commands. Neither is fixed: the plan's gap covers the
+page's commands against `k8s/deployment.yaml` and `k8s/rustfs.yaml` only. Both were read from the files; no
+command was run on a cluster.
+
+- **The troubleshooting page does not repair the `k8s/server/` deployments.** The worker's provider key is
+  `openai-api-key` in `paladin-worker-secrets` (`k8s/server/worker-deployment.yaml`) and the server's is
+  `openai-api-key` in `paladin-server-secrets` (`k8s/server/deployment.yaml`), so the page's `OPENAI_API_KEY`
+  commands change neither. The page's note about other manifests speaks of other key names in the
+  `secretKeyRef` entries, not of another secret name.
+- **Two manifest sets use one secret name for different keys.** The worker also reads `paladin-secrets` in
+  namespace `paladin`, with keys `run-db-url` and `redis-url`, and `k8s/README.md` (line 60) creates it with
+  `kubectl create secret generic`. `k8s/secret.yaml.example` defines a secret of the same name and namespace
+  with other keys. A cluster that runs both sets needs one secret holding both, and the README's `create`
+  would be refused if the secret already existed. `tests/scripts/doc-secret-commands_test.sh` reads neither
+  `k8s/server/` manifest and does not judge `k8s/README.md`.

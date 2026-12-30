@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 70
 current_phase_name: ci-evidence-documentation-currency
 status: executing
-stopped_at: Completed 70-15-PLAN.md
-last_updated: "2026-12-30T19:27:48.279Z"
+stopped_at: Completed 70-16-PLAN.md
+last_updated: "2026-12-30T19:39:33.855Z"
 last_activity: 2026-12-30
 last_activity_desc: Phase 70 execution started
 progress:
   total_phases: 12
   completed_phases: 11
   total_plans: 147
-  completed_plans: 144
+  completed_plans: 145
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 70 (ci-evidence-documentation-currency) — EXECUTING
-Plan: 16 of 18
+Plan: 17 of 18
 Status: Ready to execute
 Last activity: 2026-12-30 — Phase 70 execution started
 
-Progress: [████████████████████] 25/25 plans ([██████████] 98%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([██████████] 99%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -602,6 +602,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 70 P13 | 10min | 2 tasks | 9 files |
 | Phase 70 P14 | 16min | 2 tasks | 4 files |
 | Phase 70 P15 | 10min | 3 tasks | 10 files |
+| Phase 70 P16 | 4min | 1 tasks | 2 files |
 
 ## Accumulated Context
 
@@ -830,6 +831,8 @@ kept here:
 - [Phase 70]: 70-13: scripts/coverage.sh removes lcov.info before the service probes; lcov.info is untracked and history is not rewritten
 - [Phase 70]: 70-14: the unread Redis names in k8s/deployment.yaml are recorded in CONCERNS.md and not fixed
 - [Phase 70]: 70-15: agent-file docs and examples follow the shipped schema; config images/documents are not sent by agent run and the CLI garrison token limit counts nothing, both recorded in deferred-items.md
+- [Phase 70]: 70-16: the troubleshooting page writes paladin-secrets only by merge patch of named keys in namespace paladin, followed by a rollout restart; a harness takes the allowed keys from k8s/deployment.yaml and k8s/rustfs.yaml
+- [Phase 70]: 70-16: k8s/server secrets are outside gap G-70-8-WR06 and recorded in deferred-items.md; the cluster run of the patch stays an end-of-phase human check (owner approved the tracer gate on 2026-12-30)
 
 ### Pending Todos
 
@@ -1369,8 +1372,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-30T19:27:48.254Z
-Stopped at: Completed 70-15-PLAN.md
+Last session: 2026-12-30T19:39:33.830Z
+Stopped at: Completed 70-16-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

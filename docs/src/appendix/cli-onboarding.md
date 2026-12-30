@@ -330,7 +330,8 @@ The failed key is still written to `.env`, unless you chose Skip. To correct it,
    chmod 755 examples
    ```
 
-3. **Generate them by hand.** These commands replace existing files of the same name:
+3. **Generate them by hand.** If a file of the same name exists, each command asks before it replaces
+   it, and stops when there is no terminal to ask in:
    ```bash
    paladin-cli agent new -n basic -o examples/basic_paladin.yaml
    paladin-cli battalion new -n formation -t formation -o examples/formation.yaml

@@ -87,11 +87,20 @@ curl http://localhost:8080/ready
 **Solutions:**
 
 **A. Invalid API Key**
-```yaml
-# Fix: Update secret with valid key
-kubectl create secret generic paladin-secrets \
-  --from-literal=openai-api-key="sk-..." \
-  --dry-run=client -o yaml | kubectl apply -f -
+
+The `paladin-secrets` commands on this page use the key names that the shipped `k8s/deployment.yaml`
+reads. If your own manifest reads other keys (the illustrative one in the
+[Kubernetes guide](../deployment/kubernetes.md#configmaps-and-secrets) uses lower-case names), use the
+names in its `secretKeyRef` entries. If the secret does not exist yet, create it from
+`k8s/secret.yaml.example`, which lists every key.
+
+A value typed into a command stays in your shell history. To avoid that, put the JSON in a file
+outside the repository and pass it with `--patch-file` instead of `-p`.
+
+```bash
+# Fix: replace the key; the other keys of the secret stay, and the restart makes the pod read it
+kubectl -n paladin patch secret paladin-secrets --type merge -p '{"stringData":{"OPENAI_API_KEY":"<your-openai-key>"}}'
+kubectl -n paladin rollout restart deployment/paladin
 ```
 
 **B. Model Not Found**
@@ -393,10 +402,13 @@ kubectl exec deployment/paladin -- env | grep -i key
 
 **Solutions:**
 ```bash
-# Fix: Set missing variables
-kubectl create secret generic paladin-secrets \
-  --from-literal=openai-api-key="$OPENAI_API_KEY"
+# Fix: set the missing key; the restart makes the pod read it
+kubectl -n paladin patch secret paladin-secrets --type merge -p '{"stringData":{"OPENAI_API_KEY":"<your-openai-key>"}}'
+kubectl -n paladin rollout restart deployment/paladin
 ```
+
+`DEEPSEEK_API_KEY` and `ANTHROPIC_API_KEY` are optional keys of the same secret and are set the same
+way.
 
 ## Deployment Issues
 
@@ -503,12 +515,13 @@ kubectl exec deployment/paladin -- \
 # RUSTFS_* are the store-side root credentials. k8s/deployment.yaml passes the MINIO_* keys to the
 # container as APP_MINIO_ACCESS_KEY and APP_MINIO_SECRET_KEY; they must match the RustFS root
 # credentials unless you provision a separate RustFS IAM user.
-kubectl create secret generic paladin-secrets \
-  --from-literal=RUSTFS_ACCESS_KEY="<your-access-key>" \
-  --from-literal=RUSTFS_SECRET_KEY="<your-secret-key>" \
-  --from-literal=MINIO_ACCESS_KEY="<your-access-key>" \
-  --from-literal=MINIO_SECRET_KEY="<your-secret-key>"
+kubectl -n paladin patch secret paladin-secrets --type merge -p '{"stringData":{"MINIO_ACCESS_KEY":"<store-access-key>","MINIO_SECRET_KEY":"<store-secret-key>"}}'
+kubectl -n paladin rollout restart deployment/paladin
 ```
+
+This gives the application the store's own credentials. To change the store's credentials, patch
+`RUSTFS_ACCESS_KEY` and `RUSTFS_SECRET_KEY` as well and restart `deployment/paladin-rustfs`. The
+shipped store keeps its data in an `emptyDir`, so that restart deletes every stored object.
 
 ### LLM Provider Issues
 

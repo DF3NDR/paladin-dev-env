@@ -152,7 +152,7 @@ paladin-cli onboarding
 ```
 
 **What it does:**
-1. Welcomes you and explains Paladin capabilities
+1. Welcomes you and says what it will do
 2. Guides you through provider selection (OpenAI, Anthropic, DeepSeek)
 3. Validates your API keys with real connectivity tests
 4. Creates/updates your `.env` file with secure configuration
@@ -175,8 +175,8 @@ paladin-cli onboarding
 **Features:**
 - ✅ Secure API key input with masking
 - ✅ Real-time validation with actual API calls
-- ✅ Intelligent `.env` file merging (no duplicates)
-- ✅ Resumable state (interruption-safe)
+- ✅ An existing `.env` can be overwritten, kept or merged; Merge loses some entries (see the
+  [Onboarding Guide](cli-onboarding.md#step-5-environment-file-creation))
 - ✅ Sample configuration generation
 
 **See also:** [Onboarding Guide](cli-onboarding.md)

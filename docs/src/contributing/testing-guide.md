@@ -472,8 +472,9 @@ passes.
 ### Provider API keys
 
 These call real provider APIs: they need network access and they spend money. A test whose key is
-missing fails unless its row says it returns early. Filter by module or test name to run one
-provider. The `llm_live_api_tests` and `openai_content_analysis` tests also read a `.env` file.
+missing fails unless its row says it returns early. Four rows need no real key: they pass on any
+error. Three more fail whatever key is set. Filter by module or test name to run one provider. The
+`llm_live_api_tests` and `openai_content_analysis` tests also read a `.env` file.
 
 ```bash
 cargo test --test lib --features "integration-tests live-api-tests cli" -- --ignored \
@@ -505,22 +506,22 @@ cargo test --features content-processing --test content_ingestion_pipeline -- --
 | `tests/integration/deepseek_provider_test.rs` | `test_deepseek_cost_efficiency` | `DEEPSEEK_API_KEY` |
 | `tests/integration/llm_live_api_tests.rs` | `test_openai_basic_completion` | `OPENAI_API_KEY` |
 | `tests/integration/llm_live_api_tests.rs` | `test_openai_streaming_completion` | `OPENAI_API_KEY` |
-| `tests/integration/llm_live_api_tests.rs` | `test_openai_error_handling` | `OPENAI_API_KEY` |
-| `tests/integration/llm_live_api_tests.rs` | `test_openai_capabilities` | `OPENAI_API_KEY` set to any non-empty value; sends no request |
+| `tests/integration/llm_live_api_tests.rs` | `test_openai_error_handling` | `OPENAI_API_KEY` set to any non-empty value; any error passes it, a rejected key or a transport error included |
+| `tests/integration/llm_live_api_tests.rs` | `test_openai_capabilities` | no setup makes it pass: it sends no request and asserts tool-calling support, which the adapter does not report |
 | `tests/integration/llm_live_api_tests.rs` | `test_deepseek_basic_completion` | `DEEPSEEK_API_KEY` |
 | `tests/integration/llm_live_api_tests.rs` | `test_deepseek_streaming_completion` | `DEEPSEEK_API_KEY` |
-| `tests/integration/llm_live_api_tests.rs` | `test_deepseek_error_handling` | `DEEPSEEK_API_KEY` |
-| `tests/integration/llm_live_api_tests.rs` | `test_deepseek_capabilities` | `DEEPSEEK_API_KEY` set to any non-empty value; sends no request |
+| `tests/integration/llm_live_api_tests.rs` | `test_deepseek_error_handling` | `DEEPSEEK_API_KEY` set to any non-empty value; any error passes it, a rejected key or a transport error included |
+| `tests/integration/llm_live_api_tests.rs` | `test_deepseek_capabilities` | no setup makes it pass: it sends no request and asserts tool-calling support, which the adapter does not report |
 | `tests/integration/llm_live_api_tests.rs` | `test_anthropic_basic_completion` | `ANTHROPIC_API_KEY` |
 | `tests/integration/llm_live_api_tests.rs` | `test_anthropic_streaming_completion` | `ANTHROPIC_API_KEY` |
-| `tests/integration/llm_live_api_tests.rs` | `test_anthropic_error_handling` | `ANTHROPIC_API_KEY` |
-| `tests/integration/llm_live_api_tests.rs` | `test_anthropic_capabilities` | `ANTHROPIC_API_KEY` set to any non-empty value; sends no request |
+| `tests/integration/llm_live_api_tests.rs` | `test_anthropic_error_handling` | `ANTHROPIC_API_KEY` set to any non-empty value; any error passes it, a rejected key or a transport error included |
+| `tests/integration/llm_live_api_tests.rs` | `test_anthropic_capabilities` | no setup makes it pass: it sends no request and asserts tool-calling support, which the adapter does not report |
 | `tests/integration/openai_content_analysis_integration_test.rs` | `test_openai_integration` | `OPENAI_LLM_API_KEY` and `OPENAI_API_KEY`; returns early and passes without the first |
 | `tests/integration/openai_content_analysis_integration_test.rs` | `test_openai_models` | `OPENAI_LLM_API_KEY` and `OPENAI_API_KEY`; returns early and passes without the first |
 | `tests/integration/openai_provider_test.rs` | `test_openai_simple_completion` | `OPENAI_API_KEY` |
 | `tests/integration/openai_provider_test.rs` | `test_openai_function_calling` | `OPENAI_API_KEY` |
 | `tests/integration/openai_provider_test.rs` | `test_openai_token_usage` | `OPENAI_API_KEY` |
-| `tests/integration/openai_provider_test.rs` | `test_openai_model_validation` | `OPENAI_API_KEY` |
+| `tests/integration/openai_provider_test.rs` | `test_openai_model_validation` | `OPENAI_API_KEY` set to any non-empty value; any error passes it, a rejected key or a transport error included |
 | `tests/integration/openai_provider_test.rs` | `test_openai_with_system_message` | `OPENAI_API_KEY` |
 
 ### Docker services (Redis, RustFS)

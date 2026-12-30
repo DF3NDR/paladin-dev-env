@@ -3,16 +3,15 @@ status: testing
 phase: 70-ci-evidence-documentation-currency
 source: [70-VERIFICATION.md]
 started: 2026-12-27T22:10:00Z
-updated: 2026-12-30T00:22:50Z
+updated: 2026-12-30T01:32:35Z
 ---
 
 ## Current Test
 
-number: 7
-name: Review the 31 judgment-tier prohibitions
+number: 8
+name: Decide the review findings judged outside this phase's criteria
 expected: |
-  Each prohibition listed under "Prohibitions" in 70-VERIFICATION.md is confirmed held, or raised.
-  The verifier's verdicts are not authoritative.
+  CR-01 (onboarding Merge deletes API keys), WR-03 (garrison YAML does not load), WR-05 (REDIS_PASSWORD in k8s), WR-06 (troubleshooting kubectl commands) and WR-08 (onboarding page describes resume and non-interactive modes that do not exist) each have a pending todo or a fix before Phase 71, or are accepted. Only CR-01 has a pending todo today. If the goal sentence covers product behaviour and YAML schema, not only Cargo features and environment variables, then WR-03, WR-08 and the CR-01 merge claim are gaps.
 awaiting: user response
 
 ## Tests
@@ -49,7 +48,8 @@ note: Maintainer accepted the `if:` condition as read. tests/scripts/coverage_te
 
 ### 7. Review the 31 judgment-tier prohibitions
 expected: Each prohibition listed under "Prohibitions" in 70-VERIFICATION.md is confirmed held, or raised. The verifier's verdicts are not authoritative.
-result: [pending]
+result: pass
+note: Maintainer asked for an audit of the plan 05 prohibition (marked Not checked). Of 105 Needs cells, 98 held, 3 were wrong (the *_capabilities tests fail whatever key is set) and 4 were loose (pass on any error); 41 tests were run, 64 were read only. The seven rows were corrected in docs/src/contributing/testing-guide.md by maintainer direction, and a todo dated 2026-12-30 carries the stale tests. Plan 11 (walk record matches what was run) was not separately confirmed by the maintainer. The other prohibitions were accepted on the verifier's verdicts.
 
 ### 8. Decide the review findings judged outside this phase's criteria
 expected: CR-01 (onboarding Merge deletes API keys), WR-03 (garrison YAML does not load), WR-05 (REDIS_PASSWORD in k8s), WR-06 (troubleshooting kubectl commands) and WR-08 (onboarding page describes resume and non-interactive modes that do not exist) each have a pending todo or a fix before Phase 71, or are accepted. Only CR-01 has a pending todo today. If the goal sentence covers product behaviour and YAML schema, not only Cargo features and environment variables, then WR-03, WR-08 and the CR-01 merge claim are gaps.
@@ -58,9 +58,9 @@ result: [pending]
 ## Summary
 
 total: 8
-passed: 5
+passed: 6
 issues: 0
-pending: 2
+pending: 1
 skipped: 1
 blocked: 0
 

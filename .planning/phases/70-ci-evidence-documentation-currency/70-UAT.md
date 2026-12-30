@@ -3,15 +3,15 @@ status: testing
 phase: 70-ci-evidence-documentation-currency
 source: [70-VERIFICATION.md]  # tests 9-12 from the re-verification of 2026-12-30
 started: 2026-12-27T22:10:00Z
-updated: 2026-12-30T21:51:35Z
+updated: 2026-12-30T23:07:04Z
 ---
 
 ## Current Test
 
-number: 9
-name: Rule on the new review findings WR-09 to WR-14 (documented YAML and documented behaviour, as in test 8)
+number: 10
+name: 70-16 cluster check of the paladin-secrets merge patch
 expected: |
-  Each is a gap, has a todo marked settle_before phase 71, or is accepted. The verifier recommends fixing the WR-12 sentence now (introduced by 3de45706) and filing todos for the others. If any is ruled a gap, the phase status is gaps_found. None has a todo today.
+  With the k8s/ manifests and a secret made from k8s/secret.yaml.example, run the first pair of commands under "Invalid API Key" with a throwaway value, then `kubectl -n paladin get secret paladin-secrets -o jsonpath='{.data}'`. All eight keys are still there, only OPENAI_API_KEY changed, and the new pod starts. Not run in the session: no kubectl, no cluster.
 awaiting: user response
 
 ## Tests
@@ -60,7 +60,8 @@ note: CR-01 is carried by todo 2026-12-27-onboarding-merge-drops-other-provider-
 
 ### 9. Rule on the new review findings WR-09 to WR-14 (documented YAML and documented behaviour, as in test 8)
 expected: Each is a gap, has a todo marked settle_before phase 71, or is accepted. The verifier recommends fixing the WR-12 sentence now (introduced by 3de45706) and filing todos for the others. If any is ruled a gap, the phase status is gaps_found. None has a todo today.
-result: [pending]
+result: pass
+note: Maintainer ruling 2026-12-30: fix WR-12 now, todos before Phase 71 for the other five; none is a gap. WR-12 sentence corrected in docs/src/appendix/cli-onboarding.md. Todos dated 2026-12-30, each marked settle_before phase 71: docs-full-config-yml-examples-stop-the-binary-at-startup (WR-09), garrison-section-of-config-yml-is-loaded-but-never-applied (WR-10), sentinel-page-agent-run-commands-are-rejected-by-the-cli (WR-11), example-agent-files-commented-sse-samples-are-rejected (WR-13), troubleshooting-step-prints-api-key-values (WR-14).
 
 ### 10. 70-16 cluster check of the paladin-secrets merge patch
 expected: With the k8s/ manifests and a secret made from k8s/secret.yaml.example, run the first pair of commands under "Invalid API Key" with a throwaway value, then `kubectl -n paladin get secret paladin-secrets -o jsonpath='{.data}'`. All eight keys are still there, only OPENAI_API_KEY changed, and the new pod starts. Not run in the session: no kubectl, no cluster.
@@ -77,9 +78,9 @@ result: [pending]
 ## Summary
 
 total: 12
-passed: 6
+passed: 7
 issues: 1
-pending: 4
+pending: 3
 skipped: 1
 blocked: 0
 

@@ -71,3 +71,12 @@ Make the merge keep every existing line it does not update, including comments a
 `_API_KEY` entries, and append the commented optional lines that the file does not already have.
 Cover each of the three points with a test. Then check the "Merge Strategy" list on the onboarding
 page against the behaviour.
+
+**2026-12-30, plan 70-18:** the onboarding page now states the losses, and
+`tests/cli/onboarding_page_test.rs` fails as soon as the merge keeps the comments or the unknown
+`_API_KEY` entries. The fix has to correct the page and the test's two sentences (`LOSES_COMMENTS`,
+`LOSES_OTHER_KEYS`) in the same commit. Two further losses were seen on that day by running the
+wizard through a pseudo-terminal with inert values: over a `.env` that is not valid UTF-8, Merge
+keeps nothing and still prints `Merged with existing .env file` (`write_env_file` turns the read
+error into "no existing content"); and a line `export NAME=value` is read under the name
+`export NAME`, so an exported provider key is dropped. The page states both; no test compares them.

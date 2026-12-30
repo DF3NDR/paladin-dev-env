@@ -72,6 +72,7 @@ Found while renaming the documented commands. All were invalid before the rename
   others, `src/application/cli/commands/features.rs`).
 - **`cli-onboarding.md` shows output `onboarding.rs` does not print** (model lists at line 102 and 118, a response
   time at 119, "Measures response time" at 130). Outside D-23.
+  Settled by plan 70-18 (2026-12-30).
 
 
 ## Found during plan 70-07 (not fixed)
@@ -80,6 +81,7 @@ Found while renaming the documented commands. All were invalid before the rename
   temperature}`, `garrison.path`, `garrison.max_entries` and `scheduler:`; `PaladinYamlConfig` requires top-level
   `model` and `provider: {type}` and reads garrison settings under `garrison.config`. Plan 70-07 removed only the
   `${...}` values and the environment-variable claims.
+  Settled by plan 70-15 (2026-12-30).
 - **Paladin cannot authenticate to Qdrant.** `QdrantSanctumAdapter::new` builds the client with no API key and no
   configuration key or variable supplies one, so an authenticated cluster (Qdrant Cloud included) rejects it. Plan
   70-07 says so in `sanctum-deployment.md`; adding the key is a feature.
@@ -166,3 +168,37 @@ only and changes no product code. Both were read from the code; nothing was meas
 - **The "GarrisonConfig" table of `docs/src/user-guides/garrison-memory.md` is wrong.** It gives the default
   `eviction_strategy` as `Oldest`, which is not a variant of `EvictionStrategy`, and the default `max_tokens`
   as none. `GarrisonConfig::default()` in `paladin-core` uses `ImportanceBased` and `Some(4000)`.
+
+## From the gap closure plans 70-15 to 70-18
+
+Seen and not fixed, beyond the items under 70-15, 70-16 and 70-17 above. Checked on 2026-12-30 by
+reading the files unless the item says that it was run.
+
+- **`kubernetes.md` and `production.md` use lower-case key names for `paladin-secrets`**
+  (`openai-api-key`, `deepseek-api-key`, `anthropic-api-key`). `k8s/deployment.yaml` reads
+  `OPENAI_API_KEY`, `DEEPSEEK_API_KEY` and `ANTHROPIC_API_KEY`, so a secret made from those pages does
+  not fit the shipped manifest.
+- **`troubleshooting.md` has `kubectl` commands without `-n paladin`**, and names a `redis` StatefulSet
+  and a `redis-auth` secret that no file in `k8s/` defines.
+- **`cli-configuration.md`, "Scheduler Configuration", gives a five-field cron expression and a channel
+  size of 100.** `src/config/scheduler.rs` defaults to six fields (`0 0 * * * *`) and 200. The
+  troubleshooting section of the same page names the five-field format.
+- **The "complete" `config.yml` example leaves out required top-level settings.** "Complete Example" in
+  `docs/src/getting-started/configuration.md` has no `llm_type`, `llm_url`, `llm_api_key`, `server`,
+  `sources` or `max_file_size`, which `Settings` (`src/config/settings.rs`) declares without a default.
+  Not loaded in a run.
+- **`k8s/configmap.yaml` has a `garrison` section in the wrong shape** (`type`, `preserve_recent`,
+  `sliding_window`). Todo `2026-12-30-k8s-deployment-passes-redis-password-paladin-does-not-read.md`
+  (review finding WR-05) already covers that file's `redis` and `minio` sections.
+- **The wizard goes on after `At least one provider must be selected.`** instead of asking again, and
+  ends with `Configuration validation failed: No providers selected` (exit 2). Run.
+- **The wizard's summary prints `Created/updated .env file` after Skip**, which writes nothing. Run.
+- **`--quiet` and `--verbose` do not change the wizard's output** (`src/bin/paladin-cli.rs` binds them
+  and does not pass them on).
+- **A SQLite Garrison that passes `max_entries` or the token limit is cut far below the limit**:
+  `apply_eviction` (`crates/paladin-memory/src/garrison/sqlite_garrison.rs`) keeps the
+  `preserve_recent_count` most recent entries (10 by default, or `max_entries` if smaller), and under
+  `ImportanceBased` the system messages too.
+- **Two more ways Merge loses data** (non-UTF-8 file, `export` lines) are recorded in the todo
+  `2026-12-27-onboarding-merge-drops-other-provider-keys.md`. Run.
+

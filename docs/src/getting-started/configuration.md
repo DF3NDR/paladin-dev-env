@@ -363,8 +363,15 @@ garrison:
 | `path` | string | - | SQLite file path (sqlite only) |
 | `max_entries` | int | 100 | Maximum entries before eviction |
 | `max_tokens` | int | 4000 | Token budget for context window |
+| `tokenizer` | string | `cl100k_base` encoding | Model name that selects the token-counting encoding |
 | `eviction_strategy` | string | `importance_based` | Eviction algorithm |
 | `preserve_recent_count` | int | 10 | Minimum recent entries to keep |
+
+The defaults apply only when `config.yml` has no `garrison` section; there are no per-key defaults.
+A section that is present must hold `garrison_type`, `max_entries`, `tokenizer`,
+`eviction_strategy` and `preserve_recent_count`, or loading fails with
+`missing configuration field "garrison.<key>"`. `path` and `max_tokens` may be left out; `sqlite`
+needs a `path`.
 
 **Env vars:** `APP_GARRISON_TYPE`, `APP_GARRISON_PATH`, `APP_GARRISON_MAX_ENTRIES`,
 `APP_GARRISON_MAX_TOKENS`, `APP_GARRISON_EVICTION_STRATEGY`, `APP_GARRISON_PRESERVE_RECENT_COUNT`
@@ -923,6 +930,9 @@ garrison:
   path: "./garrison.db"
   max_entries: 200
   max_tokens: 8000
+  tokenizer: "gpt-4o-mini"
+  eviction_strategy: "importance_based"
+  preserve_recent_count: 10
 
 arsenal:
   default_timeout_seconds: 30

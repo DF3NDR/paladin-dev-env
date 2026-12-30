@@ -1,5 +1,13 @@
-//! The agent YAML that the docs and the example files show, run through the shipped loader (gap
-//! G-70-8-WR03, DOCS-11).
+//! The garrison YAML that the docs and the example files show, run through the shipped loaders
+//! (gap G-70-8-WR03, DOCS-11). Two files have a `garrison` section, with different keys: an agent
+//! file of `paladin-cli` and the application's `config.yml`.
+//!
+//! A documented `config.yml` section replaces the `garrison` section of a copy of
+//! `config.test.yml`, which is loaded with `Settings::load_from_file` and validated. Every key of
+//! the section also has to survive serialising the loaded settings again. Only the section is
+//! checked: the documented files around it are not loaded, and no database is opened.
+//!
+//! Agent files are read as follows.
 //!
 //! `paladin-cli agent run -c` reads an agent file with `load_paladin_config` and builds its memory
 //! with `instantiate_garrison`. serde ignores unknown keys, so a wrong key gives no error and the
@@ -23,6 +31,7 @@
 //! to check there.
 
 use paladin::application::cli::config::loader::{instantiate_garrison, load_paladin_config};
+use paladin::config::Settings;
 use serde_yaml::{Mapping, Value};
 use std::error::Error;
 use std::fs;
@@ -33,6 +42,14 @@ const PAGES: [&str; 3] = [
     "docs/src/appendix/cli-configuration.md",
     "docs/src/appendix/cli-usage.md",
     "docs/src/appendix/sentinel.md",
+];
+
+/// The pages that show the `garrison` section of the application's `config.yml`.
+const CONFIG_PAGES: [&str; 4] = [
+    "docs/src/getting-started/configuration.md",
+    "docs/src/operations/performance-tuning.md",
+    "docs/src/operations/troubleshooting.md",
+    "docs/src/user-guides/garrison-memory.md",
 ];
 
 /// The directory of the example configuration files.
@@ -212,6 +229,89 @@ async fn problems_in(text: &str, source: Source) -> Vec<String> {
         }
     }
     problems
+}
+
+/// The `garrison` sections of a `yaml` block, or why a block that has one cannot be read.
+fn config_sections(text: &str) -> Result<Vec<Value>, String> {
+    match serde_yaml::from_str::<Value>(text) {
+        Ok(value) => Ok(value.get("garrison").cloned().into_iter().collect()),
+        Err(error) if text.contains("garrison:") => Err(format!("not YAML: {error}")),
+        Err(_) => Ok(Vec::new()),
+    }
+}
+
+/// Puts the section into a copy of `config.test.yml`, loads that as the application would and
+/// returns what is wrong with the section.
+fn config_problems(section: &Value) -> Vec<String> {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("config.test.yml");
+    let base = fs::read_to_string(base).expect("read config.test.yml");
+    let mut config: Mapping = serde_yaml::from_str(&base).expect("config.test.yml is a mapping");
+    config.insert("garrison".into(), section.clone());
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let file = dir.path().join("config.yml");
+    let contents = serde_yaml::to_string(&config).expect("serialise the config");
+    fs::write(&file, contents).expect("write the config file");
+
+    let settings = match Settings::load_from_file(&file.to_string_lossy()) {
+        Ok(settings) => settings,
+        Err(error) => return vec![chain(error.as_ref())],
+    };
+    let Some(garrison) = settings.garrison else {
+        return vec!["no garrison section is loaded".to_string()];
+    };
+
+    let mut problems: Vec<String> = garrison.validate().err().into_iter().collect();
+    let loaded = serde_yaml::to_value(&garrison).expect("serialise the loaded section");
+    ignored_below(section, Some(&loaded), "garrison", &mut problems);
+    problems
+}
+
+/// What is wrong with the `config.yml` sections of one page. A page without one is a problem.
+fn config_page_failures(page: &str, text: &str) -> Vec<String> {
+    let mut failures = Vec::new();
+    let mut found = 0;
+    for block in yaml_blocks(text) {
+        let problems = match config_sections(&block.text) {
+            Ok(sections) => {
+                found += sections.len();
+                sections.iter().flat_map(config_problems).collect()
+            }
+            Err(problem) => {
+                found += 1;
+                vec![problem]
+            }
+        };
+        for problem in problems {
+            failures.push(format!("{page}:{}: {problem}", block.line));
+        }
+    }
+    if found == 0 {
+        failures.push(format!("{page}: no garrison section found"));
+    }
+    failures
+}
+
+#[test]
+fn documented_config_yml_garrison_sections_load() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    if !root.join("docs").is_dir() {
+        eprintln!("skipped: this tree has no docs/ directory");
+        return;
+    }
+
+    let mut failures = Vec::new();
+    for page in CONFIG_PAGES {
+        let text = fs::read_to_string(root.join(page))
+            .unwrap_or_else(|error| panic!("cannot read {page}: {error}"));
+        failures.extend(config_page_failures(page, &text));
+    }
+    assert!(
+        failures.is_empty(),
+        "{} problem(s) in documented config.yml garrison sections:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
 }
 
 #[tokio::test]
@@ -422,4 +522,62 @@ async fn passes_a_correct_fragment_without_opening_its_path() {
         Vec::<String>::new()
     );
     assert!(!parent.exists(), "the documented path was opened");
+}
+
+/// A `config.yml` section with every key of `GarrisonSettings` that has no default.
+const SECTION: &str = "garrison_type: in_memory
+max_entries: 50
+tokenizer: gpt-4o-mini
+eviction_strategy: fifo
+preserve_recent_count: 5
+";
+
+/// Asserts that the `config.yml` check reports `expected` for [`SECTION`] with `old` replaced.
+fn assert_config_fires(old: &str, new: &str, expected: &str) {
+    let text = SECTION.replace(old, new);
+    assert_ne!(text, SECTION, "{old:?} is not in the section");
+    let section: Value = serde_yaml::from_str(&text).expect("a YAML section");
+    let problems = config_problems(&section);
+    assert!(
+        problems.iter().any(|problem| problem.contains(expected)),
+        "expected a problem naming {expected:?}, got {problems:?}"
+    );
+}
+
+#[test]
+fn passes_a_complete_config_yml_section() {
+    let section: Value = serde_yaml::from_str(SECTION).expect("a YAML section");
+    assert_eq!(config_problems(&section), Vec::<String>::new());
+}
+
+#[test]
+fn fires_on_a_config_yml_section_without_a_tokenizer() {
+    assert_config_fires("tokenizer: gpt-4o-mini\n", "", "garrison.tokenizer");
+}
+
+#[test]
+fn fires_on_the_key_type_in_a_config_yml_section() {
+    assert_config_fires("garrison_type:", "type:", "garrison.garrison_type");
+}
+
+#[test]
+fn fires_on_an_unknown_eviction_strategy() {
+    assert_config_fires("fifo", "oldest", "Invalid eviction_strategy 'oldest'");
+}
+
+#[test]
+fn fires_on_a_key_the_application_loader_drops() {
+    assert_config_fires(
+        "max_entries: 50\n",
+        "max_entries: 50\nttl_seconds: 60\n",
+        "`garrison.ttl_seconds` is ignored",
+    );
+}
+
+#[test]
+fn fires_on_a_listed_page_without_a_garrison_section() {
+    assert_eq!(
+        config_page_failures("page.md", "```yaml\nserver:\n  port: 8080\n```\n"),
+        vec!["page.md: no garrison section found".to_string()]
+    );
 }

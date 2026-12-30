@@ -239,13 +239,18 @@ For full vector-based semantic memory, consider **Sanctum** — see
 
 ## config.yml Reference
 
+This section is for the application's `config.yml`. An agent file for `paladin-cli` uses another
+shape: see [Garrison Configuration (Memory)](../appendix/cli-configuration.md#garrison-configuration-memory).
+
 ```yaml
 garrison:
-  type: sqlite        # "in_memory" or "sqlite"
-  path: ./garrison.db # SQLite only
+  garrison_type: "sqlite"       # "in_memory" or "sqlite"
+  path: "./garrison.db"         # Required for "sqlite"
   max_entries: 100
-  max_tokens: 8000    # Optional token budget
-  eviction_strategy: oldest  # "oldest" (default)
+  max_tokens: 8000              # Optional token budget
+  tokenizer: "gpt-4o-mini"      # Model name for token counting
+  eviction_strategy: "importance_based"  # "importance_based", "fifo" or "sliding_window"
+  preserve_recent_count: 10     # Must not be above max_entries
 ```
 
 ---

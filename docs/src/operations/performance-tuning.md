@@ -275,8 +275,10 @@ defaults `"in_memory"`, max_entries 100, max_tokens 4000), `path`, `max_entries`
 # Optimize memory usage
 garrison:
   garrison_type: "sqlite"
-  max_entries: 500              # Reduce from default 100
+  path: "./garrison.db"         # Required for "sqlite"
+  max_entries: 50               # Reduce from default 100
   max_tokens: 4000              # Same as default
+  tokenizer: "gpt-4o-mini"
   eviction_strategy: "sliding_window"
   preserve_recent_count: 10     # Keep last 10 entries regardless of eviction
 ```

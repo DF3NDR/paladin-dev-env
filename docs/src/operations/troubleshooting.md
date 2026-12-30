@@ -148,10 +148,15 @@ Defaults are `max_entries: 100`, `max_tokens: 4000` (`GarrisonSettings::default(
 `crates/paladin-memory/src/config/garrison.rs:28-39`), not 1000/8000.
 
 ```yaml
-# Fix: Reduce garrison limits below the defaults
+# Fix: Reduce garrison limits below the defaults.
+# Keep the other keys: a garrison section has no per-key defaults.
 garrison:
-  max_entries: 50    # Reduce from default 100
-  max_tokens: 2000    # Reduce from default 4000
+  garrison_type: "in_memory"   # Keep your backend; "sqlite" also needs `path`
+  max_entries: 50              # Reduce from default 100
+  max_tokens: 2000             # Reduce from default 4000
+  tokenizer: "gpt-4o-mini"
+  eviction_strategy: "importance_based"
+  preserve_recent_count: 10    # Must not be above max_entries
 ```
 
 **B. Memory Leak**

@@ -152,3 +152,17 @@ command was run on a cluster.
   with other keys. A cluster that runs both sets needs one secret holding both, and the README's `create`
   would be refused if the secret already existed. `tests/scripts/doc-secret-commands_test.sh` reads neither
   `k8s/server/` manifest and does not judge `k8s/README.md`.
+
+## From plan 70-17
+
+Seen while correcting the `config.yml` garrison sections. Neither is fixed: the plan corrects the sections
+only and changes no product code. Both were read from the code; nothing was measured in a run.
+
+- **The application loads the `garrison` section of `config.yml` but does not use it.** A search of `src` and
+  `crates` finds no caller of `Settings::get_garrison_config` or `GarrisonSettings::validate` outside tests.
+  The section must still be complete or loading fails. So the `APP_GARRISON_*` variables, the `validate`
+  rules and the reduced limits under "Garrison Too Large" on the troubleshooting page change nothing at run
+  time.
+- **The "GarrisonConfig" table of `docs/src/user-guides/garrison-memory.md` is wrong.** It gives the default
+  `eviction_strategy` as `Oldest`, which is not a variant of `EvictionStrategy`, and the default `max_tokens`
+  as none. `GarrisonConfig::default()` in `paladin-core` uses `ImportanceBased` and `Some(4000)`.

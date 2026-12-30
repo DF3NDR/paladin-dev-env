@@ -790,8 +790,9 @@ docker stats paladin
 docker update --memory="4g" --memory-swap="4g" paladin
 ```
 
-Then check the Garrison limits in `config.yml` and reduce them if needed. Keep the other keys: a
-`garrison` section has no per-key defaults, and the application does not start without them.
+Then check the Garrison limits in `config.yml` and reduce them if needed. Keep `garrison_type`,
+`max_entries`, `tokenizer`, `eviction_strategy` and `preserve_recent_count` in the section: they
+have no per-key defaults, and loading the file fails without any one of them.
 
 ```yaml
 garrison:

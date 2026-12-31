@@ -32,3 +32,18 @@ Re-check by 2026-11-09 (the maintainer's `DATE`, plan 58-05, `58-CI-EVIDENCE.md`
 
 - Finding: 54-REVIEW.md:192 (IN-02); STATE Blockers/Concerns (Phase 54 close)
 - Register row: R-30 in `.planning/phases/58-crate-release/58-AUDIT-DISPOSITIONS.md`
+
+## Resolution
+
+Closed by Phase 70.1 plan 70.1-02 on 2026-12-31. The fix is Phase 69's (HYG-04); no code changed for this todo in
+plan 70.1-02.
+
+- The worker pods mount `paladin-worker-secrets`, whose `config.yml` has no `http.auth` block. They name neither
+  `paladin-server-secrets` nor any admin API key.
+- `k8s/server/worker-deployment.yaml` sets `PALADIN_SERVER_ROLE=worker`.
+- `scripts/check-worker-secrets.sh` exits 0 on this tree (2 worker manifests scanned, 0 findings).
+- Phase 69 UAT, run by the owner on a kind cluster on 2026-12-24: `/v1/agents` answered 401 from a worker.
+
+The workers also read `run-db-url` and `redis-url` from `paladin-secrets`, the shared infrastructure Secret. On a
+cluster where the Quick Start created it, that Secret also holds provider and object-store keys; the worker
+Deployment references only the two named keys.

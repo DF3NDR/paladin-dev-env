@@ -12,7 +12,10 @@
 //!   `k8s/redis.yaml` creates;
 //! - `k8s/deployment.yaml`, applied through the real queue and file-storage overlays, must
 //!   reach the Redis and object-store Services, and every Secret key it names must be in
-//!   `k8s/secret.yaml.example`.
+//!   `k8s/secret.yaml.example`;
+//! - no command on the troubleshooting page may create or apply `paladin-secrets` again, which
+//!   drops the keys the command does not list. A change is a merge patch in the `paladin`
+//!   namespace.
 //!
 //! Each check is a function from file text to `Result<(), String>`, so the planted-defect cases
 //! run the same code against a broken text: a check that cannot fire proves nothing.
@@ -21,8 +24,8 @@
 //!
 //! # The Docker test image
 //!
-//! The test stage of `docker/testserver/Dockerfile` carries neither `k8s/` nor
-//! `Dockerfile.server` (`.dockerignore` excludes both). Only a tree shaped like that image (no
+//! The test stage of `docker/testserver/Dockerfile` carries none of `k8s/`, `docs/` or
+//! `Dockerfile.server` (`.dockerignore` excludes them). Only a tree shaped like that image (no
 //! `docs/`, `notes/`, `k8s/` or `.github/`) may skip a check for an absent file; a checkout that
 //! lost one of them fails. The same rule as `tests/shipped_config_boot_test.rs`.
 //!
@@ -49,6 +52,10 @@ const REDIS_MANIFEST: &str = "k8s/redis.yaml";
 const API_MANIFEST: &str = "k8s/deployment.yaml";
 const OBJECT_STORE_MANIFEST: &str = "k8s/rustfs.yaml";
 const EXAMPLE_SECRET: &str = "k8s/secret.yaml.example";
+const TROUBLESHOOTING: &str = "docs/src/operations/troubleshooting.md";
+
+/// The Secret that the shipped manifests share.
+const SHARED_SECRET: &str = "paladin-secrets";
 
 /// What a `secretKeyRef` variable resolves to.
 const DUMMY_SECRET: &str = "set-from-secret";
@@ -359,6 +366,79 @@ fn check_secret_keys(manifest: &str, example_secret: &str) -> Result<(), String>
     }
 }
 
+/// The commands of every fenced block, each with the number of its first line. Lines ending in a
+/// backslash are joined with the next one, and comment lines are left out.
+fn fenced_commands(markdown: &str) -> Vec<(usize, String)> {
+    let mut commands = Vec::new();
+    let mut in_fence = false;
+    let mut pending: Option<(usize, String)> = None;
+    for (index, line) in markdown.lines().enumerate() {
+        let line = line.trim();
+        if line.starts_with("```") {
+            in_fence = !in_fence;
+            commands.extend(pending.take());
+            continue;
+        }
+        if !in_fence || line.starts_with('#') {
+            continue;
+        }
+        let (number, mut command) = pending.take().unwrap_or((index + 1, String::new()));
+        match line.strip_suffix('\\') {
+            Some(start) => {
+                command.push_str(start);
+                pending = Some((number, command));
+            }
+            None => {
+                command.push_str(line);
+                commands.push((number, command));
+            }
+        }
+    }
+    commands.extend(pending);
+    commands
+}
+
+/// No fenced command creates or applies `paladin-secrets`, and each patch of it is a merge patch
+/// in the `paladin` namespace. A page without any patch command fails: nothing was checked.
+fn check_secret_commands(markdown: &str) -> Result<(), String> {
+    let mut problems = Vec::new();
+    let mut patches = 0;
+    for (line, command) in fenced_commands(markdown) {
+        let words: Vec<&str> = command.split_whitespace().collect();
+        let has = |first: &str, second: &str| words.windows(2).any(|w| w == [first, second]);
+        let names_secret = words.contains(&SHARED_SECRET);
+
+        let creates = has("create", "secret") && names_secret;
+        let applies_manifest =
+            words.contains(&"apply") && words.iter().any(|w| w.ends_with("k8s/secret.yaml"));
+        let declares = command == format!("name: {SHARED_SECRET}");
+        if creates || applies_manifest || declares {
+            problems.push(format!(
+                "line {line}: creates or applies {SHARED_SECRET}, which drops the keys it does \
+                 not list"
+            ));
+        }
+
+        if has("patch", "secret") && names_secret {
+            patches += 1;
+            if !(has("-n", "paladin") || has("--namespace", "paladin")) {
+                problems.push(format!("line {line}: the patch does not name -n paladin"));
+            }
+            if !(has("--type", "merge") || words.contains(&"--type=merge")) {
+                problems.push(format!("line {line}: the patch does not use --type merge"));
+            }
+        }
+    }
+    if patches == 0 {
+        problems.push(format!("holds no patch command for {SHARED_SECRET}"));
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("{TROUBLESHOOTING}: {}", problems.join("; ")))
+    }
+}
+
 // ── the shipped files ────────────────────────────────────────────────────────
 
 #[test]
@@ -404,6 +484,14 @@ fn paladin_deployment_names_only_keys_of_the_example_secret() {
         return;
     };
     assert_eq!(check_secret_keys(&manifest, &secret), Ok(()));
+}
+
+#[test]
+fn troubleshooting_commands_keep_the_other_secret_keys() {
+    let Some(page) = shipped(TROUBLESHOOTING) else {
+        return;
+    };
+    assert_eq!(check_secret_commands(&page), Ok(()));
 }
 
 // ── planted defects: each check can fire ─────────────────────────────────────
@@ -559,4 +647,40 @@ fn a_secret_key_missing_from_the_example_secret_is_reported() {
         message.contains(API_MANIFEST) && message.contains("paladin-secrets/REDIS_PASSWORD"),
         "the report names the file and the key: {message}"
     );
+}
+
+/// The command the troubleshooting page showed before plan 70.1-02: it rebuilds the Secret from
+/// one literal and applies the result over the live one.
+const PLANTED_TROUBLESHOOTING: &str = r#"
+```yaml
+# Fix: Update secret with valid key
+kubectl create secret generic paladin-secrets \
+  --from-literal=openai-api-key="sk-..." \
+  --dry-run=client -o yaml | kubectl apply -f -
+```
+"#;
+
+#[test]
+fn a_command_that_recreates_the_shared_secret_is_reported() {
+    let message = check_secret_commands(PLANTED_TROUBLESHOOTING)
+        .expect_err("the command replaces the Secret");
+    assert!(
+        message.contains(TROUBLESHOOTING)
+            && message.contains("line 4")
+            && message.contains("creates or applies paladin-secrets"),
+        "the report names the file, the line and the command: {message}"
+    );
+
+    // A patch without the namespace or the merge type is reported too.
+    let careless = "```bash\nkubectl patch secret paladin-secrets -p '{}'\n```\n";
+    let message = check_secret_commands(careless).expect_err("the patch is incomplete");
+    assert!(
+        message.contains("-n paladin") && message.contains("--type merge"),
+        "the report names both omissions: {message}"
+    );
+
+    // Control: the documented form passes.
+    let fixed =
+        "```bash\nkubectl -n paladin patch secret paladin-secrets --type merge -p '{}'\n```\n";
+    assert_eq!(check_secret_commands(fixed), Ok(()));
 }

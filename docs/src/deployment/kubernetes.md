@@ -322,7 +322,11 @@ durable run store and queue, not a config flag on this one:
 [`k8s/server/worker-deployment.yaml`](https://github.com/DF3NDR/paladin-dev-env/blob/main/k8s/server/worker-deployment.yaml)
 is the worked example — same image, `APP_RUN_STORE_BACKEND=postgres`,
 `APP_RUN_QUEUE_BACKEND=redis`, `APP_RUN_WORKER_CONCURRENCY` set, no separate Service (worker pods
-only consume work, they never serve inbound traffic). The worker pods run the same image with
+only consume work, they never serve inbound traffic). It also sets
+`APP_WAYPOINT_STORE_BACKEND=postgres` and
+`APP_WAYPOINT_STORE_POSTGRES_URL_ENV=PALADIN_RUN_DB_URL`, because a server with a run store and no
+waypoint store refuses to boot. The image built from `Dockerfile.server` has the Postgres and Redis
+backends compiled in. The worker pods run the same image with
 `PALADIN_SERVER_ROLE=worker` and mount their own Secret, `paladin-worker-secrets`
 ([`worker-secret.yaml.example`](https://github.com/DF3NDR/paladin-dev-env/blob/main/k8s/server/worker-secret.yaml.example)),
 whose `config.yml` has no `http.auth` block, so no admin API key reaches a worker; its `/v1` routes
@@ -488,6 +492,19 @@ data:
   deepseek-api-key: <base64-encoded-key>
   anthropic-api-key: <base64-encoded-key>
 ```
+
+To change one key of an existing Secret, do not create or apply it again: `create` fails with
+"already exists", and applying a regenerated Secret can remove the keys it does not list. Patch the
+key and restart the pods:
+
+```bash
+kubectl -n paladin patch secret paladin-secrets --type merge -p '{"stringData":{"openai-api-key":"<key>"}}'
+kubectl -n paladin rollout restart deployment/paladin
+```
+
+The key name is the one your Deployment reads. The manifests on this page use `openai-api-key`; the
+shipped `k8s/deployment.yaml` uses `OPENAI_API_KEY`, as in
+[Troubleshooting](../operations/troubleshooting.md#1-paladin-execution-fails).
 
 ## Helm Chart
 

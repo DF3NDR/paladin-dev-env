@@ -42,3 +42,24 @@ With those, the worker rolled out, `/health` and `/ready` returned 200 and `/v1/
 - Whether `k8s/server/deployment.yaml` (the API replicas) has the same gaps once a run store is set.
 - Whether CI could catch this: the Kubernetes smoke test applies `k8s/deployment.yaml` with a
   placeholder command, not the worker manifests.
+
+## Resolution
+
+Resolved by Phase 70.1 plan 70.1-02 on 2026-12-31 (HYG-14, HYG-15).
+
+1. `Dockerfile.server` builds with `--features web-server,storage-postgres,redis-queue`.
+2. `k8s/server/worker-deployment.yaml` sets `APP_WAYPOINT_STORE_BACKEND=postgres` and
+   `APP_WAYPOINT_STORE_POSTGRES_URL_ENV=PALADIN_RUN_DB_URL`.
+3. `k8s/README.md` uses `redis://paladin-redis:6379`, says that no Postgres manifest ships, and gives a
+   merge patch for a cluster that already has `paladin-secrets`.
+
+`tests/k8s_manifest_test.rs` holds the three in place. It failed on each of the three defects before the files
+were corrected.
+
+On the two points of "Not checked": `k8s/server/deployment.yaml` sets no run store, so it has neither gap, and its
+`/v1/runs` routes answer 501; `k8s/README.md` now documents the eight variables that opt it in, and whether it
+should be wired by default has not been answered by the owner (FA-70.1-02-a). CI still builds no server image and
+applies no worker manifest; the new test covers the configuration, not a running pod.
+
+Not run for this change: a build of `Dockerfile.server` and a boot on a cluster. The phase 69 UAT booted this
+feature and variable set on kind.

@@ -87,12 +87,14 @@ curl http://localhost:8080/ready
 **Solutions:**
 
 **A. Invalid API Key**
-```yaml
-# Fix: Update secret with valid key
-kubectl create secret generic paladin-secrets \
-  --from-literal=openai-api-key="sk-..." \
-  --dry-run=client -o yaml | kubectl apply -f -
+```bash
+# Fix: change the one key in the Secret, then restart the pods
+kubectl -n paladin patch secret paladin-secrets --type merge -p '{"stringData":{"OPENAI_API_KEY":"<key>"}}'
+kubectl -n paladin rollout restart deployment/paladin
 ```
+
+`patch` changes only the keys it names, while creating or applying the Secret again removes the
+others; the container reads the value when it starts, so it needs the restart.
 
 **B. Model Not Found**
 ```rust,ignore
@@ -393,9 +395,9 @@ kubectl exec deployment/paladin -- env | grep -i key
 
 **Solutions:**
 ```bash
-# Fix: Set missing variables
-kubectl create secret generic paladin-secrets \
-  --from-literal=openai-api-key="$OPENAI_API_KEY"
+# Fix: set the missing key in the Secret, then restart the pods
+kubectl -n paladin patch secret paladin-secrets --type merge -p '{"stringData":{"OPENAI_API_KEY":"<key>"}}'
+kubectl -n paladin rollout restart deployment/paladin
 ```
 
 ## Deployment Issues
@@ -503,11 +505,10 @@ kubectl exec deployment/paladin -- \
 # RUSTFS_* are the store-side root credentials. k8s/deployment.yaml passes the MINIO_* keys to the
 # container as APP_MINIO_ACCESS_KEY and APP_MINIO_SECRET_KEY; they must match the RustFS root
 # credentials unless you provision a separate RustFS IAM user.
-kubectl create secret generic paladin-secrets \
-  --from-literal=RUSTFS_ACCESS_KEY="<your-access-key>" \
-  --from-literal=RUSTFS_SECRET_KEY="<your-secret-key>" \
-  --from-literal=MINIO_ACCESS_KEY="<your-access-key>" \
-  --from-literal=MINIO_SECRET_KEY="<your-secret-key>"
+kubectl -n paladin patch secret paladin-secrets --type merge -p '{"stringData":{"RUSTFS_ACCESS_KEY":"<your-access-key>","RUSTFS_SECRET_KEY":"<your-secret-key>","MINIO_ACCESS_KEY":"<your-access-key>","MINIO_SECRET_KEY":"<your-secret-key>"}}'
+kubectl -n paladin rollout restart deployment/paladin
+# The shipped k8s/rustfs.yaml stores objects in an emptyDir: this restart discards them.
+kubectl -n paladin rollout restart deployment/paladin-rustfs
 ```
 
 ### LLM Provider Issues

@@ -57,9 +57,13 @@ on the request path — and a separate `paladin-worker` Deployment is the consum
 driving `WarEngine` through `RunWorkerPool`.
 [`k8s/server/worker-deployment.yaml`](https://github.com/DF3NDR/paladin-dev-env/blob/main/k8s/server/worker-deployment.yaml)
 is a worked example: same image as the API Deployment, `APP_RUN_STORE_BACKEND=postgres`,
-`APP_RUN_QUEUE_BACKEND=redis` and `APP_RUN_WORKER_CONCURRENCY=4` set so its pods only consume
+`APP_RUN_QUEUE_BACKEND=redis`, `APP_WAYPOINT_STORE_BACKEND=postgres` and
+`APP_RUN_WORKER_CONCURRENCY=4` set so its pods only consume
 work — see [`k8s/README.md`](https://github.com/DF3NDR/paladin-dev-env/tree/main/k8s#worker-replicas-platform-api-v010)
-for the manifest and the Secret it needs.
+for the manifest and the Secret it needs. The API Deployment needs the same run store, queue and
+waypoint store to accept runs; the shipped one sets none of them, and
+[`k8s/README.md`](https://github.com/DF3NDR/paladin-dev-env/tree/main/k8s#accept-runs-on-the-api-replicas-opt-in)
+lists the variables to add.
 
 A few properties of this split are worth stating plainly rather than assuming:
 

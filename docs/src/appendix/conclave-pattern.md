@@ -421,7 +421,6 @@ experts:
       model: "gpt-4o-mini"
       temperature: 0.7
       max_loops: 3
-      timeout_seconds: 300
       stop_words: []
       provider:
         type: openai
@@ -433,7 +432,6 @@ experts:
       model: "gpt-4o-mini"
       temperature: 0.7
       max_loops: 3
-      timeout_seconds: 300
       stop_words: []
       provider:
         type: openai
@@ -446,7 +444,6 @@ aggregator:
     model: "gpt-4o-mini"
     temperature: 0.5
     max_loops: 2
-    timeout_seconds: 300
     stop_words: []
     provider:
       type: openai
@@ -457,8 +454,10 @@ include_expert_names: true
 observability_level: "standard"
 ```
 
-The CLI applies every `timeout_seconds` value per attempt (each expert attempt and the
-aggregator attempt), not to the Conclave as a whole.
+`paladin-cli` applies the top-level `timeout_seconds` per attempt (each expert attempt and the
+aggregator attempt), not to the Conclave as a whole. It does not apply a `timeout_seconds` written
+in a Paladin entry; see
+[what `battalion run` does not apply](cli-usage.md#settings-that-battalion-run-does-not-apply).
 
 ### External Paladin References
 

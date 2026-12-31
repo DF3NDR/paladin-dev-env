@@ -431,6 +431,48 @@ paladin-cli battalion run -c phalanx.yaml -t phalanx --verbose
 paladin-cli battalion run -c conclave.yaml -t conclave -o results.json
 ```
 
+##### What each type does
+
+| Type | What `battalion run` does | Where the input comes from |
+|------|---------------------------|----------------------------|
+| `formation` | Runs the Paladins in order, each on the output of the one before | One line from standard input |
+| `phalanx` | Runs the Paladins in parallel on the same input | One line from standard input |
+| `campaign` | Loads and checks the file, then stops with an error | No input is read |
+| `chain-of-command` | Loads and checks the file, then stops with an error | No input is read |
+| `conclave` | Runs the experts in parallel, then the aggregator | One line from standard input |
+| `maneuver` | Runs the Paladins in the order of the flow expression | A prompt on a terminal; without a terminal the command stops |
+
+To run a Campaign or a Chain of Command, use `CampaignExecutionService` or
+`ChainOfCommandExecutionService` of the `paladin-battalion` crate from Rust, as
+[`campaign_workflow.rs`](https://github.com/DF3NDR/paladin-dev-env/blob/main/examples/campaign_workflow.rs)
+and
+[`chain_of_command_delegation.rs`](https://github.com/DF3NDR/paladin-dev-env/blob/main/examples/chain_of_command_delegation.rs)
+do.
+
+##### Settings that `battalion run` does not apply
+
+A battalion file may hold these, in a Paladin entry or in the file a `file:` entry names. The
+command loads them, does not apply them and gives no warning:
+
+- `inputs` (Phalanx): every Paladin gets the same line.
+- `pass_output_to_next: false` (Formation): each output is still passed on.
+- In a Paladin entry:
+  - `provider.type` other than `openai`: **the request still goes to OpenAI**, with
+    `OPENAI_API_KEY` and the model name of the entry. The command also asks for the key of the
+    provider the entry names. Do not run a battalion on data that may not be sent to OpenAI.
+  - `timeout_seconds`: a Paladin attempt is bounded by `max_loops` times 60 seconds instead. A
+    Formation and a Phalanx also bound each attempt at 600 seconds, and a Conclave bounds it by
+    the top-level `timeout_seconds` of its file (300 if not set).
+  - `garrison`, `arsenal`, `autonomous`, `vision_enabled`, `images` and `documents`: the Paladin
+    gets no memory, tools, autonomous features or images.
+
+`observability_level` (Conclave) is passed on, but `paladin-cli` prints none of the log it
+controls.
+
+`agent run` applies `provider`, `garrison`, `arsenal` and `autonomous` to a single Paladin. It does
+not apply `timeout_seconds` either, and it takes images and documents from its `--image` and
+`--document` flags, not from the file.
+
 ---
 
 ### paladin-cli muster
@@ -785,7 +827,7 @@ system_prompt: |
 model: "gpt-4o-mini"
 temperature: 0.7
 max_loops: 3
-timeout_seconds: 300
+timeout_seconds: 300  # accepted, not applied in this release
 stop_words: ["STOP"]
 
 # Provider
@@ -1001,12 +1043,13 @@ export ANTHROPIC_API_KEY="sk-..."
 
 #### Error: "Timeout"
 
-**Problem:** An attempt exceeded the configured timeout.
+**Problem:** A Paladin attempt exceeded its time limit.
 
 **Solution:**
-- Increase `timeout_seconds` in config (it bounds each Paladin / expert attempt, so a long
-  multi-step run is not cut off as a whole)
-- Reduce `max_loops` for simpler tasks
+- Raise `max_loops`: an attempt is bounded by `max_loops` times 60 seconds, and the
+  `timeout_seconds` of a Paladin is not applied in this release
+- In a Conclave, raise the top-level `timeout_seconds` of the file (it bounds each expert and
+  aggregator attempt)
 - Check if LLM API is responding slowly
 - Verify network connectivity
 
@@ -1046,9 +1089,8 @@ export ANTHROPIC_API_KEY="sk-..."
    - 6+: Complex multi-step reasoning
 
 4. **Timeouts:**
-   - 60s: Simple queries
-   - 180-300s: Standard tasks
-   - 600s+: Complex multi-step operations
+   - A Paladin attempt is bounded by `max_loops` times 60 seconds
+   - In a Conclave, the top-level `timeout_seconds` also bounds each attempt
 
 5. **Battalions:**
    - Use Phalanx for parallel speedup

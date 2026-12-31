@@ -35,10 +35,12 @@
 //! `docs/src/` and in `examples/README.md`, and for every `battalion run` command in the code
 //! blocks and inline code of those pages. A Battalion block is a `yaml` block whose top level has
 //! a `type` naming an orchestration pattern, or a list only a Battalion has (`paladins`,
-//! `experts`, ...).
+//! `experts`, ...). The usage page's table of what each type does is compared with the binary,
+//! which is run with a clean environment on the shipped examples; no run reaches a provider.
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
 
 use paladin::application::cli::config::battalion_config::{BattalionYamlConfig, PaladinReference};
 use paladin::application::cli::config::paladin_config::Validate;
@@ -1823,4 +1825,162 @@ fn the_accepted_battalion_keys_are_the_keys_of_battalion_yaml_config() {
             }
         }
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// What `battalion run` does with each type (DOCS-18, plan 14)
+// ---------------------------------------------------------------------------------------------
+
+/// The heading above the table of the usage page.
+const TYPE_TABLE_HEADING: &str = "##### What each type does";
+
+/// The types `battalion run -t` takes.
+const CLI_TYPES: &[&str] = &[
+    "formation",
+    "phalanx",
+    "campaign",
+    "chain-of-command",
+    "conclave",
+    "maneuver",
+];
+
+/// A row of that table.
+struct TypeRow {
+    battalion_type: String,
+    action: String,
+    input: String,
+}
+
+fn type_table() -> Vec<TypeRow> {
+    let path = manifest_dir().join("docs/src/appendix/cli-usage.md");
+    let page =
+        fs::read_to_string(&path).unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
+    let rows: Vec<TypeRow> = page
+        .lines()
+        .skip_while(|line| *line != TYPE_TABLE_HEADING)
+        .skip(1)
+        .skip_while(|line| !line.starts_with('|'))
+        .take_while(|line| line.starts_with('|'))
+        // The header and the separator.
+        .skip(2)
+        .map(|line| {
+            let mut cells = line.trim_matches('|').split('|').map(str::trim);
+            let mut cell = || cells.next().unwrap_or_default().to_string();
+            TypeRow {
+                battalion_type: cell().trim_matches('`').to_string(),
+                action: cell(),
+                input: cell(),
+            }
+        })
+        .collect();
+    let mut types: Vec<&str> = rows.iter().map(|r| r.battalion_type.as_str()).collect();
+    types.sort_unstable();
+    let mut expected = CLI_TYPES.to_vec();
+    expected.sort_unstable();
+    assert_eq!(
+        types, expected,
+        "the table under `{TYPE_TABLE_HEADING}` in cli-usage.md must have one row per type"
+    );
+    rows
+}
+
+/// The first shipped example of a type, as an absolute path.
+fn shipped_example(battalion_type: &str) -> PathBuf {
+    let (name, _) = battalion_examples()
+        .into_iter()
+        .find(|(_, contents)| top_level_value(contents, "type") == Some(battalion_type))
+        .unwrap_or_else(|| panic!("no shipped example of type {battalion_type}"));
+    manifest_dir().join("examples/cli_configs").join(name)
+}
+
+/// Runs `paladin-cli battalion run` with `env` and nothing else, in an empty directory (the
+/// command loads `./.env`) and with no standard input.
+fn run_battalion(config: &Path, battalion_type: &str, env: &[(&str, &str)]) -> Output {
+    let directory = tempfile::tempdir().expect("temp dir");
+    Command::new(env!("CARGO_BIN_EXE_paladin-cli"))
+        .args(["battalion", "run", "-t", battalion_type, "-c"])
+        .arg(config)
+        .current_dir(directory.path())
+        .env_clear()
+        .env("HOME", directory.path())
+        .env("NO_COLOR", "1")
+        .envs(env.iter().copied())
+        .output()
+        .expect("run paladin-cli")
+}
+
+/// Asserts that a run failed and said `expected` on standard error.
+fn assert_stops_with(output: &Output, expected: &str, what: &str) {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success() && stderr.contains(expected),
+        "{what}: expected `{expected}`, got {}:\n{stderr}",
+        output.status
+    );
+}
+
+#[test]
+fn the_type_table_matches_the_binary() {
+    let rows = type_table();
+    for (name, contents) in battalion_examples() {
+        let written = top_level_value(&contents, "type").unwrap_or_default();
+        assert!(
+            rows.iter().any(|r| r.battalion_type == written),
+            "the table names no row for `{written}`, the type of {name}"
+        );
+    }
+    for row in &rows {
+        let expected = if row.action.starts_with("Runs ") {
+            "Missing API key"
+        } else if row.action.starts_with("Loads and checks ") {
+            "not yet implemented in CLI"
+        } else {
+            panic!(
+                "`{}`: the action must start with `Runs` or `Loads and checks`: {}",
+                row.battalion_type, row.action
+            );
+        };
+        let config = shipped_example(&row.battalion_type);
+        let output = run_battalion(&config, &row.battalion_type, &[]);
+        assert_stops_with(&output, expected, &row.battalion_type);
+    }
+}
+
+/// With a dummy key and no standard input, the command stops where it asks for its input. No
+/// request is made; the base URL points at a closed loopback port in case one ever is.
+#[test]
+fn the_input_column_matches_the_binary() {
+    let env = [
+        ("OPENAI_API_KEY", "dummy"),
+        ("OPENAI_BASE_URL", "http://127.0.0.1:9/v1"),
+    ];
+    for row in type_table() {
+        let expected = if row.input.starts_with("One line from standard input") {
+            "No input provided"
+        } else if row.input.starts_with("A prompt on a terminal") {
+            "require a TTY environment"
+        } else if row.input.starts_with("No input") {
+            "not yet implemented in CLI"
+        } else {
+            panic!("`{}`: unknown input: {}", row.battalion_type, row.input);
+        };
+        let config = shipped_example(&row.battalion_type);
+        let output = run_battalion(&config, &row.battalion_type, &env);
+        assert_stops_with(&output, expected, &row.battalion_type);
+    }
+}
+
+/// Holds [`APPLIED_PROVIDER`] and the usage page against the binary. When `battalion run` honours
+/// the provider of an entry this fails: change the page and drop the rule then.
+#[test]
+fn an_anthropic_entry_still_needs_the_openai_key() {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let config = directory.path().join("formation.yaml");
+    // A Claude model that takes a temperature, so that the entry itself is accepted.
+    let anthropic = planted_formation("")
+        .replace("type: openai", "type: anthropic")
+        .replace("model: gpt-4o-mini", "model: claude-sonnet-4-6");
+    fs::write(&config, anthropic).expect("write");
+    let output = run_battalion(&config, "formation", &[("ANTHROPIC_API_KEY", "dummy")]);
+    assert_stops_with(&output, "OPENAI_API_KEY", "an anthropic entry");
 }

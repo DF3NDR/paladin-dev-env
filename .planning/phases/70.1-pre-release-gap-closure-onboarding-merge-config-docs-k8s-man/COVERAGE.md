@@ -1,0 +1,1 @@
+No external API integration: the phase changes how `paladin-cli` reads and prints, a server image's Cargo features, Kubernetes manifests and documentation; it adds no call to any external service. The detector fired on a link to the Platform API page in plan 70.1-05, which is this project's own API.

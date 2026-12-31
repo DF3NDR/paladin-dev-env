@@ -910,14 +910,62 @@ Plans:
 
 ### Phase 70.1: Pre-release gap closure: onboarding merge, config docs, k8s manifests, bare-host coverage (INSERTED)
 
-**Goal:** [Urgent work - to be planned]
-**Requirements**: TBD
+**Goal:** Someone who follows the shipped onboarding, configuration and Kubernetes material ends with a setup that works and has lost nothing: the wizard keeps every line of an existing `.env` and reports what really happened, `paladin-cli` uses the `.env` it wrote and honours its global flags, every documented configuration loads, the shipped worker manifest boots, and the bare-host coverage path is settled before the release.
+**Requirements**: HYG-10, HYG-11, HYG-12, HYG-13, HYG-14, HYG-15, DOCS-16, DOCS-17, DOCS-18, CIREL-13
 **Depends on:** Phase 70
-**Plans:** 0 plans
+**Success Criteria** (what must be TRUE):
+
+  1. Merging into an existing `.env` keeps every line in place, changes only the keys the operator entered, adds the optional lines the file lacks, and is the preselected answer; an unreadable file stops the wizard; and the closing screen claims a ready environment only when at least one key was validated and none failed.
+  2. Every `paladin-cli` build loads `./.env` at start, the process environment wins, no parent directory is searched, `setup-check` says where each key came from, and a malformed line is reported by number without its text.
+  3. `--quiet` leaves only the requested result on stdout for every command, with errors and warnings on stderr and unchanged exit codes, and the default output does not change.
+  4. Every Paladin and battalion configuration on the documentation pages and in `examples/cli_configs/`, and every one that `battalion new`, `muster` or the wizard writes, loads through the loader `paladin-cli` uses, held by tests in CI; the usage page says which battalion types the CLI runs; and the onboarding page describes only what the wizard does.
+  5. The image `Dockerfile.server` builds has every backend the shipped worker manifest selects, that manifest satisfies the boot rules, the Deployment passes settings under names the application reads, worker pods hold no admin key, and no documented command removes a Secret key it does not name.
+  6. A bare-host `make coverage` run has a recorded `Lines:` figure, or the cause of `database is locked` is established and the owner's decision on it is recorded.
+
+**Plans:** 14 plans
 
 Plans:
 
-- [ ] TBD (run /gsd-plan-phase 70.1 to break down)
+**Wave 1** *(disjoint files)*
+
+- [ ] 70.1-01-PLAN.md — Onboarding Merge edits `.env` line by line and loses nothing; an unreadable file aborts; CLI unit and doc tests run in CI (HYG-10, D-01, D-02, D-03, D-05) (wave 1)
+- [ ] 70.1-02-PLAN.md — Worker image, worker manifest, Deployment variables and Secret commands corrected, held by a manifest test (HYG-14, HYG-15) (wave 1)
+- [ ] 70.1-03-PLAN.md — `paladin-cli` loads `./.env` before the runtime starts, and `setup-check` shows key origin (HYG-12, D-06 to D-10) (wave 1)
+- [ ] 70.1-12-PLAN.md — The loader accepts `inline:` Paladin entries; files from `battalion new`, `muster` and the wizard load; council and grove examples removed (DOCS-18) (wave 1)
+
+**Wave 2** *(blocked on Wave 1: shares `onboarding.rs`, the CLI test registry, the usage page and `Cargo.toml`)*
+
+- [ ] 70.1-04-PLAN.md — Merge first and preselected, a truthful closing screen, and an onboarding page that matches the wizard (HYG-10, HYG-11, DOCS-17, D-04, D-05) (wave 2)
+- [ ] 70.1-05-PLAN.md — Every documented and shipped Paladin configuration loads, held by a test (DOCS-16) (wave 2)
+- [ ] 70.1-11-PLAN.md — `dotenv` replaced by `dotenvy` in the last callers, RUSTSEC-2021-0141 retired, the `.env` todo closed (HYG-12, D-06) (wave 2)
+
+**Wave 3** *(blocked on Wave 2: shares the command files and the documentation guard; the two plans have disjoint files)*
+
+- [ ] 70.1-06-PLAN.md — One output mode set once; quiet `setup-check`, `features`, `council`, `muster` and `onboarding` (HYG-13) (wave 3)
+- [ ] 70.1-13-PLAN.md — Every shipped battalion example loads, held by the same test, and its comments match the command (DOCS-18) (wave 3)
+
+**Wave 4** *(blocked on Wave 3; disjoint files; 70.1-08 waits for the owner, 70.1-14 does not)*
+
+- [ ] 70.1-08-PLAN.md — Owner's ruling on how far `./.env` is trusted, carried out and tested (HYG-12; checkpoint: owner decision) (wave 4)
+- [ ] 70.1-14-PLAN.md — Every documented battalion configuration loads, held by the same test; the usage page says what `battalion run` does with each type (DOCS-18) (wave 4)
+
+**Wave 5** *(blocked on 70.1-14: shares the usage page; does not need 70.1-08)*
+
+- [ ] 70.1-07-PLAN.md — Quiet `agent`, `maneuver`, `battalion`, `arsenal` and exports; the contract documented once (HYG-13) (wave 5)
+
+**Wave 6** *(blocked on every code plan)*
+
+- [ ] 70.1-09-PLAN.md — CHANGELOG, MIGRATION and `CONCERNS.md`, full local gate and credential review (HYG-10 to HYG-15, DOCS-16 to DOCS-18, D-10) (wave 6)
+
+**Wave 7** *(measured on the finished tree)*
+
+- [ ] 70.1-10-PLAN.md — Bare-host coverage walk with a control run, recorded and the guide corrected (CIREL-13; checkpoint: maintainer's walk) (wave 7)
+
+**Scope notes**:
+
+- **Human gates:** 70.1-08 needs the owner's ruling on the `.env` trust question, and 70.1-10 needs the maintainer's host (Phase 70 D-17). Neither is agent-run.
+- HYG-15 also covers worker pods holding admin keys (R-30). Phase 69 (HYG-04) already fixed that; this phase re-checks it and closes the todo.
+- **DOCS-18** was added on 2026-12-31 by the owner's decision on battalion configurations. It makes files load and pages truthful and adds no capability: running a Campaign or a Chain of Command from the CLI, configuration files for Council and Grove, a Maneuver run without a terminal, battalion settings that load and are not applied, and an LLM analysis in `muster` become pending todos for Phase 71.
 
 ### Phase 71: Crate Release
 

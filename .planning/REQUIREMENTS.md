@@ -143,6 +143,19 @@ These land before any of them.
 - [x] **DOCS-14**: `CODEQL-DISMISSALS.md` line anchors are current, and `.planning/codebase/CONCERNS.md` and `TESTING.md` are refreshed
 - [ ] **DOCS-15**: The OpenAI 429 header-name evidence rests on a fetched quote, or is recorded as attestation-only
 
+### Pre-Release Gap Closure (HYG, DOCS, CIREL; Phase 70.1, inserted 2026-12-31)
+
+- [ ] **HYG-10**: Onboarding "Merge" keeps every line of an existing `.env` in place, changes only the keys the operator entered, adds the optional lines the file lacks, is the preselected answer, and never overwrites a file it cannot read
+- [ ] **HYG-11**: The onboarding wizard's closing screen says the environment is ready only when at least one key was validated and none failed, and says what happened to `.env`
+- [ ] **HYG-12**: Every `paladin-cli` build loads `./.env` at start; the process environment wins, no parent directory is searched, `setup-check` shows where each key came from, and a malformed line is reported by number without its text (70 WR-07)
+- [ ] **HYG-13**: The global flags `--quiet` and `--verbose` take effect on every `paladin-cli` command: quiet leaves the requested result on stdout and errors and warnings on stderr, and the default output does not change
+- [ ] **HYG-14**: The image `Dockerfile.server` builds and `k8s/server/worker-deployment.yaml` boot together as shipped: the image has every backend the manifest selects, and the manifest satisfies the boot rules
+- [ ] **HYG-15**: `k8s/deployment.yaml` passes its Redis and object-store settings under names the application reads, no documented command removes a Secret key it does not name, and worker pods hold no admin API key (70 WR-05, 70 WR-06, R-30)
+- [ ] **DOCS-16**: Every Paladin configuration shown on the CLI pages or shipped in `examples/cli_configs/` loads through the loader `paladin-cli` uses, with no key the loader ignores, and a CI test holds it
+- [ ] **DOCS-17**: The onboarding page describes only what the wizard does (70 WR-08)
+- [ ] **DOCS-18**: Every battalion configuration that is shipped, shown in the documentation, or written by `battalion new`, `muster` or the onboarding wizard loads through the loader `paladin-cli battalion run` uses; the usage page says which types the command runs; and a CI test holds both
+- [ ] **CIREL-13**: A bare-host `make coverage` run has a recorded `Lines:` figure, or the cause of `database is locked` is established and the owner's decision is recorded
+
 ### Release (SHIP)
 
 - [ ] **SHIP-11**: Every pending todo is closed or re-homed with an owner, and the stale `.planning/HANDOFF.json` is removed
@@ -289,6 +302,16 @@ Which phases cover which requirements. Updated during roadmap creation.
 | DOCS-13 | Phase 70 | Gaps Found |
 | DOCS-14 | Phase 70 | Gaps Found |
 | DOCS-15 | Phase 70 | Gaps Found |
+| HYG-10 | Phase 70.1 | Pending |
+| HYG-11 | Phase 70.1 | Pending |
+| HYG-12 | Phase 70.1 | Pending |
+| HYG-13 | Phase 70.1 | Pending |
+| HYG-14 | Phase 70.1 | Pending |
+| HYG-15 | Phase 70.1 | Pending |
+| DOCS-16 | Phase 70.1 | Pending |
+| DOCS-17 | Phase 70.1 | Pending |
+| DOCS-18 | Phase 70.1 | Pending |
+| CIREL-13 | Phase 70.1 | Pending |
 | SHIP-11 | Phase 71 | Pending |
 | SHIP-12 | Phase 71 | Pending |
 | SHIP-13 | Phase 71 | Pending |
@@ -297,8 +320,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 **Coverage:**
 
-- v1 requirements: 92 total
-- Mapped to phases: 92
+- v1 requirements: 102 total (92 at roadmap creation, 10 added with Phase 70.1)
+- Mapped to phases: 102
 - Unmapped: 0
 
 | Phase | Requirements | Count |
@@ -315,6 +338,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | 68. Local Embeddings (PR #68) | EMBED-01, EMBED-02, EMBED-03, EMBED-04, EMBED-05, EMBED-06, EMBED-07, EMBED-08, EMBED-09, EMBED-10 | 10 |
 | 69. Credential & Config Hygiene | HYG-01, HYG-02, HYG-03, HYG-04, HYG-05, HYG-06, HYG-07, HYG-08, HYG-09 | 9 |
 | 70. CI Evidence & Documentation Currency | CIREL-11, CIREL-12, DOCS-09, DOCS-10, DOCS-11, DOCS-12, DOCS-13, DOCS-14, DOCS-15 | 9 |
+| 70.1. Pre-release gap closure (INSERTED) | HYG-10, HYG-11, HYG-12, HYG-13, HYG-14, HYG-15, DOCS-16, DOCS-17, DOCS-18, CIREL-13 | 10 |
 | 71. Crate Release | SHIP-11, SHIP-12, SHIP-13, SHIP-14, SHIP-15 | 5 |
 
 Mapping notes:
@@ -343,6 +367,11 @@ Mapping notes:
   `MIGRATION.md` section 12 consumer upgrade statement; MODEL-01..05 were renamed from REG-07..11 at
   the same time, because v0.11.1 used `REG` for Register Hygiene.
 
+- HYG-10..15, DOCS-16, DOCS-17 and CIREL-13 were added on 2026-12-31 for the inserted Phase 70.1, from its scope
+  list (70.1-RESEARCH.md groups G1 to G8). HYG-12 (the `.env` trust ruling) and CIREL-13 (the bare-host walk)
+  need a human. CIREL-13 asks for a result where CIREL-12 asks for a recorded walk. DOCS-18 was added the same day
+  by the owner's decision to fix battalion configurations in this phase; DOCS-16 stays limited to Paladin ones.
+
 ---
 *Requirements defined: 2026-12-02*
-*Last updated: 2026-12-02 after roadmap creation (Phases 59-71; 92/92 requirements mapped)*
+*Last updated: 2026-12-31 after planning the inserted Phase 70.1 (Phases 59-71 with 70.1; 102/102 requirements mapped)*

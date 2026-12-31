@@ -511,33 +511,12 @@ garrison:
 A Paladin configuration file has no settings for a vector store (RAG) or for encryption and data
 retention, and `paladin-cli` ignores such blocks.
 
-### Configuration with Battalion
+### Vision in a Battalion
 
-```yaml
-# vision_battalion.yaml
-battalion:
-  type: "formation"
-  name: "ImagePipeline"
-
-paladins:
-  - name: "Detector"
-    system_prompt: "Detect objects in images"
-    model: "gpt-4o-mini"
-    vision_enabled: true
-
-  - name: "Classifier"
-    system_prompt: "Classify detected objects"
-    model: "gpt-4o-mini"
-    vision_enabled: true
-
-  - name: "Reporter"
-    system_prompt: "Generate analysis report"
-    model: "gpt-4o-mini"
-    vision_enabled: false
-
-images:
-  - "./input/image.jpg"
-```
+`paladin-cli battalion run` takes no image: a battalion file has no key for one that the command
+applies. Build a battalion with vision in Rust, as
+[`vision_battalion.rs`](https://github.com/DF3NDR/paladin-dev-env/blob/main/examples/vision_battalion.rs)
+does.
 
 ### Vision Configuration (Retry & Limits)
 

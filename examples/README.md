@@ -1062,13 +1062,11 @@ println!("{}", mermaid);
 
 ### [cli_configs/maneuver.yaml](cli_configs/maneuver.yaml) 🆕
 
-Complete Maneuver YAML configuration template for Maneuver Battalion with all options.
+Maneuver YAML configuration template for a Maneuver Battalion.
 
 **Key concepts:**
 - YAML-based flow definition
-- Error strategy configuration (FailFast, ContinueParallel, IgnoreErrors)
-- Output format options (CombinedText, StructuredJson)
-- Timing metrics collection
+- Sequential (`->`) and parallel (`(a, b)`) steps
 - Multi-agent pipeline setup
 
 **Example configuration:**
@@ -1076,27 +1074,39 @@ Complete Maneuver YAML configuration template for Maneuver Battalion with all op
 type: maneuver
 name: "DocumentAnalysisPipeline"
 
-flow: "intake -> (analyzer, classifier) -> reviewer -> formatter"
-
-config:
-  error_strategy: FailFast
-  output_format: CombinedText
-  pass_output_as_input: true
-  timeout_seconds: 300
-  collect_timing_metrics: true
-  output_separator: "\n\n---\n\n"
+flow: "intake -> (analyzer, classifier) -> reviewer"
 
 paladins:
   - inline:
       name: "intake"
-      system_prompt: "Validate and prepare input..."
-      # ... agent configuration
+      system_prompt: "Validate and prepare the input."
+      model: "gpt-4o-mini"
+      provider:
+        type: openai
+  - inline:
+      name: "analyzer"
+      system_prompt: "Extract the key points."
+      model: "gpt-4o-mini"
+      provider:
+        type: openai
+  - inline:
+      name: "classifier"
+      system_prompt: "Name the kind of document."
+      model: "gpt-4o-mini"
+      provider:
+        type: openai
+  - inline:
+      name: "reviewer"
+      system_prompt: "Combine the analysis and the classification."
+      model: "gpt-4o-mini"
+      provider:
+        type: openai
 ```
 
 **Usage:**
 ```bash
-# Run with configuration
-paladin-cli battalion run -c examples/cli_configs/maneuver.yaml -i "Input text"
+# Run with configuration; asks for the input on a terminal
+paladin-cli battalion run -c examples/cli_configs/maneuver.yaml -t maneuver
 
 # Visualize flow structure
 paladin-cli maneuver visualize -c examples/cli_configs/maneuver.yaml
@@ -1802,10 +1812,16 @@ Formation Battalion configuration.
 Phalanx Battalion configuration.
 
 ### [campaign.yaml](cli_configs/campaign.yaml)
-Campaign Battalion with graph structure.
+Campaign Battalion with graph structure. `paladin-cli` loads and checks it and does not run it.
 
 ### [chain_of_command.yaml](cli_configs/chain_of_command.yaml)
-Chain of Command configuration.
+Chain of Command configuration. `paladin-cli` loads and checks it and does not run it.
+
+### [conclave_expert_panel.yaml](cli_configs/conclave_expert_panel.yaml)
+Conclave of experts whose answers an aggregator combines.
+
+### [conclave_code_review.yaml](cli_configs/conclave_code_review.yaml)
+Conclave that reviews code from several points of view.
 
 ## Advanced Examples
 

@@ -101,7 +101,7 @@ paladin-cli maneuver visualize -c workflow.yaml --format ascii
 paladin-cli maneuver validate -c workflow.yaml --verbose
 
 # Execute the workflow (there is no -i/--input flag on `battalion run` —
-# it prompts "Enter input for maneuver" interactively on stdin)
+# it prompts "Enter input for maneuver" and needs a terminal for the answer)
 paladin-cli battalion run -c workflow.yaml -t maneuver
 ```
 
@@ -461,8 +461,8 @@ paladin-cli maneuver validate -c workflow.yaml --verbose
 ### Execute Maneuver
 
 ```bash
-# Interactive execution — prompts "Enter input for maneuver" on stdin;
-# `battalion run` has no -i/--input flag
+# Interactive execution — prompts "Enter input for maneuver" on a terminal and stops
+# without one; `battalion run` has no -i/--input flag
 paladin-cli battalion run -c workflow.yaml -t maneuver
 
 # Save output to file

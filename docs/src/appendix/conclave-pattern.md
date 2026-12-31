@@ -487,14 +487,13 @@ type: conclave
 name: "custom-conclave"
 
 experts:
-  - inline:
-      # ... expert configs ...
+  - file: "configs/technical_expert.yaml"
+  - file: "configs/business_expert.yaml"
 
 aggregator:
-  inline:
-    # ... aggregator config ...
+  file: "configs/synthesis_aggregator.yaml"
 
-# Custom synthesis prompt (overrides aggregator's system_prompt)
+# Opens the message the aggregator receives; its system_prompt still applies
 synthesis_prompt: |
   Focus ONLY on technical feasibility.
   Provide YES/NO recommendation with brief justification.
@@ -506,10 +505,10 @@ include_expert_names: true
 # Truncate expert outputs to 2000 tokens before aggregation
 max_expert_output_tokens: 2000
 
-# Verbose logging for debugging
+# Passed to the Conclave service; paladin-cli prints none of the log it controls
 observability_level: "verbose"
 
-# Aggressive retry policy
+# Longer attempts and one more retry than the defaults
 timeout_seconds: 600
 retry_attempts: 3
 ```

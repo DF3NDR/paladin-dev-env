@@ -30,6 +30,12 @@
 //!
 //! The Battalion rules take the text of a configuration, so that they apply to a documentation
 //! block as well as to a file.
+//!
+//! DOCS-18 (plan 14): the same rules hold for every Battalion configuration on a page under
+//! `docs/src/` and in `examples/README.md`, and for every `battalion run` command in the code
+//! blocks and inline code of those pages. A Battalion block is a `yaml` block whose top level has
+//! a `type` naming an orchestration pattern, or a list only a Battalion has (`paladins`,
+//! `experts`, ...).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -267,9 +273,19 @@ fn blocks_of(page: &str, markdown: &str) -> Vec<Block> {
         });
     };
 
+    for (line, body) in yaml_documents(markdown) {
+        push(line, &body);
+    }
+    found
+}
+
+/// The YAML documents of a Markdown page as (1-based line that opens the document, its lines):
+/// each `yaml` fence, and each here-document of a shell fence.
+fn yaml_documents(markdown: &str) -> Vec<(usize, Vec<String>)> {
+    let mut documents = Vec::new();
     for (line, language, body) in fenced_blocks(markdown) {
         match language.as_str() {
-            "yaml" | "yml" => push(line, &body),
+            "yaml" | "yml" => documents.push((line, body)),
             "bash" | "sh" | "shell" => {
                 let mut lines = body.iter().enumerate();
                 while let Some((offset, shell_line)) = lines.next() {
@@ -283,13 +299,13 @@ fn blocks_of(page: &str, markdown: &str) -> Vec<Block> {
                         }
                         document.push(inner.clone());
                     }
-                    push(line + offset + 1, &document);
+                    documents.push((line + offset + 1, document));
                 }
             }
             _ => {}
         }
     }
-    found
+    documents
 }
 
 fn markdown_pages(directory: &Path, pages: &mut Vec<PathBuf>) {
@@ -899,7 +915,8 @@ const ENTRY_PLACES: &[&str] = &[
 
 /// Fields of a Paladin entry that load and that `battalion run` does not pass on:
 /// `build_paladin_from_reference` (`src/application/cli/commands/battalion.rs`) takes the name,
-/// prompt, model, temperature, loops, timeout, stop words and provider.
+/// prompt, model, temperature, loops, timeout and stop words. It reads the provider too, to
+/// check for a key; see [`APPLIED_PROVIDER`].
 const UNAPPLIED_ENTRY_KEYS: &[&str] = &[
     "garrison",
     "arsenal",
@@ -908,6 +925,14 @@ const UNAPPLIED_ENTRY_KEYS: &[&str] = &[
     "images",
     "documents",
 ];
+
+/// The one provider a Battalion entry may name. Every `execute_*` function of
+/// `battalion run` hands the execution service a port built by `factory.create("openai")`, so an
+/// entry that names another provider still has its requests sent to OpenAI.
+const APPLIED_PROVIDER: &str = "openai";
+
+/// The other values the loader accepts for `provider.type`.
+const UNAPPLIED_PROVIDERS: &[&str] = &["anthropic", "deepseek"];
 
 /// Options that no Battalion schema has: the commented alternatives and the `config` block that
 /// earlier versions of the shipped files held. A loader key does not belong here.
@@ -1010,6 +1035,11 @@ fn check_battalion_settings(document: &Value) -> Vec<String> {
                     .filter(|key| fields.get(**key).is_some())
                     .map(|key| format!("{place}.{key}")),
             );
+            if let Some(provider) = fields["provider"]["type"].as_str()
+                && provider != APPLIED_PROVIDER
+            {
+                unapplied.push(format!("{place}.provider.type: {provider}"));
+            }
         }
     }
     if document.get("inputs").is_some() {
@@ -1111,6 +1141,8 @@ fn wrong_in_battalion_line(line: &str) -> Option<String> {
         Some(format!("`{key}`; no Battalion schema has it"))
     } else if UNAPPLIED_ENTRY_KEYS.contains(&key) || key == "inputs" {
         Some(format!("`{key}`; `battalion run` does not apply it"))
+    } else if key == "type" && UNAPPLIED_PROVIDERS.contains(&value.trim_matches(['"', '\''])) {
+        Some(format!("`type: {value}`; `battalion run` calls OpenAI"))
     } else if key == "pass_output_to_next" && value.starts_with("false") {
         Some("`pass_output_to_next: false`; `battalion run` does not apply it".to_string())
     } else {
@@ -1271,7 +1303,272 @@ fn battalion_usage_lines_match_the_cli() {
             })),
         }
     }
+    let pages = documented_pages();
+    for required in BATTALION_PAGES {
+        let found = pages
+            .iter()
+            .any(|(page, markdown)| page == required && !page_run_commands(markdown).is_empty());
+        if !found {
+            failures.push(format!("{required}: no `battalion run` command found"));
+        }
+    }
+    for (page, markdown) in &pages {
+        for (line, words) in page_run_commands(markdown) {
+            let errors = usage_errors(&words, None);
+            if !errors.is_empty() {
+                failures.push(format!("{page}:{line}: {}", errors.join("; ")));
+            }
+        }
+    }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Documented Battalion configurations (DOCS-18, plan 14)
+// ---------------------------------------------------------------------------------------------
+
+/// The values of a top-level `type` that make a `yaml` block a Battalion block.
+const PATTERN_TYPES: &[&str] = &[
+    "formation",
+    "phalanx",
+    "campaign",
+    "chain-of-command",
+    "chain_of_command",
+    "conclave",
+    "maneuver",
+    "council",
+    "grove",
+];
+
+/// The top-level keys that make a `yaml` block a Battalion block without such a `type`.
+const PATTERN_KEYS: &[&str] = &[
+    "paladins",
+    "experts",
+    "delegates",
+    "nodes",
+    "participants",
+    "trees",
+];
+
+/// Pages (relative to the repository) that must yield at least one Battalion block and one
+/// `battalion run` command.
+const BATTALION_PAGES: &[&str] = &[
+    "docs/src/appendix/cli-muster.md",
+    "docs/src/appendix/cli-usage.md",
+    "docs/src/appendix/conclave-pattern.md",
+    "docs/src/appendix/flow-dsl-guide.md",
+    "docs/src/user-guides/maneuver-flow-dsl.md",
+    "examples/README.md",
+];
+
+/// The page on which a block holding only `paladins` is a fragment of a Formation.
+const PALADINS_FRAGMENT_PAGE: &str = "docs/src/appendix/cli-usage.md";
+
+/// The number of documented Battalion configurations when the rule was written. Fewer means a
+/// page lost one or the extractor no longer finds it.
+const DOCUMENTED_BATTALION_BLOCKS: usize = 12;
+
+/// Every page under `docs/src/` and `examples/README.md` as (repository path, contents).
+fn documented_pages() -> Vec<(String, String)> {
+    let root = manifest_dir();
+    let mut paths = Vec::new();
+    markdown_pages(&root.join("docs/src"), &mut paths);
+    paths.push(root.join("examples/README.md"));
+    paths.sort();
+    paths
+        .iter()
+        .map(|path| {
+            let page = path
+                .strip_prefix(&root)
+                .expect("page in the repository")
+                .to_string_lossy()
+                .replace('\\', "/");
+            let markdown = fs::read_to_string(path)
+                .unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
+            (page, markdown)
+        })
+        .collect()
+}
+
+/// The unquoted value of a key written at column 0.
+fn top_level_value<'a>(body: &'a str, key: &str) -> Option<&'a str> {
+    body.lines().find_map(|line| {
+        let value = line.strip_prefix(key)?.strip_prefix(':')?;
+        let value = value.split(" #").next().unwrap_or_default();
+        Some(value.trim().trim_matches(['"', '\'']))
+    })
+}
+
+/// The Battalion configurations of one page.
+fn battalion_blocks_of(page: &str, markdown: &str) -> Vec<Block> {
+    yaml_documents(markdown)
+        .into_iter()
+        .filter_map(|(line, body)| {
+            let text = format!("{}\n", body.join("\n"));
+            let keys = top_level_keys(&text);
+            let by_type =
+                top_level_value(&text, "type").is_some_and(|t| PATTERN_TYPES.contains(&t));
+            if !by_type && !keys.iter().any(|key| PATTERN_KEYS.contains(key)) {
+                return None;
+            }
+            let first_line = body
+                .iter()
+                .map(|l| l.trim())
+                .find(|l| !l.is_empty())
+                .unwrap_or_default()
+                .to_string();
+            let config = if page == PALADINS_FRAGMENT_PAGE && keys == ["paladins"] {
+                format!("type: formation\nname: \"fragment-base\"\n{text}")
+            } else {
+                text
+            };
+            Some(Block {
+                page: page.to_string(),
+                line,
+                first_line,
+                config,
+            })
+        })
+        .collect()
+}
+
+/// The `battalion run` commands in the code blocks and inline code of a page, as (1-based line,
+/// words). An inline command is reported on the first line of its paragraph, so that one which
+/// wraps is read whole.
+fn page_run_commands(markdown: &str) -> Vec<(usize, Vec<String>)> {
+    let mut commands = Vec::new();
+    let mut fenced = Vec::new();
+    for (fence, _, body) in fenced_blocks(markdown) {
+        // The fence, the body and the closing fence, as 1-based lines.
+        fenced.push(fence..=fence + body.len() + 1);
+        for (line, words) in run_commands(&body.join("\n")) {
+            commands.push((fence + line, words));
+        }
+    }
+
+    let mut paragraphs: Vec<(usize, String)> = Vec::new();
+    let mut open = false;
+    for (index, line) in markdown.lines().enumerate() {
+        let number = index + 1;
+        if line.trim().is_empty() || fenced.iter().any(|range| range.contains(&number)) {
+            open = false;
+        } else if open && let Some((_, paragraph)) = paragraphs.last_mut() {
+            paragraph.push(' ');
+            paragraph.push_str(line.trim());
+        } else {
+            paragraphs.push((number, line.trim().to_string()));
+            open = true;
+        }
+    }
+    for (number, paragraph) in paragraphs {
+        for span in paragraph.split('`').skip(1).step_by(2) {
+            for (_, words) in run_commands(span) {
+                commands.push((number, words));
+            }
+        }
+    }
+    commands.sort();
+    commands
+}
+
+#[test]
+fn documented_battalion_configs_load() {
+    let blocks: Vec<Block> = documented_pages()
+        .iter()
+        .flat_map(|(page, markdown)| battalion_blocks_of(page, markdown))
+        .collect();
+    let mut failures = Vec::new();
+    for page in BATTALION_PAGES {
+        if !blocks.iter().any(|b| b.page == *page) {
+            failures.push(format!("{page}: no Battalion configuration found"));
+        }
+    }
+    for block in &blocks {
+        let mut errors = battalion_errors(&block.config);
+        for line in block.config.lines() {
+            errors.extend(wrong_in_line(line).map(String::from));
+            errors.extend(wrong_in_battalion_line(line));
+        }
+        if !errors.is_empty() {
+            failures.push(format!(
+                "{}:{} (`{}`): {}",
+                block.page,
+                block.line,
+                block.first_line,
+                errors.join("; ")
+            ));
+        }
+    }
+    println!(
+        "checked {} documented Battalion configurations",
+        blocks.len()
+    );
+    assert!(
+        failures.is_empty(),
+        "{} of {} documented Battalion configurations are wrong:\n{}",
+        failures.len(),
+        blocks.len(),
+        failures.join("\n")
+    );
+    assert!(
+        blocks.len() >= DOCUMENTED_BATTALION_BLOCKS,
+        "only {} documented Battalion configurations found, not {DOCUMENTED_BATTALION_BLOCKS}",
+        blocks.len()
+    );
+}
+
+#[test]
+fn battalion_blocks_are_found_by_type_and_by_key() {
+    let markdown = "\
+```yaml
+type: \"council\" # a pattern the loader does not read
+```
+
+```yaml
+battalion:
+  type: formation
+paladins:
+  - file: a.yaml
+```
+
+```yaml
+paladins:
+  - file: a.yaml
+```
+
+```yaml
+type: stdio
+name: not-a-battalion
+```
+";
+    let blocks = battalion_blocks_of(PALADINS_FRAGMENT_PAGE, markdown);
+    let lines: Vec<usize> = blocks.iter().map(|b| b.line).collect();
+    assert_eq!(lines, [1, 5, 12]);
+    assert_eq!(battalion_errors(&blocks[2].config), Vec::<String>::new());
+
+    let elsewhere = battalion_blocks_of("docs/src/other.md", markdown);
+    let error = refused(&elsewhere[2].config);
+    assert!(error.contains("missing field `type`"), "{error}");
+}
+
+#[test]
+fn run_commands_are_read_from_code_blocks_and_inline_code() {
+    let markdown = "\
+Run paladin-cli battalion run -c prose.yaml in prose.
+
+Then `paladin-cli battalion run -c
+inline.yaml -t <type>` once.
+
+```bash
+# a comment
+paladin-cli battalion run -c fenced.yaml -i \"x\"
+```
+";
+    let commands = page_run_commands(markdown);
+    let lines: Vec<usize> = commands.iter().map(|(line, _)| *line).collect();
+    assert_eq!(lines, [3, 8], "prose outside backticks is no command");
+    assert_eq!(usage_errors(&commands[0].1, None), Vec::<String>::new());
+    assert_eq!(usage_errors(&commands[1].1, None).len(), 2);
 }
 
 /// One Paladin entry in its plain form.
@@ -1362,6 +1659,20 @@ fn planted_unapplied_settings_are_refused() {
     ] {
         assert!(error.contains(setting), "{setting} is not named: {error}");
     }
+}
+
+#[test]
+fn planted_unapplied_provider_is_refused() {
+    let config = planted_formation("").replace("type: openai", "type: anthropic");
+    let error = refused(&config);
+    assert!(
+        error.contains("`paladins[].provider.type: anthropic`"),
+        "{error}"
+    );
+    for line in ["      type: anthropic", "#       type: \"deepseek\""] {
+        assert!(wrong_in_battalion_line(line).is_some(), "not found: {line}");
+    }
+    assert_eq!(wrong_in_battalion_line("      type: openai"), None);
 }
 
 #[test]

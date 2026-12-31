@@ -378,6 +378,8 @@ paladin-cli battalion new -n <name> -t <type> -o <output>
   - `phalanx` - Parallel execution (concurrent)
   - `campaign` - DAG workflow (complex dependencies)
   - `chain-of-command` - Hierarchical delegation
+  - `conclave` - Experts in parallel, synthesised by an aggregator
+  - `maneuver` - Flow DSL orchestration
 - `-o, --output <PATH>` - Output file path (required)
 
 **Examples:**
@@ -393,6 +395,12 @@ paladin-cli battalion new -n MyCampaign -t campaign -o campaign.yaml
 
 # Chain of Command (hierarchical)
 paladin-cli battalion new -n MyTeam -t chain-of-command -o team.yaml
+
+# Conclave (experts and an aggregator)
+paladin-cli battalion new -n MyPanel -t conclave -o conclave.yaml
+
+# Maneuver (flow expression)
+paladin-cli battalion new -n MyFlow -t maneuver -o maneuver.yaml
 ```
 
 #### `paladin-cli battalion run`
@@ -406,7 +414,8 @@ paladin-cli battalion run -c <config> -t <type> [-o <output>] [-v]
 
 **Options:**
 - `-c, --config <PATH>` - Configuration file path (required)
-- `-t, --type <TYPE>` - Battalion type; must match the type in the config file (required)
+- `-t, --type <TYPE>` - Battalion type; must match the type in the config file (required):
+  `formation`, `phalanx`, `campaign`, `chain-of-command`, `conclave` or `maneuver`
 - `-o, --output <PATH>` - Save JSON output to file (optional)
 - `-v, --verbose` - Show detailed execution logs (optional)
 
@@ -418,15 +427,15 @@ paladin-cli battalion run -c formation.yaml -t formation
 # Run phalanx with verbose output
 paladin-cli battalion run -c phalanx.yaml -t phalanx --verbose
 
-# Run campaign and save results
-paladin-cli battalion run -c campaign.yaml -t campaign -o results.json
+# Run a conclave and save the result
+paladin-cli battalion run -c conclave.yaml -t conclave -o results.json
 ```
 
 ---
 
 ### paladin-cli muster
 
-Generate battalion configurations using AI-powered task analysis.
+Generate a battalion configuration from the words of a task description.
 
 **Syntax:**
 ```bash
@@ -436,18 +445,17 @@ paladin-cli muster [OPTIONS]
 **Options:**
 - `--task <DESCRIPTION>` - Task description (prompts if omitted)
 - `-o, --output <PATH>` - Output file path (default: muster_<name>_<timestamp>.yaml)
-- `--provider <PROVIDER>` - LLM provider for analysis (default: openai)
-  - Valid values: `openai`, `deepseek`, `anthropic`
-- `--model <MODEL>` - Specific model to use (optional)
+- `--provider <PROVIDER>` - Accepted; changes nothing in this release
+- `--model <MODEL>` - Accepted; changes nothing in this release
 - `--no-review` - Skip interactive review (non-interactive mode)
-- `--execute` - Run the generated battalion immediately (experimental)
+- `--execute` - Saves the file, then exits with code 2; nothing is run
 
 **What it does:**
-1. Analyzes your task description using LLM
-2. Recommends appropriate battalion pattern (Formation, Phalanx, Campaign, etc.)
-3. Generates agent roles and system prompts
-4. Creates complete YAML configuration
-5. Allows interactive review and editing
+1. Looks for words in your task description; it calls no LLM
+2. Picks a battalion pattern: Formation, Phalanx or Conclave
+3. Writes fixed agent roles and system prompts for that pattern
+4. Creates the YAML configuration
+5. Shows it for review
 6. Saves configuration to file
 
 **Examples:**
@@ -463,32 +471,18 @@ paladin-cli muster --task "Code review workflow" -o code-review.yaml
 
 # Non-interactive mode (for scripting)
 paladin-cli muster --task "Data pipeline" --no-review -o pipeline.yaml
-
-# Use specific provider and model
-paladin-cli muster --task "Research summary" --provider anthropic --model claude-3-opus
 ```
 
-**Task Examples:**
-```
-"Research competitive landscape and create comparison report"
-→ Recommends: Formation (researcher -> analyzer -> writer)
+**How the pattern is picked** (the first row that matches wins):
 
-"Review pull request from multiple perspectives"
-→ Recommends: Phalanx (code_quality, security, performance in parallel)
+| The task text holds | Pattern |
+|---------------------|---------|
+| `then`, `after`, `followed by`, or both `analyze` and `summarize` | Formation |
+| `multiple`, `different perspectives`, `various`, `compare` | Phalanx |
+| `discuss`, `debate`, `consensus`, `decide` | Conclave |
+| none of these | Formation |
 
-"Complex data processing with conditional steps"
-→ Recommends: Campaign (DAG with dependencies)
-
-"Multi-step decision making with oversight"
-→ Recommends: Chain of Command (analysts -> supervisor)
-```
-
-**Fallback Mode:**
-If LLM is unavailable, muster uses template-based fallback with keyword matching:
-- Sequential keywords (then, after, next) → Formation
-- Parallel keywords (multiple, compare, simultaneously) → Phalanx
-- Discussion keywords (discuss, consensus, perspectives) → Council
-- Default → Formation (safe fallback)
+Campaign and Chain of Command are never recommended.
 
 **See also:** [Muster Guide](cli-muster.md)
 
@@ -816,14 +810,24 @@ arsenal:
 
 ### Battalion Configuration Schema
 
+A Paladin entry takes one of three forms: `file: PATH` naming a Paladin configuration file (the
+path is read from the directory you run the command in), the Paladin's own fields written in the
+entry, or those fields under `inline:`. Every entry names `provider.type: openai`: `battalion run`
+sends the requests of every Paladin to OpenAI, whatever the entry names.
+
 **Formation (Sequential):**
 ```yaml
 type: formation
 name: "FormationName"
 pass_output_to_next: true
 paladins:
-  - inline: { ... paladin config ... }
-  - inline: { ... paladin config ... }
+  - inline:
+      name: "Researcher"
+      system_prompt: "Collect the facts on the topic."
+      model: "gpt-4o-mini"
+      provider:
+        type: openai
+  - file: ./agents/summarizer.yaml
 ```
 
 **Phalanx (Parallel):**
@@ -831,9 +835,13 @@ paladins:
 type: phalanx
 name: "PhalanxName"
 paladins:
-  - inline: { ... paladin config ... }
-  - inline: { ... paladin config ... }
-inputs: []  # Optional: different input for each
+  - inline:
+      name: "SecurityReviewer"
+      system_prompt: "Review the input for security problems."
+      model: "gpt-4o-mini"
+      provider:
+        type: openai
+  - file: ./agents/performance_reviewer.yaml
 ```
 
 **Campaign (DAG):**
@@ -842,9 +850,16 @@ type: campaign
 name: "CampaignName"
 nodes:
   - id: node1
-    paladin: { inline: { ... } }
+    paladin:
+      inline:
+        name: "Triage"
+        system_prompt: "Sort the request by urgency."
+        model: "gpt-4o-mini"
+        provider:
+          type: openai
   - id: node2
-    paladin: { inline: { ... } }
+    paladin:
+      file: ./agents/responder.yaml
 edges:
   - from: node1
     to: node2
@@ -853,13 +868,18 @@ start_node: node1
 
 **Chain of Command (Hierarchical):**
 ```yaml
-type: chain_of_command
+type: chain-of-command
 name: "TeamName"
 commander:
-  inline: { ... paladin config ... }
+  inline:
+    name: "Commander"
+    system_prompt: "Split the task and assign the parts."
+    model: "gpt-4o-mini"
+    provider:
+      type: openai
 delegates:
-  - inline: { ... paladin config ... }
-  - inline: { ... paladin config ... }
+  - file: ./agents/analyst.yaml
+  - file: ./agents/writer.yaml
 ```
 
 ---

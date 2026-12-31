@@ -4,7 +4,8 @@
 # Flow DSL orchestration: Define workflows with string-based syntax.
 # Combines sequential (->) and parallel (,) execution in one expression.
 #
-# For use with: paladin-cli battalion run -c maneuver.yaml -i "Input text"
+# For use with: paladin-cli battalion run -c maneuver.yaml -t maneuver
+# The command asks for the input, so run it on a terminal; it refuses piped input.
 #
 # Flow: "intake -> (analyzer, classifier) -> reviewer -> formatter"
 #
@@ -51,34 +52,8 @@ name: "DocumentAnalysisPipeline"
 #   a -> b -> c -> d         - Chain of sequential steps
 flow: "intake -> (analyzer, classifier) -> reviewer -> formatter"
 
-# ============================================================================
-# MANEUVER CONFIGURATION
-# ============================================================================
-
-config:
-  # Error handling strategy
-  # - FailFast: Stop immediately on first error (default)
-  # - ContinueParallel: Continue parallel branches even if some fail
-  # - IgnoreErrors: Continue workflow even with failures
-  error_strategy: FailFast
-
-  # Output format
-  # - CombinedText: Concatenate all outputs as text (default)
-  # - StructuredJson: Return structured JSON with per-agent outputs
-  output_format: CombinedText
-
-  # Pass output from one agent as input to the next in sequential flows
-  # If false, all agents receive the original input
-  pass_output_as_input: true
-
-  # Maximum execution time for entire workflow (seconds)
-  timeout_seconds: 300
-
-  # Collect detailed timing metrics for each agent
-  collect_timing_metrics: true
-
-  # Separator for concatenating outputs in CombinedText format
-  output_separator: "\n\n---\n\n"
+# Error handling, output format and timing are settings of the library's
+# `ManeuverConfig`, not of this file; examples/maneuver_dynamic_flow.rs sets them.
 
 # ============================================================================
 # PALADINS (AGENTS)
@@ -326,20 +301,14 @@ paladins:
 # USAGE EXAMPLES
 # ============================================================================
 
-# 1. Run with default input:
-#    paladin-cli battalion run -c maneuver.yaml -i "Analyze this document..."
+# 1. Run the flow (on a terminal; the command asks for the input):
+#    paladin-cli battalion run -c maneuver.yaml -t maneuver
 
 # 2. Visualize the flow structure:
 #    paladin-cli maneuver visualize -c maneuver.yaml
 
 # 3. Validate configuration:
 #    paladin-cli maneuver validate -c maneuver.yaml
-
-# 4. Run with different error strategy:
-#    Edit config.error_strategy to ContinueParallel or IgnoreErrors
-
-# 5. Get structured JSON output:
-#    Edit config.output_format to StructuredJson
 
 # ============================================================================
 # FLOW VARIATIONS
@@ -363,9 +332,5 @@ paladins:
 
 # - All agent names in flow MUST exist in paladins list
 # - Parallel execution happens concurrently (faster)
-# - Sequential execution passes output as input (when pass_output_as_input: true)
-# - Use FailFast for critical pipelines requiring all agents to succeed
-# - Use ContinueParallel to get partial results even if some parallel agents fail
-# - Use IgnoreErrors for experimental or non-critical workflows
-# - Timing metrics help identify bottlenecks in complex flows
-# - Maximum recommended: 30 agents, 5 nesting levels
+# - A sequential step passes its output to the next one
+# - A flow holds at most 30 agents and 5 nesting levels

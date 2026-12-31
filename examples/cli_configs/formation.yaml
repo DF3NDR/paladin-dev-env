@@ -4,7 +4,7 @@
 # Sequential execution: Output from one Paladin flows to the next in a chain.
 # Perfect for multi-stage processing pipelines.
 #
-# For use with: paladin-cli battalion run -c formation.yaml -i "Input text"
+# For use with: echo "Input text" | paladin-cli battalion run -c formation.yaml -t formation
 #
 # Flow: Input → Analyzer → Summarizer → Output
 # ============================================================================
@@ -124,29 +124,28 @@ paladins:
 # FORMATION BEHAVIOR
 # ============================================================================
 
-# Pass output to next: Enable sequential data flow
-# - true: Each Paladin's output becomes the next Paladin's input
-# - false: All Paladins receive the original input (not recommended for formations)
+# A Formation always hands each Paladin's output to the next one. `battalion run`
+# does not apply this key: setting it to false changes nothing.
 pass_output_to_next: true
 
 # ============================================================================
 # USAGE EXAMPLES
 # ============================================================================
 
-# Example 1: Analyze and summarize a document
-#   paladin-cli battalion run -c formation.yaml \
-#     -i "$(cat document.txt)"
+# The input is one line on standard input: `battalion run` reads the first line and
+# ignores the rest. Without a pipe it waits for you to type that line.
 
-# Example 2: Process with verbose output (see each stage)
-#   paladin-cli battalion run -c formation.yaml \
-#     -i "Long text to analyze" --verbose
+# Example 1: Analyze and summarize a text
+#   echo "Long text to analyze" | paladin-cli battalion run -c formation.yaml -t formation
 
-# Example 3: Save results to file
-#   paladin-cli battalion run -c formation.yaml \
-#     -i "Input text" -o analysis_results.json
+# Example 2: Send a whole document as one line
+#   tr '\n' ' ' < document.txt | paladin-cli battalion run -c formation.yaml -t formation
 
-# Example 4: Interactive mode
-#   paladin-cli battalion run -c formation.yaml -t formation
+# Example 3: Process with verbose output (see each stage)
+#   echo "Long text to analyze" | paladin-cli battalion run -c formation.yaml -t formation --verbose
+
+# Example 4: Save results to file
+#   echo "Input text" | paladin-cli battalion run -c formation.yaml -t formation -o analysis_results.json
 
 # ============================================================================
 # WHEN TO USE FORMATIONS

@@ -4,7 +4,7 @@
 # Parallel execution: All Paladins execute simultaneously on the same input.
 # Perfect for getting multiple perspectives or processing tasks concurrently.
 #
-# For use with: paladin-cli battalion run -c phalanx.yaml -i "Input text"
+# For use with: echo "Input text" | paladin-cli battalion run -c phalanx.yaml -t phalanx
 #
 # Flow: Input → [Summarizer | Sentiment | Keywords] → Combined Output
 # ============================================================================
@@ -15,7 +15,7 @@
 
 # Phalanx: Parallel execution pattern
 # - All Paladins start simultaneously
-# - Each processes the same (or different) input independently
+# - Each processes the same input independently
 # - No dependencies between Paladins
 # - Results collected and returned together
 # - Perfect for multi-perspective analysis or parallel tasks
@@ -168,37 +168,24 @@ paladins:
   #       type: openai
 
 # ============================================================================
-# INPUT CONFIGURATION
-# ============================================================================
-
-# Optional: Provide different inputs for each Paladin
-# By default, all Paladins receive the same input from the command line
-# Uncomment and customize to give each Paladin different tasks:
-
-# inputs:
-#   - "Summarize this text"           # Goes to Summarizer
-#   - "Analyze sentiment"              # Goes to Sentiment Analyzer
-#   - "Extract key terms"              # Goes to Keyword Extractor
-
-# ============================================================================
 # USAGE EXAMPLES
 # ============================================================================
 
-# Example 1: Analyze text from multiple angles
-#   paladin-cli battalion run -c phalanx.yaml \
-#     -i "Your text to analyze from multiple perspectives"
+# All Paladins receive the same input, one line on standard input: `battalion run`
+# reads the first line and ignores the rest. Without a pipe it waits for you to
+# type that line.
 
-# Example 2: With verbose output (see each Paladin's execution)
-#   paladin-cli battalion run -c phalanx.yaml \
-#     -i "Input text" --verbose
+# Example 1: Analyze text from multiple angles
+#   echo "Your text to analyze" | paladin-cli battalion run -c phalanx.yaml -t phalanx
+
+# Example 2: With verbose output (see how each Paladin is built)
+#   echo "Input text" | paladin-cli battalion run -c phalanx.yaml -t phalanx --verbose
 
 # Example 3: Save combined results
-#   paladin-cli battalion run -c phalanx.yaml \
-#     -i "Input text" -o phalanx_results.json
+#   echo "Input text" | paladin-cli battalion run -c phalanx.yaml -t phalanx -o phalanx_results.json
 
-# Example 4: Process file content
-#   paladin-cli battalion run -c phalanx.yaml \
-#     -i "$(cat document.txt)"
+# Example 4: Send a whole document as one line
+#   tr '\n' ' ' < document.txt | paladin-cli battalion run -c phalanx.yaml -t phalanx
 
 # ============================================================================
 # WHEN TO USE PHALANX

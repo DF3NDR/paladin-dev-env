@@ -181,22 +181,14 @@ observability_level: "standard"
 # Example Usage
 # =============
 #
+# The command reads one line from standard input, so give it the code on one line or
+# a description of the change. It does not open files or fetch pull requests.
+#
 # To review code:
-#   paladin-cli battalion run -c conclave_code_review.yaml -t conclave
+#   echo "Review: query = 'SELECT * FROM users WHERE username = ' + user_input" | paladin-cli battalion run -c conclave_code_review.yaml -t conclave
 #
-# Then paste your code or provide a description of the code/PR to review.
-#
-# Example inputs:
-# - Paste a code snippet directly
-# - Describe a pull request: "Review PR #123: Implements user authentication"
-# - Provide a Git diff or file path
-#
-# Sample code to review:
-# ```
-# def process_user_input(user_input):
-#     query = "SELECT * FROM users WHERE username = '" + user_input + "'"
-#     return database.execute(query)
-# ```
+# To have a change reviewed from its description:
+#   echo "Review this change: adds password login with a new users table" | paladin-cli battalion run -c conclave_code_review.yaml -t conclave
 #
 # Expected output: Security reviewer will flag SQL injection, performance
 # reviewer will note inefficient SELECT *, maintainability reviewer will

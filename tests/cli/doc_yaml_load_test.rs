@@ -15,13 +15,28 @@
 //! the two CLI configuration pages, a fragment holding only `garrison` and/or `arsenal`, which
 //! is checked on top of a minimal valid configuration.
 //!
-//! The rules are plain functions over a table of accepted keys, so that a second schema (the
-//! Battalion files) can be added with its own table.
+//! The rules are plain functions over a table of accepted keys.
+//!
+//! DOCS-18 (plan 13): every Battalion configuration shipped in `examples/cli_configs/` loads
+//! with the function `paladin-cli battalion run` uses, `load_battalion_config`. The rules added
+//! on top of the loader:
+//!
+//! - a key the loader does not read is an error, in the document, a node, an edge or a Paladin
+//!   entry;
+//! - a setting that loads and that `battalion run` does not apply is an error;
+//! - every `paladin-cli battalion run` command in a comment names the type and has no input
+//!   flag;
+//! - no line, commented out or not, assigns an option no Battalion schema has.
+//!
+//! The Battalion rules take the text of a configuration, so that they apply to a documentation
+//! block as well as to a file.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use paladin::application::cli::config::load_paladin_config;
+use paladin::application::cli::config::battalion_config::{BattalionYamlConfig, PaladinReference};
+use paladin::application::cli::config::paladin_config::Validate;
+use paladin::application::cli::config::{load_battalion_config, load_paladin_config};
 use serde_yaml::Value;
 
 /// The accepted keys of a schema: for the mapping at a dotted path, the keys read from it.
@@ -384,15 +399,19 @@ fn check_loads(config: &str) -> Result<(), String> {
     let directory = tempfile::tempdir().map_err(|e| e.to_string())?;
     let path = directory.path().join("paladin.yaml");
     fs::write(&path, config).map_err(|e| e.to_string())?;
-    load_paladin_config(&path).map(|_| ()).map_err(|error| {
-        let mut message = error.to_string();
-        let mut source = std::error::Error::source(&error);
-        while let Some(cause) = source {
-            message = format!("{message}: {cause}");
-            source = cause.source();
-        }
-        message
-    })
+    load_paladin_config(&path)
+        .map(|_| ())
+        .map_err(|error| error_chain(&error))
+}
+
+fn error_chain(error: &dyn std::error::Error) -> String {
+    let mut message = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        message = format!("{message}: {cause}");
+        source = cause.source();
+    }
+    message
 }
 
 /// All rules for one Paladin configuration; every broken rule is reported.
@@ -605,13 +624,26 @@ fn wrong_in_line(line: &str) -> Option<&'static str> {
 #[test]
 fn example_comments_use_the_loader_keys() {
     let mut failures = Vec::new();
+    let mut report = |name: &str, index: usize, wrong: &str| {
+        failures.push(format!(
+            "examples/cli_configs/{name}:{}: {wrong}",
+            index + 1
+        ));
+    };
     for (name, contents) in paladin_examples() {
         for (index, line) in contents.lines().enumerate() {
             if let Some(wrong) = wrong_in_line(line) {
-                failures.push(format!(
-                    "examples/cli_configs/{name}:{}: {wrong}",
-                    index + 1
-                ));
+                report(&name, index, wrong);
+            }
+        }
+    }
+    for (name, contents) in battalion_examples() {
+        for (index, line) in contents.lines().enumerate() {
+            if let Some(wrong) = wrong_in_line(line) {
+                report(&name, index, wrong);
+            }
+            if let Some(wrong) = wrong_in_battalion_line(line) {
+                report(&name, index, &wrong);
             }
         }
     }
@@ -800,6 +832,683 @@ fn the_accepted_keys_are_the_keys_of_paladin_yaml_config() {
                     !mapping[*key].is_null(),
                     "`{path}.{key}` is accepted by the test but is not a field of the schema"
                 );
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Battalion configurations (DOCS-18)
+// ---------------------------------------------------------------------------------------------
+
+/// The keys of each variant of `BattalionYamlConfig`
+/// (`src/application/cli/config/battalion_config.rs`), by `type`: the keys of the document, of a
+/// Campaign node and of a Campaign edge. A Paladin entry is checked with `PALADIN_KEYS`. The
+/// loader ignores every other key.
+const BATTALION_KEYS: &[(&str, KeyTable)] = &[
+    (
+        "formation",
+        &[("", &["type", "name", "paladins", "pass_output_to_next"])],
+    ),
+    ("phalanx", &[("", &["type", "name", "paladins", "inputs"])]),
+    (
+        "campaign",
+        &[
+            ("", &["type", "name", "nodes", "edges", "start_node"]),
+            ("nodes[]", &["id", "paladin"]),
+            ("edges[]", &["from", "to"]),
+        ],
+    ),
+    (
+        "chain-of-command",
+        &[("", &["type", "name", "commander", "delegates"])],
+    ),
+    (
+        "conclave",
+        &[(
+            "",
+            &[
+                "type",
+                "name",
+                "experts",
+                "aggregator",
+                "timeout_seconds",
+                "retry_attempts",
+                "synthesis_prompt",
+                "include_expert_names",
+                "max_expert_output_tokens",
+                "observability_level",
+            ],
+        )],
+    ),
+    (
+        "maneuver",
+        &[("", &["type", "name", "flow", "paladins", "visualize"])],
+    ),
+];
+
+/// Where the Battalion schemas hold Paladin entries.
+const ENTRY_PLACES: &[&str] = &[
+    "paladins[]",
+    "nodes[].paladin",
+    "commander",
+    "delegates[]",
+    "experts[]",
+    "aggregator",
+];
+
+/// Fields of a Paladin entry that load and that `battalion run` does not pass on:
+/// `build_paladin_from_reference` (`src/application/cli/commands/battalion.rs`) takes the name,
+/// prompt, model, temperature, loops, timeout, stop words and provider.
+const UNAPPLIED_ENTRY_KEYS: &[&str] = &[
+    "garrison",
+    "arsenal",
+    "autonomous",
+    "vision_enabled",
+    "images",
+    "documents",
+];
+
+/// Options that no Battalion schema has: the commented alternatives and the `config` block that
+/// earlier versions of the shipped files held. A loader key does not belong here.
+const UNKNOWN_BATTALION_OPTIONS: &[&str] = &[
+    "error_handling",
+    "retry_failed_nodes",
+    "max_retries",
+    "continue_on_error",
+    "conditions",
+    "evaluate",
+    "delegation_strategy",
+    "mode",
+    "max_parallel",
+    "confidence_threshold",
+    "config",
+    "error_strategy",
+    "output_format",
+    "pass_output_as_input",
+    "collect_timing_metrics",
+    "output_separator",
+];
+
+fn keys_of_type(battalion_type: &str) -> Option<KeyTable> {
+    // The loader reads the underscore spelling too.
+    let battalion_type = if battalion_type == "chain_of_command" {
+        "chain-of-command"
+    } else {
+        battalion_type
+    };
+    BATTALION_KEYS
+        .iter()
+        .find(|(name, _)| *name == battalion_type)
+        .map(|(_, table)| *table)
+}
+
+/// The values at a dotted path; `[]` stands for "each element of the sequence". The empty path
+/// is the value itself.
+fn values_at<'a>(value: &'a Value, path: &str) -> Vec<&'a Value> {
+    path.split('.')
+        .filter(|part| !part.is_empty())
+        .fold(vec![value], |values, part| {
+            values
+                .into_iter()
+                .flat_map(|value| match part.strip_suffix("[]") {
+                    Some(list) => value[list]
+                        .as_sequence()
+                        .map(|items| items.iter().collect::<Vec<_>>())
+                        .unwrap_or_default(),
+                    None => value.get(part).into_iter().collect(),
+                })
+                .collect()
+        })
+}
+
+/// One Paladin entry: the mapping that holds the Paladin's fields (none for a `file:` entry),
+/// and the keys beside them that the loader ignores.
+fn entry_fields(entry: &Value) -> (Option<&Value>, Vec<String>) {
+    let (fields, read_key) = if entry.get("file").is_some() {
+        (None, "file")
+    } else if entry.get("inline").is_some() && entry.get("system_prompt").is_none() {
+        (entry.get("inline"), "inline")
+    } else {
+        return (Some(entry), Vec::new());
+    };
+    let ignored = entry
+        .as_mapping()
+        .map(|mapping| {
+            mapping
+                .keys()
+                .filter_map(Value::as_str)
+                .filter(|key| *key != read_key)
+                .map(String::from)
+                .collect()
+        })
+        .unwrap_or_default();
+    (fields, ignored)
+}
+
+/// The keys the loader ignores and the settings `battalion run` does not apply.
+fn check_battalion_settings(document: &Value) -> Vec<String> {
+    let mut ignored = Vec::new();
+    let mut unapplied = Vec::new();
+
+    if let Some(table) = document["type"].as_str().and_then(keys_of_type) {
+        unknown_keys(document, "", table, &mut ignored);
+    }
+    for place in ENTRY_PLACES {
+        for entry in values_at(document, place) {
+            let (fields, beside) = entry_fields(entry);
+            ignored.extend(beside.iter().map(|key| format!("{place}.{key}")));
+            let Some(fields) = fields else {
+                continue;
+            };
+            let mut unknown = Vec::new();
+            unknown_keys(fields, "", PALADIN_KEYS, &mut unknown);
+            ignored.extend(unknown.iter().map(|key| format!("{place}.{key}")));
+            unapplied.extend(
+                UNAPPLIED_ENTRY_KEYS
+                    .iter()
+                    .filter(|key| fields.get(**key).is_some())
+                    .map(|key| format!("{place}.{key}")),
+            );
+        }
+    }
+    if document.get("inputs").is_some() {
+        unapplied.push("inputs".to_string());
+    }
+    if document["pass_output_to_next"].as_bool() == Some(false) {
+        unapplied.push("pass_output_to_next: false".to_string());
+    }
+
+    let list = |names: &[String]| {
+        let quoted: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
+        quoted.join(", ")
+    };
+    let mut errors = Vec::new();
+    if !ignored.is_empty() {
+        errors.push(format!("keys paladin-cli ignores: {}", list(&ignored)));
+    }
+    if !unapplied.is_empty() {
+        errors.push(format!(
+            "settings `battalion run` loads and does not apply: {}",
+            list(&unapplied)
+        ));
+    }
+    errors
+}
+
+fn paladin_references(config: &BattalionYamlConfig) -> Vec<&PaladinReference> {
+    match config {
+        BattalionYamlConfig::Formation(c) => c.paladins.iter().collect(),
+        BattalionYamlConfig::Phalanx(c) => c.paladins.iter().collect(),
+        BattalionYamlConfig::Campaign(c) => c.nodes.iter().map(|node| &node.paladin).collect(),
+        BattalionYamlConfig::ChainOfCommand(c) => {
+            std::iter::once(&c.commander).chain(&c.delegates).collect()
+        }
+        BattalionYamlConfig::Conclave(c) => c
+            .experts
+            .iter()
+            .chain(std::iter::once(&c.aggregator))
+            .collect(),
+        BattalionYamlConfig::Maneuver(c) => c.paladins.iter().collect(),
+    }
+}
+
+fn load_battalion_text(config: &str) -> Result<BattalionYamlConfig, String> {
+    let directory = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let path = directory.path().join("battalion.yaml");
+    fs::write(&path, config).map_err(|e| e.to_string())?;
+    load_battalion_config(&path).map_err(|error| error_chain(&error))
+}
+
+/// All rules for one Battalion configuration; every broken rule is reported.
+fn battalion_errors(config: &str) -> Vec<String> {
+    let mut errors = Vec::new();
+    let document = serde_yaml::from_str::<Value>(config).ok();
+    if let Some(document) = &document {
+        errors.extend(check_battalion_settings(document));
+    }
+    match load_battalion_text(config) {
+        Ok(loaded) => {
+            let written = document.as_ref().and_then(|d| d["type"].as_str());
+            if written != Some(loaded.battalion_type()) {
+                errors.push(format!(
+                    "the type is written `{}`; write `{}`",
+                    written.unwrap_or_default(),
+                    loaded.battalion_type()
+                ));
+            }
+            // `load_battalion_config` does not validate the inline Paladins.
+            for reference in paladin_references(&loaded) {
+                if let PaladinReference::Inline(paladin) = reference
+                    && let Err(error) = paladin.validate()
+                {
+                    errors.push(format!(
+                        "Paladin `{}`: {}",
+                        paladin.name,
+                        error_chain(&error)
+                    ));
+                }
+            }
+        }
+        Err(error) => errors.push(error),
+    }
+    errors
+}
+
+/// The key a line assigns, with any comment and list markers removed.
+fn assigned_key(line: &str) -> Option<(&str, &str)> {
+    let (key, rest) = line.trim_start_matches([' ', '#', '-']).split_once(':')?;
+    let is_key = !key.is_empty()
+        && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        && (rest.is_empty() || rest.starts_with(' '));
+    is_key.then(|| (key, rest.trim()))
+}
+
+/// What is wrong with a line of a Battalion file, commented out or not.
+fn wrong_in_battalion_line(line: &str) -> Option<String> {
+    let (key, value) = assigned_key(line)?;
+    if UNKNOWN_BATTALION_OPTIONS.contains(&key) {
+        Some(format!("`{key}`; no Battalion schema has it"))
+    } else if UNAPPLIED_ENTRY_KEYS.contains(&key) || key == "inputs" {
+        Some(format!("`{key}`; `battalion run` does not apply it"))
+    } else if key == "pass_output_to_next" && value.starts_with("false") {
+        Some("`pass_output_to_next: false`; `battalion run` does not apply it".to_string())
+    } else {
+        None
+    }
+}
+
+/// Each `paladin-cli battalion run` command of a text that names a configuration, as (1-based
+/// line it starts on, its words). `\` continuation lines are joined and comment markers removed,
+/// so that a command in a YAML comment and one in a code block read the same. A mention of the
+/// command without `-c` or `--config` is no command line.
+fn run_commands(text: &str) -> Vec<(usize, Vec<String>)> {
+    let mut commands = Vec::new();
+    let mut lines = text.lines().enumerate();
+    let uncomment = |line: &str| line.trim().trim_start_matches('#').trim().to_string();
+    while let Some((index, line)) = lines.next() {
+        let mut joined = uncomment(line);
+        while let Some(head) = joined.strip_suffix('\\') {
+            let head = head.to_string();
+            match lines.next() {
+                Some((_, next)) => joined = format!("{head} {}", uncomment(next)),
+                None => joined = head,
+            }
+        }
+        for (start, _) in joined.match_indices("paladin-cli battalion run") {
+            // Inline code ends at its backtick, a command at a shell operator or a comment.
+            let command = joined[start..].split('`').next().unwrap_or_default();
+            let words: Vec<String> = command
+                .split_whitespace()
+                .take_while(|w| !matches!(*w, "|" | "&&" | ";" | "#"))
+                .map(String::from)
+                .collect();
+            let names_a_configuration = words
+                .iter()
+                .any(|w| w == "-c" || w == "--config" || w.starts_with("--config="));
+            if names_a_configuration {
+                commands.push((index + 1, words));
+            }
+        }
+    }
+    commands
+}
+
+/// What the binary would refuse in a `battalion run` command. With `expected` the type must be
+/// that one; without it any type, a placeholder such as `<type>` included, will do.
+fn usage_errors(words: &[String], expected: Option<&str>) -> Vec<String> {
+    let mut errors = Vec::new();
+    let given = words.iter().enumerate().find_map(|(index, word)| {
+        if word == "-t" || word == "--type" {
+            words.get(index + 1).map(String::as_str)
+        } else {
+            word.strip_prefix("--type=")
+        }
+    });
+    match (given, expected) {
+        (None, _) => errors.push("no `-t`/`--type`, which `battalion run` requires".to_string()),
+        (Some(given), Some(expected)) if given != expected => {
+            errors.push(format!("says `-t {given}` for a `{expected}` file"));
+        }
+        _ => {}
+    }
+    if words
+        .iter()
+        .any(|w| w.starts_with("-i") || w == "--input" || w.starts_with("--input="))
+    {
+        errors.push("`battalion run` has no input flag".to_string());
+    }
+    errors
+}
+
+/// Every file of `examples/cli_configs/` as (file name, contents).
+fn example_files() -> Vec<(String, String)> {
+    let directory = manifest_dir().join("examples/cli_configs");
+    let mut files: Vec<(String, String)> = fs::read_dir(&directory)
+        .unwrap_or_else(|e| panic!("cannot read {}: {e}", directory.display()))
+        .map(|entry| {
+            let entry = entry.expect("directory entry");
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let contents = fs::read_to_string(entry.path())
+                .unwrap_or_else(|e| panic!("cannot read {name}: {e}"));
+            (name, contents)
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+/// The shipped Battalion examples. At least seven, so that a shortened list or a renamed file
+/// cannot turn a test green.
+fn battalion_examples() -> Vec<(String, String)> {
+    let examples: Vec<(String, String)> = example_files()
+        .into_iter()
+        .filter(|(name, _)| BATTALION_EXAMPLES.contains(&name.as_str()))
+        .collect();
+    assert!(
+        examples.len() >= 7,
+        "only {} Battalion examples found",
+        examples.len()
+    );
+    examples
+}
+
+#[test]
+fn shipped_battalion_examples_load() {
+    let examples = battalion_examples();
+    let failures: Vec<String> = examples
+        .iter()
+        .filter_map(|(name, contents)| {
+            let errors = battalion_errors(contents);
+            (!errors.is_empty())
+                .then(|| format!("examples/cli_configs/{name}: {}", errors.join("; ")))
+        })
+        .collect();
+    assert!(
+        failures.is_empty(),
+        "{} of {} shipped Battalion examples are wrong:\n{}",
+        failures.len(),
+        examples.len(),
+        failures.join("\n")
+    );
+}
+
+#[test]
+fn battalion_usage_lines_match_the_cli() {
+    let battalions = battalion_examples();
+    let mut failures = Vec::new();
+    for (name, contents) in example_files() {
+        let commands = run_commands(&contents);
+        let battalion_type = battalions
+            .iter()
+            .find(|(battalion, _)| *battalion == name)
+            .map(|(_, contents)| {
+                let document: Value = serde_yaml::from_str(contents)
+                    .unwrap_or_else(|e| panic!("{name} is not YAML: {e}"));
+                let written = document["type"].as_str().unwrap_or_default();
+                // The spelling of the command, which `battalion run` compares exactly.
+                written.replace('_', "-")
+            });
+        match battalion_type {
+            Some(battalion_type) => {
+                if commands.is_empty() {
+                    failures.push(format!(
+                        "examples/cli_configs/{name}: no `battalion run` command found"
+                    ));
+                }
+                for (line, words) in commands {
+                    let errors = usage_errors(&words, Some(&battalion_type));
+                    if !errors.is_empty() {
+                        failures.push(format!(
+                            "examples/cli_configs/{name}:{line}: {}",
+                            errors.join("; ")
+                        ));
+                    }
+                }
+            }
+            None => failures.extend(commands.iter().map(|(line, _)| {
+                format!("examples/cli_configs/{name}:{line}: `battalion run` on a Paladin file")
+            })),
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// One Paladin entry in its plain form.
+const PLANTED_ENTRY: &str = "  - name: a\n    system_prompt: b\n    model: gpt-4o-mini\n    \
+                             provider:\n      type: openai\n";
+
+fn planted_formation(extra: &str) -> String {
+    format!("type: formation\nname: f\npaladins:\n{PLANTED_ENTRY}{extra}")
+}
+
+/// The errors of a configuration that must fail, as one string.
+fn refused(config: &str) -> String {
+    let errors = battalion_errors(config);
+    assert!(!errors.is_empty(), "passes although planted:\n{config}");
+    errors.join("; ")
+}
+
+#[test]
+fn a_valid_battalion_passes_every_rule() {
+    let config = planted_formation("  - file: other.yaml\npass_output_to_next: true\n");
+    assert_eq!(battalion_errors(&config), Vec::<String>::new());
+}
+
+#[test]
+fn planted_unknown_battalion_type_is_refused() {
+    let error = refused(&planted_formation("").replace("type: formation", "type: council"));
+    assert!(error.contains("unknown variant `council`"), "{error}");
+}
+
+#[test]
+fn planted_key_of_another_type_is_refused() {
+    let error = refused(&planted_formation("experts:\n  - file: e.yaml\n"));
+    assert!(error.contains("ignores: `experts`"), "{error}");
+}
+
+#[test]
+fn planted_entry_without_provider_is_refused() {
+    let config = planted_formation("").replace("    provider:\n      type: openai\n", "");
+    let error = refused(&config);
+    assert!(error.contains("three forms"), "{error}");
+}
+
+#[test]
+fn planted_inputs_count_is_refused() {
+    let config = format!(
+        "type: phalanx\nname: p\npaladins:\n{PLANTED_ENTRY}{PLANTED_ENTRY}inputs:\n  - one\n"
+    );
+    let error = refused(&config);
+    assert!(
+        error.contains("Number of inputs (1) must match number of Paladins (2)"),
+        "{error}"
+    );
+    assert!(error.contains("does not apply: `inputs`"), "{error}");
+}
+
+#[test]
+fn planted_unknown_keys_are_named_in_nodes_edges_and_entries() {
+    let entry = "      name: a\n      system_prompt: b\n      model: gpt-4o-mini\n      \
+                 provider:\n        type: openai\n";
+    let config = format!(
+        "type: campaign\nname: c\nstart_node: a\nnodes:\n  - id: a\n    when: x\n    \
+         paladin:\n      extra: 1\n      inline:\n  {}      user_name: u\n\
+         edges:\n  - from: a\n    to: a\n    if: y\n",
+        entry.replace('\n', "\n  ").trim_end_matches(' ')
+    );
+    let error = refused(&config);
+    for key in [
+        "`nodes[].when`",
+        "`edges[].if`",
+        "`nodes[].paladin.extra`",
+        "`nodes[].paladin.user_name`",
+    ] {
+        assert!(error.contains(key), "{key} is not named: {error}");
+    }
+}
+
+#[test]
+fn planted_unapplied_settings_are_refused() {
+    let config = planted_formation(
+        "    garrison:\n      type: in_memory\n    vision_enabled: false\n\
+         pass_output_to_next: false\n",
+    );
+    let error = refused(&config);
+    for setting in [
+        "`paladins[].garrison`",
+        "`paladins[].vision_enabled`",
+        "`pass_output_to_next: false`",
+    ] {
+        assert!(error.contains(setting), "{setting} is not named: {error}");
+    }
+}
+
+#[test]
+fn planted_underscore_type_is_refused() {
+    let config = "type: chain_of_command\nname: c\ncommander:\n  file: c.yaml\n\
+                  delegates:\n  - file: d.yaml\n";
+    let error = refused(config);
+    assert!(error.contains("write `chain-of-command`"), "{error}");
+}
+
+#[test]
+fn planted_invalid_inline_paladin_is_refused() {
+    let config = planted_formation("    temperature: 7.0\n");
+    let error = refused(&config);
+    assert!(error.contains("Paladin `a`"), "{error}");
+}
+
+#[test]
+fn planted_battalion_options_in_comments_are_found() {
+    for line in [
+        "# error_handling:",
+        "#   max_retries: 2",
+        "# inputs:",
+        "#     garrison:",
+        "# pass_output_to_next: false",
+        "  error_strategy: FailFast",
+    ] {
+        assert!(wrong_in_battalion_line(line).is_some(), "not found: {line}");
+    }
+    for line in [
+        "# retry_attempts: 2",
+        "pass_output_to_next: true",
+        "# - Error handling: the CLI has none",
+        "#   paladin-cli battalion run -c a.yaml -t formation",
+    ] {
+        assert_eq!(wrong_in_battalion_line(line), None, "{line}");
+    }
+}
+
+#[test]
+fn planted_run_command_without_a_type_is_refused() {
+    let commands = run_commands("# paladin-cli battalion run -c formation.yaml\n");
+    assert_eq!(commands.len(), 1);
+    let errors = usage_errors(&commands[0].1, Some("formation"));
+    assert_eq!(errors.len(), 1);
+    assert!(errors[0].contains("no `-t`"), "{errors:?}");
+}
+
+#[test]
+fn run_commands_are_read_across_lines_and_pipes() {
+    let text = "\
+# `paladin-cli battalion run` reads one line.
+#   echo \"use -i\" | paladin-cli battalion run -c a.yaml \\
+#     --type=phalanx -i \"x\"
+Run `paladin-cli battalion run -c b.yaml -t <type>` and not -i.
+";
+    let commands = run_commands(text);
+    let lines: Vec<usize> = commands.iter().map(|(line, _)| *line).collect();
+    assert_eq!(lines, [2, 4], "a mention without -c is no command");
+    assert_eq!(
+        usage_errors(&commands[0].1, Some("phalanx")),
+        ["`battalion run` has no input flag"]
+    );
+    assert_eq!(usage_errors(&commands[1].1, None), Vec::<String>::new());
+    assert_eq!(
+        usage_errors(&commands[1].1, Some("formation")),
+        ["says `-t <type>` for a `formation` file"]
+    );
+}
+
+/// The Battalion key table is a hand copy of the schema. A field added to a variant of
+/// `BattalionYamlConfig` fails its struct literal below at compile time; a key removed from one
+/// fails the assertion.
+#[test]
+fn the_accepted_battalion_keys_are_the_keys_of_battalion_yaml_config() {
+    use paladin::application::cli::config::battalion_config::{
+        CampaignConfig, CampaignEdge, CampaignNode, ChainOfCommandConfig, ConclaveConfig,
+        FormationConfig, ManeuverConfig, PhalanxConfig,
+    };
+
+    let entry = || PaladinReference::File {
+        file: "p.yaml".to_string(),
+    };
+    let name = || "n".to_string();
+    let configs = [
+        BattalionYamlConfig::Formation(FormationConfig {
+            name: name(),
+            paladins: vec![entry()],
+            pass_output_to_next: true,
+        }),
+        BattalionYamlConfig::Phalanx(PhalanxConfig {
+            name: name(),
+            paladins: vec![entry()],
+            inputs: Some(vec![name()]),
+        }),
+        BattalionYamlConfig::Campaign(CampaignConfig {
+            name: name(),
+            nodes: vec![CampaignNode {
+                id: name(),
+                paladin: entry(),
+            }],
+            edges: vec![CampaignEdge {
+                from: name(),
+                to: name(),
+            }],
+            start_node: name(),
+        }),
+        BattalionYamlConfig::ChainOfCommand(ChainOfCommandConfig {
+            name: name(),
+            commander: entry(),
+            delegates: vec![entry()],
+        }),
+        BattalionYamlConfig::Conclave(ConclaveConfig {
+            name: name(),
+            experts: vec![entry()],
+            aggregator: entry(),
+            timeout_seconds: Some(1),
+            retry_attempts: Some(1),
+            synthesis_prompt: Some(name()),
+            include_expert_names: Some(true),
+            max_expert_output_tokens: Some(1),
+            observability_level: Some(name()),
+        }),
+        BattalionYamlConfig::Maneuver(ManeuverConfig {
+            name: name(),
+            flow: name(),
+            paladins: vec![entry()],
+            visualize: Some(name()),
+        }),
+    ];
+    assert_eq!(configs.len(), BATTALION_KEYS.len());
+
+    for config in &configs {
+        let battalion_type = config.battalion_type();
+        let table =
+            keys_of_type(battalion_type).unwrap_or_else(|| panic!("no keys for {battalion_type}"));
+        let serialized = serde_yaml::to_value(config).expect("serialize");
+
+        assert_eq!(check_keys(&serialized, table), Ok(()), "{battalion_type}");
+        for (path, keys) in table {
+            for mapping in values_at(&serialized, path) {
+                for key in *keys {
+                    assert!(
+                        mapping.get(key).is_some(),
+                        "`{path}.{key}` is not a field of the {battalion_type} schema"
+                    );
+                }
             }
         }
     }

@@ -129,44 +129,43 @@ aggregator:
 # =======================
 # These settings fine-tune Conclave behavior. Sensible defaults are provided.
 
-# Maximum time for entire Conclave execution (seconds)
-# Includes expert execution, retries, and aggregation
+# Time limit in seconds for one attempt of an expert or of the aggregator.
+# It does not bound the Conclave as a whole.
 timeout_seconds: 300
 
-# Number of retry attempts for failed experts
-# Uses exponential backoff: 1s → 2s → 4s → 8s → 16s (±20% jitter)
+# Number of retries for an expert that fails with a transient error
+# The wait before a retry starts at 500 ms and doubles each time, plus random jitter
 retry_attempts: 2
 
 # Custom synthesis prompt (optional)
-# Overrides the aggregator's system prompt for this specific execution
+# Opens the message the aggregator receives, in place of the default opening and
+# closing instructions; the aggregator's system prompt stays as it is
 # Use this to adjust synthesis focus without changing aggregator configuration
 # synthesis_prompt: |
 #   Focus your synthesis on technical feasibility only.
 #   Provide a YES/NO recommendation with brief justification.
 
 # Include expert names in aggregator input for attribution
-# When true, aggregator sees "TechnicalExpert: [output]"
+# When true, each output stands under a line "Expert 'TechnicalExpert':"
 # When false, aggregator only sees the output without names
 include_expert_names: true
 
-# Truncate expert outputs to this token limit before sending to aggregator
+# Truncate expert outputs to about this many tokens (4 characters each) before
+# sending them to the aggregator
 # Prevents token limit issues with very long expert analyses
 # Uncomment to enable (default: no truncation)
 # max_expert_output_tokens: 2000
 
-# Observability level controls logging detail during execution
+# Observability level sets what the Conclave writes to its log
 # Options: "minimal" | "standard" | "verbose"
-# - minimal: Only errors and final result
-# - standard: Progress updates, expert completion, timing (recommended)
-# - verbose: Detailed logs, individual expert outputs, retry attempts
+# paladin-cli installs no logger, so `battalion run` shows none of it, whatever
+# the value. Use `--verbose` to see the start of each expert's output.
 observability_level: "standard"
 
 # Example Usage
 # =============
-# Command line:
-#   paladin-cli battalion run -c conclave_expert_panel.yaml -t conclave
-#
-# Interactive input will be prompted for the task/question to analyze.
+# The input is one line on standard input:
+#   echo "Should we adopt Kubernetes?" | paladin-cli battalion run -c conclave_expert_panel.yaml -t conclave
 #
 # Example questions to try:
 # - "Should we migrate our monolithic application to microservices?"

@@ -1,18 +1,18 @@
 # Chain of Command Battalion Configuration Example
 # Hierarchical delegation with commander and specialized delegates
-# For use with: paladin-cli battalion run -c chain_of_command.yaml -t chain-of-command
+# `paladin-cli` checks this file and does not run it; see USAGE at the end.
 
 # ============================================================================
 # BATTALION TYPE: CHAIN OF COMMAND
 # ============================================================================
 
-# Chain of Command implements hierarchical task delegation:
+# Chain of Command is hierarchical task delegation:
 # - Commander analyzes requests and delegates to specialists
 # - Delegates have specific expertise domains
 # - Commander synthesizes delegate outputs into final response
-# - Supports dynamic delegation based on task complexity
+# How the commander chooses delegates is set in Rust; this file has no key for it.
 
-type: chain_of_command
+type: chain-of-command
 
 name: "EngineeringTeam"
 
@@ -168,40 +168,14 @@ delegates:
   #       type: openai
 
 # ============================================================================
-# DELEGATION STRATEGY
+# USAGE
 # ============================================================================
 
-# Optional: Configure how the commander delegates
-# delegation_strategy:
-#   # Strategy: all, selective, dynamic
-#   mode: dynamic
-#
-#   # Maximum parallel delegate consultations
-#   max_parallel: 3
-#
-#   # Minimum confidence threshold for delegation
-#   confidence_threshold: 0.7
+# `battalion run` does not execute a Chain of Command. It checks the file and then
+# stops with "Chain of Command execution not yet implemented in CLI" (exit code 2):
+#   paladin-cli battalion run -c chain_of_command.yaml -t chain-of-command
 
-# ============================================================================
-# USAGE EXAMPLES
-# ============================================================================
-
-# Example 1: Full stack feature request
-#   paladin-cli battalion run -c chain_of_command.yaml \
-#     -i "Design and implement a real-time chat feature with message history"
-
-# Example 2: Infrastructure planning
-#   paladin-cli battalion run -c chain_of_command.yaml \
-#     -i "Plan the deployment of a high-traffic web application to AWS"
-
-# Example 3: With verbose output to see delegation process
-#   paladin-cli battalion run -c chain_of_command.yaml \
-#     -i "Optimize performance of a slow API endpoint" --verbose
-
-# Example 4: Save detailed delegation log
-#   paladin-cli battalion run -c chain_of_command.yaml \
-#     -i "Architecture review for microservices migration" \
-#     -o delegation_results.json
+# To execute a Chain of Command from Rust, see examples/chain_of_command_delegation.rs
 
 # ============================================================================
 # BENEFITS OF CHAIN OF COMMAND

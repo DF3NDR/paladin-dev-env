@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 70.1
 current_phase_name: pre-release-gap-closure-onboarding-merge-config-docs-k8s-man
 status: executing
-stopped_at: Completed 70.1-13-PLAN.md
-last_updated: "2026-12-31T18:20:02.536Z"
+stopped_at: Completed 70.1-14-PLAN.md
+last_updated: "2026-12-31T18:36:36.132Z"
 last_activity: 2026-12-31
 last_activity_desc: Phase 70.1 execution started
 progress:
   total_phases: 13
   completed_phases: 12
   total_plans: 157
-  completed_plans: 152
+  completed_plans: 153
 ---
 
 # Project State
@@ -54,7 +54,7 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 70.1 (pre-release-gap-closure-onboarding-merge-config-docs-k8s-man) — EXECUTING
-Plan: 10 of 14
+Plan: 11 of 14
 Status: Ready to execute
 Last activity: 2026-12-31 — Phase 70.1 execution started
 
@@ -610,6 +610,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 70.1 P11 | 14min | 3 tasks | 10 files |
 | Phase 70.1 P06 | 31min | 3 tasks | 17 files |
 | Phase 70.1 P13 | 10min | 1 tasks | 8 files |
+| Phase 70.1 P14 | 17min | 2 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -854,6 +855,8 @@ kept here:
 - [Phase 70.1]: 70.1-06: paladin-cli features never printed its table; fixed, so its normal output changed (release notes should say so)
 - [Phase 70.1]: 70.1-13: a comment in a shipped battalion file may not offer a setting battalion run does not apply, and every such file must hold at least one run command
 - [Phase 70.1]: 70.1-13: observability_level stays in the Conclave examples, with a comment that paladin-cli prints none of the log it controls (no logger installed)
+- [Phase 70.1]: 70.1-14: battalion run sends every request to OpenAI whatever provider an entry names; the guard refuses other providers, the usage page warns, and the fix is an owner decision (todo, severity major)
+- [Phase 70.1]: 70.1-14: a Paladin's timeout_seconds is applied by neither battalion run nor agent run (max_loops times 60 s bounds an attempt); documented and filed, not fixed
 
 ### Pending Todos
 
@@ -1394,8 +1397,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-31T18:20:02.496Z
-Stopped at: Completed 70.1-13-PLAN.md
+Last session: 2026-12-31T18:36:36.093Z
+Stopped at: Completed 70.1-14-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

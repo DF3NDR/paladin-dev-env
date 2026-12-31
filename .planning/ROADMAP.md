@@ -951,7 +951,7 @@ Plans:
 
 **Wave 5** *(blocked on 70.1-14: shares the usage page; does not need 70.1-08)*
 
-- [ ] 70.1-07-PLAN.md — Quiet `agent`, `maneuver`, `battalion`, `arsenal` and exports; the contract documented once (HYG-13) (wave 5)
+- [x] 70.1-07-PLAN.md — Quiet `agent`, `maneuver`, `battalion`, `arsenal` and exports; the contract documented once (HYG-13) (wave 5)
 
 **Wave 6** *(blocked on every code plan)*
 

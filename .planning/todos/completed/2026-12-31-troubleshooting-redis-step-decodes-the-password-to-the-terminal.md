@@ -1,4 +1,5 @@
 ---
+completed: 2026-12-31
 created: 2026-12-31T00:00:00Z
 title: "A troubleshooting step decodes the Redis password to the terminal"
 area: docs
@@ -29,3 +30,16 @@ Settle with the deferred item, since the step names objects that do not exist. O
 and key are known, replace the decode with a check that does not print the value: confirm the key is
 present (`kubectl describe secret <name> -n paladin`), or test authentication from the pod. Add
 `-n paladin` to both commands in the block.
+
+## Resolution
+
+Resolved on 2026-12-31 in commit `541b3b1d`. The Solutions block under "Redis Connection Failed" no
+longer decodes a password. It restarts `deployment/paladin-redis` (the name in `k8s/redis.yaml`) and
+runs `kubectl -n paladin describe secret paladin-secrets`, which lists key names and sizes only; both
+commands carry `-n paladin`. A sentence says the shipped Redis asks for no password and that
+`REDIS_PASSWORD` is an optional key. Checked with `tests/scripts/doc-secret-commands_test.sh` and
+`scripts/check-doc-env.sh`. Not run on a cluster.
+
+Still open under the Phase 70 deferred item: the Diagnosis line of the same section
+(`redis-cli -h redis`, no `-n paladin`) and lines 187-200 and 211 of the page still name a `redis`
+host, service and StatefulSet that `k8s/` does not define.

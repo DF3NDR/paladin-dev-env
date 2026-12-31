@@ -204,8 +204,12 @@ when no reply arrived.
    [Environment](#environment).
 
 A request waits at most 10 seconds for a reply. The limit is fixed; when a request error names a
-timeout or a connection failure, check the network and any proxy settings in your environment
-(`env | grep -i proxy`).
+timeout or a connection failure, check the network and any proxy settings in your environment:
+
+```bash
+# A proxy URL can hold a user name and password; the sed hides them
+env | grep -i proxy | sed -E 's#//[^/]*@#//***@#'
+```
 
 ### The Redis row fails
 

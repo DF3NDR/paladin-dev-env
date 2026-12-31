@@ -495,11 +495,14 @@ kubectl exec deployment/paladin -- redis-cli -h redis ping
 **Solutions:**
 ```bash
 # Fix: Restart Redis
-kubectl rollout restart statefulset redis
+kubectl -n paladin rollout restart deployment/paladin-redis
 
-# Or check authentication
-kubectl get secret redis-auth -o jsonpath='{.data.password}' | base64 -d
+# Or check that a password is set: lists key names and sizes, never the value
+kubectl -n paladin describe secret paladin-secrets
 ```
+
+The Redis that `k8s/redis.yaml` ships asks for no password, and `REDIS_PASSWORD` is an optional key
+of `paladin-secrets`. A size of 0 bytes beside `REDIS_PASSWORD` means no password is set.
 
 ### Object Store (RustFS/S3) Errors
 

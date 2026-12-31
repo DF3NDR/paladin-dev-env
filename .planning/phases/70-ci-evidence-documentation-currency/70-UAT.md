@@ -1,18 +1,14 @@
 ---
-status: testing
+status: complete
 phase: 70-ci-evidence-documentation-currency
 source: [70-VERIFICATION.md]  # tests 9-12 from the re-verification of 2026-12-30
 started: 2026-12-27T22:10:00Z
-updated: 2026-12-31T00:10:00Z
+updated: 2026-12-31T00:15:00Z
 ---
 
 ## Current Test
 
-number: 12
-name: Review the 9 judgment-tier prohibitions of plans 70-15 to 70-18
-expected: |
-  Each prohibition in the table under "Prohibitions" in 70-VERIFICATION.md is confirmed held, or raised. The verifier found no violation; its verdicts are not authoritative. Plan 70-15 passed its tracer gate on the owner approval of 2026-12-24, which predates the gap plans.
-awaiting: user response
+[testing complete]
 
 ## Tests
 
@@ -75,14 +71,15 @@ note: Maintainer reported pass on 2026-12-31; the CI and docs.yml runs were read
 
 ### 12. Review the 9 judgment-tier prohibitions of plans 70-15 to 70-18
 expected: Each prohibition in the table under "Prohibitions" in 70-VERIFICATION.md is confirmed held, or raised. The verifier found no violation; its verdicts are not authoritative. Plan 70-15 passed its tracer gate on the owner approval of 2026-12-24, which predates the gap plans.
-result: [pending]
+result: pass
+note: Maintainer reported pass on 2026-12-31; the nine prohibitions were accepted on the maintainer's review, none raised.
 
 ## Summary
 
 total: 12
-passed: 9
+passed: 10
 issues: 1
-pending: 1
+pending: 0
 skipped: 1
 blocked: 0
 

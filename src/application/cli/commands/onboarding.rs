@@ -60,6 +60,49 @@ impl Provider {
 
 // API key validation lives in the shared `provider_probe` module (DF-19).
 
+/// What the wizard does with the `.env` file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EnvFileAction {
+    Merge,
+    Overwrite,
+    Skip,
+}
+
+impl EnvFileAction {
+    /// The name kept under [`KEY_ENV_ACTION`].
+    fn name(self) -> &'static str {
+        match self {
+            EnvFileAction::Merge => "merge",
+            EnvFileAction::Overwrite => "overwrite",
+            EnvFileAction::Skip => "skip",
+        }
+    }
+}
+
+/// The answers offered when `.env` exists, in the order shown.
+const ENV_FILE_CHOICES: [(EnvFileAction, &str); 3] = [
+    (
+        EnvFileAction::Merge,
+        "Merge (keep every existing line, update the keys you entered)",
+    ),
+    (
+        EnvFileAction::Overwrite,
+        "Overwrite (replace existing file)",
+    ),
+    (EnvFileAction::Skip, "Skip (keep existing file)"),
+];
+
+/// The index in [`ENV_FILE_CHOICES`] that is selected when the question opens.
+const ENV_FILE_DEFAULT_CHOICE: usize = 0;
+
+/// The action for the answer at `index`. An index outside the table keeps the
+/// file: no unknown answer may overwrite it.
+fn env_file_action(index: usize) -> EnvFileAction {
+    ENV_FILE_CHOICES
+        .get(index)
+        .map_or(EnvFileAction::Skip, |(action, _)| *action)
+}
+
 /// Generate sample configuration files
 fn generate_sample_configs(provider: &str) -> CliResult<()> {
     use crate::application::cli::templates::battalion_template::generate_battalion_template;
@@ -419,42 +462,34 @@ impl WizardStep for EnvFileStep {
             formatter.warning(&format!("Found existing file: {}", env_path.display()));
             println!();
 
-            let choice = PromptBuilder::select(
-                "How should we proceed?",
-                vec![
-                    "Overwrite (replace existing file)".to_string(),
-                    "Skip (keep existing file)".to_string(),
-                    "Merge (combine configurations)".to_string(),
-                ],
-            )
-            .prompt_index()?;
+            let labels: Vec<String> = ENV_FILE_CHOICES
+                .iter()
+                .map(|(_, label)| (*label).to_string())
+                .collect();
+            let choice = PromptBuilder::select("How should we proceed?", labels)
+                .with_default(ENV_FILE_DEFAULT_CHOICE)
+                .prompt_index()?;
 
-            match choice {
-                0 => "overwrite".to_string(),
-                1 => "skip".to_string(),
-                2 => "merge".to_string(),
-                _ => "skip".to_string(),
-            }
+            env_file_action(choice)
         } else {
             println!("Creating new .env file...");
-            "overwrite".to_string()
+            EnvFileAction::Overwrite
         };
 
-        context.set(KEY_ENV_ACTION, &action);
+        context.set(KEY_ENV_ACTION, action.name());
 
-        match action.as_str() {
-            "skip" => {
+        match action {
+            EnvFileAction::Skip => {
                 formatter.info("Keeping existing .env file");
             }
-            "overwrite" | "merge" => {
-                write_env_file(context, action.as_str() == "merge")?;
-                formatter.success(if action.as_str() == "merge" {
-                    "Merged with existing .env file"
-                } else {
-                    "Created .env file"
-                });
+            EnvFileAction::Merge => {
+                write_env_file(context, true)?;
+                formatter.success("Merged with existing .env file");
             }
-            _ => {}
+            EnvFileAction::Overwrite => {
+                write_env_file(context, false)?;
+                formatter.success("Created .env file");
+            }
         }
 
         println!();
@@ -727,6 +762,37 @@ mod tests {
         let summary = validation_summary(0, 0);
         assert_eq!(summary, ValidationSummary::NothingValidated);
         assert_eq!(summary.message(), "No API keys were validated");
+    }
+
+    /// D-04: Merge is listed first and is the preselected answer.
+    #[test]
+    fn merge_is_the_first_and_default_env_file_choice() {
+        assert_eq!(ENV_FILE_CHOICES[0].0, EnvFileAction::Merge);
+        assert_eq!(
+            ENV_FILE_CHOICES[ENV_FILE_DEFAULT_CHOICE].0,
+            EnvFileAction::Merge
+        );
+    }
+
+    /// An answer outside the list must never overwrite the file.
+    #[test]
+    fn env_file_action_follows_the_list_and_keeps_the_file_otherwise() {
+        assert_eq!(env_file_action(0), EnvFileAction::Merge);
+        assert_eq!(env_file_action(1), EnvFileAction::Overwrite);
+        assert_eq!(env_file_action(2), EnvFileAction::Skip);
+        assert_eq!(env_file_action(3), EnvFileAction::Skip);
+        assert_eq!(env_file_action(usize::MAX), EnvFileAction::Skip);
+    }
+
+    #[test]
+    fn every_env_file_label_starts_with_its_action() {
+        for (action, label) in ENV_FILE_CHOICES {
+            assert!(
+                label.to_lowercase().starts_with(action.name()),
+                "{label} does not start with {}",
+                action.name()
+            );
+        }
     }
 
     #[test]

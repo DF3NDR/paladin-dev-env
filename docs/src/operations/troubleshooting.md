@@ -401,8 +401,8 @@ agents:
 
 **Diagnosis:**
 ```bash
-# Check environment
-kubectl exec deployment/paladin -- env | grep -i key
+# List the key variables that are set, by name only; the values are secrets
+kubectl -n paladin exec deployment/paladin -- sh -c 'env | cut -d= -f1 | grep -i key'
 ```
 
 **Solutions:**

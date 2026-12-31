@@ -42,7 +42,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(debug_assertions)]
     {
         // Silently ignore if .env doesn't exist - not all dev setups need it
-        let _ = dotenv::dotenv();
+        let _ = dotenvy::dotenv();
     }
 
     env_logger::Builder::from_env(Env::default().default_filter_or("debug")).init();

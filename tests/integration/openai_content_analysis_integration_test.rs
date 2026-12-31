@@ -9,7 +9,7 @@ use paladin_ports::output::llm_port::{LlmError, LlmPort, LlmRequest};
 #[ignore] // Use `cargo test openai_content_analysis_integration::test_openai_integration -- --ignored` to run this test
 async fn test_openai_integration() {
     // This test requires a valid OpenAI API key in environment variables
-    dotenv::dotenv().ok(); // Load .env file if available
+    dotenvy::dotenv().ok(); // Load .env file if available
 
     // Check if we have the required environment variables
     if std::env::var("OPENAI_LLM_API_KEY").is_err() {
@@ -122,7 +122,7 @@ async fn test_model_mapping() {
 #[ignore] // Use `cargo test openai_content_analysis_integration::test_openai_models -- --ignored` to run this test
 async fn test_openai_models() {
     // This test requires a valid OpenAI API key
-    dotenv::dotenv().ok();
+    dotenvy::dotenv().ok();
 
     if std::env::var("OPENAI_LLM_API_KEY").is_err() {
         println!("Skipping OpenAI models test - OPENAI_LLM_API_KEY not set");

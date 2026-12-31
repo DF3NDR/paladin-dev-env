@@ -64,7 +64,7 @@ async fn main() {
     // Load .env in debug builds; production uses real secrets management.
     #[cfg(debug_assertions)]
     {
-        let _ = dotenv::dotenv();
+        let _ = dotenvy::dotenv();
     }
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 

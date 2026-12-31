@@ -44,7 +44,7 @@ static INIT: Once = Once::new();
 fn init_test_env() {
     INIT.call_once(|| {
         // Try to load .env file for tests (silently ignore if not present)
-        let _ = dotenv::dotenv();
+        let _ = dotenvy::dotenv();
     });
 }
 

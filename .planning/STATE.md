@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 70.1
 current_phase_name: pre-release-gap-closure-onboarding-merge-config-docs-k8s-man
 status: executing
-stopped_at: Phase 70.1 context gathered
-last_updated: "2026-12-31T13:09:36.914Z"
+stopped_at: Completed 70.1-01-PLAN.md
+last_updated: "2026-12-31T15:43:29.680Z"
 last_activity: 2026-12-31
 last_activity_desc: Phase 70.1 execution started
 progress:
   total_phases: 13
   completed_phases: 12
   total_plans: 157
-  completed_plans: 143
+  completed_plans: 144
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 70.1 (pre-release-gap-closure-onboarding-merge-config-docs-k8s-man) — EXECUTING
-Plan: 1 of 14
-Status: Executing Phase 70.1
+Plan: 2 of 14
+Status: Ready to execute
 Last activity: 2026-12-31 — Phase 70.1 execution started
 
-Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([█████████░] 92%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -601,6 +601,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 70 P12 | 12 min | 3 tasks | 11 files |
 | Phase 70 P13 | 10min | 2 tasks | 9 files |
 | Phase 70 P14 | 16min | 2 tasks | 4 files |
+| Phase 70.1 P01 | 24 min | 3 tasks | 3 files |
 
 ## Accumulated Context
 
@@ -828,6 +829,8 @@ kept here:
 - [Phase 70]: 70-13: the Codecov upload runs on !cancelled() and hashFiles('lcov.info') != '', so a floor failure still uploads its own report and a run that wrote none skips the step
 - [Phase 70]: 70-13: scripts/coverage.sh removes lcov.info before the service probes; lcov.info is untracked and history is not rewritten
 - [Phase 70]: 70-14: the unread Redis names in k8s/deployment.yaml are recorded in CONCERNS.md and not fixed
+- [Phase 70.1]: 70.1-01: onboarding Merge replaces only the value span, line by line; an inline comment starts at a # after a space or tab, outside a leading quoted part
+- [Phase 70.1]: 70.1-01: a .env that exists but cannot be read as text stops the wizard before any write; only NotFound counts as absent
 
 ### Pending Todos
 
@@ -1368,9 +1371,9 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-31T02:59:34.339Z
-Stopped at: Phase 70.1 context gathered
-Resume file: .planning/phases/70.1-pre-release-gap-closure-onboarding-merge-config-docs-k8s-man/70.1-CONTEXT.md
+Last session: 2026-12-31T15:43:29.640Z
+Stopped at: Completed 70.1-01-PLAN.md
+Resume file: None
 
 ## Operator Next Steps
 

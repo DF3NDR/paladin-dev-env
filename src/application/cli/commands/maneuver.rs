@@ -3,7 +3,8 @@
 //! This module provides CLI commands for Maneuver-specific operations:
 //! - **Visualize**: Display flow graph in ASCII or Mermaid format
 //! - **Validate**: Validate flow expression and Paladin configuration
-//! - **Execute**: Run a Maneuver workflow (alias to battalion run)
+//!
+//! To run a Maneuver workflow, use `paladin-cli battalion run -t maneuver`.
 //!
 //! # Examples
 //!
@@ -14,8 +15,8 @@
 //! # Validate flow and configuration
 //! paladin-cli maneuver validate -c maneuver.yaml
 //!
-//! # Execute a maneuver
-//! paladin-cli maneuver execute -c maneuver.yaml -i "Process this input"
+//! # Run a maneuver (asks for the input on a terminal)
+//! paladin-cli battalion run -c maneuver.yaml -t maneuver
 //! ```
 
 use crate::application::cli::error::CliError;

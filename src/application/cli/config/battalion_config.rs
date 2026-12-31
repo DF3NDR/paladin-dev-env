@@ -1,17 +1,27 @@
 //! Battalion YAML configuration types for multi-agent orchestration
 //!
-//! This module defines configuration schemas for four Battalion orchestration patterns:
+//! This module defines the configuration schema for each Battalion orchestration pattern:
 //! - **Formation**: Sequential execution (output N → input N+1)
 //! - **Phalanx**: Concurrent execution with result aggregation
 //! - **Campaign**: Graph/DAG-based conditional routing
 //! - **Chain of Command**: Hierarchical delegation with commander
+//! - **Conclave**: Experts in parallel, synthesised by an aggregator
+//! - **Maneuver**: Flow DSL-based orchestration
+//!
+//! A Paladin entry takes one of the forms described on [`PaladinReference`].
 //!
 //! # Example Formation Config
 //!
-//! ```yaml
+//! ```rust
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! use std::io::Write;
+//!
+//! use paladin::application::cli::config::loader::load_battalion_config;
+//!
+//! let yaml = r#"
 //! type: formation
 //! name: "document-pipeline"
-//! agents:
+//! paladins:
 //!   - name: "analyzer"
 //!     system_prompt: "Analyze the input"
 //!     model: "gpt-4o-mini"
@@ -22,9 +32,18 @@
 //!     model: "gpt-4o-mini"
 //!     provider:
 //!       type: "openai"
-//! pass_output_to_next: true
+//! "#;
+//!
+//! let mut file = tempfile::NamedTempFile::new()?;
+//! file.write_all(yaml.as_bytes())?;
+//!
+//! let config = load_battalion_config(file.path())?;
+//! assert_eq!(config.battalion_type(), "formation");
+//! # Ok(())
+//! # }
 //! ```
 
+use crate::application::cli::config::paladin_config::PaladinYamlConfig;
 use crate::application::cli::error::CliError;
 use serde::{Deserialize, Serialize};
 
@@ -41,7 +60,7 @@ pub enum BattalionYamlConfig {
     #[serde(rename = "campaign")]
     Campaign(CampaignConfig),
 
-    #[serde(rename = "chain-of-command")]
+    #[serde(rename = "chain-of-command", alias = "chain_of_command")]
     ChainOfCommand(ChainOfCommandConfig),
 
     #[serde(rename = "conclave")]
@@ -397,14 +416,76 @@ impl ManeuverConfig {
 }
 
 /// Reference to a Paladin (inline config or external file)
+///
+/// An entry in a battalion file takes one of three forms:
+///
+/// - `file: PATH`, the path of a Paladin configuration file
+/// - the Paladin's own fields (`name`, `system_prompt`, `model`, `provider` and the rest of
+///   [`PaladinYamlConfig`])
+/// - those same fields under `inline:`
+///
+/// The forms are tried in this order, so an entry that holds the plain fields and an `inline:`
+/// key too is read from the plain fields. The second and third forms both load as
+/// [`PaladinReference::Inline`], which is written back as the plain fields.
+///
+/// ```rust
+/// # fn main() -> Result<(), serde_yaml::Error> {
+/// use paladin::application::cli::config::battalion_config::PaladinReference;
+///
+/// let entries: Vec<PaladinReference> = serde_yaml::from_str(
+///     r#"
+/// - file: "analyzer.yaml"
+/// - name: "summarizer"
+///   system_prompt: "Summarize the input"
+///   model: "gpt-4o-mini"
+///   provider:
+///     type: openai
+/// - inline:
+///     name: "reviewer"
+///     system_prompt: "Review the summary"
+///     model: "gpt-4o-mini"
+///     provider:
+///       type: openai
+/// "#,
+/// )?;
+///
+/// assert!(matches!(entries[0], PaladinReference::File { .. }));
+/// assert!(matches!(entries[1], PaladinReference::Inline(_)));
+/// assert!(matches!(entries[2], PaladinReference::Inline(_)));
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(untagged)]
+#[serde(untagged, from = "PaladinReferenceEntry")]
 pub enum PaladinReference {
     /// Path to external Paladin config file
     File { file: String },
 
     /// Inline Paladin configuration
-    Inline(Box<crate::application::cli::config::paladin_config::PaladinYamlConfig>),
+    Inline(Box<PaladinYamlConfig>),
+}
+
+/// The forms a Paladin entry is read from, tried in declaration order
+#[derive(Deserialize)]
+#[serde(
+    untagged,
+    expecting = "a Paladin entry in one of three forms: `file: PATH`, the Paladin's own fields \
+                 (name, system_prompt, model, provider), or those fields under `inline:`"
+)]
+enum PaladinReferenceEntry {
+    File { file: String },
+    Plain(Box<PaladinYamlConfig>),
+    Wrapped { inline: Box<PaladinYamlConfig> },
+}
+
+impl From<PaladinReferenceEntry> for PaladinReference {
+    fn from(entry: PaladinReferenceEntry) -> Self {
+        match entry {
+            PaladinReferenceEntry::File { file } => Self::File { file },
+            PaladinReferenceEntry::Plain(paladin)
+            | PaladinReferenceEntry::Wrapped { inline: paladin } => Self::Inline(paladin),
+        }
+    }
 }
 
 fn default_true() -> bool {
@@ -488,5 +569,99 @@ timeout_seconds: 120
         assert_eq!(conclave.timeout_seconds, Some(120));
         assert_eq!(conclave.experts.len(), 2);
         assert!(config.validate().is_ok());
+    }
+
+    /// The fields of one Paladin, as they stand in an entry, at no indentation.
+    const PALADIN_FIELDS: &str = "\
+name: analyzer
+system_prompt: Analyze the input
+model: gpt-4o-mini
+temperature: 0.3
+provider:
+  type: openai
+";
+
+    fn under_inline(fields: &str) -> String {
+        let indented: String = fields.lines().map(|line| format!("  {line}\n")).collect();
+        format!("inline:\n{indented}")
+    }
+
+    fn inline_of(reference: PaladinReference) -> serde_json::Value {
+        match reference {
+            PaladinReference::Inline(paladin) => {
+                serde_json::to_value(paladin).expect("a Paladin serialises")
+            }
+            PaladinReference::File { file } => panic!("expected an inline Paladin, got {file}"),
+        }
+    }
+
+    #[test]
+    fn an_entry_loads_in_each_of_its_three_forms() {
+        let file: PaladinReference =
+            serde_yaml::from_str("file: x.yaml\n").expect("the file form loads");
+        assert!(matches!(file, PaladinReference::File { ref file } if file == "x.yaml"));
+
+        let plain: PaladinReference =
+            serde_yaml::from_str(PALADIN_FIELDS).expect("the plain fields load");
+        let wrapped: PaladinReference = serde_yaml::from_str(&under_inline(PALADIN_FIELDS))
+            .expect("the fields under `inline:` load");
+
+        let plain = inline_of(plain);
+        assert_eq!(plain["name"], "analyzer");
+        assert_eq!(plain, inline_of(wrapped));
+    }
+
+    #[test]
+    fn plain_fields_win_over_an_inline_key() {
+        let other = under_inline(&PALADIN_FIELDS.replace("analyzer", "other"));
+        let entry: PaladinReference = serde_yaml::from_str(&format!("{PALADIN_FIELDS}{other}"))
+            .expect("the mixed entry loads");
+
+        assert_eq!(inline_of(entry)["name"], "analyzer");
+    }
+
+    #[test]
+    fn an_entry_of_no_known_form_names_the_forms() {
+        let without_provider = PALADIN_FIELDS.replace("provider:\n  type: openai\n", "");
+
+        let error = serde_yaml::from_str::<PaladinReference>(&without_provider)
+            .expect_err("an entry without a provider is no Paladin")
+            .to_string();
+
+        for form in [
+            "`file: PATH`",
+            "name, system_prompt, model, provider",
+            "`inline:`",
+        ] {
+            assert!(error.contains(form), "{form} is missing from: {error}");
+        }
+    }
+
+    #[test]
+    fn an_inline_entry_is_written_without_the_wrapper() {
+        let entry: PaladinReference =
+            serde_yaml::from_str(PALADIN_FIELDS).expect("the plain fields load");
+
+        let written = serde_yaml::to_value(&entry).expect("an entry serialises");
+
+        assert!(written.get("inline").is_none(), "{written:?}");
+        assert_eq!(
+            written.get("name").and_then(|value| value.as_str()),
+            Some("analyzer")
+        );
+    }
+
+    #[test]
+    fn both_spellings_of_chain_of_command_load() {
+        for spelling in ["chain-of-command", "chain_of_command"] {
+            let yaml = format!(
+                "type: {spelling}\nname: chain\ncommander:\n  file: c.yaml\ndelegates:\n  - file: d.yaml\n"
+            );
+
+            let config: BattalionYamlConfig =
+                serde_yaml::from_str(&yaml).unwrap_or_else(|e| panic!("{spelling}: {e}"));
+
+            assert_eq!(config.battalion_type(), "chain-of-command", "{spelling}");
+        }
     }
 }

@@ -334,10 +334,10 @@ fn test_battalion_new_generates_phalanx_template() {
         "Missing 'paladins' field for phalanx"
     );
 
-    // inputs field is optional - verify it's mentioned in comments even if not present as field
+    // `battalion run` never reads `inputs`, so the template offers no such key (DOCS-18).
     assert!(
-        content.contains("inputs") || yaml.get("inputs").is_some(),
-        "Template should mention or include 'inputs' field for phalanx"
+        !content.contains("inputs:") && yaml.get("inputs").is_none(),
+        "Template should not offer the unread 'inputs' field for phalanx"
     );
 }
 
@@ -407,8 +407,8 @@ fn test_battalion_new_generates_chain_of_command_template() {
 
     assert_eq!(
         yaml.get("type").and_then(|v| v.as_str()),
-        Some("chain_of_command"),
-        "Type should be 'chain_of_command'"
+        Some("chain-of-command"),
+        "Type should be 'chain-of-command'"
     );
 
     assert!(yaml.get("commander").is_some(), "Missing 'commander' field");

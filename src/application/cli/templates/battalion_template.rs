@@ -10,12 +10,18 @@ use crate::application::cli::error::CliError;
 /// # Arguments
 ///
 /// * `name` - Name for the Battalion
-/// * `battalion_type` - Type of battalion (formation, phalanx, campaign, chain-of-command)
+/// * `battalion_type` - Type of battalion (formation, phalanx, campaign, chain-of-command,
+///   conclave, maneuver)
 ///
 /// # Returns
 ///
 /// Returns a formatted YAML string with comprehensive documentation
 pub fn generate_battalion_template(name: &str, battalion_type: &str) -> Result<String, CliError> {
+    // A JSON string is a double-quoted YAML scalar, so a quote or a backslash in the name stays
+    // part of the name.
+    let name = &serde_json::to_string(name)
+        .map_err(|e| CliError::Other(format!("Failed to quote the battalion name: {e}")))?;
+
     match battalion_type {
         "formation" => Ok(generate_formation_template(name)),
         "phalanx" => Ok(generate_phalanx_template(name)),
@@ -43,15 +49,11 @@ fn generate_formation_template(name: &str) -> String {
 type: formation
 
 # Formation name
-name: "{}"
+name: {}
 
 # List of Paladins to execute in sequence
-# Each Paladin can be defined inline or reference an external config file
+# Each Paladin is defined here under `inline:`, or in its own config file (see below)
 paladins:
-  # Option 1: Reference external Paladin config file
-  - file: "paladin1.yaml"
-  
-  # Option 2: Inline Paladin definition
   - inline:
       name: "AnalyzerPaladin"
       system_prompt: |
@@ -64,16 +66,28 @@ paladins:
       stop_words: []
       provider:
         type: openai
-  
-  # Option 3: Another external reference
-  - file: "paladin2.yaml"
 
-# Pass output from each Paladin to the next in sequence
-# Set to false if each Paladin should receive the original input
+  - inline:
+      name: "WriterPaladin"
+      system_prompt: |
+        You are an expert writer. Turn the analysis you receive into a short report.
+      model: "gpt-4o-mini"
+      temperature: 0.5
+      max_loops: 2
+      timeout_seconds: 300
+      stop_words: []
+      provider:
+        type: openai
+
+  # The other form of an entry names a Paladin config file that you wrote.
+  # A relative path starts at the directory you run the command in.
+  # - file: "paladin.yaml"
+
+# A Formation always hands each output to the next Paladin; this key does not change that.
 pass_output_to_next: true
 
-# Example usage:
-# paladin-cli battalion run -c formation.yaml -i "Analyze this text..."
+# Example usage (the input is one line on standard input):
+# echo "Analyze this text..." | paladin-cli battalion run -c formation.yaml -t formation
 "#,
         name
     )
@@ -89,7 +103,7 @@ fn generate_phalanx_template(name: &str) -> String {
 type: phalanx
 
 # Phalanx name
-name: "{}"
+name: {}
 
 # List of Paladins to execute in parallel
 paladins:
@@ -129,15 +143,8 @@ paladins:
       provider:
         type: openai
 
-# Optional: Different inputs for each Paladin
-# If omitted, all Paladins receive the same input
-# inputs:
-#   - "Summarize this text"
-#   - "Analyze sentiment"
-#   - "Extract keywords"
-
-# Example usage:
-# paladin-cli battalion run -c phalanx.yaml -i "Process this document..."
+# Example usage (all Paladins receive the same input, one line on standard input):
+# echo "Process this document..." | paladin-cli battalion run -c phalanx.yaml -t phalanx
 "#,
         name
     )
@@ -153,7 +160,7 @@ fn generate_campaign_template(name: &str) -> String {
 type: campaign
 
 # Campaign name
-name: "{}"
+name: {}
 
 # Nodes: Each node represents a Paladin in the graph
 nodes:
@@ -210,8 +217,10 @@ edges:
 # Start node: Where execution begins
 start_node: "intake"
 
-# Example usage:
-# paladin-cli battalion run -c campaign.yaml -i "Process this workflow..."
+# This CLI does not run a Campaign: `battalion run` checks the file and then stops with
+# an error.
+# paladin-cli battalion run -c campaign.yaml -t campaign
+# To execute a Campaign from Rust, see examples/campaign_workflow.rs
 "#,
         name
     )
@@ -224,10 +233,10 @@ fn generate_chain_of_command_template(name: &str) -> String {
 # Hierarchical execution: Commander delegates to specialized Paladins
 
 # Battalion type (required)
-type: chain_of_command
+type: chain-of-command
 
 # Chain name
-name: "{}"
+name: {}
 
 # Commander: Top-level Paladin that orchestrates delegation
 commander:
@@ -286,8 +295,10 @@ delegates:
       provider:
         type: openai
 
-# Example usage:
-# paladin-cli battalion run -c chain-of-command.yaml -i "Create a research report on AI safety"
+# This CLI does not run a Chain of Command: `battalion run` checks the file and then stops
+# with an error.
+# paladin-cli battalion run -c chain-of-command.yaml -t chain-of-command
+# To execute a Chain of Command from Rust, see examples/chain_of_command_delegation.rs
 "#,
         name
     )
@@ -303,7 +314,7 @@ fn generate_conclave_template(name: &str) -> String {
 type: conclave
 
 # Conclave name
-name: "{}"
+name: {}
 
 # Expert Paladins: Execute in parallel to provide diverse perspectives
 # Minimum 2 experts required, 3-5 recommended for quality synthesis
@@ -402,9 +413,9 @@ aggregator:
 # Controls logging detail during execution
 # observability_level: "standard"
 
-# Example usage:
-# paladin-cli battalion run -c conclave.yaml -i "Should we migrate our monolith to microservices?"
-# paladin-cli battalion run -c conclave.yaml -i "Evaluate this proposed API design" -o result.json
+# Example usage (the input is one line on standard input):
+# echo "Should we move to microservices?" | paladin-cli battalion run -c conclave.yaml -t conclave
+# echo "Evaluate this API design" | paladin-cli battalion run -c conclave.yaml -t conclave -o result.json
 "#,
         name
     )
@@ -420,7 +431,7 @@ fn generate_maneuver_template(name: &str) -> String {
 type: maneuver
 
 # Maneuver name
-name: "{}"
+name: {}
 
 # Flow expression using Flow DSL syntax
 # Syntax:
@@ -479,8 +490,8 @@ paladins:
 # Optional: Visualize the flow before execution (ascii or mermaid)
 # visualize: "ascii"
 
-# Example usage:
-# paladin-cli battalion run -c maneuver.yaml -t maneuver -i "Analyze this document..."
+# Example usage (`battalion run` asks for the input, so run it on a terminal):
+# paladin-cli battalion run -c maneuver.yaml -t maneuver
 # paladin-cli maneuver visualize -c maneuver.yaml --format ascii
 # paladin-cli maneuver validate -c maneuver.yaml
 "#,
@@ -491,6 +502,123 @@ paladins:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::application::cli::config::battalion_config::{
+        BattalionYamlConfig, PaladinReference,
+    };
+    use crate::application::cli::config::loader::load_battalion_config;
+    use crate::application::cli::config::paladin_config::Validate;
+    use std::io::Write;
+
+    const TYPES: [&str; 6] = [
+        "formation",
+        "phalanx",
+        "campaign",
+        "chain-of-command",
+        "conclave",
+        "maneuver",
+    ];
+
+    /// A plain name, a name with a quote and a name with a backslash.
+    const NAMES: [&str; 3] = ["Test", "My \"quoted\" team", "a\\b"];
+
+    /// Write the template to a file and load it the way `battalion run` does.
+    fn load_template(name: &str, battalion_type: &str) -> Result<BattalionYamlConfig, String> {
+        let template =
+            generate_battalion_template(name, battalion_type).map_err(|e| e.to_string())?;
+        let mut file = tempfile::NamedTempFile::new().map_err(|e| e.to_string())?;
+        file.write_all(template.as_bytes())
+            .map_err(|e| e.to_string())?;
+        load_battalion_config(file.path()).map_err(|e| format!("{e:?}"))
+    }
+
+    fn name_and_entries(config: &BattalionYamlConfig) -> (&str, Vec<&PaladinReference>) {
+        match config {
+            BattalionYamlConfig::Formation(c) => (&c.name, c.paladins.iter().collect()),
+            BattalionYamlConfig::Phalanx(c) => (&c.name, c.paladins.iter().collect()),
+            BattalionYamlConfig::Campaign(c) => {
+                (&c.name, c.nodes.iter().map(|node| &node.paladin).collect())
+            }
+            BattalionYamlConfig::ChainOfCommand(c) => (
+                &c.name,
+                std::iter::once(&c.commander).chain(&c.delegates).collect(),
+            ),
+            BattalionYamlConfig::Conclave(c) => (
+                &c.name,
+                c.experts
+                    .iter()
+                    .chain(std::iter::once(&c.aggregator))
+                    .collect(),
+            ),
+            BattalionYamlConfig::Maneuver(c) => (&c.name, c.paladins.iter().collect()),
+        }
+    }
+
+    #[test]
+    fn every_generated_template_loads() {
+        let mut failures = Vec::new();
+        for battalion_type in TYPES {
+            for name in NAMES {
+                let config = match load_template(name, battalion_type) {
+                    Ok(config) => config,
+                    Err(e) => {
+                        failures.push(format!("{battalion_type} / {name}: {e}"));
+                        continue;
+                    }
+                };
+                assert_eq!(config.battalion_type(), battalion_type);
+
+                let (loaded_name, entries) = name_and_entries(&config);
+                assert_eq!(loaded_name, name, "{battalion_type}");
+                for entry in entries {
+                    if let PaladinReference::Inline(paladin) = entry {
+                        paladin
+                            .validate()
+                            .unwrap_or_else(|e| panic!("{battalion_type}: {e}"));
+                    }
+                }
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn generated_templates_reference_no_missing_file() {
+        for battalion_type in TYPES {
+            let config = load_template("Test", battalion_type)
+                .unwrap_or_else(|e| panic!("{battalion_type}: {e}"));
+
+            for entry in name_and_entries(&config).1 {
+                assert!(
+                    !matches!(entry, PaladinReference::File { .. }),
+                    "{battalion_type} names a file the command does not write: {entry:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn generated_usage_lines_match_the_cli() {
+        for battalion_type in TYPES {
+            let template = generate_battalion_template("Test", battalion_type).unwrap();
+            let usage: Vec<&str> = template
+                .lines()
+                .filter(|line| line.starts_with('#') && line.contains("paladin-cli battalion run"))
+                .collect();
+
+            assert!(!usage.is_empty(), "{battalion_type} has no usage line");
+            for line in usage {
+                let words: Vec<&str> = line.split_whitespace().collect();
+                assert!(
+                    words.windows(2).any(|pair| pair == ["-t", battalion_type]),
+                    "{battalion_type}: {line}"
+                );
+                assert!(
+                    !words.contains(&"-i") && !words.contains(&"--input"),
+                    "{battalion_type}: {line}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn test_generate_formation_template() {
@@ -529,7 +657,7 @@ mod tests {
         let template = generate_battalion_template("TestChain", "chain-of-command");
         assert!(template.is_ok());
         let yaml = template.unwrap();
-        assert!(yaml.contains("type: chain_of_command"));
+        assert!(yaml.contains("type: chain-of-command"));
         assert!(yaml.contains("name: \"TestChain\""));
         assert!(yaml.contains("commander:"));
         assert!(yaml.contains("delegates:"));

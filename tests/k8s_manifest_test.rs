@@ -9,7 +9,10 @@
 //!   server refuses to boot with a run store and no waypoint store;
 //! - `Dockerfile.server` must compile in the Cargo feature of every backend that list selects;
 //! - the Redis host the instructions put into the Secret must be the Service that
-//!   `k8s/redis.yaml` creates.
+//!   `k8s/redis.yaml` creates;
+//! - `k8s/deployment.yaml`, applied through the real queue and file-storage overlays, must
+//!   reach the Redis and object-store Services, and every Secret key it names must be in
+//!   `k8s/secret.yaml.example`.
 //!
 //! Each check is a function from file text to `Result<(), String>`, so the planted-defect cases
 //! run the same code against a broken text: a check that cannot fire proves nothing.
@@ -31,6 +34,8 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use paladin::config::env_utils::{EnvLookup, EnvOverridable};
+use paladin::config::file_storage::FileStorageConfig;
+use paladin::config::queue::QueueConfig;
 use paladin::config::run_queue::{RunQueueBackend, RunQueueConfig};
 use paladin::config::run_store::{RunStoreBackend, RunStoreConfig};
 use paladin::config::waypoint_store::{WaypointStoreBackend, WaypointStoreConfig};
@@ -41,6 +46,9 @@ const WORKER_MANIFEST: &str = "k8s/server/worker-deployment.yaml";
 const SERVER_DOCKERFILE: &str = "Dockerfile.server";
 const K8S_README: &str = "k8s/README.md";
 const REDIS_MANIFEST: &str = "k8s/redis.yaml";
+const API_MANIFEST: &str = "k8s/deployment.yaml";
+const OBJECT_STORE_MANIFEST: &str = "k8s/rustfs.yaml";
+const EXAMPLE_SECRET: &str = "k8s/secret.yaml.example";
 
 /// What a `secretKeyRef` variable resolves to.
 const DUMMY_SECRET: &str = "set-from-secret";
@@ -85,11 +93,9 @@ fn document_of_kind(label: &str, text: &str, kind: &str) -> Result<Value, String
         .ok_or_else(|| format!("{label}: holds no {kind}"))
 }
 
-/// The variables of the Deployment's first container: a `value` entry resolves to it, a
-/// `secretKeyRef` entry to [`DUMMY_SECRET`].
-fn container_env(label: &str, manifest: &str) -> Result<HashMap<String, String>, String> {
-    let deployment = document_of_kind(label, manifest, "Deployment")?;
-    let entries = deployment
+/// The `env` list of the Deployment's first container.
+fn env_entries(label: &str, manifest: &str) -> Result<Vec<Value>, String> {
+    document_of_kind(label, manifest, "Deployment")?
         .get("spec")
         .and_then(|v| v.get("template"))
         .and_then(|v| v.get("spec"))
@@ -97,8 +103,14 @@ fn container_env(label: &str, manifest: &str) -> Result<HashMap<String, String>,
         .and_then(|v| v.get(0))
         .and_then(|v| v.get("env"))
         .and_then(Value::as_sequence)
-        .ok_or_else(|| format!("{label}: the first container has no env list"))?;
+        .cloned()
+        .ok_or_else(|| format!("{label}: the first container has no env list"))
+}
 
+/// The variables of the Deployment's first container: a `value` entry resolves to it, a
+/// `secretKeyRef` entry to [`DUMMY_SECRET`].
+fn container_env(label: &str, manifest: &str) -> Result<HashMap<String, String>, String> {
+    let entries = env_entries(label, manifest)?;
     let mut vars = HashMap::new();
     for entry in entries {
         let name = entry
@@ -224,14 +236,19 @@ fn check_image_features(dockerfile: &str, worker_manifest: &str) -> Result<(), S
     }
 }
 
-/// `metadata.name` of the Service in the Redis manifest.
-fn redis_service_name(redis_manifest: &str) -> Result<String, String> {
-    document_of_kind(REDIS_MANIFEST, redis_manifest, "Service")?
+/// `metadata.name` of the first document of `kind`.
+fn name_of(label: &str, text: &str, kind: &str) -> Result<String, String> {
+    document_of_kind(label, text, kind)?
         .get("metadata")
         .and_then(|v| v.get("name"))
         .and_then(Value::as_str)
         .map(str::to_string)
-        .ok_or_else(|| format!("{REDIS_MANIFEST}: the Service has no metadata.name"))
+        .ok_or_else(|| format!("{label}: the {kind} has no metadata.name"))
+}
+
+/// `metadata.name` of the Service in the Redis manifest.
+fn redis_service_name(redis_manifest: &str) -> Result<String, String> {
+    name_of(REDIS_MANIFEST, redis_manifest, "Service")
 }
 
 /// The host of every `redis://` URL in `text`.
@@ -265,6 +282,83 @@ fn check_redis_host(readme: &str, redis_manifest: &str) -> Result<(), String> {
     }
 }
 
+/// The container's variables, read by the real queue and file-storage overlays, reach the Redis
+/// Service with a password and the object-store Service on its API port. Every missing item is
+/// reported.
+fn check_api_backends(
+    manifest: &str,
+    redis_manifest: &str,
+    object_store_manifest: &str,
+) -> Result<(), String> {
+    let vars = container_env(API_MANIFEST, manifest)?;
+    let lookup = |name: &str| vars.get(name).cloned();
+    let mut queue = QueueConfig::default();
+    queue.apply_env_overrides_from(&lookup);
+    let mut file_storage = FileStorageConfig::default();
+    file_storage.apply_env_overrides_from(&lookup);
+
+    let redis = redis_service_name(redis_manifest)?;
+    let endpoint = format!(
+        "{}:9000",
+        name_of(OBJECT_STORE_MANIFEST, object_store_manifest, "Service")?
+    );
+
+    let mut problems = Vec::new();
+    if queue.redis_host != redis {
+        problems.push(format!(
+            "APP_REDIS_HOST must be '{redis}', the queue reads '{}'",
+            queue.redis_host
+        ));
+    }
+    if queue.redis_password.is_none() {
+        problems.push("APP_REDIS_PASSWORD is not set, so Redis gets no password".to_string());
+    }
+    if file_storage.minio_endpoint != endpoint {
+        problems.push(format!(
+            "APP_MINIO_ENDPOINT must be '{endpoint}', the object store reads '{}'",
+            file_storage.minio_endpoint
+        ));
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("{API_MANIFEST}: {}", problems.join("; ")))
+    }
+}
+
+/// Every `secretKeyRef` of the manifest names the example Secret and a key that it holds.
+fn check_secret_keys(manifest: &str, example_secret: &str) -> Result<(), String> {
+    let secret_name = name_of(EXAMPLE_SECRET, example_secret, "Secret")?;
+    let secret = document_of_kind(EXAMPLE_SECRET, example_secret, "Secret")?;
+    let keys: Vec<&str> = ["data", "stringData"]
+        .into_iter()
+        .filter_map(|section| secret.get(section).and_then(Value::as_mapping))
+        .flat_map(|section| section.keys().filter_map(Value::as_str))
+        .collect();
+
+    let mut problems = Vec::new();
+    for entry in env_entries(API_MANIFEST, manifest)? {
+        let Some(reference) = entry.get("valueFrom").and_then(|v| v.get("secretKeyRef")) else {
+            continue;
+        };
+        let name = reference.get("name").and_then(Value::as_str);
+        let key = reference.get("key").and_then(Value::as_str);
+        match (name, key) {
+            (Some(name), Some(key)) if name == secret_name && keys.contains(&key) => {}
+            _ => problems.push(format!(
+                "secretKeyRef {}/{} is not in {EXAMPLE_SECRET}",
+                name.unwrap_or("<no name>"),
+                key.unwrap_or("<no key>")
+            )),
+        }
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("{API_MANIFEST}: {}", problems.join("; ")))
+    }
+}
+
 // ── the shipped files ────────────────────────────────────────────────────────
 
 #[test]
@@ -290,6 +384,26 @@ fn worker_instructions_name_the_shipped_redis_service() {
         return;
     };
     assert_eq!(check_redis_host(&readme, &redis), Ok(()));
+}
+
+#[test]
+fn paladin_deployment_reaches_the_queue_and_the_object_store() {
+    let (Some(manifest), Some(redis), Some(object_store)) = (
+        shipped(API_MANIFEST),
+        shipped(REDIS_MANIFEST),
+        shipped(OBJECT_STORE_MANIFEST),
+    ) else {
+        return;
+    };
+    assert_eq!(check_api_backends(&manifest, &redis, &object_store), Ok(()));
+}
+
+#[test]
+fn paladin_deployment_names_only_keys_of_the_example_secret() {
+    let (Some(manifest), Some(secret)) = (shipped(API_MANIFEST), shipped(EXAMPLE_SECRET)) else {
+        return;
+    };
+    assert_eq!(check_secret_keys(&manifest, &secret), Ok(()));
 }
 
 // ── planted defects: each check can fire ─────────────────────────────────────
@@ -376,4 +490,73 @@ fn a_redis_url_naming_another_host_is_reported() {
     // Control: the Service's own name passes, in both command forms.
     let fixed = "redis-url=redis://paladin-redis:6379 \"redis-url\":\"redis://paladin-redis:6379\"";
     assert_eq!(check_redis_host(fixed, redis), Ok(()));
+}
+
+/// The variables of `k8s/deployment.yaml` before plan 70.1-02: the Redis password under a name
+/// nothing reads, and neither address.
+const PLANTED_API: &str = r#"
+kind: Deployment
+spec:
+  template:
+    spec:
+      containers:
+        - name: paladin
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: paladin-secrets
+                  key: REDIS_PASSWORD
+                  optional: true
+"#;
+
+const PLANTED_REDIS_SERVICE: &str = "kind: Service\nmetadata:\n  name: paladin-redis\n";
+const PLANTED_OBJECT_STORE_SERVICE: &str = "kind: Service\nmetadata:\n  name: paladin-rustfs\n";
+
+#[test]
+fn a_redis_password_under_an_unread_name_is_reported() {
+    let message = check_api_backends(
+        PLANTED_API,
+        PLANTED_REDIS_SERVICE,
+        PLANTED_OBJECT_STORE_SERVICE,
+    )
+    .expect_err("no variable of the manifest is read");
+    assert!(
+        message.contains(API_MANIFEST)
+            && message.contains("APP_REDIS_PASSWORD")
+            && message.contains("APP_REDIS_HOST")
+            && message.contains("APP_MINIO_ENDPOINT"),
+        "the report names the file and each missing variable: {message}"
+    );
+
+    // Control: the prefixed name and the two addresses are all that was missing.
+    let complete = format!(
+        "{}{}",
+        PLANTED_API.replace("- name: REDIS_PASSWORD", "- name: APP_REDIS_PASSWORD"),
+        r#"            - name: APP_REDIS_HOST
+              value: "paladin-redis"
+            - name: APP_MINIO_ENDPOINT
+              value: "paladin-rustfs:9000"
+"#
+    );
+    assert_eq!(
+        check_api_backends(
+            &complete,
+            PLANTED_REDIS_SERVICE,
+            PLANTED_OBJECT_STORE_SERVICE
+        ),
+        Ok(())
+    );
+}
+
+#[test]
+fn a_secret_key_missing_from_the_example_secret_is_reported() {
+    let secret = "kind: Secret\nmetadata:\n  name: paladin-secrets\ndata:\n  OTHER_KEY: \"\"\n";
+
+    let message = check_secret_keys(PLANTED_API, secret).expect_err("the key is not in the Secret");
+
+    assert!(
+        message.contains(API_MANIFEST) && message.contains("paladin-secrets/REDIS_PASSWORD"),
+        "the report names the file and the key: {message}"
+    );
 }

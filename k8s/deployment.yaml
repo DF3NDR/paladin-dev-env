@@ -111,12 +111,16 @@ spec:
                   name: paladin-secrets
                   key: ANTHROPIC_API_KEY
                   optional: true
-            - name: REDIS_PASSWORD
+            - name: APP_REDIS_HOST
+              value: "paladin-redis"
+            - name: APP_REDIS_PASSWORD
               valueFrom:
                 secretKeyRef:
                   name: paladin-secrets
                   key: REDIS_PASSWORD
                   optional: true
+            - name: APP_MINIO_ENDPOINT
+              value: "paladin-rustfs:9000"
             - name: APP_MINIO_ACCESS_KEY
               valueFrom:
                 secretKeyRef:

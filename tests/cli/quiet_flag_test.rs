@@ -6,10 +6,13 @@
 //! The output mode is process-wide, so these tests start the real binary and never set the mode
 //! here. Each child runs in a temporary directory with a cleared environment; the variables go to
 //! the child only and this process's environment is never written (HYG-07). `HTTPS_PROXY` points
-//! at a closed loopback port and no real key is set, so no request leaves the host.
+//! at a closed loopback port and no real key is set, so no request leaves the host. The runs that
+//! need an answer from a provider get one from a local stand-in, through `OPENAI_BASE_URL`.
 
-use std::path::Path;
-use std::process::{Command, Output};
+use paladin::application::cli::config::load_battalion_config;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
 use tempfile::TempDir;
 
 /// Stands for a credential. Deliberately not shaped like a real key.
@@ -24,6 +27,13 @@ const NO_ENV_FILE_ROW: &str = "  ⚠ .env file\n";
 /// Runs `paladin-cli` in `dir` with `NO_COLOR`, the closed proxy, the toolchain variables and
 /// `extra_env`, and nothing else.
 fn run_cli(dir: &Path, args: &[&str], extra_env: &[(&str, &str)]) -> Output {
+    cli_command(dir, args, extra_env)
+        .output()
+        .expect("run paladin-cli")
+}
+
+/// The command [`run_cli`] runs.
+fn cli_command(dir: &Path, args: &[&str], extra_env: &[(&str, &str)]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_paladin-cli"));
     command
         .args(args)
@@ -37,7 +47,7 @@ fn run_cli(dir: &Path, args: &[&str], extra_env: &[(&str, &str)]) -> Output {
         }
     }
     command.envs(extra_env.iter().copied());
-    command.output().expect("run paladin-cli")
+    command
 }
 
 fn temp_dir() -> TempDir {
@@ -326,4 +336,307 @@ fn quiet_onboarding_without_a_terminal_prints_only_the_error() {
     assert!(stderr_of(&quiet).contains("not a terminal"));
     assert_eq!(stderr_of(&quiet), stderr_of(&normal));
     assert!(stdout_of(&normal).contains("This wizard will help you:"));
+}
+
+// Commands that print directly (plan 70.1-07).
+
+/// A local provider. Each pair is a text the request body holds and the answer to it.
+fn mock_provider(answers: &[(&str, &str)]) -> mockito::ServerGuard {
+    let mut server = mockito::Server::new();
+    for (in_request, answer) in answers {
+        let body = serde_json::json!({
+            "id": "chatcmpl-quiet-flag-test",
+            "object": "chat.completion",
+            "created": 1,
+            "model": "gpt-4o-mini",
+            "choices": [{
+                "index": 0,
+                "message": { "role": "assistant", "content": answer },
+                "finish_reason": "stop"
+            }],
+            "usage": { "prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8 }
+        });
+        server
+            .mock("POST", "/chat/completions")
+            .match_body(mockito::Matcher::Regex((*in_request).to_owned()))
+            .with_header("content-type", "application/json")
+            .with_body(body.to_string())
+            .create();
+    }
+    server
+}
+
+/// Runs `args` against `provider` with [`MARKER`] as the key and `stdin` piped in. The key must
+/// be in neither stream.
+fn run_with_provider(
+    dir: &Path,
+    args: &[&str],
+    provider: &mockito::ServerGuard,
+    stdin: &str,
+) -> Output {
+    let url = provider.url();
+    let env = [
+        ("OPENAI_BASE_URL", url.as_str()),
+        ("OPENAI_API_KEY", MARKER),
+    ];
+    let mut child = cli_command(dir, args, &env)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run paladin-cli");
+    // A command that stops before it reads closes the pipe; that is not the test's failure.
+    let _ = child
+        .stdin
+        .take()
+        .expect("stdin is piped")
+        .write_all(stdin.as_bytes());
+    let output = child.wait_with_output().expect("wait for paladin-cli");
+    for (stream, text) in [
+        ("stdout", stdout_of(&output)),
+        ("stderr", stderr_of(&output)),
+    ] {
+        assert!(!text.contains(MARKER), "value on {stream}:\n{text}");
+    }
+    output
+}
+
+const AGENT_YAML: &str = "name: quiet-agent\n\
+    system_prompt: \"You are role-solo.\"\n\
+    model: gpt-4o-mini\n\
+    max_loops: 1\n\
+    provider:\n  type: openai\n";
+
+/// `agent run` on [`AGENT_YAML`], with `extra` behind it.
+fn agent_run(extra: &[&str]) -> (Output, TempDir) {
+    let dir = temp_dir();
+    std::fs::write(dir.path().join("agent.yaml"), AGENT_YAML).expect("write agent.yaml");
+    let provider = mock_provider(&[("role-solo", "forty-two")]);
+    let args: Vec<&str> = ["agent", "run", "-c", "agent.yaml", "-i", "Q"]
+        .into_iter()
+        .chain(extra.iter().copied())
+        .collect();
+    let output = run_with_provider(dir.path(), &args, &provider, "");
+    (output, dir)
+}
+
+#[test]
+fn quiet_agent_run_prints_the_answer_and_one_newline() {
+    for extra in [&["--quiet"][..], &["--quiet", "--verbose"]] {
+        let (output, _dir) = agent_run(extra);
+
+        assert_eq!(stdout_of(&output), "forty-two\n", "{extra:?}");
+        assert_eq!(stderr_of(&output), "", "{extra:?}");
+        assert_eq!(output.status.code(), Some(0), "{extra:?}");
+    }
+}
+
+#[test]
+fn agent_run_without_a_flag_prints_the_rulers_and_the_answer() {
+    let (output, _dir) = agent_run(&[]);
+
+    let ruler = "─".repeat(60);
+    assert_eq!(
+        stdout_of(&output),
+        format!("\n{ruler}\nforty-two\n{ruler}\n")
+    );
+    assert_eq!(stderr_of(&output), "");
+}
+
+#[test]
+fn quiet_agent_run_with_output_writes_the_file_and_prints_nothing() {
+    let (output, dir) = agent_run(&["--output", "result.json", "--quiet"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr_of(&output));
+    assert_eq!(stdout_of(&output), "");
+    let written = std::fs::read_to_string(dir.path().join("result.json")).expect("result.json");
+    let result: serde_json::Value = serde_json::from_str(&written).expect("result is JSON");
+    assert_eq!(result["output"], "forty-two");
+}
+
+#[test]
+fn quiet_agent_run_without_a_key_reports_the_error_as_before() {
+    let dir = temp_dir();
+    std::fs::write(dir.path().join("agent.yaml"), AGENT_YAML).expect("write agent.yaml");
+    let args = ["agent", "run", "-c", "agent.yaml", "-i", "Q"];
+
+    let normal = run_cli(dir.path(), &args, &[]);
+    let quiet = run_cli(dir.path(), &[&args[..], &["--quiet"]].concat(), &[]);
+
+    assert_eq!(stdout_of(&quiet), "");
+    assert!(
+        stderr_of(&quiet).contains("OPENAI_API_KEY"),
+        "{}",
+        stderr_of(&quiet)
+    );
+    assert_eq!(stderr_of(&quiet), stderr_of(&normal));
+    assert_eq!(quiet.status.code(), normal.status.code());
+    assert_ne!(quiet.status.code(), Some(0));
+}
+
+#[test]
+fn quiet_agent_new_writes_the_file_and_prints_nothing() {
+    let (normal, _a, quiet, quiet_dir) =
+        normal_and_quiet(&["agent", "new", "--name", "a", "--output", "agent.yaml"]);
+
+    assert_eq!(quiet.status.code(), Some(0), "{}", stderr_of(&quiet));
+    assert_eq!(stdout_of(&quiet), "");
+    assert!(quiet_dir.path().join("agent.yaml").is_file());
+    assert!(stdout_of(&normal).contains("Created Paladin template"));
+}
+
+/// One battalion entry that holds its fields directly, as the lines of a YAML mapping.
+fn entry_lines(name: &str) -> [String; 6] {
+    [
+        format!("name: {name}"),
+        format!("system_prompt: \"You are role-{name}.\""),
+        "model: gpt-4o-mini".to_owned(),
+        "max_loops: 1".to_owned(),
+        "provider:".to_owned(),
+        "  type: openai".to_owned(),
+    ]
+}
+
+/// A battalion file of `kind`, with the Paladins `one` and `two` (and an aggregator for a
+/// Conclave). `flow` is used by a Maneuver only.
+fn battalion_yaml(kind: &str, flow: &str) -> String {
+    let list = |names: &[&str]| -> String {
+        names
+            .iter()
+            .map(|name| format!("  - {}\n", entry_lines(name).join("\n    ")))
+            .collect()
+    };
+    let head = format!("type: {kind}\nname: quiet-{kind}\n");
+    match kind {
+        "conclave" => format!(
+            "{head}experts:\n{}aggregator:\n  {}\n",
+            list(&["one", "two"]),
+            entry_lines("aggregator").join("\n  ")
+        ),
+        "maneuver" => format!(
+            "{head}flow: \"{flow}\"\nvisualize: ascii\npaladins:\n{}",
+            list(&["one", "two"])
+        ),
+        _ => format!("{head}paladins:\n{}", list(&["one", "two"])),
+    }
+}
+
+/// Writes [`battalion_yaml`] to `dir/battalion.yaml`.
+fn write_battalion(dir: &Path, kind: &str, flow: &str) -> PathBuf {
+    let path = dir.join("battalion.yaml");
+    std::fs::write(&path, battalion_yaml(kind, flow)).expect("write battalion.yaml");
+    path
+}
+
+/// The fixtures of these tests load with the loader `battalion run` and `maneuver` use, so a
+/// fixture that stops loading is named as such.
+#[test]
+fn battalion_fixtures_load() {
+    for kind in ["formation", "phalanx", "conclave", "maneuver"] {
+        let dir = temp_dir();
+        let path = write_battalion(dir.path(), kind, "one -> two");
+
+        let loaded =
+            load_battalion_config(&path).unwrap_or_else(|error| panic!("{kind} fixture: {error}"));
+
+        assert_eq!(loaded.battalion_type(), kind);
+    }
+}
+
+/// `maneuver validate` on a fixture with `flow`, without and with `--quiet`.
+fn validate_flow(flow: &str) -> (Output, Output) {
+    let dir = temp_dir();
+    write_battalion(dir.path(), "maneuver", flow);
+    let args = ["maneuver", "validate", "-c", "battalion.yaml"];
+    let normal = run_cli(dir.path(), &args, &[]);
+    let quiet = run_cli(dir.path(), &[&args[..], &["--quiet"]].concat(), &[]);
+    (normal, quiet)
+}
+
+#[test]
+fn quiet_maneuver_validate_prints_the_verdict_only() {
+    let (normal, quiet) = validate_flow("one -> two");
+
+    assert_eq!(stdout_of(&quiet), "✓ Configuration is valid\n");
+    assert_eq!(stderr_of(&quiet), "");
+    assert_eq!(quiet.status.code(), Some(0));
+    assert_eq!(stdout_of(&normal).lines().count(), 3);
+}
+
+/// An invalid flow, and a flow that names a Paladin the file lacks. Without the flag the second
+/// one prints a check mark before the error.
+#[test]
+fn quiet_maneuver_validate_reports_a_bad_flow_on_stderr_only() {
+    for (flow, in_error) in [
+        ("one -> ", "Invalid flow expression"),
+        ("one -> three", "three"),
+    ] {
+        let (normal, quiet) = validate_flow(flow);
+
+        assert_eq!(stdout_of(&quiet), "", "{flow}");
+        assert!(
+            stderr_of(&quiet).contains(in_error),
+            "{flow}: {}",
+            stderr_of(&quiet)
+        );
+        assert_eq!(stderr_of(&quiet), stderr_of(&normal), "{flow}");
+        assert_eq!(quiet.status.code(), normal.status.code(), "{flow}");
+        assert_ne!(quiet.status.code(), Some(0), "{flow}");
+    }
+}
+
+#[test]
+fn quiet_maneuver_visualize_prints_the_diagram_only() {
+    let dir = temp_dir();
+    write_battalion(dir.path(), "maneuver", "one -> two");
+    let args = [
+        "maneuver",
+        "visualize",
+        "-c",
+        "battalion.yaml",
+        "--format",
+        "mermaid",
+        "--quiet",
+    ];
+
+    let shown = run_cli(dir.path(), &args, &[]);
+    let saved = run_cli(
+        dir.path(),
+        &[&args[..], &["--output", "flow.mmd"]].concat(),
+        &[],
+    );
+
+    let diagram = std::fs::read_to_string(dir.path().join("flow.mmd")).expect("flow.mmd");
+    assert!(!diagram.is_empty());
+    assert_eq!(stdout_of(&shown), format!("{diagram}\n"));
+    assert_eq!(stdout_of(&saved), "");
+    assert_eq!(stderr_of(&saved), "");
+    assert_eq!(saved.status.code(), Some(0));
+}
+
+#[test]
+fn quiet_graph_export_writes_the_file_and_prints_nothing() {
+    let graph = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("crates/paladin-battalion/tests/fixtures/graph_docs/linear.json");
+    let golden = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("crates/paladin-battalion/tests/golden/export/linear.mermaid");
+    let graph = graph.to_str().expect("UTF-8 path");
+
+    let (normal, _a, quiet, quiet_dir) = normal_and_quiet(&[
+        "graph",
+        "export",
+        graph,
+        "--format",
+        "mermaid",
+        "--out",
+        "diagram.mmd",
+    ]);
+
+    assert_eq!(quiet.status.code(), Some(0), "{}", stderr_of(&quiet));
+    assert_eq!(stdout_of(&quiet), "");
+    assert_eq!(
+        std::fs::read_to_string(quiet_dir.path().join("diagram.mmd")).expect("diagram.mmd"),
+        std::fs::read_to_string(golden).expect("golden")
+    );
+    assert_eq!(stdout_of(&normal), "wrote diagram to diagram.mmd\n");
 }

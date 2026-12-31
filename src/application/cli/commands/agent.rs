@@ -17,6 +17,7 @@
 use crate::application::cli::config::loader::{instantiate_arsenal, instantiate_garrison};
 use crate::application::cli::config::paladin_config::PaladinYamlConfig;
 use crate::application::cli::error::CliError;
+use crate::application::cli::formatters::output::chatter;
 use crate::application::cli::templates::paladin_template::generate_paladin_template;
 use crate::application::services::paladin::paladin_builder::PaladinBuilder;
 use crate::core::platform::container::autonomous_config::HandoffConfig;
@@ -158,7 +159,7 @@ pub fn handle_agent_new(args: AgentNewArgs) -> Result<(), CliError> {
     std::fs::write(&args.output, template)?;
 
     // Print success message with colored output
-    println!(
+    chatter!(
         "{} Created Paladin template: {}",
         "✓".green().bold(),
         args.output.display()
@@ -215,7 +216,7 @@ pub async fn handle_agent_run(args: AgentRunArgs) -> Result<(), CliError> {
         }
 
         if args.verbose {
-            println!(
+            chatter!(
                 "{} {} image(s) provided",
                 "→".cyan().bold(),
                 args.images.len()
@@ -250,7 +251,7 @@ pub async fn handle_agent_run(args: AgentRunArgs) -> Result<(), CliError> {
         }
 
         if args.verbose {
-            println!(
+            chatter!(
                 "{} Document provided: {}",
                 "→".cyan().bold(),
                 doc_path.display()
@@ -295,12 +296,12 @@ pub async fn handle_agent_run(args: AgentRunArgs) -> Result<(), CliError> {
     }
 
     if args.verbose {
-        println!(
+        chatter!(
             "{} Using provider: {}",
             "→".cyan().bold(),
             config.provider.provider_type
         );
-        println!("{} Model: {}", "→".cyan().bold(), config.model);
+        chatter!("{} Model: {}", "→".cyan().bold(), config.model);
     }
 
     // Create LLM port adapter using provider factory
@@ -351,7 +352,7 @@ pub async fn handle_agent_run(args: AgentRunArgs) -> Result<(), CliError> {
     if args.verbose {
         let enabled_features = autonomous_feature_summary(&config, &args);
         if !enabled_features.is_empty() {
-            println!(
+            chatter!(
                 "{} Autonomous features enabled: {}",
                 "→".cyan().bold(),
                 enabled_features.join(", ")
@@ -364,7 +365,7 @@ pub async fn handle_agent_run(args: AgentRunArgs) -> Result<(), CliError> {
     if !args.images.is_empty() {
         builder = builder.enable_vision(true);
         if args.verbose {
-            println!("{} Vision mode enabled", "→".cyan().bold());
+            chatter!("{} Vision mode enabled", "→".cyan().bold());
         }
     }
 
@@ -377,7 +378,7 @@ pub async fn handle_agent_run(args: AgentRunArgs) -> Result<(), CliError> {
     {
         if let Some(doc_path) = &args.document {
             if args.verbose {
-                println!(
+                chatter!(
                     "{} Processing document: {}",
                     "→".cyan().bold(),
                     doc_path.display()
@@ -401,7 +402,7 @@ pub async fn handle_agent_run(args: AgentRunArgs) -> Result<(), CliError> {
                 .join("\n\n");
 
             if args.verbose {
-                println!(
+                chatter!(
                     "{} Document processed: {} pages, {} words",
                     "✓".green().bold(),
                     document.page_count(),
@@ -424,17 +425,17 @@ pub async fn handle_agent_run(args: AgentRunArgs) -> Result<(), CliError> {
     }
 
     if args.verbose {
-        println!("{} Executing Paladin: {}", "→".cyan().bold(), config.name);
+        chatter!("{} Executing Paladin: {}", "→".cyan().bold(), config.name);
         #[cfg(feature = "vision")]
         if !args.images.is_empty() {
-            println!(
+            chatter!(
                 "{} Input: {} (with {} image(s))",
                 "→".cyan().bold(),
                 input,
                 args.images.len()
             );
         } else {
-            println!("{} Input: {}", "→".cyan().bold(), input);
+            chatter!("{} Input: {}", "→".cyan().bold(), input);
         }
     }
 
@@ -448,7 +449,7 @@ pub async fn handle_agent_run(args: AgentRunArgs) -> Result<(), CliError> {
                 let mut vision_contents = Vec::new();
                 for image_path in &args.images {
                     if args.verbose {
-                        println!("Loading image: {}", image_path.display());
+                        chatter!("Loading image: {}", image_path.display());
                     }
 
                     // Create VisionContent from file path
@@ -498,18 +499,18 @@ pub async fn handle_agent_run(args: AgentRunArgs) -> Result<(), CliError> {
     let duration = start.elapsed();
 
     if args.verbose {
-        println!(
+        chatter!(
             "{} Execution completed in {:.2}s",
             "✓".green().bold(),
             duration.as_secs_f64()
         );
-        println!(
+        chatter!(
             "{} Loops: {}, {}",
             "→".cyan().bold(),
             result.loop_count,
             crate::application::cli::formatters::output::format_token_usage_summary(&result.usage)
         );
-        println!(
+        chatter!(
             "{} Stop reason: {:?}",
             "→".cyan().bold(),
             result.stop_reason
@@ -524,16 +525,16 @@ pub async fn handle_agent_run(args: AgentRunArgs) -> Result<(), CliError> {
                 message: e.to_string(),
             })?;
         std::fs::write(&output_path, json_output)?;
-        println!(
+        chatter!(
             "{} Output written to: {}",
             "✓".green().bold(),
             output_path.display()
         );
     } else {
         // Print human-readable output to stdout
-        println!("\n{}", "─".repeat(60));
+        chatter!("\n{}", "─".repeat(60));
         println!("{}", result.output);
-        println!("{}", "─".repeat(60));
+        chatter!("{}", "─".repeat(60));
     }
 
     Ok(())

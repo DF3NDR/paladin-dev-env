@@ -11,7 +11,8 @@
 //! Output is pipe-friendly by construction: [`render_graph_export`] returns
 //! exactly what [`to_mermaid`]/[`to_dot`] produced for the resolved shape,
 //! with no extra text and no colour, written verbatim to stdout (or to
-//! `--out`, with a short confirmation on stdout instead).
+//! `--out`, with a short confirmation on stdout instead; `--quiet` drops the
+//! confirmation).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -22,6 +23,7 @@ use paladin_core::platform::container::assistant::{AssistantId, AssistantKind};
 use paladin_ports::output::assistant_repository_port::AssistantRepositoryPort;
 
 use crate::application::cli::error::CliError;
+use crate::application::cli::formatters::output::chatter;
 use crate::config::env_utils::{EnvLookup, EnvOverridable, process_env};
 use crate::config::run_store::{RunStoreBackend, RunStoreConfig};
 
@@ -328,8 +330,8 @@ async fn build_postgres_assistant_repository(
     )))
 }
 
-/// Write `rendered` to `out` (with a short stdout confirmation) or straight
-/// to stdout (D-23's locked pipe-friendly, no-colour default).
+/// Write `rendered` to `out` (with a short stdout confirmation, which `--quiet`
+/// drops) or straight to stdout (D-23's locked pipe-friendly, no-colour default).
 pub(crate) async fn write_output(rendered: &str, out: Option<PathBuf>) -> Result<(), CliError> {
     match out {
         Some(path) => {
@@ -339,7 +341,7 @@ pub(crate) async fn write_output(rendered: &str, out: Option<PathBuf>) -> Result
                     message: format!("failed to write diagram to '{}'", path.display()),
                     source,
                 })?;
-            println!("wrote diagram to {}", path.display());
+            chatter!("wrote diagram to {}", path.display());
             Ok(())
         }
         None => {

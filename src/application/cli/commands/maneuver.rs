@@ -20,6 +20,7 @@
 //! ```
 
 use crate::application::cli::error::CliError;
+use crate::application::cli::formatters::output::chatter;
 use clap::Subcommand;
 use colored::Colorize;
 use std::path::PathBuf;
@@ -119,20 +120,20 @@ fn handle_maneuver_visualize(args: ManeuverVisualizeArgs) -> Result<(), CliError
     // Output
     if let Some(output_path) = args.output {
         std::fs::write(&output_path, &visualization)?;
-        println!(
+        chatter!(
             "{} Visualization written to: {}",
             "✓".green().bold(),
             output_path.display()
         );
     } else {
-        println!(
+        chatter!(
             "\n{} Flow Visualization ({}):",
             "📊".cyan().bold(),
             args.format
         );
-        println!("{}", "═".repeat(80));
+        chatter!("{}", "═".repeat(80));
         println!("{}", visualization);
-        println!("{}", "═".repeat(80));
+        chatter!("{}", "═".repeat(80));
     }
 
     Ok(())
@@ -147,7 +148,7 @@ async fn handle_maneuver_validate(args: ManeuverValidateArgs) -> Result<(), CliE
     use crate::core::platform::container::battalion::parser::FlowParser;
 
     if args.verbose {
-        println!(
+        chatter!(
             "{} Validating Maneuver configuration: {}",
             "→".cyan().bold(),
             args.config.display()
@@ -172,7 +173,7 @@ async fn handle_maneuver_validate(args: ManeuverValidateArgs) -> Result<(), CliE
 
     // Validate flow expression
     if args.verbose {
-        println!(
+        chatter!(
             "{} Validating flow expression: {}",
             "→".cyan().bold(),
             maneuver_config.flow
@@ -183,12 +184,12 @@ async fn handle_maneuver_validate(args: ManeuverValidateArgs) -> Result<(), CliE
         message: format!("Invalid flow expression '{}': {}", maneuver_config.flow, e),
     })?;
 
-    println!("{} Flow expression is valid", "✓".green().bold());
+    chatter!("{} Flow expression is valid", "✓".green().bold());
 
     // Extract agent names from flow
     let agent_names = extract_agent_names(&flow);
     if args.verbose {
-        println!(
+        chatter!(
             "{} Agents referenced in flow: {}",
             "→".cyan().bold(),
             agent_names.join(", ")
@@ -229,7 +230,7 @@ async fn handle_maneuver_validate(args: ManeuverValidateArgs) -> Result<(), CliE
         });
     }
 
-    println!(
+    chatter!(
         "{} All {} referenced agents found in configuration",
         "✓".green().bold(),
         agent_names.len()
@@ -237,7 +238,7 @@ async fn handle_maneuver_validate(args: ManeuverValidateArgs) -> Result<(), CliE
 
     // Validate paladin configuration structure
     if args.verbose {
-        println!(
+        chatter!(
             "{} Validating {} Paladin configurations...",
             "→".cyan().bold(),
             maneuver_config.paladins.len()
@@ -248,12 +249,12 @@ async fn handle_maneuver_validate(args: ManeuverValidateArgs) -> Result<(), CliE
     println!("{} Configuration is valid", "✓".green().bold());
 
     if args.verbose {
-        println!("\n{} Validation Summary:", "→".cyan().bold());
-        println!("   Config file: {}", args.config.display());
-        println!("   Maneuver name: {}", maneuver_config.name);
-        println!("   Flow: {}", maneuver_config.flow);
-        println!("   Agents in flow: {}", agent_names.len());
-        println!(
+        chatter!("\n{} Validation Summary:", "→".cyan().bold());
+        chatter!("   Config file: {}", args.config.display());
+        chatter!("   Maneuver name: {}", maneuver_config.name);
+        chatter!("   Flow: {}", maneuver_config.flow);
+        chatter!("   Agents in flow: {}", agent_names.len());
+        chatter!(
             "   Total Paladins defined: {}",
             maneuver_config.paladins.len()
         );

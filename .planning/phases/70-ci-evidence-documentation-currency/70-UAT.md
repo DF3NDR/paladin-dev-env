@@ -3,15 +3,15 @@ status: testing
 phase: 70-ci-evidence-documentation-currency
 source: [70-VERIFICATION.md]  # tests 9-12 from the re-verification of 2026-12-30
 started: 2026-12-27T22:10:00Z
-updated: 2026-12-31T00:05:00Z
+updated: 2026-12-31T00:10:00Z
 ---
 
 ## Current Test
 
-number: 11
-name: CI and docs.yml runs for 43e0a55e (or the first run that contains it)
+number: 12
+name: Review the 9 judgment-tier prohibitions of plans 70-15 to 70-18
 expected: |
-  Step `mdbook build docs/` is green with no broken link or undefined reference; CLI Snapshot Tests and the shell-guard step pass. mdbook is not installed in the session and CI runs were not read.
+  Each prohibition in the table under "Prohibitions" in 70-VERIFICATION.md is confirmed held, or raised. The verifier found no violation; its verdicts are not authoritative. Plan 70-15 passed its tracer gate on the owner approval of 2026-12-24, which predates the gap plans.
 awaiting: user response
 
 ## Tests
@@ -70,7 +70,8 @@ note: Maintainer reported pass on 2026-12-31; the cluster check was run by the m
 
 ### 11. CI and docs.yml runs for 43e0a55e (or the first run that contains it)
 expected: Step `mdbook build docs/` is green with no broken link or undefined reference; CLI Snapshot Tests and the shell-guard step pass. mdbook is not installed in the session and CI runs were not read.
-result: [pending]
+result: pass
+note: Maintainer reported pass on 2026-12-31; the CI and docs.yml runs were read by the maintainer, not in the session.
 
 ### 12. Review the 9 judgment-tier prohibitions of plans 70-15 to 70-18
 expected: Each prohibition in the table under "Prohibitions" in 70-VERIFICATION.md is confirmed held, or raised. The verifier found no violation; its verdicts are not authoritative. Plan 70-15 passed its tracer gate on the owner approval of 2026-12-24, which predates the gap plans.
@@ -79,9 +80,9 @@ result: [pending]
 ## Summary
 
 total: 12
-passed: 8
+passed: 9
 issues: 1
-pending: 2
+pending: 1
 skipped: 1
 blocked: 0
 

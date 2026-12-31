@@ -1,4 +1,5 @@
 ---
+completed: 2026-12-31
 created: 2026-12-30T00:00:00Z
 title: "A troubleshooting step prints API key values to the terminal"
 area: docs
@@ -26,3 +27,11 @@ Confirmed by reading against `k8s/deployment.yaml`, whose env holds `OPENAI_API_
 The fix proposed in `70-REVIEW.md` (WR-14): print names only,
 `kubectl -n paladin exec deployment/paladin -- sh -c 'env | cut -d= -f1 | grep -i key'`. Run
 `tests/scripts/doc-secret-commands_test.sh` afterwards.
+
+## Resolution
+
+Resolved by quick task 261231-2ia on 2026-12-31, in commit `45014120`. The "Missing Environment
+Variables" diagnosis step now prints variable names only, in namespace `paladin`. Checked by running
+the page's own command through a stub `kubectl` with fake keys (names printed, no value,
+`-n paladin` passed), plus `tests/scripts/doc-secret-commands_test.sh` and
+`scripts/check-doc-env.sh`. Not run on a cluster.

@@ -290,7 +290,7 @@ Phase artifacts: `milestones/v0.11.0-phases/`
 - [x] **Phase 67: Model Registry, Pricing & Reasoning Budget** - Sweep retired `gpt-4` ids and guard them with a registry-membership check, report unpriced node models at graph registration, and add an operator reasoning-budget policy whose default changes no request (completed 2026-12-14)
 - [x] **Phase 68: Local Embeddings (PR #68)** - Land the offline `LocalEmbeddingAdapter` on the settled lockfile behind an off-by-default feature, with typed permanent setup errors, a documented Linux-only setup recipe, `token_count` and truncation signalling, and a recorded real-weights run (completed 2026-12-15)
 - [x] **Phase 69: Credential & Config Hygiene** - Move the News API key out of the URL, refuse placeholder and wiped Treasurer webhook secrets, keep admin keys off worker pods, sanitise `s3_error_code`, correct the onboarding success message, and resolve the env-mutation test races and feature-stub TODOs (completed 2026-12-24)
-- [ ] **Phase 70: CI Evidence & Documentation Currency** - Settle the Codecov upload and walk the bare-host coverage path, inventory every `#[ignore]`, and make the docs name only the features, variables and wording the code supports
+- [x] **Phase 70: CI Evidence & Documentation Currency** - Settle the Codecov upload and walk the bare-host coverage path, inventory every `#[ignore]`, and make the docs name only the features, variables and wording the code supports (completed 2026-12-31)
 - [ ] **Phase 71: Crate Release** - Close or re-home every pending todo, rehearse on a `v0.12.0-rc.N` tag with all twelve crates publishing, then tag `v0.12.0` and read all twelve crates back from crates.io
 
 **v0.12.0 ordering and parallelism** (each phase's `Depends on` line below is authoritative; numeric order is one valid execution order):
@@ -862,7 +862,7 @@ Plans:
   3. The docs name no environment variable that no code reads, the `paladin-cli` rename is complete including the CLI's own messages, and `paladin-cli setup-check` prints its sections in a stable order with no bare headings on a keyless run.
   4. The `EmbeddingPort` literal backslash-n, the split doc comment in `worker.rs` and the stale "latest run" wording are fixed, `CODEQL-DISMISSALS.md` line anchors are current, `.planning/codebase/CONCERNS.md` and `TESTING.md` are refreshed, and the OpenAI 429 header-name evidence rests on a fetched quote or is recorded as attestation-only.
 
-**Plans**: 14 plans
+**Plans**: 18 plans
 
 Plans:
 **Wave 1** *(disjoint files)*
@@ -902,6 +902,19 @@ Plans:
 **Gap closure, wave 2** *(blocked on gap-closure wave 1: describes the tree both plans leave)*
 
 - [x] 70-14-PLAN.md — Bare-host walk recorded in `CONCERNS.md`, guard descriptions restated, local gate run (DOCS-14, DOCS-11, D-19) (gap closure, wave 2)
+
+**UAT gap closure, wave 1** *(closes the gaps in 70-UAT.md; disjoint files)*
+
+- [x] 70-15-PLAN.md — Agent-file garrison YAML on the CLI pages and in `examples/cli_configs` loads, checked by a test that runs the shipped loader (G-70-8-WR03 first half, DOCS-11) (UAT gap closure, wave 1)
+- [x] 70-16-PLAN.md — The troubleshooting page patches `paladin-secrets` instead of replacing it, with a harness against the manifests (G-70-8-WR06, DOCS-11) (UAT gap closure, wave 1)
+
+**UAT gap closure, wave 2** *(blocked on wave 1: extends the 70-15 test, shares the troubleshooting page with 70-16)*
+
+- [x] 70-17-PLAN.md — Garrison sections for the application's `config.yml` load on seven more pages, and unlisted examples fail the test (G-70-8-WR03 second half, DOCS-11) (UAT gap closure, wave 2)
+
+**UAT gap closure, wave 3** *(blocked on wave 2: the gate runs on the finished tree)*
+
+- [x] 70-18-PLAN.md — The onboarding page describes the wizard that runs, Merge losses included, with a test; records and local gate (G-70-8-WR08, DOCS-11, DOCS-14, D-19) (UAT gap closure, wave 3)
 
 **Scope notes**:
 
@@ -962,7 +975,7 @@ Plans:
 | 67. Model Registry, Pricing & Reasoning Budget | v0.12.0 | 19/19 | Complete    | 2026-12-14 |
 | 68. Local Embeddings (PR #68) | v0.12.0 | 9/9 | Complete    | 2026-12-15 |
 | 69. Credential & Config Hygiene | v0.12.0 | 20/20 | Complete    | 2026-12-24 |
-| 70. CI Evidence & Documentation Currency | v0.12.0 | 0/TBD | Not started | - |
+| 70. CI Evidence & Documentation Currency | v0.12.0 | 18/18 | Complete    | 2026-12-31 |
 | 71. Crate Release | v0.12.0 | 0/TBD | Not started | - |
 
 **v0.8.0 shipped 2026-08-24:** 14 phases, 149 plans, 65/65 requirements, 1,014 commits

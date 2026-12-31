@@ -102,28 +102,30 @@ arsenal:
     #     - "/path/to/database.db"
 
 # ============================================================================
-# ARSENAL CONFIGURATION: SSE MCP SERVERS (EXAMPLE 2)
+# ARSENAL CONFIGURATION: STREAMABLE HTTP MCP SERVERS (EXAMPLE 2)
 # ============================================================================
-# SSE (Server-Sent Events) servers are HTTP-based services.
+# Streamable HTTP servers are remote MCP servers, reached at an HTTP(S) URL.
 # Best for: Web services, cloud APIs, remote tools, shared infrastructure
 
-# Uncomment to use SSE-based MCP servers:
+# To use remote MCP servers, uncomment this section, set each endpoint to your
+# server's URL, and remove the `arsenal:` section above. A file can have only one.
 # arsenal:
 #   mcp_servers:
 #     # Custom API Service
 #     - name: "api_service"
-#       type: "sse"
+#       type: "streamable_http"
 #       endpoint: "http://localhost:8080/mcp"
 #
 #     # Cloud-based Tool Service
 #     - name: "cloud_tools"
-#       type: "sse"
+#       type: "streamable_http"
 #       endpoint: "https://tools.example.com/mcp"
 
 # ============================================================================
 # ARSENAL CONFIGURATION: MIXED SERVERS (EXAMPLE 3)
 # ============================================================================
-# You can use both STDIO and SSE servers together
+# You can use both STDIO and Streamable HTTP servers together.
+# This section also replaces the `arsenal:` section above.
 
 # arsenal:
 #   mcp_servers:
@@ -134,9 +136,9 @@ arsenal:
 #       args:
 #         - "local_server.py"
 #
-#     # Remote SSE server
+#     # Remote Streamable HTTP server
 #     - name: "remote_tools"
-#       type: "sse"
+#       type: "streamable_http"
 #       endpoint: "https://tools.example.com/mcp"
 
 # ============================================================================
@@ -181,7 +183,7 @@ arsenal:
 # ✗ Must be installed on local machine
 # ✗ Not shareable across team without deployment
 #
-# SSE (Server-Sent Events):
+# Streamable HTTP:
 # ✓ Centralized deployment (share across team)
 # ✓ Remote execution (no local dependencies)
 # ✓ Scalable (load balancing, horizontal scaling)
@@ -193,7 +195,7 @@ arsenal:
 # - STDIO servers run with your user permissions
 # - Limit filesystem access to specific directories
 # - Use environment variables for sensitive credentials
-# - SSE servers should use HTTPS in production
+# - Streamable HTTP servers should use HTTPS in production
 # - Review tool capabilities before enabling
 
 # ============================================================================
@@ -203,16 +205,16 @@ arsenal:
 # Error: "command is required for stdio type"
 # → Add 'command' field to STDIO server config
 
-# Error: "endpoint is required for sse type"
-# → Add 'endpoint' field to SSE server config
+# Error: "streamable_http server requires endpoint field"
+# → Add 'endpoint' field to Streamable HTTP server config
 
-# Error: "must start with 'http://' or 'https://'"
-# → Check SSE endpoint URL format
+# Error: "Failed to connect to Streamable-HTTP MCP server" with "builder error"
+# → Start the endpoint with http:// or https://
 
 # Error: "Failed to connect to MCP server"
 # → Verify server is installed and can be executed
 # → Check command path and arguments
-# → For SSE, verify endpoint is accessible
+# → For Streamable HTTP, verify endpoint is accessible
 
 # Error: "Failed to discover tools"
 # → Check MCP server implements tools/list endpoint
@@ -255,7 +257,7 @@ arsenal:
 #         - "mcp-web-search"
 
 # garrison:
-#   garrison_type: "sqlite"
+#   type: "sqlite"
 #   config:
 #     path: "./garrison.db"
 #     max_entries: 1000

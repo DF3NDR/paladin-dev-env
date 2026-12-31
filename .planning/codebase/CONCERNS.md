@@ -4,7 +4,7 @@ last_mapped_commit: 948302af0fbc6667cfa49b163086db621044cfaa
 # Codebase Concerns
 
 **Analysis Date:** 2026-12-26
-**Corrected:** 2026-12-27, plan 70-14
+**Corrected:** 2026-12-27, plan 70-14; 2026-12-30, plan 70-18
 
 The workspace uses Rust edition 2024 (`.planning/decisions/0009-workspace-rust-edition-2024.md`).
 The one coverage figure is the 82% workspace line floor (`.planning/decisions/0006-coverage-gate.md`),
@@ -109,8 +109,8 @@ for credential-handling code.
 - Workaround: Name the container variable `APP_REDIS_PASSWORD` and set `APP_REDIS_HOST`.
 
 **CLI surface and examples disagree:**
-- Symptoms: Documented or printed commands are rejected or unimplemented. `battalion run` has no `-i` and requires `--type`; `muster` prints a follow-up without `--type`; Campaign and Chain of Command return "not yet implemented"; `maneuver execute` does not exist; `paladin-cli features` prints links to missing pages; some example and documented YAML does not match the agent schema.
-- Files: `src/application/cli/commands/battalion.rs`, `src/application/cli/commands/muster.rs`, `src/application/cli/commands/features.rs`, `src/application/cli/templates/battalion_template.rs`, `examples/README.md`, `examples/cli_configs/paladin_with_rag.yaml`, `docs/src/appendix/cli-configuration.md`
+- Symptoms: Documented or printed commands are rejected or unimplemented. `battalion run` has no `-i` and requires `--type`; `muster` prints a follow-up without `--type`; Campaign and Chain of Command return "not yet implemented"; `maneuver execute` does not exist; `paladin-cli features` prints links to missing pages; `examples/cli_configs/paladin_with_rag.yaml`, alone of the example YAML files, does not match the agent schema.
+- Files: `src/application/cli/commands/battalion.rs`, `src/application/cli/commands/muster.rs`, `src/application/cli/commands/features.rs`, `src/application/cli/templates/battalion_template.rs`, `examples/README.md`, `examples/cli_configs/paladin_with_rag.yaml`
 - Trigger: Copying the text. Full list in `.planning/phases/70-ci-evidence-documentation-currency/deferred-items.md`.
 - Workaround: Use `--help`.
 

@@ -2,18 +2,18 @@
 gsd_state_version: 1.0
 milestone: v0.12.0
 milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-71) — in progress
-current_phase: 70
-current_phase_name: ci-evidence-documentation-currency
-status: verifying
-stopped_at: Completed 70-14-PLAN.md
-last_updated: "2026-12-27T21:39:21.175Z"
-last_activity: 2026-12-27
-last_activity_desc: Phase 70 execution started
+current_phase: 71
+current_phase_name: Crate Release
+status: planning
+stopped_at: Phase 70 complete, ready to plan Phase 71
+last_updated: "2026-12-31T00:19:04.532Z"
+last_activity: 2026-12-31
+last_activity_desc: Phase 70 complete, transitioned to Phase 71
 progress:
   total_phases: 12
   completed_phases: 12
-  total_plans: 143
-  completed_plans: 143
+  total_plans: 147
+  completed_plans: 147
 ---
 
 # Project State
@@ -25,7 +25,7 @@ See: .planning/PROJECT.md (updated 2026-12-15 after Phase 68)
 **Core value:** A Rust developer can compose and run multi-agent workflows against any supported
 LLM provider through stable port abstractions — without their own domain code depending on a
 provider, transport, or storage implementation.
-**Current focus:** Phase 70 — ci-evidence-documentation-currency
+**Current focus:** Phase 71 — Crate Release
 created from the 47 pending todos, PR #68 and `.planning/research/SUMMARY.md`: 13 phases (59-71),
 92/92 requirements mapped. Next: Phase 59 (Owner Decisions & Gate Repair). Owner decisions at
 scoping: MSRV 1.94, base-layer Option C, PR #68 Linux-only with the researched gaps closed.
@@ -53,10 +53,10 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 ## Current Position
 
-Phase: 70 (ci-evidence-documentation-currency) — EXECUTING
-Plan: 14 of 14
-Status: Phase complete — ready for verification
-Last activity: 2026-12-27 — Phase 70 execution started
+Phase: 71 — Crate Release
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-12-31 - Completed quick task 261231-3ke: fix todo 2026-12-30-example-agent-files-commented-sse-samples-are-rejected (WR-13)
 
 Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete
 
@@ -64,7 +64,7 @@ Progress: [████████████████████] 25/25 p
 
 **Velocity:**
 
-- Total plans completed: 802
+- Total plans completed: 820
 - Average duration: —
 - Total execution time: —
 
@@ -143,6 +143,7 @@ Progress: [████████████████████] 25/25 p
 | 67 | 19 | - | - |
 | 68 | 9 | - | - |
 | 69 | 20 | - | - |
+| 70 | 18 | - | - |
 
 *Updated after each plan completion*
 
@@ -601,6 +602,10 @@ Progress: [████████████████████] 25/25 p
 | Phase 70 P12 | 12 min | 3 tasks | 11 files |
 | Phase 70 P13 | 10min | 2 tasks | 9 files |
 | Phase 70 P14 | 16min | 2 tasks | 4 files |
+| Phase 70 P15 | 10min | 3 tasks | 10 files |
+| Phase 70 P16 | 4min | 1 tasks | 2 files |
+| Phase 70 P17 | 10min | 2 tasks | 9 files |
+| Phase 70 P18 | 26min | 2 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -828,6 +833,12 @@ kept here:
 - [Phase 70]: 70-13: the Codecov upload runs on !cancelled() and hashFiles('lcov.info') != '', so a floor failure still uploads its own report and a run that wrote none skips the step
 - [Phase 70]: 70-13: scripts/coverage.sh removes lcov.info before the service probes; lcov.info is untracked and history is not rewritten
 - [Phase 70]: 70-14: the unread Redis names in k8s/deployment.yaml are recorded in CONCERNS.md and not fixed
+- [Phase 70]: 70-15: agent-file docs and examples follow the shipped schema; config images/documents are not sent by agent run and the CLI garrison token limit counts nothing, both recorded in deferred-items.md
+- [Phase 70]: 70-16: the troubleshooting page writes paladin-secrets only by merge patch of named keys in namespace paladin, followed by a rollout restart; a harness takes the allowed keys from k8s/deployment.yaml and k8s/rustfs.yaml
+- [Phase 70]: 70-16: k8s/server secrets are outside gap G-70-8-WR06 and recorded in deferred-items.md; the cluster run of the patch stays an end-of-phase human check (owner approved the tracer gate on 2026-12-30)
+- [Phase 70]: 70-17: documented config.yml garrison sections were completed to the shipped struct; GarrisonSettings got no serde defaults and no product code changed
+- [Phase 70]: 70-17: the docs walk fails on a garrison key at a path no check reads, listed page or not
+- [Phase 70]: 70-18: the onboarding page states the Merge losses as a known defect; product code unchanged, the fix stays with the CR-01 todo before Phase 71, and tests/cli/onboarding_page_test.rs fails when page and merge disagree
 
 ### Pending Todos
 
@@ -1135,6 +1146,9 @@ close notes this section carried for Phases 38-51 are archived with their phases
 | 260913-h7l | Replace dl.min.io mc download in ci.yml with checksum-verified pinned GitHub release asset after MinIO retired community downloads | 2026-09-13 | 9d0aa7a0 | [260913-h7l-replace-dl-min-io-mc-download-in-ci-yml-](./quick/260913-h7l-replace-dl-min-io-mc-download-in-ci-yml-/) |
 | 260916-h40 | Regenerate API surface baseline for Phase 32 window exports and add a local pre-push API surface gate | 2026-09-16 | cd185c9b | [260916-h40-regenerate-api-surface-baseline-for-phas](./quick/260916-h40-regenerate-api-surface-baseline-for-phas/) |
 | 261117-t5c | Add z.ai (GLM) LLM provider adapter (`paladin_llm::zai`, feature `zai` / facade `llm-zai`), env-var configured; `llm.zai` config block deferred to the next milestone | 2026-11-17 | 6858079 | [261117-t5c-we-need-to-create-a-new-ai-provider-adap](./quick/261117-t5c-we-need-to-create-a-new-ai-provider-adap/) |
+| 261231-2ia | fix todo 2026-12-30-troubleshooting-step-prints-api-key-values (WR-14) | 2026-12-31 | 45014120 | [261231-2ia-fix-todo-2026-12-30-troubleshooting-step](./quick/261231-2ia-fix-todo-2026-12-30-troubleshooting-step/) |
+| 261231-2va | fix todo 2026-12-30-sentinel-page-agent-run-commands-are-rejected-by-the-cli (WR-11) | 2026-12-31 | 80f5a67d | [261231-2va-fix-todo-2026-12-30-sentinel-page-agent-](./quick/261231-2va-fix-todo-2026-12-30-sentinel-page-agent-/) |
+| 261231-3ke | fix todo 2026-12-30-example-agent-files-commented-sse-samples-are-rejected (WR-13) | 2026-12-31 | 74f6ff42 | [261231-3ke-fix-todo-2026-12-30-example-agent-files-](./quick/261231-3ke-fix-todo-2026-12-30-example-agent-files-/) |
 
 ### Roadmap Evolution
 
@@ -1367,8 +1381,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-27T21:39:21.143Z
-Stopped at: Completed 70-14-PLAN.md
+Last session: 2026-12-31T00:20:00Z
+Stopped at: Phase 70 complete, ready to plan Phase 71
 Resume file: None
 
 ## Operator Next Steps

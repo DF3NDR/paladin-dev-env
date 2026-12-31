@@ -328,6 +328,45 @@ put "${ALLOW_REL}" 'docs/src/page.md marker-value'
 assert_fire "${FX}" "a firing case names the variable" "APP_NOPE"
 assert_lacks "${FX}" "the output carries no value" "marker-value"
 
+# --- A failure says how to fix or excuse it (T-70-20) ------------------------
+# One FIX line per kind of failure present, and none for a kind that is absent.
+
+fresh fix-unread
+page 'export APP_NOPE=1'
+assert_fire "${FX}" "an unread name says how to fix and how to excuse it" \
+    "FIX (UNREAD_ENV):" "remove the name from the page" \
+    "${ALLOW_REL}" "<path>|<NAME>|<reason>"
+assert_lacks "${FX}" "no advice for a failure that is absent" "FIX (STALE_ALLOW)"
+
+fresh fix-stale
+put "${ALLOW_REL}" 'docs/src/page.md|GONE_TOKEN|was in sample code'
+assert_fire "${FX}" "a stale entry says to delete it" \
+    "FIX (STALE_ALLOW):" "delete the entry"
+assert_lacks "${FX}" "a stale entry alone gives no unread-name advice" "FIX (UNREAD_ENV)"
+
+fresh fix-no-reason
+page 'export MY_TOKEN=1'
+put "${ALLOW_REL}" 'docs/src/page.md|MY_TOKEN|'
+assert_fire "${FX}" "an entry with no reason says what the reason must state" \
+    "FIX (ALLOW_NO_REASON):" "why the name is not a Paladin setting"
+
+fresh fix-malformed
+put "${ALLOW_REL}" 'docs/src/page.md MY_TOKEN'
+assert_fire "${FX}" "a malformed entry says the shape to use" \
+    "FIX (ALLOW_MALFORMED):" "<path>|<NAME>|<reason>"
+
+fresh fix-flat
+put src/config/settings.rs 'pub struct Settings {
+    pub llm_type: String,
+    pub llm_url: String,
+    pub max_file_size: u64,
+}'
+assert_fire "${FX}" "a stale flat key says where the list is" \
+    "FIX (FLAT_KEYS_STALE):" "FLAT_KEYS in scripts/check-doc-env.sh"
+
+fresh fix-clean
+assert_lacks "${FX}" "a passing run prints no advice" "FIX ("
+
 # --- Silent: a clean tree and each way of reading ---------------------------
 
 fresh clean

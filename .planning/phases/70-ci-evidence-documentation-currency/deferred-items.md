@@ -72,6 +72,7 @@ Found while renaming the documented commands. All were invalid before the rename
   others, `src/application/cli/commands/features.rs`).
 - **`cli-onboarding.md` shows output `onboarding.rs` does not print** (model lists at line 102 and 118, a response
   time at 119, "Measures response time" at 130). Outside D-23.
+  Settled by plan 70-18 (2026-12-30).
 
 
 ## Found during plan 70-07 (not fixed)
@@ -80,6 +81,7 @@ Found while renaming the documented commands. All were invalid before the rename
   temperature}`, `garrison.path`, `garrison.max_entries` and `scheduler:`; `PaladinYamlConfig` requires top-level
   `model` and `provider: {type}` and reads garrison settings under `garrison.config`. Plan 70-07 removed only the
   `${...}` values and the environment-variable claims.
+  Settled by plan 70-15 (2026-12-30).
 - **Paladin cannot authenticate to Qdrant.** `QdrantSanctumAdapter::new` builds the client with no API key and no
   configuration key or variable supplies one, so an authenticated cluster (Qdrant Cloud included) rejects it. Plan
   70-07 says so in `sanctum-deployment.md`; adding the key is a feature.
@@ -116,3 +118,86 @@ Seen while recording the bare-host walk. None is fixed.
 - **`docs/src/deployment/docker.md` says `make services-up` starts Redis and RustFS only.** On the walk it also
   started `paladin-app`. `docs/src/getting-started/installation.md` and `docs/src/appendix/cli-testing.md` say it
   starts MySQL; `docker/docker-compose.yml` defines no MySQL service.
+
+## From plan 70-15
+
+Seen while correcting the agent-file examples. None is fixed: the first two need product code, which the
+plan does not allow, and the third is outside its sections.
+
+- **`paladin-cli agent run` does not use `images`, `documents` or `vision_enabled` from the agent file.**
+  `load_paladin_config` checks that the listed files exist, but `src/application/cli/commands/agent.rs` sends
+  only what `--image` and `--document` name. `docs/src/appendix/sentinel.md` now says so above its two agent
+  files; the three `examples/cli_configs/vision_*.yaml` files and `document_processing.yaml`, which carry
+  those keys, were not edited. Read from the code; no run with a provider was made.
+- **The 4000-token limit of a CLI garrison never applies.** `instantiate_garrison` sets `max_tokens: 4000`,
+  but the entries `agent run` stores are built with `GarrisonEntry::new`, which sets no token count, so their
+  sum is zero. Only `max_entries` limits them. `examples/cli_configs/paladin_with_garrison.yaml` still says
+  the limit "controls total token usage". Read from the code; not measured in a run.
+- **`docs/src/appendix/sentinel.md` shows `agent run` forms the CLI rejects:** a positional agent name and
+  `--task`, above "YAML Configuration". `agent run` takes `-c` and `-i`; both forms were run and clap refused
+  them.
+
+## From plan 70-16
+
+Seen while closing the troubleshooting page's secret commands. Neither is fixed: the plan's gap covers the
+page's commands against `k8s/deployment.yaml` and `k8s/rustfs.yaml` only. Both were read from the files; no
+command was run on a cluster.
+
+- **The troubleshooting page does not repair the `k8s/server/` deployments.** The worker's provider key is
+  `openai-api-key` in `paladin-worker-secrets` (`k8s/server/worker-deployment.yaml`) and the server's is
+  `openai-api-key` in `paladin-server-secrets` (`k8s/server/deployment.yaml`), so the page's `OPENAI_API_KEY`
+  commands change neither. The page's note about other manifests speaks of other key names in the
+  `secretKeyRef` entries, not of another secret name.
+- **Two manifest sets use one secret name for different keys.** The worker also reads `paladin-secrets` in
+  namespace `paladin`, with keys `run-db-url` and `redis-url`, and `k8s/README.md` (line 60) creates it with
+  `kubectl create secret generic`. `k8s/secret.yaml.example` defines a secret of the same name and namespace
+  with other keys. A cluster that runs both sets needs one secret holding both, and the README's `create`
+  would be refused if the secret already existed. `tests/scripts/doc-secret-commands_test.sh` reads neither
+  `k8s/server/` manifest and does not judge `k8s/README.md`.
+
+## From plan 70-17
+
+Seen while correcting the `config.yml` garrison sections. Neither is fixed: the plan corrects the sections
+only and changes no product code. Both were read from the code; nothing was measured in a run.
+
+- **The application loads the `garrison` section of `config.yml` but does not use it.** A search of `src` and
+  `crates` finds no caller of `Settings::get_garrison_config` or `GarrisonSettings::validate` outside tests.
+  The section must still be complete or loading fails. So the `APP_GARRISON_*` variables, the `validate`
+  rules and the reduced limits under "Garrison Too Large" on the troubleshooting page and under "High Memory
+  Usage" in `docs/src/deployment/docker.md` change nothing at run time.
+- **The "GarrisonConfig" table of `docs/src/user-guides/garrison-memory.md` is wrong.** It gives the default
+  `eviction_strategy` as `Oldest`, which is not a variant of `EvictionStrategy`, and the default `max_tokens`
+  as none. `GarrisonConfig::default()` in `paladin-core` uses `ImportanceBased` and `Some(4000)`.
+
+## From the gap closure plans 70-15 to 70-18
+
+Seen and not fixed, beyond the items under 70-15, 70-16 and 70-17 above. Checked on 2026-12-30 by
+reading the files unless the item says that it was run.
+
+- **`kubernetes.md` and `production.md` use lower-case key names for `paladin-secrets`**
+  (`openai-api-key`, `deepseek-api-key`, `anthropic-api-key`). `k8s/deployment.yaml` reads
+  `OPENAI_API_KEY`, `DEEPSEEK_API_KEY` and `ANTHROPIC_API_KEY`, so a secret made from those pages does
+  not fit the shipped manifest.
+- **`troubleshooting.md` has `kubectl` commands without `-n paladin`**, and names a `redis` StatefulSet
+  and a `redis-auth` secret that no file in `k8s/` defines.
+- **`cli-configuration.md`, "Scheduler Configuration", gives a five-field cron expression and a channel
+  size of 100.** `src/config/scheduler.rs` defaults to six fields (`0 0 * * * *`) and 200. The
+  troubleshooting section of the same page names the five-field format.
+- **The "complete" `config.yml` example leaves out required top-level settings.** "Complete Example" in
+  `docs/src/getting-started/configuration.md` has no `llm_type`, `llm_url`, `llm_api_key`, `server`,
+  `sources` or `max_file_size`, which `Settings` (`src/config/settings.rs`) declares without a default.
+  Not loaded in a run.
+- **`k8s/configmap.yaml` has a `garrison` section in the wrong shape** (`type`, `preserve_recent`,
+  `sliding_window`). Todo `2026-12-30-k8s-deployment-passes-redis-password-paladin-does-not-read.md`
+  (review finding WR-05) already covers that file's `redis` and `minio` sections.
+- **The wizard goes on after `At least one provider must be selected.`** instead of asking again, and
+  ends with `Configuration validation failed: No providers selected` (exit 2). Run.
+- **The wizard's summary prints `Created/updated .env file` after Skip**, which writes nothing. Run.
+- **`--quiet` and `--verbose` do not change the wizard's output** (`src/bin/paladin-cli.rs` binds them
+  and does not pass them on).
+- **A SQLite Garrison that passes `max_entries` or the token limit is cut far below the limit**:
+  `apply_eviction` (`crates/paladin-memory/src/garrison/sqlite_garrison.rs`) keeps the
+  `preserve_recent_count` most recent entries (10 by default, or `max_entries` if smaller), and under
+  `ImportanceBased` the system messages too.
+- **Two more ways Merge loses data** (non-UTF-8 file, `export` lines) are recorded in the todo
+  `2026-12-27-onboarding-merge-drops-other-provider-keys.md`. Run.

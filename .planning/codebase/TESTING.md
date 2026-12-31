@@ -4,7 +4,7 @@ last_mapped_commit: 948302af0fbc6667cfa49b163086db621044cfaa
 # Testing Patterns
 
 **Analysis Date:** 2026-12-26
-**Corrected:** 2026-12-27, plan 70-14
+**Corrected:** 2026-12-27, plan 70-14; 2026-12-30, plan 70-18
 
 ## Test Framework
 
@@ -221,6 +221,8 @@ The CI job also computes a summary from `lcov.info`, fails if the local-embedder
 **CLI Tests:**
 - `tests/cli/`, snapshot-based; always pass `--features cli`
 - `tests/cli/setup_check_test.rs` runs the real binary and also asserts that `docs/src/appendix/cli-setup-check.md` contains the current output
+- `tests/cli/doc_garrison_yaml_test.rs` loads the documented and example agent YAML with the agent loader, and the documented `config.yml` `garrison` sections with `Settings`, and compares each written key with what was loaded
+- `tests/cli/onboarding_page_test.rs` compares `docs/src/appendix/cli-onboarding.md` with the prompt, option and "Next Steps" texts of `onboarding.rs`, with what `EnvTemplate::generate` loses in a merge, and with the files the page tells the reader to copy
 
 **E2E and Eval Tests:**
 - `tests/integration/e2e_*_test.rs`, `tests/web_server_e2e.rs`, `tests/paladin_server_smoke.rs`
@@ -294,6 +296,7 @@ The CI job also computes a summary from `lcov.info`, fails if the local-embedder
 - `make check-gates` runs all the offline gate scripts listed on that target in `Makefile`. It excludes release-tag, findings-log, consumer-surface and semver checks
 - `.github/workflows/ci.yml` does not call `make check-gates`; it runs each gate script as its own step in the `License & Dependency Policy` job. A new gate needs both the Makefile entry and a CI step
 - Each guard in the table above has a test in `tests/scripts/` (`check-changelogs` and `check-crate-names`, also run by `make check-gates`, have none); `make test-shell-guards` runs every file there ending in `_test.sh` and fails if none is found. CI runs it
+- `tests/scripts/doc-secret-commands_test.sh`, run by `make test-shell-guards`, has no script of its own: it checks that the commands on `docs/src/operations/troubleshooting.md` that write `paladin-secrets` are merge patches naming keys that `k8s/deployment.yaml` and `k8s/rustfs.yaml` read, each followed by the restarts. It talks to no cluster
 
 **API and documentation gates:**
 - `make doc-check`: default-feature `cargo doc` with zero warnings, all-features `cargo doc` with `-D warnings`, then workspace doctests

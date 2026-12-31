@@ -79,17 +79,12 @@ garrison:
   # Memory type: in_memory (ephemeral) or sqlite (persistent)
   type: sqlite
 
-  # Path to SQLite database file
-  path: ./paladin_memory.db
+  config:
+    # Path to SQLite database file
+    path: ./paladin_memory.db
 
-  # Maximum number of memory entries to retain
-  max_entries: 1000
-
-  # Optional: Semantic search configuration
-  # Requires embedding model support
-  # semantic_search:
-  #   enabled: true
-  #   embedding_model: "text-embedding-ada-002"
+    # Maximum number of memory entries to retain
+    max_entries: 1000
 
 # ============================================================================
 # ARSENAL (TOOLS) CONFIGURATION

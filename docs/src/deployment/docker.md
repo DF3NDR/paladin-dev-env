@@ -205,6 +205,9 @@ garrison:
   path: "/app/data/garrison.db"
   max_entries: 1000
   max_tokens: 8000
+  tokenizer: "gpt-4o-mini"
+  eviction_strategy: "importance_based"  # "importance_based" | "fifo" | "sliding_window"
+  preserve_recent_count: 10
 
 arsenal:
   mcp_servers:
@@ -785,11 +788,21 @@ docker stats paladin
 
 # Set memory limits
 docker update --memory="4g" --memory-swap="4g" paladin
+```
 
-# Check Garrison limits in config.yml
+Then check the Garrison limits in `config.yml` and reduce them if needed. Keep `garrison_type`,
+`max_entries`, `tokenizer`, `eviction_strategy` and `preserve_recent_count` in the section: they
+have no per-key defaults, and loading the file fails without any one of them.
+
+```yaml
 garrison:
+  garrison_type: "sqlite"
+  path: "/app/data/garrison.db"
   max_entries: 500  # Reduce if needed
-  max_tokens: 4000
+  max_tokens: 4000  # Reduce if needed
+  tokenizer: "gpt-4o-mini"
+  eviction_strategy: "importance_based"  # "importance_based" | "fifo" | "sliding_window"
+  preserve_recent_count: 10
 ```
 
 ### Connectivity Issues

@@ -87,11 +87,20 @@ curl http://localhost:8080/ready
 **Solutions:**
 
 **A. Invalid API Key**
-```yaml
-# Fix: Update secret with valid key
-kubectl create secret generic paladin-secrets \
-  --from-literal=openai-api-key="sk-..." \
-  --dry-run=client -o yaml | kubectl apply -f -
+
+The `paladin-secrets` commands on this page use the key names that the shipped `k8s/deployment.yaml`
+reads. If your own manifest reads other keys (the illustrative one in the
+[Kubernetes guide](../deployment/kubernetes.md#configmaps-and-secrets) uses lower-case names), use the
+names in its `secretKeyRef` entries. If the secret does not exist yet, create it from
+`k8s/secret.yaml.example`, which lists every key.
+
+A value typed into a command stays in your shell history. To avoid that, put the JSON in a file
+outside the repository and pass it with `--patch-file` instead of `-p`.
+
+```bash
+# Fix: replace the key; the other keys of the secret stay, and the restart makes the pod read it
+kubectl -n paladin patch secret paladin-secrets --type merge -p '{"stringData":{"OPENAI_API_KEY":"<your-openai-key>"}}'
+kubectl -n paladin rollout restart deployment/paladin
 ```
 
 **B. Model Not Found**
@@ -139,10 +148,15 @@ Defaults are `max_entries: 100`, `max_tokens: 4000` (`GarrisonSettings::default(
 `crates/paladin-memory/src/config/garrison.rs:28-39`), not 1000/8000.
 
 ```yaml
-# Fix: Reduce garrison limits below the defaults
+# Fix: Reduce garrison limits below the defaults.
+# Keep the other keys: a garrison section has no per-key defaults.
 garrison:
-  max_entries: 50    # Reduce from default 100
-  max_tokens: 2000    # Reduce from default 4000
+  garrison_type: "in_memory"   # Keep your backend; "sqlite" also needs `path`
+  max_entries: 50              # Reduce from default 100
+  max_tokens: 2000             # Reduce from default 4000
+  tokenizer: "gpt-4o-mini"
+  eviction_strategy: "importance_based"
+  preserve_recent_count: 10    # Must not be above max_entries
 ```
 
 **B. Memory Leak**
@@ -387,16 +401,19 @@ agents:
 
 **Diagnosis:**
 ```bash
-# Check environment
-kubectl exec deployment/paladin -- env | grep -i key
+# List the key variables that are set, by name only; the values are secrets
+kubectl -n paladin exec deployment/paladin -- sh -c 'env | cut -d= -f1 | grep -i key'
 ```
 
 **Solutions:**
 ```bash
-# Fix: Set missing variables
-kubectl create secret generic paladin-secrets \
-  --from-literal=openai-api-key="$OPENAI_API_KEY"
+# Fix: set the missing key; the restart makes the pod read it
+kubectl -n paladin patch secret paladin-secrets --type merge -p '{"stringData":{"OPENAI_API_KEY":"<your-openai-key>"}}'
+kubectl -n paladin rollout restart deployment/paladin
 ```
+
+`DEEPSEEK_API_KEY` and `ANTHROPIC_API_KEY` are optional keys of the same secret and are set the same
+way.
 
 ## Deployment Issues
 
@@ -478,11 +495,14 @@ kubectl exec deployment/paladin -- redis-cli -h redis ping
 **Solutions:**
 ```bash
 # Fix: Restart Redis
-kubectl rollout restart statefulset redis
+kubectl -n paladin rollout restart deployment/paladin-redis
 
-# Or check authentication
-kubectl get secret redis-auth -o jsonpath='{.data.password}' | base64 -d
+# Or check that a password is set: lists key names and sizes, never the value
+kubectl -n paladin describe secret paladin-secrets
 ```
+
+The Redis that `k8s/redis.yaml` ships asks for no password, and `REDIS_PASSWORD` is an optional key
+of `paladin-secrets`. A size of 0 bytes beside `REDIS_PASSWORD` means no password is set.
 
 ### Object Store (RustFS/S3) Errors
 
@@ -503,12 +523,13 @@ kubectl exec deployment/paladin -- \
 # RUSTFS_* are the store-side root credentials. k8s/deployment.yaml passes the MINIO_* keys to the
 # container as APP_MINIO_ACCESS_KEY and APP_MINIO_SECRET_KEY; they must match the RustFS root
 # credentials unless you provision a separate RustFS IAM user.
-kubectl create secret generic paladin-secrets \
-  --from-literal=RUSTFS_ACCESS_KEY="<your-access-key>" \
-  --from-literal=RUSTFS_SECRET_KEY="<your-secret-key>" \
-  --from-literal=MINIO_ACCESS_KEY="<your-access-key>" \
-  --from-literal=MINIO_SECRET_KEY="<your-secret-key>"
+kubectl -n paladin patch secret paladin-secrets --type merge -p '{"stringData":{"MINIO_ACCESS_KEY":"<store-access-key>","MINIO_SECRET_KEY":"<store-secret-key>"}}'
+kubectl -n paladin rollout restart deployment/paladin
 ```
+
+This gives the application the store's own credentials. To change the store's credentials, patch
+`RUSTFS_ACCESS_KEY` and `RUSTFS_SECRET_KEY` as well and restart `deployment/paladin-rustfs`. The
+shipped store keeps its data in an `emptyDir`, so that restart deletes every stored object.
 
 ### LLM Provider Issues
 
@@ -557,8 +578,11 @@ cd debug-bundle
 # Logs
 kubectl logs deployment/paladin -n $NAMESPACE > paladin.log
 
-# Configuration
-kubectl get all,cm,secrets -n $NAMESPACE -o yaml > resources.yaml
+# Configuration. Secrets are left out: their values are only base64-encoded
+kubectl get all,cm -n $NAMESPACE -o yaml > resources.yaml
+
+# Secret key names and sizes only, no values
+kubectl describe secrets -n $NAMESPACE > secret-names.txt
 
 # Readiness snapshot (no /metrics endpoint exists — see Diagnostic Tools note)
 curl http://localhost:8080/ready > readiness.txt
@@ -570,6 +594,10 @@ cd ..
 tar czf $OUTPUT debug-bundle/
 echo "Debug bundle created: $OUTPUT"
 ```
+
+The bundle holds no Secret values, only their key names. Read through it before you attach it to an
+issue all the same: logs and ConfigMaps can hold hostnames, prompts or a key that was pasted into the
+wrong place.
 
 ### Open an Issue
 

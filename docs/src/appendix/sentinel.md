@@ -426,49 +426,76 @@ let chunks = adapter.chunk(&document, config).await;
 
 ## CLI Usage
 
-### Image Analysis
-
-Analyze a single image:
+`--image` and `--document` need two Cargo features that a plain `--features cli` build leaves out.
+Without `vision` the CLI has no `--image` flag; without `content-processing` a run with `--document`
+stops with an error. Install a CLI that has both:
 
 ```bash
-paladin-cli agent run vision_analyzer --image photo.jpg --task "Describe this image"
+cargo install paladin-ai --features cli,vision,content-processing --locked --bin paladin-cli
 ```
 
-Multiple images:
+In a checkout, use the same feature list:
+`cargo build --release --features cli,vision,content-processing --bin paladin-cli`.
+
+`agent run` takes the agent file with `-c` and the prompt with `-i`. The commands below use this
+agent file:
 
 ```bash
-paladin-cli agent run comparator \
+paladin-cli agent new -n MyAgent -o agent.yaml -p openai
+```
+
+### Image Analysis
+
+> **`agent run` does not send images in this version.** It accepts `--image`, then stops with an
+> error such as `No vision adapter registered for provider: openai` before it calls the model. To
+> analyze an image, use the library: register an adapter with
+> `PaladinExecutionService::with_vision_adapter` and call `execute_with_vision`.
+
+The form of the command, for one image and for several:
+
+```bash
+paladin-cli agent run -c agent.yaml -i "Describe this image" --image photo.jpg
+
+paladin-cli agent run -c agent.yaml \
+  -i "Compare these images" \
   --image before.jpg \
-  --image after.jpg \
-  --task "Compare these images"
+  --image after.jpg
 ```
 
 ### Document Processing
 
-Process a PDF document:
+`--document` takes one PDF, TXT or Markdown file. The CLI extracts the text and adds it to the prompt:
 
 ```bash
-paladin-cli agent run document_analyzer \
-  --document report.pdf \
-  --task "Summarize this document"
+paladin-cli agent run -c agent.yaml -i "Summarize this document" --document report.pdf
 ```
 
 ### Combined Vision and Document
 
+Both flags fit in one command. The limit under [Image Analysis](#image-analysis) applies here too:
+
 ```bash
-paladin-cli agent run multimodal_agent \
+paladin-cli agent run -c agent.yaml \
+  -i "Explain the chart in context of the report" \
   --image chart.png \
-  --document report.pdf \
-  --task "Explain the chart in context of the report"
+  --document report.pdf
 ```
 
 ### Using Configuration Files
 
+`-c` takes any agent file, such as the one under
+[Basic Vision Configuration](#basic-vision-configuration). Without `-i`, the CLI asks for the prompt.
+
 ```bash
-paladin-cli agent run vision_agent --config vision_config.yaml
+paladin-cli agent run -c vision_config.yaml -i "What can you help me with?"
 ```
 
 ## YAML Configuration
+
+The basic and the advanced file below are agent files of `paladin-cli`. `agent run` checks that the
+files listed under `images:` and `documents:` exist, and stops if one is missing, but it does not
+send them to the model. Pass a document with `--document`. The CLI does not send images in this
+version; see [Image Analysis](#image-analysis).
 
 ### Basic Vision Configuration
 
@@ -477,6 +504,8 @@ paladin-cli agent run vision_agent --config vision_config.yaml
 name: "ImageAnalyzer"
 system_prompt: "You are an expert at analyzing images"
 model: "gpt-4o-mini"
+provider:
+  type: openai
 temperature: 0.7
 max_loops: 1
 vision_enabled: true
@@ -484,8 +513,6 @@ vision_enabled: true
 images:
   - "./photos/sample1.jpg"
   - "./photos/sample2.jpg"
-
-task: "Analyze these images and describe what you see"
 ```
 
 ### Advanced Configuration
@@ -497,6 +524,8 @@ system_prompt: |
   You are an advanced image analysis system.
   Provide detailed technical descriptions.
 model: "gpt-4o-mini"
+provider:
+  type: openai
 temperature: 0.3
 max_loops: 3
 timeout_seconds: 600
@@ -505,7 +534,7 @@ vision_enabled: true
 # Images to analyze
 images:
   - "./data/medical_scan.jpg"
-  - "https://example.com/reference.png"
+  - "./data/reference.png"
 
 # Documents for context
 documents:
@@ -514,17 +543,8 @@ documents:
 # Memory configuration
 garrison:
   type: "sqlite"
-  path: "./memory.db"
-
-# RAG configuration
-sanctum:
-  enabled: true
-  collection: "medical_knowledge"
-
-# Security
-encryption:
-  enabled: true
-  data_retention_days: 30
+  config:
+    path: "./memory.db"
 ```
 
 ### Configuration with Battalion

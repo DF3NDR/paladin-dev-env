@@ -16,10 +16,12 @@ mod helpers;
 #[cfg(unix)]
 mod arsenal_list_env_test;
 mod command_name_test;
+mod doc_garrison_yaml_test;
 mod error_handling_test;
 mod eval_run_test;
 mod formation_execution_test;
 mod graph_export_test;
+mod onboarding_page_test;
 mod paladin_execution_test;
 mod phalanx_execution_test;
 mod run_export_test;

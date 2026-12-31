@@ -128,7 +128,6 @@ ignore = [
     "RUSTSEC-2026-0195", # quick-xml (namespace-alloc DoS) — transitive via rust-s3/aws-creds (optional s3)
 
     # --- Unmaintained advisories (cargo-deny only; cargo-audit does not gate on these; see SECURITY-EXCEPTIONS.md) ---
-    "RUSTSEC-2021-0141", # dotenv (unmaintained) — local .env file loading; replace with dotenvy later
     "RUSTSEC-2025-0057", # fxhash (unmaintained) — transitive via selectors/scraper (optional web-scraping)
     "RUSTSEC-2025-0119", # number_prefix (unmaintained) — transitive via indicatif (CLI progress-bar formatting)
     "RUSTSEC-2025-0134", # rustls-pemfile (unmaintained) — transitive via tonic/testcontainers (dev/test PEM parsing)

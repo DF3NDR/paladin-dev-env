@@ -45,10 +45,10 @@ and security-advisory UI, aimed at a security researcher disclosing a *new* find
 developer auditing an *existing* suppression — is a separate deliverable for a different audience,
 and is deliberately not addressed by this file.
 
-## The thirteen live suppressions
+## The twelve live suppressions
 
 Four vulnerability-class advisories (mirrored exactly between `.cargo/audit.toml` and `deny.toml`)
-and nine unmaintained-class advisories (`deny.toml` only). This is the tree-verified live set, not
+and eight unmaintained-class advisories (`deny.toml` only). This is the tree-verified live set, not
 the fifteen the corpus's own record remembers — see the note immediately below the payload for why
 four advisories that appear in `deny.toml`'s history are absent from this register on purpose.
 
@@ -134,6 +134,12 @@ is a long-term governed exception with a stale-tzdata note, review date 2027-06-
 None remains interim. No row field changed. 13 rows, 13 `deny.toml` entries, 4 `.cargo/audit.toml`
 entries.)*
 
+*(Row retired 2026-12-31 at Phase 70.1 (HYG-12, plan 70.1-11): `RUSTSEC-2021-0141` (`dotenv`) was deleted from this
+register and `deny.toml` in the same commit that removed `dotenv` 0.15.0 from the facade manifest and `Cargo.lock`, as
+GATE-06's clause 3 requires. Its revisit condition was met: the facade's five `.env` calls use the maintained `dotenvy`
+0.15.7, which was already locked and which `paladin-cli` loads `./.env` with since plan 70.1-03. 12 rows, 12 `deny.toml`
+entries, 4 `.cargo/audit.toml` entries.)*
+
 <!-- BEGIN MACHINE-READABLE REGISTER -->
 ```toml
 [[exception]]
@@ -208,21 +214,6 @@ review_date = "2027-06-30"
 scope = "optional s3 feature path only, via rust-s3 in paladin-storage; absent from a default-feature build"
 compensating_control = "smartstring is rxml's internal string-interning dependency, not itself a parser of third-party input, and this advisory is an unmaintained notice rather than a known vulnerability, so there is no exploitable condition to compensate for today."
 revisit_condition = "paladin-storage moves rust-s3 to 0.38 or later in the manifest so the lock drops smartstring (measured 2026-12-02 with cargo tree -i smartstring@1.0.1: path rxml 0.9.1, minidom 0.15.2, rust-s3 0.35.1), or the advisory is upgraded from unmaintained to a vulnerability class; otherwise reviewed again on the review date"
-patched = []
-unaffected = []
-
-[[exception]]
-id = "RUSTSEC-2021-0141"
-class = "unmaintained"
-crate = "dotenv"
-path = "dotenv 0.15.0 -> paladin-ai (facade crate: src/main.rs, src/bin/paladin-server.rs and integration tests)"
-why_present = "dotenv is used for local .env file loading in the facade crate only: src/main.rs and src/bin/paladin-server.rs call dotenv::dotenv() under cfg(debug_assertions), and the integration tests call it. It is an unconditional dependency of the facade manifest (Cargo.toml:141)."
-why_not_fixable = "Re-measured 2026-12-02 (Phase 59, SEC-18): dotenv has no further releases upstream, and the maintained drop-in dotenvy (0.15.7, crates.io sparse index) exposes the same dotenv() entry point. This is a manifest change (rename the dependency, edit five call sites), lockfile-only: no. It has not been taken because the exposure is nil: the dependency is dev-time .env loading."
-owner = "DF3NDR"
-review_date = "2027-07-30"
-scope = "the facade crate only (paladin-ai): debug builds of the two binaries and the integration tests; not a library API of any workspace crate, and not a network- or request-facing path"
-compensating_control = "dotenv only parses local .env files a developer controls on their own machine; it is never used to parse untrusted or network-supplied input anywhere in this codebase."
-revisit_condition = "the facade migrates from dotenv to the maintained dotenvy replacement (measured 2026-12-02: sole parent paladin-ai, five dotenv call sites); otherwise reviewed again on the review date"
 patched = []
 unaffected = []
 

@@ -936,7 +936,7 @@ Plans:
 **Wave 2** *(blocked on Wave 1: shares `onboarding.rs`, the CLI test registry, the usage page and `Cargo.toml`)*
 
 - [x] 70.1-04-PLAN.md — Merge first and preselected, a truthful closing screen, and an onboarding page that matches the wizard (HYG-10, HYG-11, DOCS-17, D-04, D-05) (wave 2)
-- [ ] 70.1-05-PLAN.md — Every documented and shipped Paladin configuration loads, held by a test (DOCS-16) (wave 2)
+- [x] 70.1-05-PLAN.md — Every documented and shipped Paladin configuration loads, held by a test (DOCS-16) (wave 2)
 - [ ] 70.1-11-PLAN.md — `dotenv` replaced by `dotenvy` in the last callers, RUSTSEC-2021-0141 retired, the `.env` todo closed (HYG-12, D-06) (wave 2)
 
 **Wave 3** *(blocked on Wave 2: shares the command files and the documentation guard; the two plans have disjoint files)*

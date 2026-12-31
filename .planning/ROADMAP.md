@@ -941,7 +941,7 @@ Plans:
 
 **Wave 3** *(blocked on Wave 2: shares the command files and the documentation guard; the two plans have disjoint files)*
 
-- [ ] 70.1-06-PLAN.md — One output mode set once; quiet `setup-check`, `features`, `council`, `muster` and `onboarding` (HYG-13) (wave 3)
+- [x] 70.1-06-PLAN.md — One output mode set once; quiet `setup-check`, `features`, `council`, `muster` and `onboarding` (HYG-13) (wave 3)
 - [ ] 70.1-13-PLAN.md — Every shipped battalion example loads, held by the same test, and its comments match the command (DOCS-18) (wave 3)
 
 **Wave 4** *(blocked on Wave 3; disjoint files; 70.1-08 waits for the owner, 70.1-14 does not)*

@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 70.1
 current_phase_name: pre-release-gap-closure-onboarding-merge-config-docs-k8s-man
 status: executing
-stopped_at: Completed 70.1-11-PLAN.md
-last_updated: "2026-12-31T17:35:56.567Z"
+stopped_at: Completed 70.1-06-PLAN.md
+last_updated: "2026-12-31T18:08:49.750Z"
 last_activity: 2026-12-31
 last_activity_desc: Phase 70.1 execution started
 progress:
   total_phases: 13
   completed_phases: 12
   total_plans: 157
-  completed_plans: 150
+  completed_plans: 151
 ---
 
 # Project State
@@ -54,7 +54,7 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 70.1 (pre-release-gap-closure-onboarding-merge-config-docs-k8s-man) — EXECUTING
-Plan: 8 of 14
+Plan: 9 of 14
 Status: Ready to execute
 Last activity: 2026-12-31 — Phase 70.1 execution started
 
@@ -608,6 +608,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 70.1 P04 | 11min | 3 tasks | 5 files |
 | Phase 70.1 P05 | 12 min | 2 tasks | 11 files |
 | Phase 70.1 P11 | 14min | 3 tasks | 10 files |
+| Phase 70.1 P06 | 31min | 3 tasks | 17 files |
 
 ## Accumulated Context
 
@@ -848,6 +849,8 @@ kept here:
 - [Phase 70.1]: 70.1-05: the Paladin configuration guard refuses every key the loader ignores (arsenal servers and autonomous too) and the retired sse type; a block naming the reader's own files is exempted by its exact loader message
 - [Phase 70.1]: 70.1-05: paladin-cli agent run --image cannot work (no vision adapter is registered); sentinel.md says so, the code is unchanged and needs an owner decision (deferred-items.md)
 - [Phase 70.1]: 70.1-11: dotenvy is the one .env library (RUSTSEC-2021-0141 retired); the NUL-byte panic in the debug builds of paladin and paladin-server predates the plan, is not fixed and needs an owner decision
+- [Phase 70.1]: 70.1-06: --quiet leaves the requested result on stdout, with errors and warnings on stderr; chatter! and notice! carry the rule for direct prints
+- [Phase 70.1]: 70.1-06: paladin-cli features never printed its table; fixed, so its normal output changed (release notes should say so)
 
 ### Pending Todos
 
@@ -1388,8 +1391,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-31T17:35:56.531Z
-Stopped at: Completed 70.1-11-PLAN.md
+Last session: 2026-12-31T18:08:49.712Z
+Stopped at: Completed 70.1-06-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

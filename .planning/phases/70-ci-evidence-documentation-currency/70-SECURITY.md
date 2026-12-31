@@ -4,7 +4,7 @@ slug: ci-evidence-documentation-currency
 status: verified
 # threats_open = count of OPEN threats at or above workflow.security_block_on severity (the blocking gate)
 threats_open: 0
-threats_open_below_threshold: 1
+threats_open_below_threshold: 0
 asvs_level: 1
 block_on: high
 register_authored_at_plan_time: true
@@ -56,7 +56,7 @@ it did not scan for new threats. No SUMMARY has a "Threat Flags" section.
 | T-70-17 | Repudiation | allowlist used to hide a false setting | medium | mitigate | Reason required, stale entries fail, no `APP_` name allowed by the acceptance criteria (plan 70-07) | closed (run) |
 | T-70-18 | Information Disclosure | the rewritten Docker secret example | medium | mitigate | The example keeps the secret in a mounted file and one process's environment; it puts no key in the image, the command line or a log (plan 70-07) | closed (read only) |
 | T-70-19 | Elevation of Privilege | new steps on fork pull requests | low | mitigate | Trigger stays `pull_request`; the job uses no secret; the steps are offline scripts; `check-workflow-triggers.sh` runs in verify (plan 70-08) | closed (run) |
-| T-70-20 | Denial of Service | a false positive blocking every merge | medium | mitigate | Each guard names file and line and how to fix or excuse it; harnesses pin the silent cases (plan 70-08) | open — below high threshold (non-blocking) |
+| T-70-20 | Denial of Service | a false positive blocking every merge | medium | mitigate | Each guard names file and line and how to fix or excuse it; harnesses pin the silent cases (plan 70-08) | closed (run; fixed 2026-12-31) |
 | T-70-21 | Information Disclosure | mapper quoting a credential | medium | mitigate | The agent definition forbids it, the prompt repeats it, `check-key-shapes.sh` runs in verify (plan 70-09) | closed (run) |
 | T-70-22 | Tampering | other maps overwritten | low | mitigate | Two single-document prompts; verify asserts the exact changed set (plan 70-09) | closed (read only) |
 | T-70-23 | Information Disclosure | CODECOV_TOKEN and fork code | high | mitigate | Trigger stays `pull_request` (GitHub withholds secrets from forks); the `if:` guard skips the step for a foreign head repository; verify asserts both (plan 70-10) | closed (run) |
@@ -94,15 +94,16 @@ it did not scan for new threats. No SUMMARY has a "Threat Flags" section.
 *Severity: critical > high > medium > low — only open threats at or above workflow.security_block_on count toward threats_open*
 *Disposition: mitigate (implementation required) · accept (documented risk) · transfer (third-party)*
 
-### Open below the threshold: T-70-20 (medium)
+### T-70-20 (medium): found open, fixed on 2026-12-31
 
 The declared mitigation is "Each guard names file and line and how to fix or excuse it; harnesses pin
-the silent cases". `scripts/check-doc-env.sh` names file and line but its failure output does not say
-how to fix or excuse a finding: on a planted name it printed `UNREAD_ENV: docs/src/page.md:1: APP_NOPE`
-and a `FAIL:` count line. The instructions are in the script header, the allowlist header and a
-`ci.yml` comment. The other guards (`check-cli-name`, version strings, the CodeQL register, the
-`MISSING_ROW` case) do say what to do. Not fixed and not accepted in this audit; it does not block
-at `block_on: high`.
+the silent cases". The audit found that `scripts/check-doc-env.sh` named file and line but its failure
+output did not say how to fix or excuse a finding. The guard now prints, after its `FAIL:` line, one
+`FIX (<CODE>): ...` line per kind of failure present (UNREAD_ENV, ALLOW_MALFORMED, ALLOW_NO_REASON,
+STALE_ALLOW, FLAT_KEYS_STALE). The text is fixed and carries no value. Eight new assertions in
+`tests/scripts/check-doc-env_test.sh` (81 in all, all pass) pin each line, and that a kind that is
+absent and a passing run print none. The exit-2 failures (ZERO_FILES and the like) are unchanged.
+The fix was made in the session, not re-audited by the auditor.
 
 ### Limits of closed items
 
@@ -148,7 +149,8 @@ at `block_on: high`.
 
 | Audit Date | Threats Total | Closed | Open | Run By |
 |------------|---------------|--------|------|--------|
-| 2026-12-31 | 51 unique ids (50 + T-70-SC; 68 register rows) | 50 (3 of them accepted risks) | 1, medium, below the `high` threshold (T-70-20); 0 blocking | gsd-security-auditor (ASVS level 1), via /gsd-secure-phase 70 |
+| 2026-12-31 (audit) | 51 unique ids (50 + T-70-SC; 68 register rows) | 50 (3 of them accepted risks) | 1, medium, below the `high` threshold (T-70-20); 0 blocking | gsd-security-auditor (ASVS level 1), via /gsd-secure-phase 70 |
+| 2026-12-31 (fix) | 51 unique ids | 51 (3 of them accepted risks) | 0 | /gsd-verify-work session: T-70-20 fixed in `scripts/check-doc-env.sh`, harness 81 of 81 |
 
 Executed by the auditor, all exit 0: the guards `check-codeql-dismissals`, `check-key-shapes`,
 `check-ignore-inventory`, `check-cli-name`, `check-doc-env`, `check-version-strings`,
@@ -162,7 +164,7 @@ The auditor changed no file.
 
 - [x] All threats have a disposition (mitigate / accept / transfer)
 - [x] Accepted risks documented in Accepted Risks Log
-- [x] `threats_open: 0` confirmed (one medium threat, T-70-20, is open below the threshold)
+- [x] `threats_open: 0` confirmed (T-70-20, found open at medium, was fixed on 2026-12-31)
 - [x] `status: verified` set in frontmatter
 
 **Approval:** verified 2026-12-31

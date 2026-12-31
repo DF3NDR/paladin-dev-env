@@ -1737,6 +1737,41 @@ jobs:
           fi
           echo "cli-tests executed $executed test(s)"
 
+      # The onboarding wizard's merge and summary logic is tested only in the
+      # library's own test module. The `cli` feature is not a default feature, so
+      # no other job compiles these tests with it, and before Phase 70.1 no job
+      # ran them (HYG-10). `|| true` lets the guard print its message when the
+      # output holds no `passed` figure at all.
+      - name: Run CLI unit tests
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test -p paladin-ai --features cli --lib application::cli 2>&1 | tee cli-unit-test-output.log
+          executed=$(grep -oE '[0-9]+ passed' cli-unit-test-output.log | tail -1 | grep -oE '[0-9]+' || true)
+          if [ -z "$executed" ] || [ "$executed" -eq 0 ]; then
+            echo "::error::The CLI unit test step reported zero executed tests. Check the --features cli flag and the application::cli filter."
+            exit 1
+          fi
+          echo "cli unit tests executed $executed test(s)"
+
+      # The doc tests under `application::cli`, including the ones that plans
+      # 70.1-03, 70.1-06 and 70.1-12 add: `cargo test --workspace --doc` does not
+      # enable `cli`, so without this step they never run. Keep the
+      # `application::cli` filter: without it about 200 other doc tests pass, and
+      # the guard would not notice a lost `--features cli`. rustdoc can print more
+      # than one result line, so the guard adds up every `passed` figure.
+      - name: Run CLI doc tests
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test --doc -p paladin-ai --features cli application::cli 2>&1 | tee cli-doc-test-output.log
+          executed=$( { grep -oE '[0-9]+ passed' cli-doc-test-output.log || true; } | awk '{ sum += $1 } END { print sum + 0 }')
+          if [ "$executed" -eq 0 ]; then
+            echo "::error::The CLI doc test step reported zero executed tests. Check the --features cli flag and the application::cli filter."
+            exit 1
+          fi
+          echo "cli doc tests executed $executed test(s)"
+
   # Consumer-surface muster (SURFACE-03, D-10) — a dedicated job, not a step inside
   # another job, so a red muster is attributable at a glance in the PR checks list:
   # "Consumer-Surface Muster" failing names the downstream-consumer contract

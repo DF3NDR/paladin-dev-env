@@ -1,4 +1,5 @@
 ---
+completed: 2026-12-31
 created: 2026-12-31T00:00:00Z
 title: "The production backup command writes Secrets to a plain local file"
 area: docs
@@ -28,3 +29,13 @@ Maintainer decision first: either split the step (back up `all,cm` to a plain fi
 separately to an encrypted or access-controlled destination), or keep one command and say plainly that
 the file holds the keys and must be stored encrypted and never committed. Then change the page to
 match. Run `scripts/check-doc-env.sh` afterwards.
+
+## Resolution
+
+Resolved on 2026-12-31 in commit `7b5c4ce8`. Maintainer decision (2026-12-31): split the step. Step 3
+now backs up `all,cm` to the plain file; a new step 4 pipes `kubectl get secrets` through
+`gpg --symmetric --cipher-algo AES256`, so the values are encrypted before they reach the disk. A
+paragraph says why, where to keep the file, and to back up in the external secrets manager instead
+when one is used. Checked by encrypting and decrypting sample input with the same `gpg` flags (the
+value is not readable in the output file), plus `scripts/check-doc-env.sh` and
+`tests/scripts/doc-secret-commands_test.sh`. Not run on a cluster.

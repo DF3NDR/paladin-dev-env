@@ -70,3 +70,12 @@ Make the merge keep every existing line it does not update, including comments a
 `_API_KEY` entries, and append the commented optional lines that the file does not already have.
 Cover each of the three points with a test. Then check the "Merge Strategy" list on the onboarding
 page against the behaviour.
+
+## Resolution
+
+Closed 2026-12-31 by Phase 70.1, under decisions D-01 to D-05 of `70.1-CONTEXT.md`.
+
+- Plan 70.1-01: Merge edits `.env` in place (D-01), appends the missing keys and optional commented
+  lines (D-02) and writes no backup (D-03). Each of the three losses has its own test (D-05).
+- Plan 70.1-04: Merge is listed first and preselected (D-04), and the "Merge Strategy" list on the
+  onboarding page was rewritten against the behaviour (D-05).

@@ -32,3 +32,12 @@ Re-check by 2026-11-09 (the maintainer's `DATE`, plan 58-05, `58-CI-EVIDENCE.md`
 
 - Finding: 56-REVIEW.md:81 (WR-05)
 - Register row: R-49 in `.planning/phases/58-crate-release/58-AUDIT-DISPOSITIONS.md`
+
+## Resolution
+
+Closed 2026-12-31.
+
+- Phase 69 (HYG-06): the summary line of the validation step is decided from the counted results, so
+  it no longer claims success after a failed validation.
+- Phase 70.1 plan 04 (HYG-11): the closing screen uses the same decision. It says the environment is
+  ready only when a key was validated and none failed.

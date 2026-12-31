@@ -150,7 +150,9 @@ asks what to do with it. Merge is listed first and is selected, so pressing Ente
 **Merge Strategy:**
 
 1. Every existing line stays where it is, comments, blank lines and unknown keys included.
-2. Only the value of a key you entered changes, on its own line, and at every place it is assigned.
+2. Only the value of a key you entered changes, where it stands, at every place it is assigned. An
+   assignment is found however `paladin-cli` accepts it: indented, after `export`, with spaces or
+   tabs around the `=`, or with a quoted value that continues over several lines.
 3. Keys the file lacks are added at the end.
 4. The commented optional lines the file does not mention are added at the end.
 5. No backup copy is made, and the file is readable by its owner only on unix.

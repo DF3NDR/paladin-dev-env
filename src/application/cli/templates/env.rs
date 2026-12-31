@@ -69,17 +69,66 @@ fn collected_vars<K: std::fmt::Debug>(api_keys: &HashMap<K, String>) -> Vec<(&'s
 
 /// The variable name of an assignment line and the byte offset just after its
 /// `=`. A comment or any other line is not an assignment.
+///
+/// The name may be written every way `dotenvy` accepts: with any space before it,
+/// around the `=` and after an `export`.
 fn assignment(line: &str) -> Option<(&str, usize)> {
     let body = line.trim_start();
     if body.starts_with('#') {
         return None;
     }
-    let body = body.strip_prefix("export ").map_or(body, str::trim_start);
+    let body = match body.strip_prefix("export") {
+        Some(rest) if rest.starts_with(char::is_whitespace) => rest.trim_start(),
+        _ => body,
+    };
     let (name, value) = body.split_once('=')?;
     Some((name.trim(), line.len() - value.len()))
 }
 
-/// The byte range of the value on the assignment line `text`, whose `=` ends at
+/// The length of the line `text` starts with, its ending included.
+fn line_len(text: &str) -> usize {
+    text.find('\n').map_or(text.len(), |newline| newline + 1)
+}
+
+/// The length of the entry `rest` starts with: one line, or all the lines of an
+/// assignment whose quoted value continues over them.
+///
+/// `dotenvy` decides whether those lines are one assignment, so a quote that is
+/// never closed does not take the lines after it.
+fn entry_len(rest: &str) -> usize {
+    let first = line_len(rest);
+    let Some((_, after_equals)) = assignment(&rest[..first]) else {
+        return first;
+    };
+    let value = rest[after_equals..].trim_start_matches(|c: char| c.is_whitespace() && c != '\n');
+    let quoted = quoted_len(value);
+    let close = rest.len() - value.len() + quoted;
+    if quoted == 0 || close <= first {
+        return first;
+    }
+
+    let end = close + line_len(&rest[close..]);
+    // Only whether the text parses is used, never the value it gives.
+    match dotenvy::from_read_iter(&rest.as_bytes()[..end]).next() {
+        Some(Ok(_)) => end,
+        _ => first,
+    }
+}
+
+/// The entries of `body` (see [`entry_len`]), each with its line endings.
+fn entries(body: &str) -> impl Iterator<Item = &str> {
+    let mut rest = body;
+    std::iter::from_fn(move || {
+        if rest.is_empty() {
+            return None;
+        }
+        let (entry, after) = rest.split_at(entry_len(rest));
+        rest = after;
+        Some(entry)
+    })
+}
+
+/// The byte range of the value of the assignment `text`, whose `=` ends at
 /// `after_equals`.
 ///
 /// The range leaves out the spaces around the value and an inline comment. A `#`
@@ -151,8 +200,9 @@ impl EnvTemplate {
     /// Generate .env file content from API keys
     ///
     /// With `existing_content`, the result is that content edited in place: every
-    /// line stays where it is, the value of each collected key is replaced, and
-    /// the keys and optional lines the content lacks are appended at the end.
+    /// line stays where it is, the value of each collected key is replaced (a
+    /// quoted value that continues over lines as a whole), and the keys and
+    /// optional lines the content lacks are appended at the end.
     /// Line endings, inline comments and a leading byte-order mark are kept.
     ///
     /// # Arguments
@@ -201,8 +251,8 @@ impl EnvTemplate {
 
     /// Edit `existing` in place for a merge.
     ///
-    /// Every line is copied with its own ending. Only the value on a line that
-    /// assigns a collected key is replaced, and every such line is updated:
+    /// Every line is copied with its own ending. Only the value of an assignment
+    /// of a collected key is replaced, and every such assignment is updated:
     /// `dotenvy` applies the first one, other readers the last. Keys and optional
     /// settings the file lacks are appended after the last line.
     fn merge_env_content(&self, collected: &[(&'static str, &str)], existing: &str) -> String {
@@ -215,8 +265,8 @@ impl EnvTemplate {
 
         let mut merged = String::with_capacity(existing.len());
         merged.push_str(mark);
-        for line in body.split_inclusive('\n') {
-            let text = line.trim_end_matches(['\r', '\n']);
+        for entry in entries(body) {
+            let text = entry.trim_end_matches(['\r', '\n']);
             let replacement = assignment(text).and_then(|(name, after_equals)| {
                 collected
                     .iter()
@@ -225,11 +275,11 @@ impl EnvTemplate {
             });
             match replacement {
                 Some((span, value)) => {
-                    merged.push_str(&line[..span.start]);
+                    merged.push_str(&entry[..span.start]);
                     merged.push_str(value);
-                    merged.push_str(&line[span.end..]);
+                    merged.push_str(&entry[span.end..]);
                 }
-                None => merged.push_str(line),
+                None => merged.push_str(entry),
             }
         }
 
@@ -269,9 +319,7 @@ fn missing_blocks(collected: &[(&'static str, &str)], body: &str) -> Vec<String>
     let missing_keys: String = collected
         .iter()
         .filter(|(variable, _)| {
-            !body
-                .lines()
-                .any(|line| assignment(line).is_some_and(|(name, _)| name == *variable))
+            !entries(body).any(|entry| assignment(entry).is_some_and(|(name, _)| name == *variable))
         })
         .map(|(variable, value)| format!("{variable}={value}\n"))
         .collect();
@@ -545,6 +593,34 @@ mod tests {
         .collect()
     }
 
+    /// Assignments that span lines, or look like one inside a quoted value.
+    fn quoted_line_cases() -> Vec<Case> {
+        vec![
+            settled_case(
+                "a quoted value over two lines",
+                "OPENAI_API_KEY=\"old\nstill-old\"\nX=1\n",
+                "OPENAI_API_KEY=new\nX=1\n",
+            ),
+            settled_case(
+                "a single-quoted value over lines, then a comment",
+                "export\tOPENAI_API_KEY='old\n\nstill-old' # primary\nX=1\n",
+                "export\tOPENAI_API_KEY=new # primary\nX=1\n",
+            ),
+            (
+                "an assignment inside another value is part of that value",
+                format!("NOTE=\"a\nOPENAI_API_KEY=old\nb\"\n{SETTLED}"),
+                format!("NOTE=\"a\nOPENAI_API_KEY=old\nb\"\n{SETTLED}\nOPENAI_API_KEY=new\n"),
+            ),
+            // The loader reads no assignment from these two quotes, so only the line that
+            // opens the quote is the key's.
+            settled_case(
+                "an unclosed quote before a quoted line",
+                "OPENAI_API_KEY=\"old\nX=\"y\"\n",
+                "OPENAI_API_KEY=new\nX=\"y\"\n",
+            ),
+        ]
+    }
+
     fn matching_cases() -> Vec<Case> {
         vec![
             settled_case(
@@ -670,6 +746,62 @@ mod tests {
         assert_merges(value_cases());
     }
 
+    /// WR-02 (70.1-REVIEW): every way of writing the assignment that the loader accepts is
+    /// replaced where it stands, so no old key stays in front of the new one.
+    #[test]
+    fn merge_replaces_every_assignment_form_the_loader_accepts() {
+        const LEAD: [&str; 5] = ["", " ", "\t", " \t ", "\u{a0}"];
+        const EXPORT: [&str; 6] = [
+            "",
+            "export ",
+            "export\t",
+            "export  ",
+            "export \t ",
+            "export\u{a0}",
+        ];
+        const BEFORE_EQUALS: [&str; 4] = ["", " ", "\t", " \t "];
+        const AFTER_EQUALS: [&str; 4] = ["", " ", "\t", " \t "];
+
+        let mut failures = Vec::new();
+        for lead in LEAD {
+            for export in EXPORT {
+                for before in BEFORE_EQUALS {
+                    for after in AFTER_EQUALS {
+                        let line = |value: &str| {
+                            format!("{lead}{export}OPENAI_API_KEY{before}={after}{value}\n")
+                        };
+                        let existing = format!("{}{SETTLED}", line("old"));
+                        let accepted = dotenvy::from_read_iter(existing.as_bytes())
+                            .next()
+                            .and_then(Result::ok);
+                        assert_eq!(
+                            accepted,
+                            Some(("OPENAI_API_KEY".to_string(), "old".to_string())),
+                            "{existing:?}"
+                        );
+
+                        let merged = merged_with_a_new_openai_key(&existing);
+
+                        if merged != format!("{}{SETTLED}", line("new")) {
+                            failures.push(line("old"));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "{} forms were not replaced in place, such as {:?}",
+            failures.len(),
+            &failures[..failures.len().min(5)]
+        );
+    }
+
+    #[test]
+    fn merge_replaces_a_value_that_continues_over_lines() {
+        assert_merges(quoted_line_cases());
+    }
+
     #[test]
     fn merge_updates_exactly_the_collected_names() {
         assert_merges(matching_cases());
@@ -695,6 +827,7 @@ mod tests {
         let cases = [
             value_cases(),
             matching_cases(),
+            quoted_line_cases(),
             layout_cases(),
             byte_order_mark_cases(),
             mention_cases(),

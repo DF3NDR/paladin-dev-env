@@ -167,13 +167,13 @@ arsenal:
     #     - "@modelcontextprotocol/server-github"
 
     # ========================================================================
-    # CUSTOM API SERVICE (SSE EXAMPLE)
+    # CUSTOM API SERVICE (STREAMABLE HTTP EXAMPLE)
     # ========================================================================
-    # Remote tools via HTTP/SSE
+    # Remote tools via Streamable HTTP
     # Uncomment and configure endpoint:
     #
     # - name: "api_service"
-    #   type: "sse"
+    #   type: "streamable_http"
     #   endpoint: "https://tools.example.com/mcp"
 
 # ============================================================================
@@ -296,7 +296,7 @@ arsenal:
 
 # Arsenal Performance:
 # - STDIO servers: One process per server (low overhead)
-# - SSE servers: HTTP client pool (configurable)
+# - Streamable HTTP servers: HTTP client pool (configurable)
 # - Tool calls add latency to responses
 # - Consider caching frequently used tool results
 
@@ -317,7 +317,7 @@ arsenal:
 # "Failed to connect to MCP server":
 # → Verify command/endpoint is correct
 # → Check server is installed (uvx, npx)
-# → For SSE, verify endpoint is accessible
+# → For Streamable HTTP, verify endpoint is accessible
 
 # "Memory not persisting across sessions":
 # → Check using sqlite (not in_memory)

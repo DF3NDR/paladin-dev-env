@@ -1,4 +1,5 @@
 ---
+completed: 2026-12-31
 created: 2026-12-30T00:00:00Z
 title: "The commented sse samples in two example agent files are rejected when uncommented"
 area: examples
@@ -27,3 +28,18 @@ commented `garrison` samples only.
 
 The fix proposed in `70-REVIEW.md` (WR-13): use `type: "streamable_http"` with `endpoint`, rename the
 headings, and check commented `# arsenal:` samples in the same test.
+
+## Resolution
+
+Resolved by quick task 261231-3ke on 2026-12-31, in commit `74f6ff42`. The four commented servers now
+use `type: "streamable_http"`, the SSE headings and prose in both files are renamed, and Examples 2
+and 3 of `paladin_with_arsenal.yaml` say that they replace the active `arsenal:` section, since a
+file with two is refused.
+
+Checked by the extended `example_agent_files_load`, which now also reads commented `# arsenal:`
+samples and servers commented out of an active `mcp_servers` list, and by running `paladin-cli agent
+run` on Example 2, uncommented, against a closed local port: it passed the type check and failed at
+the connection. No MCP server was reached.
+
+The same defect in the template of `agent new` is filed as
+`2026-12-31-agent-new-template-shows-an-sse-server-the-loader-rejects.md`.

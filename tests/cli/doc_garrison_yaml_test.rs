@@ -30,13 +30,26 @@
 //! that these exist.
 //!
 //! In `examples/cli_configs` every file without a top-level `type` or `battalion` key is an agent
-//! file. It is loaded as it is, and its unknown top-level keys are not reported. Each commented
-//! `# garrison:` sample in it is checked as a fragment, with one comment level removed.
+//! file. It is loaded as it is, and its unknown top-level keys are not reported. Three kinds of
+//! commented sample in it are checked as fragments, with one comment level removed: a `# garrison:`
+//! section, a `# arsenal:` section, and a server commented out of an active `mcp_servers` list (an
+//! indented `# - name:` line with the lines below it).
+//!
+//! The MCP servers of an `arsenal` section are built with `instantiate_arsenal`, one at a time,
+//! because it stops at its first error. No documented program is started and no documented address
+//! is contacted: `command` is replaced by a path that does not exist, `endpoint` by a closed local
+//! port, and `auth_token_env` is cleared. A server that fails only to connect has been accepted by
+//! the loader. Unknown keys of a server are not reported: `advanced_paladin.yaml` has
+//! `description` and `env`, which the loader ignores.
 //!
 //! Skip rule: a tree without `docs/` or without `examples/` (the Docker test image) has nothing
 //! to check there.
 
-use paladin::application::cli::config::loader::{instantiate_garrison, load_paladin_config};
+use paladin::application::cli::config::loader::{
+    instantiate_arsenal, instantiate_garrison, load_paladin_config,
+};
+use paladin::application::cli::config::paladin_config::ArsenalConfig;
+use paladin::application::cli::error::CliError;
 use paladin::config::Settings;
 use serde::Deserialize;
 use serde_yaml::{Mapping, Value};
@@ -108,6 +121,9 @@ model: gpt-4o-mini
 provider:
   type: openai
 ";
+
+/// A closed local port, where no MCP server answers.
+const CLOSED_ENDPOINT: &str = "http://127.0.0.1:1/mcp";
 
 /// One fenced YAML block of a page.
 struct Block {
@@ -222,6 +238,36 @@ enum Source {
     ExampleFile,
 }
 
+/// Builds each MCP server with the shipped loader and returns why it refuses one. The loader gets
+/// one server at a time, with a program in `dir` that does not exist and a closed local port, so
+/// that it gets no further than the connection.
+async fn refused_servers(arsenal: &ArsenalConfig, dir: &Path) -> Vec<String> {
+    let mut problems = Vec::new();
+    for server in &arsenal.mcp_servers {
+        let mut server = server.clone();
+        if let Some(command) = &mut server.command {
+            *command = dir.join("no-such-mcp-server").display().to_string();
+        }
+        if let Some(endpoint) = &mut server.endpoint {
+            *endpoint = CLOSED_ENDPOINT.to_string();
+        }
+        server.auth_token_env = None;
+        let name = server.name.clone();
+        let only = ArsenalConfig {
+            mcp_servers: vec![server],
+        };
+        match instantiate_arsenal(&Some(only)).await {
+            Err(CliError::ArsenalConfigError { message })
+                if message.starts_with("Failed to connect to ") => {}
+            Err(error) => problems.push(chain(&error)),
+            Ok(_) => problems.push(format!(
+                "MCP server `{name}` connected, though its command and endpoint lead nowhere"
+            )),
+        }
+    }
+    problems
+}
+
 /// Loads the YAML as `agent run` would and returns what is wrong with it.
 async fn problems_in(text: &str, source: Source) -> Vec<String> {
     let mut written: Mapping = match serde_yaml::from_str(text) {
@@ -286,6 +332,9 @@ async fn problems_in(text: &str, source: Source) -> Vec<String> {
             Ok(None) => problems.push("no garrison is built".to_string()),
             Err(error) => problems.push(chain(&error)),
         }
+    }
+    if let Some(arsenal) = &config.arsenal {
+        problems.extend(refused_servers(arsenal, dir.path()).await);
     }
     problems
 }
@@ -569,16 +618,17 @@ async fn documented_agent_yaml_loads_as_written() {
     );
 }
 
-/// The commented `# garrison:` samples of a file, with one comment level removed. A sample ends at
-/// the first line that is not a comment or that is not indented below `garrison:`.
-fn commented_samples(file: &str) -> Vec<Block> {
+/// The commented `# <key>:` samples of a file, with one comment level removed. A sample ends at
+/// the first line that is not a comment or that is not indented below the key.
+fn commented_samples(file: &str, key: &str) -> Vec<Block> {
+    let header = format!("# {key}:");
     let mut samples = Vec::new();
     let mut lines = file.lines().enumerate().peekable();
     while let Some((index, line)) = lines.next() {
-        if line.trim_end() != "# garrison:" {
+        if line.trim_end() != header {
             continue;
         }
-        let mut text = String::from("garrison:\n");
+        let mut text = format!("{key}:\n");
         while let Some((_, next)) = lines.peek() {
             let Some(rest) = next.strip_prefix('#') else {
                 break;
@@ -597,6 +647,43 @@ fn commented_samples(file: &str) -> Vec<Block> {
         });
     }
     samples
+}
+
+/// The servers commented out of an active `mcp_servers` list, each as an `arsenal` section of its
+/// own. A server starts at an indented `# - name:` line and ends at the first line that is not a
+/// comment at that indentation or that is not indented below its dash.
+fn commented_servers(file: &str) -> Vec<Block> {
+    let mut servers = Vec::new();
+    let mut lines = file.lines().enumerate().peekable();
+    while let Some((index, line)) = lines.next() {
+        let item = line.trim_start();
+        let indent = &line[..line.len() - item.len()];
+        if indent.is_empty() || !item.starts_with("# - name:") {
+            continue;
+        }
+        let mut text = format!("arsenal:\n  mcp_servers:\n    {}\n", &item[2..]);
+        while let Some((_, next)) = lines.peek() {
+            let Some(rest) = next
+                .strip_prefix(indent)
+                .and_then(|next| next.strip_prefix('#'))
+            else {
+                break;
+            };
+            let body = rest.strip_prefix(' ').unwrap_or(rest);
+            if !body.trim().is_empty() && !body.starts_with(' ') {
+                break;
+            }
+            text.push_str("    ");
+            text.push_str(body);
+            text.push('\n');
+            lines.next();
+        }
+        servers.push(Block {
+            line: index + 1,
+            text,
+        });
+    }
+    servers
 }
 
 #[tokio::test]
@@ -620,7 +707,9 @@ async fn example_agent_files_load() {
     let mut failures = Vec::new();
     let mut excepted = 0;
     let mut checked = 0;
-    let mut samples = 0;
+    let mut garrison_samples = 0;
+    let mut arsenal_samples = 0;
+    let mut server_samples = 0;
     for file in files {
         let name = file
             .file_name()
@@ -649,8 +738,13 @@ async fn example_agent_files_load() {
         for problem in problems {
             failures.push(format!("{EXAMPLES}/{name}: {problem}"));
         }
-        for sample in commented_samples(&text) {
-            samples += 1;
+        let garrisons = commented_samples(&text, "garrison");
+        let arsenals = commented_samples(&text, "arsenal");
+        let servers = commented_servers(&text);
+        garrison_samples += garrisons.len();
+        arsenal_samples += arsenals.len();
+        server_samples += servers.len();
+        for sample in garrisons.into_iter().chain(arsenals).chain(servers) {
             for problem in problems_in(&sample.text, Source::Sample).await {
                 failures.push(format!("{EXAMPLES}/{name}:{}: {problem}", sample.line));
             }
@@ -659,7 +753,9 @@ async fn example_agent_files_load() {
 
     assert_eq!(excepted, EXCEPTIONS.len(), "an excepted file is gone");
     assert!(checked > 0, "no example agent file found in {EXAMPLES}");
-    assert!(samples > 0, "no commented garrison sample found");
+    assert!(garrison_samples > 0, "no commented garrison sample found");
+    assert!(arsenal_samples > 0, "no commented arsenal sample found");
+    assert!(server_samples > 0, "no commented MCP server found");
     assert!(
         failures.is_empty(),
         "{} problem(s) in example agent files:\n{}",
@@ -671,12 +767,40 @@ async fn example_agent_files_load() {
 #[test]
 fn commented_samples_lose_one_comment_level() {
     let file = "# garrison:\n#   type: in_memory\n#\n#   # type: sqlite\n# Next part\n";
-    let samples = commented_samples(file);
+    let samples = commented_samples(file, "garrison");
     assert_eq!(samples.len(), 1);
     assert_eq!(samples[0].line, 1);
     assert_eq!(
         samples[0].text,
         "garrison:\n  type: in_memory\n\n  # type: sqlite\n"
+    );
+}
+
+#[test]
+fn a_commented_server_becomes_an_arsenal_section() {
+    let file = concat!(
+        "arsenal:\n",
+        "  mcp_servers:\n",
+        "    # - name: \"a\"\n",
+        "    #   type: \"stdio\"\n",
+        "    #   args:\n",
+        "    #     - \"-y\"\n",
+        "    # Next part\n",
+        "# - name: \"unindented\"\n",
+    );
+    let servers = commented_servers(file);
+    assert_eq!(servers.len(), 1);
+    assert_eq!(servers[0].line, 3);
+    assert_eq!(
+        servers[0].text,
+        concat!(
+            "arsenal:\n",
+            "  mcp_servers:\n",
+            "    - name: \"a\"\n",
+            "      type: \"stdio\"\n",
+            "      args:\n",
+            "        - \"-y\"\n",
+        )
     );
 }
 
@@ -746,6 +870,45 @@ async fn passes_a_correct_fragment_without_opening_its_path() {
         Vec::<String>::new()
     );
     assert!(!parent.exists(), "the documented path was opened");
+}
+
+#[tokio::test]
+async fn fires_on_a_refused_server_behind_an_accepted_one() {
+    let text = concat!(
+        "arsenal:\n",
+        "  mcp_servers:\n",
+        "    - name: a\n",
+        "      type: stdio\n",
+        "      command: uvx\n",
+        "    - name: b\n",
+        "      type: sse\n",
+        "      endpoint: https://tools.example.com/mcp\n",
+    );
+    let problems = problems_in(text, Source::Sample).await;
+    assert_eq!(problems.len(), 1, "got {problems:?}");
+    assert!(
+        problems[0].contains("arsenal.mcp_servers[b].type 'sse' is deprecated"),
+        "got {problems:?}"
+    );
+}
+
+#[tokio::test]
+async fn passes_servers_that_only_fail_to_connect() {
+    let text = concat!(
+        "arsenal:\n",
+        "  mcp_servers:\n",
+        "    - name: a\n",
+        "      type: stdio\n",
+        "      command: uvx\n",
+        "    - name: b\n",
+        "      type: streamable_http\n",
+        "      endpoint: https://tools.example.com/mcp\n",
+        "      auth_token_env: PALADIN_DOC_TEST_UNSET_TOKEN\n",
+    );
+    assert_eq!(
+        problems_in(text, Source::Sample).await,
+        Vec::<String>::new()
+    );
 }
 
 /// A `config.yml` section with every key of `GarrisonSettings` that has no default.

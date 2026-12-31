@@ -640,3 +640,147 @@ fn quiet_graph_export_writes_the_file_and_prints_nothing() {
     );
     assert_eq!(stdout_of(&normal), "wrote diagram to diagram.mmd\n");
 }
+
+/// The answers of the stand-in provider to the Paladins of [`battalion_yaml`].
+const ANSWERS: [(&str, &str); 3] = [
+    ("role-one", "answer from one"),
+    ("role-two", "answer from two"),
+    ("role-aggregator", "the synthesis"),
+];
+
+/// The types that read their input from standard input, each with the prompt it shows and what
+/// `--quiet` leaves on stdout.
+const PIPED_TYPES: [(&str, &str, &str); 3] = [
+    (
+        "formation",
+        "Enter input for Formation:",
+        "answer from two\n",
+    ),
+    (
+        "phalanx",
+        "Enter input for Phalanx:",
+        "Paladin 1:\nanswer from one\nPaladin 2:\nanswer from two\n",
+    ),
+    (
+        "conclave",
+        "Enter task for expert analysis:",
+        "the synthesis\n",
+    ),
+];
+
+/// `battalion run` of `kind` with `Q` piped in and `extra` behind the arguments.
+fn battalion_run(kind: &str, extra: &[&str]) -> (Output, TempDir) {
+    let dir = temp_dir();
+    write_battalion(dir.path(), kind, "one -> two");
+    let provider = mock_provider(&ANSWERS);
+    let args: Vec<&str> = ["battalion", "run", "-c", "battalion.yaml", "-t", kind]
+        .into_iter()
+        .chain(extra.iter().copied())
+        .collect();
+    let output = run_with_provider(dir.path(), &args, &provider, "Q\n");
+    (output, dir)
+}
+
+/// The stdout of a run of `kind` without a flag, which must succeed.
+fn normal_battalion_stdout(kind: &str) -> String {
+    let (output, _dir) = battalion_run(kind, &[]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr_of(&output));
+    assert_eq!(stderr_of(&output), "");
+    stdout_of(&output)
+}
+
+// The output without a flag holds no time and no figure that changes between runs.
+
+#[test]
+fn formation_output_without_a_flag() {
+    insta::assert_snapshot!("formation_normal", normal_battalion_stdout("formation"));
+}
+
+#[test]
+fn phalanx_output_without_a_flag() {
+    insta::assert_snapshot!("phalanx_normal", normal_battalion_stdout("phalanx"));
+}
+
+#[test]
+fn conclave_output_without_a_flag() {
+    insta::assert_snapshot!("conclave_normal", normal_battalion_stdout("conclave"));
+}
+
+#[test]
+fn quiet_battalion_run_prints_the_result_only() {
+    for (kind, prompt, result) in PIPED_TYPES {
+        for extra in [&["--quiet"][..], &["--quiet", "--verbose"]] {
+            let (output, _dir) = battalion_run(kind, extra);
+
+            assert_eq!(output.status.code(), Some(0), "{kind} {extra:?}");
+            assert_eq!(stdout_of(&output), result, "{kind} {extra:?}");
+            // The prompt, and nothing else.
+            assert_eq!(
+                stderr_of(&output).trim(),
+                format!("? {prompt}"),
+                "{kind} {extra:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn quiet_battalion_run_with_output_writes_the_file_and_prints_nothing() {
+    for (kind, _, _) in PIPED_TYPES {
+        let (output, dir) = battalion_run(kind, &["--output", "result.json", "--quiet"]);
+
+        assert_eq!(output.status.code(), Some(0), "{kind}");
+        assert_eq!(stdout_of(&output), "", "{kind}");
+        let written = std::fs::read_to_string(dir.path().join("result.json"))
+            .unwrap_or_else(|error| panic!("{kind}: {error}"));
+        let parsed: serde_json::Value = serde_json::from_str(&written).expect("result is JSON");
+        assert!(parsed.is_object(), "{kind}: {written}");
+        assert!(written.contains("answer from two"), "{kind}: {written}");
+    }
+}
+
+#[test]
+fn quiet_battalion_new_writes_the_file_and_prints_nothing() {
+    let (normal, _a, quiet, quiet_dir) = normal_and_quiet(&[
+        "battalion",
+        "new",
+        "--name",
+        "b",
+        "--type",
+        "formation",
+        "--output",
+        "new.yaml",
+    ]);
+
+    assert_eq!(quiet.status.code(), Some(0), "{}", stderr_of(&quiet));
+    assert_eq!(stdout_of(&quiet), "");
+    assert!(quiet_dir.path().join("new.yaml").is_file());
+    assert!(stdout_of(&normal).contains("Created Battalion template"));
+}
+
+/// A Maneuver asks for its input on a terminal, and a child with captured streams has none: the
+/// run stops at the prompt, after the diagram the file asks for.
+fn maneuver_run(extra: &[&str]) -> Output {
+    battalion_run("maneuver", extra).0
+}
+
+#[test]
+fn maneuver_output_without_a_flag() {
+    insta::assert_snapshot!("maneuver_normal", stdout_of(&maneuver_run(&[])));
+}
+
+#[test]
+fn quiet_maneuver_run_without_a_terminal_prints_only_the_error() {
+    let normal = maneuver_run(&[]);
+    let quiet = maneuver_run(&["--quiet"]);
+
+    assert_eq!(stdout_of(&quiet), "");
+    assert!(
+        stderr_of(&quiet).contains("require a TTY"),
+        "{}",
+        stderr_of(&quiet)
+    );
+    assert_eq!(stderr_of(&quiet), stderr_of(&normal));
+    assert_eq!(quiet.status.code(), Some(1));
+    assert_eq!(normal.status.code(), Some(1));
+}

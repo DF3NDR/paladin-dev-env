@@ -1,0 +1,16 @@
+---
+source: tests/cli/quiet_flag_test.rs
+expression: "normal_battalion_stdout(\"formation\")"
+---
+
+? Enter input for Formation:
+
+════════════════════════════════════════════════════════════════════════════════
+📊 Formation Result
+════════════════════════════════════════════════════════════════════════════════
+
+→ Final Output:
+answer from two
+
+
+════════════════════════════════════════════════════════════════════════════════

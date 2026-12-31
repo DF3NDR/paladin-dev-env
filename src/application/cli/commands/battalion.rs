@@ -6,6 +6,9 @@
 //! - **Campaign**: Graph/DAG-based conditional routing
 //! - **Chain of Command**: Hierarchical delegation with commander
 //!
+//! With `--quiet`, a run prints its result on stdout and nothing else there; the
+//! input prompt goes to stderr.
+//!
 //! # Examples
 //!
 //! ```bash
@@ -20,6 +23,7 @@
 //! ```
 
 use crate::application::cli::error::CliError;
+use crate::application::cli::formatters::output::{OutputMode, chatter, notice, output_mode};
 use crate::application::cli::templates::battalion_template::generate_battalion_template;
 use clap::Subcommand;
 use colored::Colorize;
@@ -138,7 +142,7 @@ pub fn handle_battalion_new(args: BattalionNewArgs) -> Result<(), CliError> {
     std::fs::write(&args.output, template)?;
 
     // Print success message with colored output
-    println!(
+    chatter!(
         "{} Created Battalion template: {}",
         "✓".green().bold(),
         args.output.display()
@@ -177,7 +181,7 @@ pub async fn handle_battalion_run(args: BattalionRunArgs) -> Result<(), CliError
     }
 
     if args.verbose {
-        println!(
+        chatter!(
             "{} Loading {} battalion: {}",
             "→".cyan().bold(),
             config_type,
@@ -257,6 +261,17 @@ impl paladin_ports::output::paladin_port::PaladinPort for PaladinExecutionAdapte
     }
 }
 
+/// Print the result block of a battalion run: `title`, `label`, then `text`.
+/// Quiet mode prints `text` and nothing else.
+fn print_final_output(title: &str, label: &str, text: &str) {
+    chatter!("\n{}", "═".repeat(80));
+    chatter!("{} {}", "📊".cyan(), title);
+    chatter!("{}", "═".repeat(80));
+    chatter!("\n{} {}", "→".cyan().bold(), label);
+    println!("{text}");
+    chatter!();
+}
+
 /// Execute a Formation battalion
 async fn execute_formation(
     config: crate::application::cli::config::battalion_config::FormationConfig,
@@ -272,8 +287,8 @@ async fn execute_formation(
     use std::time::Duration;
 
     if verbose {
-        println!("{} Building Formation: {}", "→".cyan().bold(), config.name);
-        println!("{} Paladins: {}", "→".cyan().bold(), config.paladins.len());
+        chatter!("{} Building Formation: {}", "→".cyan().bold(), config.name);
+        chatter!("{} Paladins: {}", "→".cyan().bold(), config.paladins.len());
     }
 
     // Build all Paladins
@@ -295,7 +310,7 @@ async fn execute_formation(
         })?;
 
     if verbose {
-        println!("{} Formation built successfully", "✓".green().bold());
+        chatter!("{} Formation built successfully", "✓".green().bold());
     }
 
     // Create Paladin execution service with circuit breaker
@@ -329,7 +344,7 @@ async fn execute_formation(
         );
 
     // Get input from user
-    println!("\n{} Enter input for Formation:", "?".cyan().bold());
+    notice!("\n{} Enter input for Formation:", "?".cyan().bold());
     use std::io::{self, BufRead};
     let stdin = io::stdin();
     let input = stdin
@@ -343,7 +358,7 @@ async fn execute_formation(
         })?;
 
     if verbose {
-        println!(
+        chatter!(
             "{} Executing Formation with input: {}",
             "→".cyan().bold(),
             input
@@ -361,12 +376,12 @@ async fn execute_formation(
     let duration = start.elapsed();
 
     if verbose {
-        println!(
+        chatter!(
             "{} Formation completed in {:.2}s",
             "✓".green().bold(),
             duration.as_secs_f64()
         );
-        println!(
+        chatter!(
             "{} Paladin executions: {}",
             "→".cyan().bold(),
             result.paladin_results.len()
@@ -381,23 +396,19 @@ async fn execute_formation(
                 message: e.to_string(),
             })?;
         std::fs::write(&output_path, json_output)?;
-        println!(
+        chatter!(
             "{} Output written to: {}",
             "✓".green().bold(),
             output_path.display()
         );
     } else {
         // Print human-readable output to stdout
-        println!("\n{}", "═".repeat(80));
-        println!("{} Formation Result", "📊".cyan());
-        println!("{}", "═".repeat(80));
-        println!("\n{} Final Output:", "→".cyan().bold());
-        println!("{}\n", result.final_output);
+        print_final_output("Formation Result", "Final Output:", &result.final_output);
 
         if verbose {
-            println!("{} Individual Paladin Outputs:", "→".cyan().bold());
+            chatter!("{} Individual Paladin Outputs:", "→".cyan().bold());
             for (idx, paladin_result) in result.paladin_results.iter().enumerate() {
-                println!(
+                chatter!(
                     "\n  {}. Paladin {} ({} loops, {}):",
                     idx + 1,
                     idx + 1,
@@ -406,14 +417,14 @@ async fn execute_formation(
                         &paladin_result.usage
                     )
                 );
-                println!(
+                chatter!(
                     "     {}",
                     paladin_result.output.lines().next().unwrap_or("")
                 );
             }
         }
 
-        println!("\n{}", "═".repeat(80));
+        chatter!("\n{}", "═".repeat(80));
     }
 
     Ok(())
@@ -434,8 +445,8 @@ async fn execute_phalanx(
     use std::time::Duration;
 
     if verbose {
-        println!("{} Building Phalanx: {}", "→".cyan().bold(), config.name);
-        println!(
+        chatter!("{} Building Phalanx: {}", "→".cyan().bold(), config.name);
+        chatter!(
             "{} Paladins: {} (parallel)",
             "→".cyan().bold(),
             config.paladins.len()
@@ -461,7 +472,7 @@ async fn execute_phalanx(
         })?;
 
     if verbose {
-        println!("{} Phalanx built successfully", "✓".green().bold());
+        chatter!("{} Phalanx built successfully", "✓".green().bold());
     }
 
     // Create Paladin execution service
@@ -493,7 +504,7 @@ async fn execute_phalanx(
         );
 
     // Get input from user
-    println!("\n{} Enter input for Phalanx:", "?".cyan().bold());
+    notice!("\n{} Enter input for Phalanx:", "?".cyan().bold());
     use std::io::{self, BufRead};
     let stdin = io::stdin();
     let input = stdin
@@ -507,7 +518,7 @@ async fn execute_phalanx(
         })?;
 
     if verbose {
-        println!(
+        chatter!(
             "{} Executing Phalanx with {} parallel Paladins",
             "→".cyan().bold(),
             phalanx.paladins().len()
@@ -525,7 +536,7 @@ async fn execute_phalanx(
     let duration = start.elapsed();
 
     if verbose {
-        println!(
+        chatter!(
             "{} Phalanx completed in {:.2}s",
             "✓".green().bold(),
             duration.as_secs_f64()
@@ -539,34 +550,42 @@ async fn execute_phalanx(
                 message: e.to_string(),
             })?;
         std::fs::write(&output_path, json_output)?;
-        println!(
+        chatter!(
             "{} Output written to: {}",
             "✓".green().bold(),
             output_path.display()
         );
     } else {
-        println!("\n{}", "═".repeat(80));
-        println!("{} Phalanx Results (Parallel Execution)", "📊".cyan());
-        println!("{}", "═".repeat(80));
+        chatter!("\n{}", "═".repeat(80));
+        chatter!("{} Phalanx Results (Parallel Execution)", "📊".cyan());
+        chatter!("{}", "═".repeat(80));
 
+        // Several outputs cannot be told apart without their labels, so quiet mode
+        // keeps a plain one.
+        let quiet = output_mode() == OutputMode::Quiet;
+        let indent = if quiet { "" } else { "   " };
         for (idx, paladin_result) in result.paladin_results.iter().enumerate() {
-            println!(
-                "\n{} Paladin {}:",
-                format!("{}.", idx + 1).cyan().bold(),
-                idx + 1
-            );
-            println!(
+            if quiet {
+                println!("Paladin {}:", idx + 1);
+            } else {
+                println!(
+                    "\n{} Paladin {}:",
+                    format!("{}.", idx + 1).cyan().bold(),
+                    idx + 1
+                );
+            }
+            chatter!(
                 "   Loops: {}, {}",
                 paladin_result.loop_count,
                 crate::application::cli::formatters::output::format_token_usage_summary(
                     &paladin_result.usage
                 )
             );
-            println!("   {}\n", "─".repeat(76));
-            println!("   {}", paladin_result.output);
+            chatter!("   {}\n", "─".repeat(76));
+            println!("{indent}{}", paladin_result.output);
         }
 
-        println!("\n{}", "═".repeat(80));
+        chatter!("\n{}", "═".repeat(80));
     }
 
     Ok(())
@@ -590,9 +609,9 @@ async fn execute_conclave(
     use std::time::Duration;
 
     if verbose {
-        println!("{} Building Conclave: {}", "→".cyan().bold(), config.name);
-        println!("{} Experts: {}", "→".cyan().bold(), config.experts.len());
-        println!("{} Aggregator: configured", "→".cyan().bold());
+        chatter!("{} Building Conclave: {}", "→".cyan().bold(), config.name);
+        chatter!("{} Experts: {}", "→".cyan().bold(), config.experts.len());
+        chatter!("{} Aggregator: configured", "→".cyan().bold());
     }
 
     // Build expert Paladins
@@ -606,7 +625,7 @@ async fn execute_conclave(
     let aggregator = build_paladin_from_reference(&config.aggregator, verbose, 0).await?;
 
     if verbose {
-        println!("{} All Paladins built successfully", "✓".green().bold());
+        chatter!("{} All Paladins built successfully", "✓".green().bold());
     }
 
     // Create Battalion configuration
@@ -646,7 +665,7 @@ async fn execute_conclave(
     })?;
 
     if verbose {
-        println!("{} Conclave built successfully", "✓".green().bold());
+        chatter!("{} Conclave built successfully", "✓".green().bold());
     }
 
     // Create Paladin execution service with circuit breaker
@@ -675,7 +694,7 @@ async fn execute_conclave(
     let conclave_service = ConclaveExecutionService::new(paladin_port as Arc<dyn PaladinPort>);
 
     // Get input from user
-    println!("\n{} Enter task for expert analysis:", "?".cyan().bold());
+    notice!("\n{} Enter task for expert analysis:", "?".cyan().bold());
     use std::io::{self, BufRead};
     let stdin = io::stdin();
     let input = stdin
@@ -689,7 +708,7 @@ async fn execute_conclave(
         })?;
 
     if verbose {
-        println!(
+        chatter!(
             "{} Executing Conclave with input: {}",
             "→".cyan().bold(),
             input
@@ -707,12 +726,12 @@ async fn execute_conclave(
     let duration = start.elapsed();
 
     if verbose {
-        println!(
+        chatter!(
             "{} Conclave completed in {:.2}s",
             "✓".green().bold(),
             duration.as_secs_f64()
         );
-        println!(
+        chatter!(
             "{} Successful experts: {}/{}",
             "→".cyan().bold(),
             result.successful_expert_count(),
@@ -728,23 +747,23 @@ async fn execute_conclave(
                 message: e.to_string(),
             })?;
         std::fs::write(&output_path, json_output)?;
-        println!(
+        chatter!(
             "{} Output written to: {}",
             "✓".green().bold(),
             output_path.display()
         );
     } else {
         // Print human-readable output to stdout
-        println!("\n{}", "═".repeat(80));
-        println!("{} Conclave Result - Synthesized Analysis", "📊".cyan());
-        println!("{}", "═".repeat(80));
-        println!("\n{} Aggregated Output:", "→".cyan().bold());
-        println!("{}\n", result.aggregated_output.output);
+        print_final_output(
+            "Conclave Result - Synthesized Analysis",
+            "Aggregated Output:",
+            &result.aggregated_output.output,
+        );
 
         if verbose {
-            println!("{} Individual Expert Outputs:", "→".cyan().bold());
+            chatter!("{} Individual Expert Outputs:", "→".cyan().bold());
             for (expert_name, expert_result) in result.expert_outputs.iter() {
-                println!(
+                chatter!(
                     "\n  {} {} ({} loops, {}):",
                     "→".cyan(),
                     expert_name,
@@ -753,27 +772,27 @@ async fn execute_conclave(
                         &expert_result.usage
                     )
                 );
-                println!("   {}", "─".repeat(76));
+                chatter!("   {}", "─".repeat(76));
                 // Print first few lines
                 for (idx, line) in expert_result.output.lines().take(5).enumerate() {
-                    println!("   {}", line);
+                    chatter!("   {}", line);
                     if idx == 4 && expert_result.output.lines().count() > 5 {
-                        println!("   ... (truncated)");
+                        chatter!("   ... (truncated)");
                     }
                 }
             }
 
-            println!("\n{} Execution Summary:", "→".cyan().bold());
-            println!("   Status: {:?}", result.status);
-            println!("   Total time: {}ms", result.execution_time_ms);
-            println!(
+            chatter!("\n{} Execution Summary:", "→".cyan().bold());
+            chatter!("   Status: {:?}", result.status);
+            chatter!("   Total time: {}ms", result.execution_time_ms);
+            chatter!(
                 "   Expert success rate: {}/{}",
                 result.successful_expert_count(),
                 conclave.expert_count()
             );
         }
 
-        println!("\n{}", "═".repeat(80));
+        chatter!("\n{}", "═".repeat(80));
     }
 
     Ok(())
@@ -798,9 +817,9 @@ async fn execute_maneuver(
     use std::time::Duration;
 
     if verbose {
-        println!("{} Building Maneuver: {}", "→".cyan().bold(), config.name);
-        println!("{} Flow: {}", "→".cyan().bold(), config.flow);
-        println!("{} Paladins: {}", "→".cyan().bold(), config.paladins.len());
+        chatter!("{} Building Maneuver: {}", "→".cyan().bold(), config.name);
+        chatter!("{} Flow: {}", "→".cyan().bold(), config.flow);
+        chatter!("{} Paladins: {}", "→".cyan().bold(), config.paladins.len());
     }
 
     // Parse flow expression
@@ -821,10 +840,10 @@ async fn execute_maneuver(
             }
         };
 
-        println!("\n{} Flow Visualization:", "📊".cyan().bold());
-        println!("{}", "─".repeat(80));
-        println!("{}", visualization);
-        println!("{}", "─".repeat(80));
+        chatter!("\n{} Flow Visualization:", "📊".cyan().bold());
+        chatter!("{}", "─".repeat(80));
+        chatter!("{}", visualization);
+        chatter!("{}", "─".repeat(80));
     }
 
     // Build Paladins
@@ -836,7 +855,7 @@ async fn execute_maneuver(
     }
 
     if verbose {
-        println!("{} All Paladins built successfully", "✓".green().bold());
+        chatter!("{} All Paladins built successfully", "✓".green().bold());
     }
 
     // Create Battalion configuration (not currently used but kept for consistency)
@@ -859,7 +878,7 @@ async fn execute_maneuver(
     })?;
 
     if verbose {
-        println!("{} Maneuver built successfully", "✓".green().bold());
+        chatter!("{} Maneuver built successfully", "✓".green().bold());
     }
 
     // Create Paladin execution service with circuit breaker
@@ -892,12 +911,12 @@ async fn execute_maneuver(
     let user_input = prompt_for_input("Enter input for maneuver")?;
 
     if verbose {
-        println!(
+        chatter!(
             "\n{} Executing Maneuver with flow: {}",
             "→".cyan().bold(),
             config.flow
         );
-        println!("{}", "─".repeat(80));
+        chatter!("{}", "─".repeat(80));
     }
 
     // Execute the Maneuver
@@ -916,25 +935,25 @@ async fn execute_maneuver(
                 message: e.to_string(),
             })?;
         std::fs::write(&output_path, json_output)?;
-        println!(
+        chatter!(
             "{} Output written to: {}",
             "✓".green().bold(),
             output_path.display()
         );
     } else {
         // Print human-readable output to stdout
-        println!("\n{}", "═".repeat(80));
-        println!("{} Maneuver Result - Flow Execution", "📊".cyan());
-        println!("{}", "═".repeat(80));
-        println!("\n{} Final Output:", "→".cyan().bold());
-        println!("{}\n", result.final_output);
+        print_final_output(
+            "Maneuver Result - Flow Execution",
+            "Final Output:",
+            &result.final_output,
+        );
 
         if verbose {
-            println!("{} Execution Summary:", "→".cyan().bold());
-            println!("   Status: {:?}", result.status);
-            println!("   Agents executed: {}", result.execution_order.len());
+            chatter!("{} Execution Summary:", "→".cyan().bold());
+            chatter!("   Status: {:?}", result.status);
+            chatter!("   Agents executed: {}", result.execution_order.len());
 
-            println!("\n{} Execution Order:", "→".cyan().bold());
+            chatter!("\n{} Execution Order:", "→".cyan().bold());
             for (idx, agent_name) in result.execution_order.iter().enumerate() {
                 let timing = result
                     .timing_metrics
@@ -943,19 +962,19 @@ async fn execute_maneuver(
                     .map(|d| format!("{}ms", d.as_millis()))
                     .unwrap_or_else(|| "N/A".to_string());
 
-                println!("   {}. {} ({})", idx + 1, agent_name, timing);
+                chatter!("   {}. {} ({})", idx + 1, agent_name, timing);
 
                 if let Some(output) = result.step_outputs.get(agent_name) {
                     let preview = output.chars().take(100).collect::<String>();
-                    println!("      Output: {}", preview);
+                    chatter!("      Output: {}", preview);
                     if output.len() > 100 {
-                        println!("      ... (truncated)");
+                        chatter!("      ... (truncated)");
                     }
                 }
             }
         }
 
-        println!("\n{}", "═".repeat(80));
+        chatter!("\n{}", "═".repeat(80));
     }
 
     Ok(())
@@ -975,13 +994,13 @@ async fn build_paladin_from_reference(
     let paladin_config = match reference {
         PaladinReference::File { file } => {
             if verbose {
-                println!("  {} Loading Paladin {} from: {}", "→".cyan(), index, file);
+                chatter!("  {} Loading Paladin {} from: {}", "→".cyan(), index, file);
             }
             load_paladin_config(&std::path::PathBuf::from(file))?
         }
         PaladinReference::Inline(inline) => {
             if verbose {
-                println!(
+                chatter!(
                     "  {} Building inline Paladin {}: {}",
                     "→".cyan(),
                     index,
@@ -1040,7 +1059,7 @@ async fn build_paladin_from_reference(
     let paladin = builder.build().await?;
 
     if verbose {
-        println!(
+        chatter!(
             "    {} {} ready ({})",
             "✓".green(),
             paladin_config.name,

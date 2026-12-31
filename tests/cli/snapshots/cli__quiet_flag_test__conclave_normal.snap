@@ -1,0 +1,16 @@
+---
+source: tests/cli/quiet_flag_test.rs
+expression: "normal_battalion_stdout(\"conclave\")"
+---
+
+? Enter task for expert analysis:
+
+════════════════════════════════════════════════════════════════════════════════
+📊 Conclave Result - Synthesized Analysis
+════════════════════════════════════════════════════════════════════════════════
+
+→ Aggregated Output:
+the synthesis
+
+
+════════════════════════════════════════════════════════════════════════════════

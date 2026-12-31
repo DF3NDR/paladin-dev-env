@@ -1,0 +1,24 @@
+---
+source: tests/cli/quiet_flag_test.rs
+expression: "normal_battalion_stdout(\"phalanx\")"
+---
+
+? Enter input for Phalanx:
+
+════════════════════════════════════════════════════════════════════════════════
+📊 Phalanx Results (Parallel Execution)
+════════════════════════════════════════════════════════════════════════════════
+
+1. Paladin 1:
+   Loops: 1, 8 tokens (prompt 5, completion 3)
+   ────────────────────────────────────────────────────────────────────────────
+
+   answer from one
+
+2. Paladin 2:
+   Loops: 1, 8 tokens (prompt 5, completion 3)
+   ────────────────────────────────────────────────────────────────────────────
+
+   answer from two
+
+════════════════════════════════════════════════════════════════════════════════

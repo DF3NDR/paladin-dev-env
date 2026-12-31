@@ -850,13 +850,16 @@ impl CouncilBuilder {
 - [Battalion Overview](battalion-patterns-guide.md) - All orchestration patterns
 - [Grove Pattern](grove.md) - Intelligent agent routing
 - [Commander](../user-guides/orchestration.md) - Strategy selection
-- [Configuration Examples](https://github.com/DF3NDR/paladin-dev-env/tree/main/examples/cli_configs) - YAML configs
+- [`council_discussion.rs`](https://github.com/DF3NDR/paladin-dev-env/blob/main/examples/council_discussion.rs) - a discussion in Rust
+- [`commander_council.rs`](https://github.com/DF3NDR/paladin-dev-env/blob/main/examples/commander_council.rs) - Council through the Commander
 - [Code Examples](https://github.com/DF3NDR/paladin-dev-env/tree/main/examples) - Rust examples
 
 ---
 
 **Next Steps**:
 - Try the [Quick Start](#quick-start) example
-- Explore [YAML configurations](https://github.com/DF3NDR/paladin-dev-env/tree/main/examples/cli_configs)
+- Run [`council_discussion.rs`](https://github.com/DF3NDR/paladin-dev-env/blob/main/examples/council_discussion.rs) or [`commander_council.rs`](https://github.com/DF3NDR/paladin-dev-env/blob/main/examples/commander_council.rs). This pattern has no
+  `paladin-cli` configuration file; [`paladin-cli council`](cli-council.md) runs a discussion
+  from flags
 - See [practical examples](https://github.com/DF3NDR/paladin-dev-env/tree/main/examples)
 - Review [API documentation](https://docs.rs/paladin)

@@ -290,7 +290,7 @@ Phase artifacts: `milestones/v0.11.0-phases/`
 - [x] **Phase 67: Model Registry, Pricing & Reasoning Budget** - Sweep retired `gpt-4` ids and guard them with a registry-membership check, report unpriced node models at graph registration, and add an operator reasoning-budget policy whose default changes no request (completed 2026-12-14)
 - [x] **Phase 68: Local Embeddings (PR #68)** - Land the offline `LocalEmbeddingAdapter` on the settled lockfile behind an off-by-default feature, with typed permanent setup errors, a documented Linux-only setup recipe, `token_count` and truncation signalling, and a recorded real-weights run (completed 2026-12-15)
 - [x] **Phase 69: Credential & Config Hygiene** - Move the News API key out of the URL, refuse placeholder and wiped Treasurer webhook secrets, keep admin keys off worker pods, sanitise `s3_error_code`, correct the onboarding success message, and resolve the env-mutation test races and feature-stub TODOs (completed 2026-12-24)
-- [ ] **Phase 70: CI Evidence & Documentation Currency** - Settle the Codecov upload and walk the bare-host coverage path, inventory every `#[ignore]`, and make the docs name only the features, variables and wording the code supports
+- [x] **Phase 70: CI Evidence & Documentation Currency** - Settle the Codecov upload and walk the bare-host coverage path, inventory every `#[ignore]`, and make the docs name only the features, variables and wording the code supports (completed 2026-12-31)
 - [ ] **Phase 71: Crate Release** - Close or re-home every pending todo, rehearse on a `v0.12.0-rc.N` tag with all twelve crates publishing, then tag `v0.12.0` and read all twelve crates back from crates.io
 
 **v0.12.0 ordering and parallelism** (each phase's `Depends on` line below is authoritative; numeric order is one valid execution order):
@@ -975,7 +975,7 @@ Plans:
 | 67. Model Registry, Pricing & Reasoning Budget | v0.12.0 | 19/19 | Complete    | 2026-12-14 |
 | 68. Local Embeddings (PR #68) | v0.12.0 | 9/9 | Complete    | 2026-12-15 |
 | 69. Credential & Config Hygiene | v0.12.0 | 20/20 | Complete    | 2026-12-24 |
-| 70. CI Evidence & Documentation Currency | v0.12.0 | 0/TBD | Not started | - |
+| 70. CI Evidence & Documentation Currency | v0.12.0 | 18/18 | Complete    | 2026-12-31 |
 | 71. Crate Release | v0.12.0 | 0/TBD | Not started | - |
 
 **v0.8.0 shipped 2026-08-24:** 14 phases, 149 plans, 65/65 requirements, 1,014 commits

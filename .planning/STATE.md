@@ -2,13 +2,13 @@
 gsd_state_version: 1.0
 milestone: v0.12.0
 milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-71) — in progress
-current_phase: 70
-current_phase_name: ci-evidence-documentation-currency
-status: verifying
-stopped_at: Completed 70-18-PLAN.md
-last_updated: "2026-12-30T21:28:52.199Z"
-last_activity: 2026-12-30
-last_activity_desc: Phase 70 execution started
+current_phase: 71
+current_phase_name: Crate Release
+status: planning
+stopped_at: Phase 70 complete, ready to plan Phase 71
+last_updated: "2026-12-31T00:19:04.532Z"
+last_activity: 2026-12-31
+last_activity_desc: Phase 70 complete, transitioned to Phase 71
 progress:
   total_phases: 12
   completed_phases: 12
@@ -25,7 +25,7 @@ See: .planning/PROJECT.md (updated 2026-12-15 after Phase 68)
 **Core value:** A Rust developer can compose and run multi-agent workflows against any supported
 LLM provider through stable port abstractions — without their own domain code depending on a
 provider, transport, or storage implementation.
-**Current focus:** Phase 70 — ci-evidence-documentation-currency
+**Current focus:** Phase 71 — Crate Release
 created from the 47 pending todos, PR #68 and `.planning/research/SUMMARY.md`: 13 phases (59-71),
 92/92 requirements mapped. Next: Phase 59 (Owner Decisions & Gate Repair). Owner decisions at
 scoping: MSRV 1.94, base-layer Option C, PR #68 Linux-only with the researched gaps closed.
@@ -53,10 +53,10 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 ## Current Position
 
-Phase: 70 (ci-evidence-documentation-currency) — EXECUTING
-Plan: 18 of 18
-Status: Phase complete — ready for verification
-Last activity: 2026-12-30 — Phase 70 execution started
+Phase: 71 — Crate Release
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-12-31 — Phase 70 complete, transitioned to Phase 71
 
 Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete
 
@@ -64,7 +64,7 @@ Progress: [████████████████████] 25/25 p
 
 **Velocity:**
 
-- Total plans completed: 802
+- Total plans completed: 820
 - Average duration: —
 - Total execution time: —
 
@@ -143,6 +143,7 @@ Progress: [████████████████████] 25/25 p
 | 67 | 19 | - | - |
 | 68 | 9 | - | - |
 | 69 | 20 | - | - |
+| 70 | 18 | - | - |
 
 *Updated after each plan completion*
 
@@ -1377,8 +1378,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-30T21:28:52.171Z
-Stopped at: Completed 70-18-PLAN.md
+Last session: 2026-12-31T00:20:00Z
+Stopped at: Phase 70 complete, ready to plan Phase 71
 Resume file: None
 
 ## Operator Next Steps

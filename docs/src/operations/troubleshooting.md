@@ -575,8 +575,11 @@ cd debug-bundle
 # Logs
 kubectl logs deployment/paladin -n $NAMESPACE > paladin.log
 
-# Configuration
-kubectl get all,cm,secrets -n $NAMESPACE -o yaml > resources.yaml
+# Configuration. Secrets are left out: their values are only base64-encoded
+kubectl get all,cm -n $NAMESPACE -o yaml > resources.yaml
+
+# Secret key names and sizes only, no values
+kubectl describe secrets -n $NAMESPACE > secret-names.txt
 
 # Readiness snapshot (no /metrics endpoint exists — see Diagnostic Tools note)
 curl http://localhost:8080/ready > readiness.txt
@@ -588,6 +591,10 @@ cd ..
 tar czf $OUTPUT debug-bundle/
 echo "Debug bundle created: $OUTPUT"
 ```
+
+The bundle holds no Secret values, only their key names. Read through it before you attach it to an
+issue all the same: logs and ConfigMaps can hold hostnames, prompts or a key that was pasted into the
+wrong place.
 
 ### Open an Issue
 

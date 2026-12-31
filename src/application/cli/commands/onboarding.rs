@@ -591,18 +591,30 @@ fn write_env_file(context: &WizardContext, merge: bool) -> CliResult<()> {
         }
     }
 
+    write_env_file_for(Path::new(".env"), &api_keys, merge)
+}
+
+/// Write the collected keys to the `.env` file at `path`, merging with what the
+/// file holds when `merge` is set.
+///
+/// Separate from [`write_env_file`] so tests can target an explicit path.
+fn write_env_file_for(
+    path: &Path,
+    api_keys: &HashMap<String, String>,
+    merge: bool,
+) -> CliResult<()> {
     let existing_content = if merge {
-        std::fs::read_to_string(".env").ok()
+        std::fs::read_to_string(path).ok()
     } else {
         None
     };
 
     let template = EnvTemplate::new();
     let content = template
-        .generate(&api_keys, existing_content.as_deref())
+        .generate(api_keys, existing_content.as_deref())
         .map_err(|e| CliError::configuration(format!("Template error: {}", e)))?;
 
-    write_env_file_at(Path::new(".env"), &content)?;
+    write_env_file_at(path, &content)?;
 
     Ok(())
 }
@@ -862,5 +874,34 @@ mod tests {
 
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "NEW=2\n");
         assert_eq!(mode_of(&path), 0o600);
+    }
+
+    /// HYG-10: the acceptance fixture of the Merge defect, on a real file.
+    #[test]
+    fn merge_into_an_existing_file_keeps_every_line() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join(".env");
+        std::fs::write(
+            &path,
+            "# my own note\n\nZAI_API_KEY=zai-value\nOPENAI_API_KEY=old\nCUSTOM_VAR=1\n",
+        )
+        .unwrap();
+        let api_keys = HashMap::from([(Provider::OpenAI.env_var().to_string(), "new".to_string())]);
+
+        write_env_file_for(&path, &api_keys, true).unwrap();
+
+        let written = std::fs::read_to_string(&path).unwrap();
+        let first_five: String = written.split_inclusive('\n').take(5).collect();
+        assert_eq!(
+            first_five,
+            "# my own note\n\nZAI_API_KEY=zai-value\nOPENAI_API_KEY=new\nCUSTOM_VAR=1\n"
+        );
+        #[cfg(unix)]
+        assert_eq!(mode_of(&path), 0o600, "a merged .env must be 0600");
+        assert_eq!(
+            std::fs::read_dir(dir.path()).unwrap().count(),
+            1,
+            "no backup or temporary file may be left next to .env"
+        );
     }
 }

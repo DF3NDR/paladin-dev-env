@@ -3,6 +3,96 @@
 use crate::application::cli::error::CliError;
 use std::collections::HashMap;
 
+/// The provider key variables the wizard writes, in the order it writes them.
+/// Each entry pairs the text looked for in a provider's name with its variable.
+const PROVIDER_VARS: [(&str, &str); 3] = [
+    ("OPENAI", "OPENAI_API_KEY"),
+    ("ANTHROPIC", "ANTHROPIC_API_KEY"),
+    ("DEEPSEEK", "DEEPSEEK_API_KEY"),
+];
+
+/// One group of commented optional settings.
+struct OptionalGroup {
+    /// The comment lines that introduce the group.
+    comments: &'static [&'static str],
+    /// The settings, each a whole commented `NAME=value` line.
+    settings: &'static [&'static str],
+}
+
+/// The optional lines of a `.env` file. A new file and a merge both read this
+/// table, so the two cannot drift.
+const OPTIONAL_GROUPS: [OptionalGroup; 3] = [
+    OptionalGroup {
+        comments: &["# Optional: queue (Redis)"],
+        settings: &["# APP_REDIS_HOST=localhost", "# APP_REDIS_PORT=6379"],
+    },
+    OptionalGroup {
+        comments: &["# Optional: file storage (MinIO or another S3 endpoint)"],
+        settings: &[
+            "# APP_MINIO_ENDPOINT=localhost:9000",
+            "# APP_MINIO_ACCESS_KEY=minioadmin",
+            "# APP_MINIO_SECRET_KEY=minioadmin",
+        ],
+    },
+    OptionalGroup {
+        comments: &[
+            "# Optional: setup check. Only `paladin-cli setup-check` reads these two.",
+            "# They configure neither the queue nor the vector store.",
+        ],
+        settings: &[
+            "# REDIS_URL=redis://localhost:6379",
+            "# QDRANT_URL=http://localhost:6333",
+        ],
+    },
+];
+
+/// The collected provider keys as `(variable, value)` pairs, in the fixed order
+/// OpenAI, Anthropic, DeepSeek.
+fn collected_vars<K: std::fmt::Debug>(api_keys: &HashMap<K, String>) -> Vec<(&'static str, &str)> {
+    // A provider is recognised by its name, taken from the key's Debug form.
+    let providers: Vec<(String, &str)> = api_keys
+        .iter()
+        .map(|(key, value)| (format!("{key:?}").to_uppercase(), value.as_str()))
+        .collect();
+
+    PROVIDER_VARS
+        .iter()
+        .filter_map(|(marker, variable)| {
+            providers
+                .iter()
+                .find(|(name, _)| name.contains(marker))
+                .map(|(_, value)| (*variable, *value))
+        })
+        .collect()
+}
+
+/// The variable name of an assignment line and the byte offset where its value
+/// starts. A comment or any other line is not an assignment.
+fn assignment(line: &str) -> Option<(&str, usize)> {
+    let body = line.trim_start();
+    if body.starts_with('#') {
+        return None;
+    }
+    let body = body.strip_prefix("export ").map_or(body, str::trim_start);
+    let (name, value) = body.split_once('=')?;
+    Some((name.trim(), line.len() - value.len()))
+}
+
+/// The variable name a line mentions, whether the line is commented or not.
+fn mentioned_name(line: &str) -> Option<&str> {
+    assignment(line.trim_start_matches(['#', ' '])).map(|(name, _)| name)
+}
+
+/// The text of one optional group: its comment lines, then `settings`.
+fn group_text(group: &OptionalGroup, settings: &[&str]) -> String {
+    group
+        .comments
+        .iter()
+        .chain(settings)
+        .map(|line| format!("{line}\n"))
+        .collect()
+}
+
 /// Template for generating .env files
 pub struct EnvTemplate;
 
@@ -13,6 +103,10 @@ impl EnvTemplate {
     }
 
     /// Generate .env file content from API keys
+    ///
+    /// With `existing_content`, the result is that content edited in place: every
+    /// line stays where it is, the value of each collected key is replaced, and
+    /// the keys and optional lines the content lacks are appended at the end.
     ///
     /// # Arguments
     /// * `api_keys` - Map of provider enum keys to API key values
@@ -25,6 +119,15 @@ impl EnvTemplate {
     where
         K: std::fmt::Debug + std::hash::Hash + Eq,
     {
+        let collected = collected_vars(api_keys);
+        Ok(match existing_content {
+            Some(existing) => self.merge_env_content(&collected, existing),
+            None => self.new_env_content(&collected),
+        })
+    }
+
+    /// The content of a new `.env` file.
+    fn new_env_content(&self, collected: &[(&'static str, &str)]) -> String {
         let mut content = String::new();
 
         // Header comment
@@ -33,104 +136,84 @@ impl EnvTemplate {
 
         // LLM Provider section
         content.push_str("# LLM Provider Configuration\n");
-
-        // Extract API keys as strings (using Debug format as fallback)
-        for (key, value) in api_keys {
-            let key_name = format!("{:?}", key).to_uppercase();
-            let env_var = if key_name.contains("OPENAI") {
-                "OPENAI_API_KEY"
-            } else if key_name.contains("ANTHROPIC") {
-                "ANTHROPIC_API_KEY"
-            } else if key_name.contains("DEEPSEEK") {
-                "DEEPSEEK_API_KEY"
-            } else {
-                continue;
-            };
-
-            content.push_str(&format!("{}={}\n", env_var, value));
+        for (variable, value) in collected {
+            content.push_str(&format!("{variable}={value}\n"));
         }
-
         content.push('\n');
 
         // Optional Services section
         content.push_str("# Optional Services (uncomment to use)\n");
-        content.push_str("# Optional: queue (Redis)\n");
-        content.push_str("# APP_REDIS_HOST=localhost\n");
-        content.push_str("# APP_REDIS_PORT=6379\n");
-        content.push('\n');
-        content.push_str("# Optional: file storage (MinIO or another S3 endpoint)\n");
-        content.push_str("# APP_MINIO_ENDPOINT=localhost:9000\n");
-        content.push_str("# APP_MINIO_ACCESS_KEY=minioadmin\n");
-        content.push_str("# APP_MINIO_SECRET_KEY=minioadmin\n");
-        content.push('\n');
+        let groups: Vec<String> = OPTIONAL_GROUPS
+            .iter()
+            .map(|group| group_text(group, group.settings))
+            .collect();
+        content.push_str(&groups.join("\n"));
+
         content
-            .push_str("# Optional: setup check. Only `paladin-cli setup-check` reads these two.\n");
-        content.push_str("# They configure neither the queue nor the vector store.\n");
-        content.push_str("# REDIS_URL=redis://localhost:6379\n");
-        content.push_str("# QDRANT_URL=http://localhost:6333\n");
-
-        // Merge with existing content if provided
-        if let Some(existing) = existing_content {
-            content = self.merge_env_content(&content, existing)?;
-        }
-
-        Ok(content)
     }
 
-    /// Merge new content with existing .env file content
+    /// Edit `existing` in place for a merge.
     ///
-    /// Intelligent merging that:
-    /// - Preserves existing keys not in new content
-    /// - Updates keys that exist in both
-    /// - Adds new keys from new content
-    fn merge_env_content(&self, new_content: &str, existing: &str) -> Result<String, CliError> {
-        let mut merged = HashMap::new();
-        let mut comments = Vec::new();
-
-        // Parse existing content
-        for line in existing.lines() {
-            if line.trim().starts_with('#') || line.trim().is_empty() {
-                comments.push(line.to_string());
-            } else if let Some((key, value)) = line.split_once('=') {
-                merged.insert(key.trim().to_string(), value.trim().to_string());
+    /// Every line is copied with its own ending. Only the value on a line that
+    /// assigns a collected key is replaced. Keys and optional groups the file
+    /// lacks are appended after the last line.
+    fn merge_env_content(&self, collected: &[(&'static str, &str)], existing: &str) -> String {
+        let mut merged = String::with_capacity(existing.len());
+        for line in existing.split_inclusive('\n') {
+            let text = line.trim_end_matches(['\r', '\n']);
+            let replacement = assignment(text).and_then(|(name, value_start)| {
+                collected
+                    .iter()
+                    .find(|(variable, _)| *variable == name)
+                    .map(|(_, value)| (value_start, *value))
+            });
+            match replacement {
+                Some((value_start, value)) => {
+                    merged.push_str(&text[..value_start]);
+                    merged.push_str(value);
+                    merged.push_str(&line[text.len()..]);
+                }
+                None => merged.push_str(line),
             }
         }
 
-        // Parse new content and override/add keys
-        for line in new_content.lines() {
-            if line.trim().starts_with('#') || line.trim().is_empty() {
-                // Skip comments from new content during merge
-                continue;
-            } else if let Some((key, value)) = line.split_once('=') {
-                // New keys override existing
-                merged.insert(key.trim().to_string(), value.trim().to_string());
+        let mut blocks = Vec::new();
+
+        let missing_keys: String = collected
+            .iter()
+            .filter(|(variable, _)| {
+                !existing
+                    .lines()
+                    .any(|line| assignment(line).is_some_and(|(name, _)| name == *variable))
+            })
+            .map(|(variable, value)| format!("{variable}={value}\n"))
+            .collect();
+        if !missing_keys.is_empty() {
+            blocks.push(missing_keys);
+        }
+
+        for group in &OPTIONAL_GROUPS {
+            let group_is_mentioned = group.settings.iter().any(|setting| {
+                existing
+                    .lines()
+                    .any(|line| mentioned_name(line) == mentioned_name(setting))
+            });
+            if !group_is_mentioned {
+                blocks.push(group_text(group, group.settings));
             }
         }
 
-        // Build merged content
-        let mut result = String::new();
-        result.push_str("# Paladin Environment Configuration\n");
-        result.push_str("# Merged by 'paladin-cli onboarding'\n\n");
-
-        // Add LLM provider keys
-        result.push_str("# LLM Provider Configuration\n");
-        for key in ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY"] {
-            if let Some(value) = merged.get(key) {
-                result.push_str(&format!("{}={}\n", key, value));
+        if !blocks.is_empty() {
+            if !merged.is_empty() {
+                if !merged.ends_with('\n') {
+                    merged.push('\n');
+                }
+                merged.push('\n');
             }
+            merged.push_str(&blocks.join("\n"));
         }
 
-        result.push('\n');
-
-        // Add other keys
-        result.push_str("# Other Configuration\n");
-        for (key, value) in &merged {
-            if !key.ends_with("_API_KEY") {
-                result.push_str(&format!("{}={}\n", key, value));
-            }
-        }
-
-        Ok(result)
+        merged
     }
 }
 
@@ -163,16 +246,19 @@ mod tests {
     #[test]
     fn test_merge_env_content() {
         let template = EnvTemplate::new();
-
         let existing = "OPENAI_API_KEY=old-key\nCUSTOM_VAR=value1\n";
-        let new = "# New config\nOPENAI_API_KEY=new-key\nANTHROPIC_API_KEY=claude-key\n";
+        let keys = HashMap::from([
+            ("OpenAI", "new-key".to_string()),
+            ("Anthropic", "claude-key".to_string()),
+        ]);
 
-        let result = template.merge_env_content(new, existing).unwrap();
+        let result = template.merge_env_content(&collected_vars(&keys), existing);
 
-        assert!(result.contains("OPENAI_API_KEY=new-key")); // Updated
-        assert!(result.contains("ANTHROPIC_API_KEY=claude-key")); // New
-        assert!(result.contains("CUSTOM_VAR=value1")); // Preserved
-        assert!(!result.contains("old-key")); // Replaced
+        // Updated in place, then the custom line, then the key the file lacked.
+        assert!(result.starts_with(
+            "OPENAI_API_KEY=new-key\nCUSTOM_VAR=value1\n\nANTHROPIC_API_KEY=claude-key\n"
+        ));
+        assert!(!result.contains("old-key"));
     }
 
     // The helpers and tests below write no variable name as a whole string
@@ -245,5 +331,55 @@ mod tests {
             }
         }
         assert!(unprefixed > 0, "no setup-check setting was generated");
+    }
+
+    /// The acceptance fixture of the Merge defect: a note, a blank line, a key of
+    /// a provider the wizard does not know, an old OpenAI key and a custom setting.
+    const EXISTING: &str =
+        "# my own note\n\nZAI_API_KEY=zai-value\nOPENAI_API_KEY=old\nCUSTOM_VAR=1\n";
+
+    /// `existing` merged with one new OpenAI key.
+    fn merged_with_a_new_openai_key(existing: &str) -> String {
+        let keys = HashMap::from([("OpenAI", "new".to_string())]);
+        EnvTemplate::new().generate(&keys, Some(existing)).unwrap()
+    }
+
+    #[test]
+    fn merge_keeps_other_provider_keys() {
+        let merged = merged_with_a_new_openai_key(EXISTING);
+
+        assert!(
+            merged
+                .split_inclusive('\n')
+                .any(|line| line == "ZAI_API_KEY=zai-value\n"),
+            "the z.ai key line was lost:\n{merged}"
+        );
+    }
+
+    #[test]
+    fn merge_keeps_comments_and_blank_lines() {
+        let merged = merged_with_a_new_openai_key(EXISTING);
+
+        assert!(
+            merged.starts_with("# my own note\n\n"),
+            "the note and the blank line did not survive in place:\n{merged}"
+        );
+    }
+
+    #[test]
+    fn merge_adds_the_optional_lines_the_file_lacks() {
+        let merged = merged_with_a_new_openai_key(EXISTING);
+
+        for line in [
+            "# APP_REDIS_HOST=localhost\n",
+            "# APP_REDIS_PORT=6379\n",
+            "# APP_MINIO_ENDPOINT=localhost:9000\n",
+            "# APP_MINIO_ACCESS_KEY=minioadmin\n",
+            "# APP_MINIO_SECRET_KEY=minioadmin\n",
+            "# REDIS_URL=redis://localhost:6379\n",
+            "# QDRANT_URL=http://localhost:6333\n",
+        ] {
+            assert!(merged.contains(line), "missing {line:?} in:\n{merged}");
+        }
     }
 }

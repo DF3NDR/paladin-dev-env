@@ -3,7 +3,7 @@ status: testing
 phase: 70-ci-evidence-documentation-currency
 source: [70-VERIFICATION.md]  # tests 9-12 from the re-verification of 2026-12-30
 started: 2026-12-27T22:10:00Z
-updated: 2026-12-30T23:07:04Z
+updated: 2026-12-30T23:30:00Z
 ---
 
 ## Current Test
@@ -88,7 +88,9 @@ blocked: 0
 
 - gap_id: G-70-8-WR03
   truth: "The garrison YAML examples in the docs load with the shipped loader"
-  status: failed
+  status: resolved        # was: failed
+  resolved_by: 70-15-PLAN.md, 70-17-PLAN.md
+  resolved_at: 2026-12-30
   reason: "User reported: WR-03, WR-06, WR-08 are gaps; CR-01 before Phase 71; WR-05 file a todo marked for phase 71"
   severity: major
   test: 8
@@ -106,7 +108,9 @@ blocked: 0
 
 - gap_id: G-70-8-WR06
   truth: "The troubleshooting page's kubectl commands for paladin-secrets leave the deployment working"
-  status: failed
+  status: resolved        # was: failed
+  resolved_by: 70-16-PLAN.md
+  resolved_at: 2026-12-30
   reason: "User reported: WR-03, WR-06, WR-08 are gaps; CR-01 before Phase 71; WR-05 file a todo marked for phase 71"
   severity: major
   test: 8
@@ -120,7 +124,9 @@ blocked: 0
 
 - gap_id: G-70-8-WR08
   truth: "The onboarding page describes only behaviour the wizard has"
-  status: failed
+  status: resolved        # was: failed
+  resolved_by: 70-18-PLAN.md
+  resolved_at: 2026-12-30
   reason: "User reported: WR-03, WR-06, WR-08 are gaps; CR-01 before Phase 71; WR-05 file a todo marked for phase 71"
   severity: major
   test: 8

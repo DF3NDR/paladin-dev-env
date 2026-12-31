@@ -18,6 +18,8 @@ const KEY_SELECTED_PROVIDERS: &str = "selected_providers";
 const KEY_API_KEYS_PREFIX: &str = "api_key_";
 const KEY_CREATE_SAMPLES: &str = "create_samples";
 const KEY_ENV_ACTION: &str = "env_action";
+const KEY_VALIDATED_COUNT: &str = "validated_count";
+const KEY_FAILED_PROVIDERS: &str = "failed_providers";
 
 /// LLM Provider types
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -75,6 +77,15 @@ impl EnvFileAction {
             EnvFileAction::Merge => "merge",
             EnvFileAction::Overwrite => "overwrite",
             EnvFileAction::Skip => "skip",
+        }
+    }
+
+    fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "merge" => Some(EnvFileAction::Merge),
+            "overwrite" => Some(EnvFileAction::Overwrite),
+            "skip" => Some(EnvFileAction::Skip),
+            _ => None,
         }
     }
 }
@@ -369,6 +380,13 @@ fn validation_summary(validated: usize, failed: usize) -> ValidationSummary {
     }
 }
 
+/// Keep the result of the validation step for the closing screen: a count and
+/// provider names, never a key or an error text.
+fn record_validation(context: &mut WizardContext, validated: usize, failed: &[&str]) {
+    context.set(KEY_VALIDATED_COUNT, validated.to_string());
+    context.set(KEY_FAILED_PROVIDERS, failed.join(","));
+}
+
 // API Validation Step
 struct ApiValidationStep;
 
@@ -393,7 +411,7 @@ impl WizardStep for ApiValidationStep {
         // Counters are local to this call, so a second run of the step starts from zero.
         // Providers without a key are skipped and counted in neither.
         let mut validated: usize = 0;
-        let mut failed: usize = 0;
+        let mut failed: Vec<&'static str> = Vec::new();
 
         for provider in &providers {
             let key_name = format!("{}{}", KEY_API_KEYS_PREFIX, provider.name());
@@ -417,7 +435,7 @@ impl WizardStep for ApiValidationStep {
                         spinner.finish_with_message(format!("{} ✓", provider.name()));
                     }
                     Err(e) => {
-                        failed += 1;
+                        failed.push(provider.name());
                         spinner.finish_with_message(format!("{} ✗", provider.name()));
                         formatter.error(&format!("Validation failed: {}", e));
                         println!();
@@ -428,8 +446,10 @@ impl WizardStep for ApiValidationStep {
             }
         }
 
+        record_validation(context, validated, &failed);
+
         println!();
-        let summary = validation_summary(validated, failed);
+        let summary = validation_summary(validated, failed.len());
         match summary {
             ValidationSummary::AllValidated => formatter.success(&summary.message()),
             ValidationSummary::PartialFailure { .. } => formatter.warning(&summary.message()),
@@ -559,35 +579,124 @@ impl WizardStep for SampleConfigsStep {
     }
 }
 
+/// What the wizard recorded about this run. It holds no key and no error text.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct SetupFacts {
+    validated: usize,
+    failed: Vec<String>,
+    env_action: Option<EnvFileAction>,
+    samples_created: bool,
+}
+
+impl SetupFacts {
+    /// The facts the earlier steps stored. A fact that was not stored counts as
+    /// not having happened.
+    fn from_context(context: &WizardContext) -> Self {
+        Self {
+            validated: context
+                .get(KEY_VALIDATED_COUNT)
+                .and_then(|count| count.parse().ok())
+                .unwrap_or(0),
+            failed: context
+                .get(KEY_FAILED_PROVIDERS)
+                .into_iter()
+                .flat_map(|names| names.split(','))
+                .filter(|name| !name.is_empty())
+                .map(String::from)
+                .collect(),
+            env_action: context
+                .get(KEY_ENV_ACTION)
+                .and_then(EnvFileAction::from_name),
+            samples_created: context.contains(KEY_CREATE_SAMPLES),
+        }
+    }
+}
+
+/// What the closing screen says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SetupSummary {
+    headline: &'static str,
+    /// Whether the environment may be called ready.
+    ready: bool,
+    notice: Option<String>,
+    completed: Vec<String>,
+}
+
+/// The closing screen for `facts`. Readiness follows the decision of the
+/// validation step ([`validation_summary`]), so the two cannot disagree.
+fn setup_summary(facts: &SetupFacts) -> SetupSummary {
+    let notice = match validation_summary(facts.validated, facts.failed.len()) {
+        ValidationSummary::AllValidated => None,
+        ValidationSummary::PartialFailure { .. } => Some(format!(
+            "API key validation failed for {}. Check the key, then run 'paladin-cli setup-check'.",
+            facts.failed.join(", ")
+        )),
+        ValidationSummary::NothingValidated => Some(
+            "No API key was validated. Add a key to .env, then run 'paladin-cli setup-check'."
+                .to_string(),
+        ),
+    };
+    let ready = notice.is_none();
+
+    let mut completed = Vec::new();
+    if facts.validated > 0 {
+        completed.push(format!("Configured {} LLM provider(s)", facts.validated));
+    }
+    match facts.env_action {
+        Some(EnvFileAction::Merge) => {
+            completed.push("Merged into existing .env file".to_string());
+        }
+        Some(EnvFileAction::Overwrite) => completed.push("Created .env file".to_string()),
+        Some(EnvFileAction::Skip) => {
+            completed.push("Kept existing .env file unchanged".to_string());
+        }
+        None => {}
+    }
+    if facts.samples_created {
+        completed.push("Generated sample configurations".to_string());
+    }
+
+    SetupSummary {
+        headline: if ready {
+            "Setup Complete! 🎉"
+        } else {
+            "Setup finished with warnings"
+        },
+        ready,
+        notice,
+        completed,
+    }
+}
+
 // Summary Step
 struct SummaryStep;
 
 impl WizardStep for SummaryStep {
     fn execute(&self, context: &mut WizardContext) -> CliResult<StepResult> {
         let formatter = OutputFormatter::new();
+        let summary = setup_summary(&SetupFacts::from_context(context));
 
-        formatter.header("Setup Complete! 🎉");
+        formatter.header(summary.headline);
         println!();
 
-        formatter.success("Your Paladin environment is ready!");
-        println!();
-
-        println!("Completed:");
-
-        if let Some(providers) = context.get(KEY_SELECTED_PROVIDERS) {
-            let count = providers.split(',').count();
-            println!("  ✓ Configured {} LLM provider(s)", count);
+        if summary.ready {
+            formatter.success("Your Paladin environment is ready!");
+            println!();
         }
 
-        if context.get(KEY_ENV_ACTION).is_some() {
-            println!("  ✓ Created/updated .env file");
+        if let Some(notice) = &summary.notice {
+            formatter.warning(notice);
+            println!();
         }
 
-        if context.contains(KEY_CREATE_SAMPLES) {
-            println!("  ✓ Generated sample configurations");
+        if !summary.completed.is_empty() {
+            println!("Completed:");
+            for item in &summary.completed {
+                println!("  ✓ {item}");
+            }
+            println!();
         }
 
-        println!();
         formatter.box_message(&[
             "Next Steps:",
             "1. Run 'paladin-cli setup-check' to verify your configuration",
@@ -793,6 +902,118 @@ mod tests {
                 action.name()
             );
         }
+    }
+
+    fn facts(validated: usize, failed: &[&str], action: EnvFileAction) -> SetupFacts {
+        SetupFacts {
+            validated,
+            failed: failed.iter().map(|name| (*name).to_string()).collect(),
+            env_action: Some(action),
+            samples_created: false,
+        }
+    }
+
+    fn has_line(summary: &SetupSummary, line: &str) -> bool {
+        summary.completed.iter().any(|item| item == line)
+    }
+
+    #[test]
+    fn the_environment_is_ready_when_every_key_validated() {
+        let summary = setup_summary(&facts(2, &[], EnvFileAction::Merge));
+
+        assert_eq!(summary.headline, "Setup Complete! 🎉");
+        assert!(summary.ready);
+        assert_eq!(summary.notice, None);
+        assert!(has_line(&summary, "Configured 2 LLM provider(s)"));
+    }
+
+    #[test]
+    fn a_failed_key_is_named_and_the_environment_is_not_ready() {
+        let summary = setup_summary(&facts(1, &["OpenAI"], EnvFileAction::Merge));
+
+        assert_eq!(summary.headline, "Setup finished with warnings");
+        assert!(!summary.ready);
+        let notice = summary.notice.clone().unwrap_or_default();
+        assert!(notice.contains("OpenAI"), "{notice}");
+        assert!(notice.contains("paladin-cli setup-check"), "{notice}");
+        assert!(has_line(&summary, "Configured 1 LLM provider(s)"));
+    }
+
+    #[test]
+    fn no_validated_key_is_not_ready_and_configures_no_provider() {
+        let summary = setup_summary(&facts(0, &[], EnvFileAction::Overwrite));
+
+        assert_eq!(summary.headline, "Setup finished with warnings");
+        assert!(!summary.ready);
+        let notice = summary.notice.clone().unwrap_or_default();
+        assert!(notice.contains("No API key was validated"), "{notice}");
+        assert!(
+            !summary
+                .completed
+                .iter()
+                .any(|item| item.contains("Configured")),
+            "{:?}",
+            summary.completed
+        );
+    }
+
+    #[test]
+    fn the_closing_screen_says_what_happened_to_the_env_file() {
+        let line = |action| setup_summary(&facts(1, &[], action)).completed;
+
+        assert!(line(EnvFileAction::Merge).contains(&"Merged into existing .env file".to_string()));
+        assert!(line(EnvFileAction::Overwrite).contains(&"Created .env file".to_string()));
+
+        let skipped = line(EnvFileAction::Skip);
+        assert!(skipped.contains(&"Kept existing .env file unchanged".to_string()));
+        assert!(
+            !skipped.iter().any(|item| item.contains("Created")
+                || item.contains("Merged")
+                || item.contains("updated")),
+            "{skipped:?}"
+        );
+    }
+
+    #[test]
+    fn a_context_with_no_stored_fact_is_the_no_key_case() {
+        let summary = setup_summary(&SetupFacts::from_context(&WizardContext::new()));
+
+        assert_eq!(summary.headline, "Setup finished with warnings");
+        assert!(!summary.ready);
+        let notice = summary.notice.unwrap_or_default();
+        assert!(notice.contains("No API key was validated"), "{notice}");
+        assert!(summary.completed.is_empty(), "{:?}", summary.completed);
+    }
+
+    #[test]
+    fn the_stored_validation_result_reaches_the_closing_screen() {
+        let mut context = WizardContext::new();
+        record_validation(&mut context, 1, &["OpenAI", "DeepSeek"]);
+        context.set(KEY_ENV_ACTION, EnvFileAction::Skip.name());
+        context.set(KEY_CREATE_SAMPLES, "true");
+
+        assert_eq!(
+            SetupFacts::from_context(&context),
+            SetupFacts {
+                validated: 1,
+                failed: vec!["OpenAI".to_string(), "DeepSeek".to_string()],
+                env_action: Some(EnvFileAction::Skip),
+                samples_created: true,
+            }
+        );
+    }
+
+    /// A selected provider without a key is neither validated nor failed, and
+    /// no request is sent for it.
+    #[test]
+    fn the_validation_step_stores_its_result_when_no_key_was_entered() {
+        let mut context = WizardContext::new();
+        context.set(KEY_SELECTED_PROVIDERS, "OpenAI");
+
+        ApiValidationStep.execute(&mut context).unwrap();
+
+        assert_eq!(context.get(KEY_VALIDATED_COUNT), Some("0"));
+        assert_eq!(context.get(KEY_FAILED_PROVIDERS), Some(""));
     }
 
     #[test]

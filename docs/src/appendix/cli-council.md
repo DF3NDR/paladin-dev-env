@@ -82,7 +82,10 @@ Options:
   -h, --help                         Print help
 ```
 
-`--quiet` and `--verbose` are global flags shared by every subcommand.
+`--quiet` and `--verbose` are global flags shared by every subcommand. With `--quiet`, standard
+output holds only the round lines, every statement and the summary. The topic prompt (when
+`--topic` is omitted), warnings and errors go to standard error. `--verbose` adds nothing to this
+command.
 
 ## Agent Roles
 

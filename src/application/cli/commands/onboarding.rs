@@ -4,7 +4,7 @@
 
 use super::provider_probe::{validate_anthropic_key, validate_deepseek_key, validate_openai_key};
 use crate::application::cli::error::{CliError, CliResult};
-use crate::application::cli::formatters::output::OutputFormatter;
+use crate::application::cli::formatters::output::{OutputFormatter, chatter, notice};
 use crate::application::cli::formatters::progress::Spinner;
 use crate::application::cli::interactive::prompts::PromptBuilder;
 use crate::application::cli::interactive::wizard::{StepResult, Wizard, WizardContext, WizardStep};
@@ -207,16 +207,16 @@ impl WizardStep for WelcomeStep {
         let formatter = OutputFormatter::new();
 
         formatter.header("Welcome to Paladin! 🛡️");
-        println!();
+        chatter!();
         formatter.success("Let's get you set up with a multi-agent orchestration framework.");
-        println!();
+        chatter!();
 
-        println!("This wizard will help you:");
-        println!("  • Configure LLM provider API keys");
-        println!("  • Set up your environment file");
-        println!("  • Validate API connectivity");
-        println!("  • Generate sample configurations");
-        println!();
+        chatter!("This wizard will help you:");
+        chatter!("  • Configure LLM provider API keys");
+        chatter!("  • Set up your environment file");
+        chatter!("  • Validate API connectivity");
+        chatter!("  • Generate sample configurations");
+        chatter!();
 
         let continue_prompt = PromptBuilder::confirm("Ready to begin?")
             .with_default(true)
@@ -244,9 +244,9 @@ impl WizardStep for ProviderSelectionStep {
         let formatter = OutputFormatter::new();
 
         formatter.header("LLM Provider Selection");
-        println!();
-        println!("Select one or more LLM providers to configure:");
-        println!();
+        chatter!();
+        notice!("Select one or more LLM providers to configure:");
+        chatter!();
 
         let provider_options: Vec<String> = Provider::all()
             .iter()
@@ -273,7 +273,7 @@ impl WizardStep for ProviderSelectionStep {
             "Selected providers: {}",
             selected_names.join(", ")
         ));
-        println!();
+        chatter!();
 
         Ok(StepResult::Continue)
     }
@@ -291,7 +291,7 @@ impl WizardStep for ApiKeyInputStep {
         let formatter = OutputFormatter::new();
 
         formatter.header("API Key Configuration");
-        println!();
+        chatter!();
 
         let provider_names = context
             .get(KEY_SELECTED_PROVIDERS)
@@ -305,7 +305,7 @@ impl WizardStep for ApiKeyInputStep {
         let mut keys_configured = 0;
 
         for provider in &providers {
-            println!("Enter your {} API key:", provider.name());
+            notice!("Enter your {} API key:", provider.name());
 
             let key =
                 PromptBuilder::password(&format!("{}_API_KEY", provider.name().to_uppercase()))
@@ -326,9 +326,9 @@ impl WizardStep for ApiKeyInputStep {
             return Ok(StepResult::Continue); // Retry
         }
 
-        println!();
+        chatter!();
         formatter.success(&format!("Configured {} API key(s)", keys_configured));
-        println!();
+        chatter!();
 
         Ok(StepResult::Continue)
     }
@@ -395,9 +395,9 @@ impl WizardStep for ApiValidationStep {
         let formatter = OutputFormatter::new();
 
         formatter.header("API Validation");
-        println!();
-        println!("Testing API connectivity...");
-        println!();
+        chatter!();
+        chatter!("Testing API connectivity...");
+        chatter!();
 
         let provider_names = context
             .get(KEY_SELECTED_PROVIDERS)
@@ -437,10 +437,14 @@ impl WizardStep for ApiValidationStep {
                     Err(e) => {
                         failed.push(provider.name());
                         spinner.finish_with_message(format!("{} ✗", provider.name()));
+                        // Quiet mode draws no spinner, so name the failed provider here.
+                        if formatter.is_quiet() {
+                            eprintln!("{} ✗", provider.name());
+                        }
                         formatter.error(&format!("Validation failed: {}", e));
-                        println!();
+                        chatter!();
                         formatter.warning("You can continue setup, but verify your API key later.");
-                        println!();
+                        chatter!();
                     }
                 }
             }
@@ -448,14 +452,14 @@ impl WizardStep for ApiValidationStep {
 
         record_validation(context, validated, &failed);
 
-        println!();
+        chatter!();
         let summary = validation_summary(validated, failed.len());
         match summary {
             ValidationSummary::AllValidated => formatter.success(&summary.message()),
             ValidationSummary::PartialFailure { .. } => formatter.warning(&summary.message()),
             ValidationSummary::NothingValidated => formatter.info(&summary.message()),
         }
-        println!();
+        chatter!();
 
         Ok(StepResult::Continue)
     }
@@ -473,14 +477,14 @@ impl WizardStep for EnvFileStep {
         let formatter = OutputFormatter::new();
 
         formatter.header("Environment File Setup");
-        println!();
+        chatter!();
 
         let env_path = PathBuf::from(".env");
         let env_exists = env_path.exists();
 
         let action = if env_exists {
             formatter.warning(&format!("Found existing file: {}", env_path.display()));
-            println!();
+            chatter!();
 
             let labels: Vec<String> = ENV_FILE_CHOICES
                 .iter()
@@ -492,7 +496,7 @@ impl WizardStep for EnvFileStep {
 
             env_file_action(choice)
         } else {
-            println!("Creating new .env file...");
+            chatter!("Creating new .env file...");
             EnvFileAction::Overwrite
         };
 
@@ -512,7 +516,7 @@ impl WizardStep for EnvFileStep {
             }
         }
 
-        println!();
+        chatter!();
         Ok(StepResult::Continue)
     }
 
@@ -529,7 +533,7 @@ impl WizardStep for SampleConfigsStep {
         let formatter = OutputFormatter::new();
 
         formatter.header("Sample Configurations");
-        println!();
+        chatter!();
 
         let create = PromptBuilder::confirm("Create sample configuration files?")
             .with_default(true)
@@ -552,11 +556,11 @@ impl WizardStep for SampleConfigsStep {
                 Ok(_) => {
                     spinner.finish_with_message("Sample files created");
 
-                    println!();
-                    println!("  • examples/basic_paladin.yaml");
-                    println!("  • examples/formation.yaml");
-                    println!("  • examples/phalanx.yaml");
-                    println!("  • examples/paladin_with_rag.yaml");
+                    chatter!();
+                    chatter!("  • examples/basic_paladin.yaml");
+                    chatter!("  • examples/formation.yaml");
+                    chatter!("  • examples/phalanx.yaml");
+                    chatter!("  • examples/paladin_with_rag.yaml");
 
                     context.set(KEY_CREATE_SAMPLES, "true");
                 }
@@ -570,7 +574,7 @@ impl WizardStep for SampleConfigsStep {
             formatter.info("Skipped sample generation");
         }
 
-        println!();
+        chatter!();
         Ok(StepResult::Continue)
     }
 
@@ -677,16 +681,16 @@ impl WizardStep for SummaryStep {
         let summary = setup_summary(&SetupFacts::from_context(context));
 
         formatter.header(summary.headline);
-        println!();
+        chatter!();
 
         if summary.ready {
             formatter.success("Your Paladin environment is ready!");
-            println!();
+            chatter!();
         }
 
         if let Some(notice) = &summary.notice {
             formatter.warning(notice);
-            println!();
+            chatter!();
         }
 
         if !summary.completed.is_empty() {
@@ -694,7 +698,7 @@ impl WizardStep for SummaryStep {
             for item in &summary.completed {
                 println!("  ✓ {item}");
             }
-            println!();
+            chatter!();
         }
 
         formatter.box_message(&[
@@ -705,7 +709,7 @@ impl WizardStep for SummaryStep {
             "4. Read the docs at https://github.com/DF3NDR/paladin",
         ]);
 
-        println!();
+        chatter!();
         Ok(StepResult::Complete)
     }
 
@@ -955,6 +959,23 @@ mod tests {
             "{:?}",
             summary.completed
         );
+    }
+
+    /// The closing step prints `notice` through the formatter's `warning`, which quiet
+    /// mode sends to stderr, and the ready line through `success`, which it drops. So a
+    /// run that is not ready must always carry a notice.
+    #[test]
+    fn a_run_that_is_not_ready_always_has_a_notice_to_warn_with() {
+        for (validated, failed) in [(1, &[][..]), (1, &["OpenAI"]), (0, &["OpenAI"]), (0, &[])] {
+            let summary = setup_summary(&facts(validated, failed, EnvFileAction::Merge));
+
+            assert_eq!(
+                summary.ready,
+                summary.notice.is_none(),
+                "{validated} validated, {failed:?} failed"
+            );
+            assert_eq!(summary.ready, validated > 0 && failed.is_empty());
+        }
     }
 
     #[test]

@@ -313,3 +313,17 @@ fn muster_output_without_a_flag() {
 
     insta::assert_snapshot!("muster_normal", stdout_of(&output));
 }
+
+/// The wizard needs a terminal, and a child with captured streams has none: it stops at the
+/// first prompt, after everything that comes before it.
+#[test]
+fn quiet_onboarding_without_a_terminal_prints_only_the_error() {
+    let (normal, _a, quiet, _b) = normal_and_quiet(&["onboarding"]);
+
+    assert_eq!(quiet.status.code(), Some(2), "{}", stderr_of(&quiet));
+    assert_eq!(quiet.status.code(), normal.status.code());
+    assert_eq!(stdout_of(&quiet), "");
+    assert!(stderr_of(&quiet).contains("not a terminal"));
+    assert_eq!(stderr_of(&quiet), stderr_of(&normal));
+    assert!(stdout_of(&normal).contains("This wizard will help you:"));
+}

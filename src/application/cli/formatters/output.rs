@@ -98,7 +98,6 @@ pub(crate) use chatter;
 
 /// Print a line the operator must see: to stdout, and in quiet mode to stderr
 /// instead. Takes `println!` arguments.
-#[allow(unused_macros)]
 macro_rules! notice {
     ($($arg:tt)*) => {
         if $crate::application::cli::formatters::output::output_mode()
@@ -110,7 +109,6 @@ macro_rules! notice {
         }
     };
 }
-#[allow(unused_imports)]
 pub(crate) use notice;
 
 /// Render a `TokenUsage` split as a compact human-readable summary: the

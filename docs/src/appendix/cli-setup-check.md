@@ -37,8 +37,10 @@ Options:
 
 - `--verbose` adds an "All checks passed" line under each passing row, and a `Skipped:` count to the
   summary when at least one check was skipped.
-- `--quiet` is the global flag shared by every subcommand. `setup-check` accepts it, but it
-  has no effect on this command: the output is the same with and without it.
+- `--quiet` is the global flag shared by every subcommand. With it, only the rows that warn or
+  fail are printed: the row name on standard output and its message on standard error. Nothing is
+  printed when no row warns or fails, and the exit codes are those listed under
+  [Exit Codes](#exit-codes). It wins over `--verbose`.
 
 There is no machine-readable output option.
 

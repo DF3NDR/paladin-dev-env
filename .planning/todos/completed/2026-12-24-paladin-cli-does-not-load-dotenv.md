@@ -36,3 +36,25 @@ Decide whether `paladin-cli` loads `.env` from the working directory (and in whi
 other binaries differ), or whether onboarding and `setup-check` stop presenting the file as enough
 and print how to export it. Loading it changes which credentials a command uses, so it needs a
 CHANGELOG and MIGRATION entry. Update the `setup-check` page and its snapshot with the choice.
+
+## Resolution
+
+Closed 2026-12-31 by phase 70.1, plans 70.1-03 and 70.1-11 (HYG-12). `paladin-cli` loads `.env`.
+
+- **D-06:** `paladin-cli` loads `./.env` at start in debug and release builds (plan 70.1-03).
+  `paladin` and `paladin-server` still load `.env` in debug builds only, with the same search of
+  parent directories (plan 70.1-11).
+- **D-07:** A variable that is already set wins over the file, also when it is empty.
+- **D-08:** `paladin-cli` reads `./.env` only and searches no parent directory.
+- **D-09:** Loading is silent in every command except `setup-check`, which says whether the file was
+  loaded and where each provider key came from. A malformed file is a warning that names the line
+  number and never its text; a file that holds a NUL byte loads nothing.
+- **Evidence:** `tests/cli/env_file_test.rs` and the unit tests of
+  `src/application/cli/env_file.rs`; 70.1-03-SUMMARY.md.
+- **One `.env` library:** plan 70.1-11 replaced `dotenv` with `dotenvy` and retired
+  RUSTSEC-2021-0141.
+- **Still to do:** the CHANGELOG and MIGRATION entries (D-10) are written by plan 70.1-09.
+
+**Open question (trust in `./.env`):** a `.env` in a directory the operator did not write can set a
+provider base URL, a proxy or a loader variable. Plan 70.1-08 puts this to the owner. It stays open
+until 70.1-08 is answered, and it must be answered before Phase 71.

@@ -4,7 +4,7 @@ last_mapped_commit: 948302af0fbc6667cfa49b163086db621044cfaa
 # Codebase Concerns
 
 **Analysis Date:** 2026-12-26
-**Corrected:** 2026-12-27, plan 70-14
+**Corrected:** 2026-12-27, plan 70-14; 2026-12-31, plan 70.1-11 (`.env` entries and dependency counts)
 
 The workspace uses Rust edition 2024 (`.planning/decisions/0009-workspace-rust-edition-2024.md`).
 The one coverage figure is the 82% workspace line floor (`.planning/decisions/0006-coverage-gate.md`),
@@ -84,11 +84,11 @@ for credential-handling code.
 - Trigger: A broken toolchain shim on `PATH`.
 - Workaround: Run `rustc --version` directly.
 
-**`paladin-cli` never loads `.env`:**
-- Symptoms: Keys that `onboarding` wrote to `.env` are reported as not configured by `setup-check`.
-- Files: `src/bin/paladin-cli.rs`, `src/application/cli/commands/onboarding.rs`, `src/application/cli/commands/setup_check.rs`
-- Trigger: Run `onboarding`, then `setup-check` in the same directory.
-- Workaround: `set -a; . ./.env; set +a`. See `.planning/todos/pending/2026-12-24-paladin-cli-does-not-load-dotenv.md`.
+**A NUL byte in `.env` crashes the debug builds of `paladin` and `paladin-server`:**
+- Symptoms: The binary panics at start, and the panic message prints the variable's name and value.
+- Files: `src/main.rs`, `src/bin/paladin-server.rs`
+- Trigger: A debug build whose `.env`, in the working directory or a parent, holds a NUL byte in a variable that is not already set. Release builds do not read the file. `paladin-cli` refuses such a file (`src/application/cli/env_file.rs`).
+- Workaround: Remove the NUL byte, and treat a value that was printed to a shared log as exposed.
 
 **`--quiet` and the global `--verbose` are discarded:**
 - Symptoms: Global `--quiet` changes nothing.
@@ -129,10 +129,10 @@ for credential-handling code.
 - Recommendations: Apply the manual checklist to every change touching a key or external response body. Re-test CodeQL with `fixtures/codeql-probe/` on a new release.
 
 **Governed dependency exceptions:**
-- Risk: 13 suppressed advisories: path traversal in `tokio-tar` (test graph), stack overflow in `lopdf` (content processing), two `quick-xml` denial-of-service advisories (S3 path), and nine unmaintained crates including `chrono`, `chrono-tz` and `dotenv`.
+- Risk: 12 suppressed advisories: path traversal in `tokio-tar` (test graph), stack overflow in `lopdf` (content processing), two `quick-xml` denial-of-service advisories (S3 path), and eight unmaintained crates including `chrono` and `chrono-tz`.
 - Files: `SECURITY-EXCEPTIONS.md`, `deny.toml`, `.cargo/audit.toml`
 - Current mitigation: Each row has an owner, review date and compensating control, checked by `scripts/check-advisory-register.sh`. The earliest review date is 2027-03-01 (`paste`); CI fails once a date passes.
-- Recommendations: Retire before re-dating: move `testcontainers` to 0.25.1 or later, raise `rust-s3` and `pdf-extract`, replace `dotenv`.
+- Recommendations: Retire before re-dating: move `testcontainers` to 0.25.1 or later, raise `rust-s3` and `pdf-extract`.
 
 **CodeQL dismissal review dates:**
 - Risk: Five rows (alerts 40, 45, 46, 47, 49) lapse after 2027-03-31; the other 40 after 2027-06-30. The guard then turns CI red.
@@ -215,7 +215,7 @@ for credential-handling code.
 - Impact: Larger build and two HTTP stacks to watch.
 - Migration plan: Move the workspace to 0.13 so the alias can go. Files: `Cargo.toml`.
 
-**Unmaintained `chrono`, `chrono-tz`, `serde_yaml` and `dotenv`:**
+**Unmaintained `chrono`, `chrono-tz` and `serde_yaml`:**
 - Risk: No upstream fixes. The bundled time zone data in `chrono-tz` goes stale.
 - Impact: Cron time zone results in `crates/paladin-storage/src/cron.rs` can drift from current rules.
 - Migration plan: Triggers and review dates are in `SECURITY-EXCEPTIONS.md`.

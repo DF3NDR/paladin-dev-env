@@ -3564,6 +3564,7 @@ dependencies = [
  "criterion",
  "dialoguer",
  "dotenv",
+ "dotenvy",
  "env_logger",
  "futures",
  "glob",

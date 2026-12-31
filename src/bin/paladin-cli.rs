@@ -14,7 +14,9 @@ use paladin::application::cli::commands::{
     setup_check,
     treasury::{TreasuryCommands, run_treasury_spend},
 };
+use paladin::application::cli::env_file::{self, EnvFileReport};
 use paladin::application::cli::error::CliError;
+use std::path::Path;
 use std::process;
 use tokio::signal;
 
@@ -140,8 +142,31 @@ enum Commands {
     },
 }
 
-#[tokio::main]
-async fn main() {
+fn main() {
+    // Parsed first, so that `--help`, `--version` and usage errors never touch `.env`.
+    let cli = Cli::parse();
+
+    // `./.env` is loaded here, before the runtime exists: writing process variables while other
+    // threads run is unsound, and building the multi-threaded runtime starts its workers. This
+    // is why `main` is not `#[tokio::main]`.
+    let env_file = env_file::load(Path::new(".env"));
+
+    // Multi-threaded: the onboarding wizard calls `tokio::task::block_in_place`.
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("Error: could not start the async runtime: {error}");
+            process::exit(1);
+        }
+    };
+    runtime.block_on(run(cli, env_file));
+}
+
+/// Runs the parsed command and exits the process on failure.
+async fn run(cli: Cli, _env_file: EnvFileReport) {
     // Setup SIGINT handler for graceful shutdown (Ctrl+C)
     let _sigint_handler = tokio::spawn(async {
         if signal::ctrl_c().await.is_ok() {
@@ -149,8 +174,6 @@ async fn main() {
             process::exit(130); // Standard SIGINT exit code
         }
     });
-
-    let cli = Cli::parse();
 
     // Store global flags for later use
     let _quiet = cli.quiet;

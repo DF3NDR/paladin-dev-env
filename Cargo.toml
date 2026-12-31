@@ -151,6 +151,8 @@ schemars = "1.2"
 tokio = { workspace = true }
 tokio-util = "0.7"
 dotenv = "0.15.0"
+# `paladin-cli` loads `./.env` with it (HYG-12). Already locked through `sqlx`.
+dotenvy = "0.15.7"
 env_logger = "0.11.3"
 log = { workspace = true }
 config = "0.15.11"

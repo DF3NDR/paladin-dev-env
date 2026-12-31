@@ -38,6 +38,7 @@
 
 pub mod commands;
 pub mod config;
+pub mod env_file;
 pub mod error;
 mod error_impl; // Implementation details
 pub mod formatters;

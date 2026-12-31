@@ -1,4 +1,5 @@
 ---
+completed: 2026-12-31
 created: 2026-12-31T00:00:00Z
 title: "The debug-bundle script saves Secrets into a tarball meant to be shared"
 area: docs
@@ -33,3 +34,12 @@ names and byte counts but no values. Add a line telling the reader to look throu
 attaching it; pod logs can hold sensitive text too. Run `tests/scripts/doc-secret-commands_test.sh` and
 `scripts/check-doc-env.sh` afterwards. Settle together with the `production.md` backup-command todo of
 the same date, which has the same `get`.
+
+## Resolution
+
+Resolved on 2026-12-31 in commit `565c14ad`. The debug-bundle script now saves `all,cm` without
+`secrets`, adds a names-only `kubectl describe secrets` listing, and the page tells the reader to read
+the bundle before attaching it. Checked by running the page's script with stub `kubectl` and `curl`
+(no `secrets` in the `get`), plus `tests/scripts/doc-secret-commands_test.sh` and
+`scripts/check-doc-env.sh`. Not run on a cluster. The `production.md` backup command with the same
+`get` is still open under its own todo.

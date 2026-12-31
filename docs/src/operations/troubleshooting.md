@@ -93,8 +93,8 @@ kubectl -n paladin patch secret paladin-secrets --type merge -p '{"stringData":{
 kubectl -n paladin rollout restart deployment/paladin
 ```
 
-`patch` changes only the keys it names, while creating or applying the Secret again removes the
-others; the container reads the value when it starts, so it needs the restart.
+`patch` changes only the keys it names, while rebuilding the Secret with `create` or `apply` can
+drop the others; the container reads the value when it starts, so it needs the restart.
 
 **B. Model Not Found**
 ```rust,ignore

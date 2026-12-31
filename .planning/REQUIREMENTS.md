@@ -145,15 +145,15 @@ These land before any of them.
 
 ### Pre-Release Gap Closure (HYG, DOCS, CIREL; Phase 70.1, inserted 2026-12-31)
 
-- [ ] **HYG-10**: Onboarding "Merge" keeps every line of an existing `.env` in place, changes only the keys the operator entered, adds the optional lines the file lacks, is the preselected answer, and never overwrites a file it cannot read
-- [ ] **HYG-11**: The onboarding wizard's closing screen says the environment is ready only when at least one key was validated and none failed, and says what happened to `.env`
-- [ ] **HYG-12**: Every `paladin-cli` build loads `./.env` at start; the process environment wins, no parent directory is searched, `setup-check` shows where each key came from, and a malformed line is reported by number without its text (70 WR-07)
-- [ ] **HYG-13**: The global flags `--quiet` and `--verbose` take effect on every `paladin-cli` command: quiet leaves the requested result on stdout and errors and warnings on stderr, and the default output does not change
-- [ ] **HYG-14**: The image `Dockerfile.server` builds and `k8s/server/worker-deployment.yaml` boot together as shipped: the image has every backend the manifest selects, and the manifest satisfies the boot rules
-- [ ] **HYG-15**: `k8s/deployment.yaml` passes its Redis and object-store settings under names the application reads, no documented command removes a Secret key it does not name, and worker pods hold no admin API key (70 WR-05, 70 WR-06, R-30)
-- [ ] **DOCS-16**: Every Paladin configuration shown on the CLI pages or shipped in `examples/cli_configs/` loads through the loader `paladin-cli` uses, with no key the loader ignores, and a CI test holds it
+- [x] **HYG-10**: Onboarding "Merge" keeps every line of an existing `.env` in place, changes only the keys the operator entered, adds the optional lines the file lacks, is the preselected answer, and never overwrites a file it cannot read
+- [x] **HYG-11**: The onboarding wizard's closing screen says the environment is ready only when at least one key was validated and none failed, and says what happened to `.env`
+- [x] **HYG-12**: Every `paladin-cli` build loads `./.env` at start; the process environment wins, no parent directory is searched, `setup-check` shows where each key came from, and a malformed line is reported by number without its text (70 WR-07)
+- [x] **HYG-13**: The global flags `--quiet` and `--verbose` take effect on every `paladin-cli` command: quiet leaves the requested result on stdout and errors and warnings on stderr, and the default output does not change
+- [x] **HYG-14**: The image `Dockerfile.server` builds and `k8s/server/worker-deployment.yaml` boot together as shipped: the image has every backend the manifest selects, and the manifest satisfies the boot rules
+- [x] **HYG-15**: `k8s/deployment.yaml` passes its Redis and object-store settings under names the application reads, no documented command removes a Secret key it does not name, and worker pods hold no admin API key (70 WR-05, 70 WR-06, R-30)
+- [x] **DOCS-16**: Every Paladin configuration shown on the CLI pages or shipped in `examples/cli_configs/` loads through the loader `paladin-cli` uses, with no key the loader ignores, and a CI test holds it
 - [ ] **DOCS-17**: The onboarding page describes only what the wizard does (70 WR-08)
-- [ ] **DOCS-18**: Every battalion configuration that is shipped, shown in the documentation, or written by `battalion new`, `muster` or the onboarding wizard loads through the loader `paladin-cli battalion run` uses; the usage page says which types the command runs; and a CI test holds both
+- [x] **DOCS-18**: Every battalion configuration that is shipped, shown in the documentation, or written by `battalion new`, `muster` or the onboarding wizard loads through the loader `paladin-cli battalion run` uses; the usage page says which types the command runs; and a CI test holds both
 - [ ] **CIREL-13**: A bare-host `make coverage` run has a recorded `Lines:` figure, or the cause of `database is locked` is established and the owner's decision is recorded
 
 ### Release (SHIP)
@@ -302,15 +302,15 @@ Which phases cover which requirements. Updated during roadmap creation.
 | DOCS-13 | Phase 70 | Gaps Found |
 | DOCS-14 | Phase 70 | Gaps Found |
 | DOCS-15 | Phase 70 | Gaps Found |
-| HYG-10 | Phase 70.1 | Pending |
-| HYG-11 | Phase 70.1 | Pending |
-| HYG-12 | Phase 70.1 | Pending |
-| HYG-13 | Phase 70.1 | Pending |
-| HYG-14 | Phase 70.1 | Pending |
-| HYG-15 | Phase 70.1 | Pending |
-| DOCS-16 | Phase 70.1 | Pending |
+| HYG-10 | Phase 70.1 | Complete |
+| HYG-11 | Phase 70.1 | Complete |
+| HYG-12 | Phase 70.1 | Complete |
+| HYG-13 | Phase 70.1 | Complete |
+| HYG-14 | Phase 70.1 | Complete |
+| HYG-15 | Phase 70.1 | Complete |
+| DOCS-16 | Phase 70.1 | Complete |
 | DOCS-17 | Phase 70.1 | Pending |
-| DOCS-18 | Phase 70.1 | Pending |
+| DOCS-18 | Phase 70.1 | Complete |
 | CIREL-13 | Phase 70.1 | Pending |
 | SHIP-11 | Phase 71 | Pending |
 | SHIP-12 | Phase 71 | Pending |

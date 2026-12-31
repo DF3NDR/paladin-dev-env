@@ -955,7 +955,7 @@ Plans:
 
 **Wave 6** *(blocked on every code plan)*
 
-- [ ] 70.1-09-PLAN.md — CHANGELOG, MIGRATION and `CONCERNS.md`, full local gate and credential review (HYG-10 to HYG-15, DOCS-16 to DOCS-18, D-10) (wave 6)
+- [x] 70.1-09-PLAN.md — CHANGELOG, MIGRATION and `CONCERNS.md`, full local gate and credential review (HYG-10 to HYG-15, DOCS-16 to DOCS-18, D-10) (wave 6)
 
 **Wave 7** *(measured on the finished tree)*
 

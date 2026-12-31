@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 70.1
 current_phase_name: pre-release-gap-closure-onboarding-merge-config-docs-k8s-man
 status: executing
-stopped_at: Completed 70.1-07-PLAN.md
-last_updated: "2026-12-31T19:09:41.411Z"
+stopped_at: Completed 70.1-09-PLAN.md
+last_updated: "2026-12-31T20:19:32.587Z"
 last_activity: 2026-12-31
 last_activity_desc: Phase 70.1 execution started
 progress:
   total_phases: 13
   completed_phases: 12
   total_plans: 157
-  completed_plans: 155
+  completed_plans: 156
 ---
 
 # Project State
@@ -54,7 +54,7 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 70.1 (pre-release-gap-closure-onboarding-merge-config-docs-k8s-man) — EXECUTING
-Plan: 13 of 14
+Plan: 14 of 14
 Status: Ready to execute
 Last activity: 2026-12-31 — Phase 70.1 execution started
 
@@ -613,6 +613,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 70.1 P14 | 17min | 2 tasks | 11 files |
 | Phase 70.1 P08 | 12 min | 2 tasks | 4 files |
 | Phase 70.1 P07 | 18 min | 3 tasks | 13 files |
+| Phase 70.1 P09 | 26 min | 2 tasks | 3 files |
 
 ## Accumulated Context
 
@@ -857,12 +858,14 @@ kept here:
 - [Phase 70.1]: 70.1-06: paladin-cli features never printed its table; fixed, so its normal output changed (release notes should say so)
 - [Phase 70.1]: 70.1-13: a comment in a shipped battalion file may not offer a setting battalion run does not apply, and every such file must hold at least one run command
 - [Phase 70.1]: 70.1-13: observability_level stays in the Conclave examples, with a comment that paladin-cli prints none of the log it controls (no logger installed)
-- [Phase 70.1]: 70.1-14: battalion run sends every request to OpenAI whatever provider an entry names; the guard refuses other providers, the usage page warns, and the fix is an owner decision (todo, severity major)
+- [Phase 70.1]: 70.1-14: battalion run sent every request to OpenAI whatever provider an entry named; the owner ruled on 2026-12-31, 'Refuse other providers', and commits 808e4fe and ebb842f make it exit 1 before any request for a provider other than openai (70.1-FOLLOWUP-provider-refusal.md)
 - [Phase 70.1]: 70.1-14: a Paladin's timeout_seconds is applied by neither battalion run nor agent run (max_loops times 60 s bounds an attempt); documented and filed, not fixed
 - [Phase 70.1]: 70.1-08: owner ruled on 2026-12-31, 'Refuse loader variables': paladin-cli refuses a whole ./.env that names an LD_ or DYLD_ variable — no reason stated by the owner; the orchestrator had recommended this option
 - [Phase 70.1]: 70.1-08: the rule was not widened; RUSTUP_TOOLCHAIN in .env and a rust-toolchain.toml still choose the rustc setup-check runs (deferred, owner decision)
 - [Phase 70.1]: 70.1-07: --quiet now applies to agent, battalion, maneuver, arsenal, graph export and run export; output without a flag is byte-identical to the pre-plan binary
 - [Phase 70.1]: 70.1-07: a Maneuver run still asks for its input on a terminal, so its output cannot be captured; reading stdin as the other types do is an owner decision (FA-70.1-07-c)
+- [Phase 70.1]: 70.1-09: DOCS-17 stays Pending; steps 1 to 4 of cli-onboarding.md still describe what the wizard does not do (recorded in deferred-items.md and WINDOWS.md)
+- [Phase 70.1]: 70.1-09: the release notes say battalion run sent such a request to OpenAI before, with no advice on past exposure and no version numbers; whether to warn is an open owner decision
 
 ### Pending Todos
 
@@ -1403,8 +1406,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-31T19:09:41.373Z
-Stopped at: Completed 70.1-07-PLAN.md
+Last session: 2026-12-31T20:19:32.550Z
+Stopped at: Completed 70.1-09-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

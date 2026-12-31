@@ -31,10 +31,17 @@ kubectl apply -f k8s/server/secret.yaml -f k8s/server/deployment.yaml -f k8s/ser
 ### Worker replicas (Platform API, v0.10)
 
 - [`server/worker-deployment.yaml`](server/worker-deployment.yaml) — a `paladin-worker`
-  Deployment (`replicas: 2`) running the SAME image as `server/deployment.yaml`, with `APP_RUN_
-  STORE_BACKEND=postgres`, `APP_RUN_QUEUE_BACKEND=redis` and `APP_RUN_WORKER_CONCURRENCY=4` set
-  so its pods drive `RunWorkerPool` against the durable run store and queue instead of serving
-  API traffic. No separate Service is needed — worker pods only consume work.
+  Deployment (`replicas: 2`) running the SAME image as `server/deployment.yaml`, with
+  `APP_RUN_STORE_BACKEND=postgres`, `APP_WAYPOINT_STORE_BACKEND=postgres`,
+  `APP_WAYPOINT_STORE_POSTGRES_URL_ENV=PALADIN_RUN_DB_URL`, `APP_RUN_QUEUE_BACKEND=redis` and
+  `APP_RUN_WORKER_CONCURRENCY=4` set so its pods drive `RunWorkerPool` against the durable run
+  store and queue instead of serving API traffic. The run store needs the waypoint store: the
+  server refuses to boot with one and not the other. No separate Service is needed — worker pods
+  only consume work.
+
+**Postgres is yours to provide.** No Postgres manifest ships here. `run-db-url` (below) must
+point at a database you operate and the pods can reach; the run store and the waypoint store
+both use it. Redis is the one `k8s/redis.yaml` creates, under the Service name `paladin-redis`.
 
 Workers use **two Secrets and neither is the API's**. The worker pods never mount
 `paladin-server-secrets` (it holds `http.auth.api_keys`, the admin keys); rotating it never
@@ -52,17 +59,69 @@ Without the variable the role is `api`, which refuses to boot with auth enabled 
 `scripts/check-worker-secrets.sh` fails the build if the worker manifests ever name the API
 Secret, carry `http.auth`, or lose the role marker.
 
-Apply order: create both Secrets first, then the Deployment (its pods stay `Pending` until the
-Secrets they mount exist):
+Apply order: create the Secrets and Redis first, then the Deployment (its pods stay `Pending`
+until the Secrets they mount exist). Replace `CHANGE_ME` and `your-postgres-host` with the values
+of your own database.
+
+`paladin-secrets` needs the two keys `run-db-url` and `redis-url`. On a cluster that has no
+`paladin-secrets` yet, create it:
 
 ```bash
-cp k8s/server/worker-secret.yaml.example k8s/server/worker-secret.yaml   # paste the worker's own provider key (gitignored)
 kubectl -n paladin create secret generic paladin-secrets \
-  --from-literal=run-db-url=postgres://paladin:CHANGE_ME@postgres:5432/paladin_runs \
-  --from-literal=redis-url=redis://redis:6379
+  --from-literal=run-db-url=postgres://paladin:CHANGE_ME@your-postgres-host:5432/paladin_runs \
+  --from-literal=redis-url=redis://paladin-redis:6379
+```
+
+When the [Quick Start](#quick-start) already created `paladin-secrets`, `create` fails with
+"already exists". Add the two keys to it instead; `patch` leaves its other keys as they are:
+
+```bash
+kubectl -n paladin patch secret paladin-secrets --type merge -p '{"stringData":{"run-db-url":"postgres://paladin:CHANGE_ME@your-postgres-host:5432/paladin_runs","redis-url":"redis://paladin-redis:6379"}}'
+```
+
+Then deploy Redis, the worker's own Secret and the workers:
+
+```bash
+kubectl apply -f k8s/redis.yaml
+cp k8s/server/worker-secret.yaml.example k8s/server/worker-secret.yaml   # paste the worker's own provider key (gitignored)
 kubectl apply -f k8s/server/worker-secret.yaml
 kubectl apply -f k8s/server/worker-deployment.yaml
 ```
+
+#### Accept runs on the API replicas (opt-in)
+
+[`server/deployment.yaml`](server/deployment.yaml) is standalone: it sets no run store, so its
+`/v1/runs` routes answer **501** and nothing reaches the workers. To accept runs there, add these
+eight variables to the `env` list of its `paladin-server` container, with the same values as the
+worker Deployment:
+
+```yaml
+            - name: APP_RUN_STORE_BACKEND
+              value: "postgres"
+            - name: APP_RUN_STORE_URL_ENV
+              value: "PALADIN_RUN_DB_URL"
+            - name: PALADIN_RUN_DB_URL
+              valueFrom:
+                secretKeyRef:
+                  name: paladin-secrets
+                  key: run-db-url
+            - name: APP_RUN_QUEUE_BACKEND
+              value: "redis"
+            - name: APP_RUN_QUEUE_URL_ENV
+              value: "PALADIN_REDIS_URL"
+            - name: PALADIN_REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: paladin-secrets
+                  key: redis-url
+            - name: APP_WAYPOINT_STORE_BACKEND
+              value: "postgres"
+            - name: APP_WAYPOINT_STORE_POSTGRES_URL_ENV
+              value: "PALADIN_RUN_DB_URL"
+```
+
+The API pods then run a worker pool too: a server with a run store both accepts runs and executes
+them.
 
 > **Auth token store, revisited for a worker/API split.** Running `paladin-worker` pods
 > alongside multiple `paladin-server` API replicas does not change ADR-0041's scope: the

@@ -1,9 +1,10 @@
 # Worker-replica Deployment for the Platform API run server (PRD 06 §6; PLAT-02).
 #
 # Same image as k8s/server/deployment.yaml (the paladin-server binary), different env: this
-# Deployment's pods drive RunWorkerPool -- dequeuing from the same durable queue the API
-# replicas (deployment.yaml) enqueue onto, and driving the same durable run store both sets of
-# pods share. No separate Service is needed: worker pods consume work, they do not serve
+# Deployment's pods drive RunWorkerPool -- dequeuing from a durable queue and driving a durable
+# run store. deployment.yaml selects neither, so its API replicas accept no runs as shipped:
+# k8s/README.md ("Worker replicas") shows the variables to add to them so they enqueue onto this
+# queue and share this store. No separate Service is needed: worker pods consume work, they do not serve
 # inbound traffic; liveness/readiness probes hit the pod IP directly via the kubelet, with no
 # Service resource routing to them.
 #
@@ -15,9 +16,9 @@
 # `PALADIN_SERVER_ROLE=worker` below makes the binary boot without `http.auth` and answer 401 on
 # every /v1 route (health and readiness stay open). scripts/check-worker-secrets.sh enforces this.
 #
-# Every env var below is one of the config structs `src/config/{run_store,run_queue,
-# run_worker,schedules}.rs` (Phase 27, PLAT-01/02/05) reads via `APP_`-prefixed env overrides --
-# see docs/src/api-reference/platform-api.md#configuration for the full table and defaults.
+# Every `APP_` env var below is read by one of the config structs `src/config/{run_store,
+# run_queue,waypoint_store,run_worker,schedules}.rs` (Phase 27, PLAT-01/02/05) as an env
+# override -- see docs/src/api-reference/platform-api.md#configuration for the full table and defaults.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -106,6 +107,14 @@ spec:
                 secretKeyRef:
                   name: paladin-secrets
                   key: redis-url
+
+            # --- Waypoint store -- the run store refuses to boot without one (every run's
+            # superstep state is written there, so another worker can resume it). Both use the
+            # same Postgres database, so it names the same connection string variable.
+            - name: APP_WAYPOINT_STORE_BACKEND
+              value: "postgres"
+            - name: APP_WAYPOINT_STORE_POSTGRES_URL_ENV
+              value: "PALADIN_RUN_DB_URL"
 
             # --- Worker pool tuning (PLAT-02, D-10) -- each of this Deployment's replicas runs
             # its own pool of this size; the heartbeat interval is DERIVED as lease_seconds / 4,

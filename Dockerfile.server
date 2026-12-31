@@ -1,8 +1,11 @@
 # Multi-stage Dockerfile for the Paladin HTTP API server (`paladin-server`).
 #
 # Builds the `web-server` feature (the agent HTTP API: /v1 routes, health/readiness,
-# OpenAPI docs, auth) and runs it from a minimal Debian runtime. Health checking is left
-# to the orchestrator's probes (see k8s/server/) — `debian:12-slim` has no curl.
+# OpenAPI docs, auth) with `storage-postgres` (the Postgres run and waypoint stores) and
+# `redis-queue` (the Redis run queue), and runs it from a minimal Debian runtime. The two
+# backends are compiled in and stay unused until the configuration selects them
+# (k8s/server/worker-deployment.yaml does). Health checking is left to the orchestrator's
+# probes (see k8s/server/) — `debian:12-slim` has no curl.
 #
 #   docker build -f Dockerfile.server -t paladin-server:latest .   (or: make docker-build-server)
 #   docker run --rm -p 8080:8080 -v "$PWD/config.yml:/etc/paladin/config.yml:ro" \
@@ -13,7 +16,8 @@
 # mounted (or `http.auth.enabled: false` is set for development).
 
 # =============================================================================
-# Stage 1: Builder — compiles `paladin-server` with the `web-server` feature.
+# Stage 1: Builder — compiles `paladin-server` with the `web-server`, `storage-postgres`
+# and `redis-queue` features.
 # Bookworm (Debian 12) for OpenSSL 3.x, matching the runtime ABI.
 # =============================================================================
 FROM rust:1.97.1-slim-bookworm AS builder
@@ -36,8 +40,10 @@ COPY benches ./benches
 # SQL migrations are embedded in the binary at compile time (D-17,
 # crates/paladin-memory/src/migrations.rs) -- no migrations/ directory to copy.
 
-# Build only the server binary with its feature.
-RUN cargo build --release --bin paladin-server --features web-server
+# Build only the server binary with its features: the HTTP API, the Postgres run and waypoint
+# stores and the Redis queue. All are compiled in and stay unused until the configuration
+# selects them.
+RUN cargo build --release --bin paladin-server --features web-server,storage-postgres,redis-queue
 
 # Strip debug symbols to shrink the image.
 RUN strip target/release/paladin-server

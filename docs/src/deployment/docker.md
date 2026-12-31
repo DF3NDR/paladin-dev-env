@@ -114,7 +114,7 @@ Paladin's multi-stage Dockerfile optimizes for size and security. There are thre
 
 - **`Dockerfile`** — Standard two-stage build (`builder` → `runtime`) for the full `paladin` CLI binary
 - **`Dockerfile.chef`** — Cargo-chef optimized build for faster CI (caches Rust dependencies as a separate layer)
-- **`Dockerfile.server`** — Builds `paladin-server` (the `web-server` feature only: agent HTTP API, health/readiness, OpenAPI docs, auth); built via `make docker-build-server` and used by `docker/docker-compose.server.yml`
+- **`Dockerfile.server`** — Builds `paladin-server` with the `web-server`, `storage-postgres` and `redis-queue` features (the agent HTTP API, health/readiness, OpenAPI docs and auth, plus the Postgres run and waypoint stores and the Redis queue, which stay unused until the configuration selects them); built via `make docker-build-server` and used by `docker/docker-compose.server.yml`
 
 The `paladin` binary carries `required-features = ["cli"]` (ADR-0023, `.planning/decisions/0023-cli-dependency-isolation.md`), so a build command that omits `--features cli` fails — the Dockerfile below always passes it.
 

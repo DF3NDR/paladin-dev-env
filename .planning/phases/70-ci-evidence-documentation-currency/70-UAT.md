@@ -3,7 +3,7 @@ status: complete
 phase: 70-ci-evidence-documentation-currency
 source: [70-VERIFICATION.md]  # tests 9-12 from the re-verification of 2026-12-30
 started: 2026-12-27T22:10:00Z
-updated: 2026-12-31T00:15:00Z
+updated: 2026-12-31T00:30:00Z
 ---
 
 ## Current Test
@@ -24,8 +24,8 @@ note: Maintainer accepted CIREL-12 as met by the recorded bare-host walk; it sta
 
 ### 3. Decide the 70-11 truth "guide, coverage.sh text and make help name the sequence that worked on that host"
 expected: Accept that the test-stack service steps are that sequence although `make coverage` still failed there, or require a completed bare-host run. The cause of the two SQLite failures is not established.
-result: skipped
-reason: "Deferred follow-up: defer: settle the SQLite failures on the bare host before Phase 71"
+result: pass
+note: Closed by the maintainer on 2026-12-31 as an accepted deferral. The truth is accepted for this phase on the test-stack service steps; `make coverage` has still not completed on the bare host and the cause of the two SQLite failures is not established. That work is carried by the todo under Deferred Follow-Ups, to settle before Phase 71. Earlier record: skipped, "defer: settle the SQLite failures on the bare host before Phase 71".
 
 ### 4. Confirm the Codecov report on codecov.io
 expected: For commit 189830c1f79e66889cb1f3963c666b0861ad0d40 (or 461fb4b2, a later upload), a report exists and was built from one file, lcov.info. Needs the maintainer's login.
@@ -49,7 +49,8 @@ note: Maintainer asked for an audit of the plan 05 prohibition (marked Not check
 
 ### 8. Decide the review findings judged outside this phase's criteria
 expected: CR-01 (onboarding Merge deletes API keys), WR-03 (garrison YAML does not load), WR-05 (REDIS_PASSWORD in k8s), WR-06 (troubleshooting kubectl commands) and WR-08 (onboarding page describes resume and non-interactive modes that do not exist) each have a pending todo or a fix before Phase 71, or are accepted. Only CR-01 has a pending todo today. If the goal sentence covers product behaviour and YAML schema, not only Cargo features and environment variables, then WR-03, WR-08 and the CR-01 merge claim are gaps.
-result: issue
+result: pass
+resolved_from: issue  # closed by the maintainer on 2026-12-31: gaps G-70-8-WR03, WR06 and WR08 are resolved by plans 70-15 to 70-18 and their follow-up checks are tests 10 to 12
 reported: "WR-03, WR-06, WR-08 are gaps; CR-01 before Phase 71; WR-05 file a todo marked for phase 71"
 severity: major
 note: CR-01 is carried by todo 2026-12-27-onboarding-merge-drops-other-provider-keys and WR-05 by todo 2026-12-30-k8s-deployment-passes-redis-password-paladin-does-not-read, both marked settle_before phase 71. The maintainer read the goal sentence as covering documented YAML and documented behaviour.
@@ -77,10 +78,10 @@ note: Maintainer reported pass on 2026-12-31; the nine prohibitions were accepte
 ## Summary
 
 total: 12
-passed: 10
-issues: 1
+passed: 12
+issues: 0
 pending: 0
-skipped: 1
+skipped: 0
 blocked: 0
 
 ## Gaps

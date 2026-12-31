@@ -1,7 +1,7 @@
 ---
 phase: 70-ci-evidence-documentation-currency
 verified: 2026-12-30T21:50:00Z
-status: human_needed
+status: passed
 score: 29/31 must-haves verified
 behavior_unverified: 0
 overrides_applied: 0
@@ -9,6 +9,7 @@ re_verification:
   previous_status: human_needed
   previous_score: 17/20
   gaps_closed:
+
     - "G-70-8-WR03: the garrison YAML examples in the docs load with the shipped loader"
     - "G-70-8-WR06: the troubleshooting page's kubectl commands for paladin-secrets leave the deployment working (cluster behaviour not run)"
     - "G-70-8-WR08: the onboarding page describes only behaviour the wizard has"
@@ -16,15 +17,19 @@ re_verification:
   gaps_remaining: []
   regressions: []
 human_verification:
+
   - test: "Rule on the new review findings of the same kind as test 8 (documented YAML and documented behaviour): WR-09, WR-10, WR-11, WR-12, WR-13, and WR-14"
     expected: "Each is a gap, has a todo marked settle_before phase 71, or is accepted. Recommended: fix the WR-12 sentence now (introduced by 3de45706); todos for the others. If the test-8 reading is applied to them as gaps, the phase status is gaps_found."
     why_human: "No roadmap criterion, plan truth or gap truth names them. Whether the goal sentence reaches them is the owner's call. None has a todo, and Phase 71 closes todos, not review findings."
+
   - test: "70-16 cluster check: with the k8s/ manifests and a secret made from k8s/secret.yaml.example, run the first pair of commands under 'Invalid API Key' with a throwaway value, then kubectl -n paladin get secret paladin-secrets -o jsonpath='{.data}'"
     expected: "All eight keys are still there, only OPENAI_API_KEY changed, and the new pod starts"
     why_human: "insufficient_spec (backstop). No kubectl and no cluster here."
+
   - test: "Open the CI and docs.yml runs for 43e0a55e (or the first run that contains it)"
     expected: "Step 'mdbook build docs/' is green with no broken link or undefined reference; CLI Snapshot Tests and the shell-guard step pass"
     why_human: "mdbook is not installed and the GitHub API is not enabled in this session."
+
   - test: "Resolve the 9 judgment-tier prohibitions of plans 70-15 to 70-18 (table under 'Prohibitions')"
     expected: "Each confirmed held, or raised"
     why_human: "unverified-prohibition - human review recommended. The verifier's verdicts are not authoritative."

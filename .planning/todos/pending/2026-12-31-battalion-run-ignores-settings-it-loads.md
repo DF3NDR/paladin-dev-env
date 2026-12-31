@@ -19,9 +19,9 @@ dispositioned_by: phase 70.1 plan 70.1-14 (DOCS-18, FA-70.1-14-c)
 ## Problem
 
 A battalion file can hold settings that load without an error and then do nothing. An operator can
-believe that memory, tools or a time limit are in force when they are not. `provider.type` is the
-most serious of these and has its own todo,
-`2026-12-31-battalion-run-sends-every-request-to-openai.md`.
+believe that memory, tools or a time limit are in force when they are not. `provider.type` was the
+most serious of these; since 2026-12-31 another provider than `openai` is refused, and what is
+left of it has its own todo, `2026-12-31-battalion-run-sends-every-request-to-openai.md`.
 
 ## Evidence
 

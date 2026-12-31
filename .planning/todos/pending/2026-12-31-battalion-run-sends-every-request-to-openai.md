@@ -1,10 +1,11 @@
 ---
 created: 2026-12-31T18:31:17Z
-title: "paladin-cli battalion run sends every request to OpenAI, whatever provider an entry names"
+title: "paladin-cli battalion run supports only OpenAI: it refuses other providers instead of routing to them"
 area: cli
-severity: major
+severity: minor
 files:
   - src/application/cli/commands/battalion.rs
+  - tests/cli/battalion_provider_test.rs
   - docs/src/appendix/cli-muster.md
   - docs/src/appendix/cli-usage.md
   - tests/cli/doc_yaml_load_test.rs
@@ -13,7 +14,18 @@ resolves_phase: 71
 dispositioned_by: phase 70.1 plan 70.1-14 (DOCS-18, found while executing, not in the plan)
 ---
 
-## Problem
+## Status (2026-12-31)
+
+**Done (owner ruling "Refuse other providers", 2026-12-31):** a Formation, Phalanx, Conclave or
+Maneuver with an entry whose `provider.type` is not `openai` is refused with exit code 1, before
+any API key check and without a request. The message names the entry and the provider. Held by
+`tests/cli/battalion_provider_test.rs`; `cli-usage.md` and `cli-muster.md` say it. No prompt can
+now reach a vendor the file did not name, so the severity is lowered from major to minor.
+
+**Open:** real multi-provider support. `battalion run` still builds one execution service on the
+OpenAI port for the whole run.
+
+## Problem (as found, before the refusal)
 
 A battalion entry with `provider.type: anthropic` or `deepseek` has its requests sent to OpenAI,
 with the OpenAI key and the entry's model name. Prompts and input reach a vendor the operator did
@@ -36,14 +48,13 @@ not choose, and nothing says so. A run with only the chosen provider's key fails
 
 ## What to do
 
-Owner decision, and worth taking before the next release: give each Paladin the port of its own
-provider (one execution service per provider, or a port that routes), or refuse a provider other
-than `openai` with an error until that exists. A fix changes:
+Give each Paladin the port of its own provider (one execution service per provider, or a port that
+routes), then drop:
 
-- the paragraph on `provider.type` in `docs/src/appendix/cli-usage.md`, and the sentence above the
-  Battalion schema blocks there;
-- `APPLIED_PROVIDER`, `UNAPPLIED_PROVIDERS` and `an_anthropic_entry_still_needs_the_openai_key` in
-  `tests/cli/doc_yaml_load_test.rs`.
-
-`docs/src/appendix/cli-muster.md` (about line 237) tells the reader to edit `provider.type` to use
-another provider. That is wrong today and was outside the files of plan 70.1-14.
+- `require_run_provider`, `require_run_providers` and `RUN_PROVIDER` in
+  `src/application/cli/commands/battalion.rs`, and `tests/cli/battalion_provider_test.rs`;
+- `RUN_PROVIDER`, `REFUSED_PROVIDERS` and `planted_other_provider_is_refused` in
+  `tests/cli/doc_yaml_load_test.rs`;
+- the section "The provider `battalion run` supports" and the two links to it in
+  `docs/src/appendix/cli-usage.md`, and the two statements in `docs/src/appendix/cli-muster.md`
+  under "Provider Selection" and "LLM provider errors".

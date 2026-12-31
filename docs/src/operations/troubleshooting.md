@@ -401,8 +401,8 @@ agents:
 
 **Diagnosis:**
 ```bash
-# Check environment
-kubectl exec deployment/paladin -- env | grep -i key
+# List the key variables that are set, by name only; the values are secrets
+kubectl -n paladin exec deployment/paladin -- sh -c 'env | cut -d= -f1 | grep -i key'
 ```
 
 **Solutions:**
@@ -495,11 +495,14 @@ kubectl exec deployment/paladin -- redis-cli -h redis ping
 **Solutions:**
 ```bash
 # Fix: Restart Redis
-kubectl rollout restart statefulset redis
+kubectl -n paladin rollout restart deployment/paladin-redis
 
-# Or check authentication
-kubectl get secret redis-auth -o jsonpath='{.data.password}' | base64 -d
+# Or check that a password is set: lists key names and sizes, never the value
+kubectl -n paladin describe secret paladin-secrets
 ```
+
+The Redis that `k8s/redis.yaml` ships asks for no password, and `REDIS_PASSWORD` is an optional key
+of `paladin-secrets`. A size of 0 bytes beside `REDIS_PASSWORD` means no password is set.
 
 ### Object Store (RustFS/S3) Errors
 
@@ -575,8 +578,11 @@ cd debug-bundle
 # Logs
 kubectl logs deployment/paladin -n $NAMESPACE > paladin.log
 
-# Configuration
-kubectl get all,cm,secrets -n $NAMESPACE -o yaml > resources.yaml
+# Configuration. Secrets are left out: their values are only base64-encoded
+kubectl get all,cm -n $NAMESPACE -o yaml > resources.yaml
+
+# Secret key names and sizes only, no values
+kubectl describe secrets -n $NAMESPACE > secret-names.txt
 
 # Readiness snapshot (no /metrics endpoint exists — see Diagnostic Tools note)
 curl http://localhost:8080/ready > readiness.txt
@@ -588,6 +594,10 @@ cd ..
 tar czf $OUTPUT debug-bundle/
 echo "Debug bundle created: $OUTPUT"
 ```
+
+The bundle holds no Secret values, only their key names. Read through it before you attach it to an
+issue all the same: logs and ConfigMaps can hold hostnames, prompts or a key that was pasted into the
+wrong place.
 
 ### Open an Issue
 

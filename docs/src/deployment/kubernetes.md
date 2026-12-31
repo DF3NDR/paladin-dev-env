@@ -973,7 +973,8 @@ kubectl get endpoints -n paladin
 
 # Config issues
 kubectl get configmap paladin-config -o yaml -n paladin
-kubectl get secret paladin-secrets -o yaml -n paladin
+# Key names and sizes only; the values are secrets
+kubectl describe secret paladin-secrets -n paladin
 
 # Resource constraints
 kubectl top pods -n paladin

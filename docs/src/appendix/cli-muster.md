@@ -1,6 +1,6 @@
-# paladin-cli muster - AI-Powered Battalion Generation
+# paladin-cli muster - Battalion Generation
 
-Generate production-ready Battalion configurations from natural language descriptions using LLM intelligence.
+Write a Battalion configuration file from a task description.
 
 ## Table of Contents
 
@@ -15,41 +15,49 @@ Generate production-ready Battalion configurations from natural language descrip
 
 ## Overview
 
-The `muster` command leverages LLM intelligence to:
-- **Translate** natural language descriptions into Battalion configurations
-- **Recommend** an orchestration pattern (Formation, Phalanx, Campaign, Chain of Command,
-  Conclave, Maneuver) based on the task description
-- **Generate** a complete YAML configuration
-- **Review** the generated configuration before saving (accept, edit, or cancel), unless
-  `--no-review` skips the step
-- **Execute** the battalion immediately after generation, when `--execute` is given
+The `muster` command:
+- **Picks** an orchestration pattern from keywords in the task text
+- **Writes** a YAML configuration that `paladin-cli battalion run` loads
+- **Shows** the configuration before saving it, unless `--no-review` skips the step
+
+### What this release does
+
+- The pattern comes from keywords in the task text. `muster` calls no LLM provider and needs no
+  API key. Every run prints `LLM analysis failed: ... Using template fallback.`
+- Formation, Phalanx and Conclave are the possible results. Campaign, Chain of Command and
+  Maneuver are never recommended.
+- `--provider` and `--model` are accepted and change nothing. Every agent in the file uses the
+  provider `openai` and the model `gpt-4o-mini`.
+- `--execute` saves the file and then stops with an error (exit code 2).
+- Answering `n` to "Accept this configuration?" and `y` to "Edit configuration?" keeps the
+  generated text. No editor opens.
 
 ### When to Use Muster
 
 ✅ **Use muster when:**
-- Creating complex multi-agent workflows from scratch
-- Prototyping new orchestration patterns
-- Need AI suggestions for optimal agent coordination
-- Want a ready-to-edit configuration quickly
+- You want a starting file for a Formation, Phalanx or Conclave that you then edit
 
 ❌ **Don't use muster when:**
-- You have existing configurations (use `paladin-cli battalion run` instead)
-- Need precise manual control over every parameter
-- Working with sensitive/proprietary orchestration logic
+- You have a configuration already (run it with `paladin-cli battalion run`)
+- You need a Campaign, a Chain of Command or a Maneuver (start from
+  `paladin-cli battalion new`)
 
 ## Quick Start
 
 ### Basic Usage
 
 ```bash
-# Generate a simple sequential workflow
-paladin-cli muster --task "Create a data analysis pipeline: fetch data, clean it, analyze patterns, generate report"
+# Words such as "then" give a Formation
+paladin-cli muster --task "Extract the key facts, then write a report"
 
-# Generate a parallel processing workflow
-paladin-cli muster --task "Process customer reviews in parallel: sentiment analysis, topic extraction, summary generation"
+# Words such as "compare" give a Phalanx
+paladin-cli muster --task "Compare the customer reviews from multiple angles"
 
-# Generate and save to a specific path, skipping the interactive review
-paladin-cli muster --task "Code review workflow" --output code_review.yaml --no-review
+# Words such as "debate" give a Conclave. Save to a chosen path and skip the review
+paladin-cli muster --task "Debate whether to adopt the proposal" --output panel.yaml --no-review
+
+# Run the saved file. The input is one line on standard input
+echo "The proposal: move the weekly release to Tuesday" | paladin-cli battalion run -c panel.yaml -t conclave
 ```
 
 ## Command Syntax
@@ -78,162 +86,180 @@ Options:
 ```
 
 `--quiet` and `--verbose` are global flags shared by every subcommand. The orchestration pattern
-is chosen by the LLM analysis rather than a flag, output is always YAML, and the only interactive
-step is the accept/edit/cancel review prompt (skipped with `--no-review`); there is no separate
-flag to force a pattern, pick an output format, auto-confirm, tune generation temperature, toggle
-schema validation, or enter a conversational refinement mode.
+comes from keywords in the task text rather than from a flag, and output is always YAML. The
+interactive steps are the task prompt (when `--task` is omitted) and the review prompts (skipped
+with `--no-review`). There is no flag to force a pattern, pick an output format, auto-confirm,
+tune generation temperature, toggle schema validation, or enter a conversational refinement mode.
 
 ## Generation Workflow
+
+The samples in this section come from one run.
 
 ### 1. Analysis Phase
 
 ```bash
-paladin-cli muster --task "Build a content moderation system"
+paladin-cli muster --task "First analyze the text, then summarize the key points"
 ```
 
-```
-🏰 Muster - Battalion Configuration Generator
+```text
+┌═══════════════════════════════════════════════════┐
+│ 🏰 Muster - Battalion Configuration Generator │
+└═══════════════════════════════════════════════════┘
+ℹ Analyzing task requirements with AI...
+⚠ LLM analysis failed: Paladin execution error: LLM integration in muster - using template fallback. Using template fallback.
 
-Analyzing task requirements with AI...
-
-📋 Analysis Results
-Pattern: campaign
-Battalion: content_moderation_system
-Reasoning: ...
-Agents: 4 recommended
+━━ 📋 Analysis Results ━━
+ℹ Pattern: formation
+ℹ Battalion: sequential_workflow
+ℹ Reasoning: Detected sequential steps in task description
+ℹ Agents: 2 recommended
 ```
 
 ### 2. Configuration Generation
 
-```
-Generating battalion configuration...
+```text
+ℹ Generating battalion configuration...
 ```
 
 ### 3. Review Phase (skipped with `--no-review`)
 
+The command prints the configuration under this heading:
+
+```text
+━━ 📄 Generated Configuration ━━
 ```
-📄 Generated Configuration
 
-name: content_moderation_system
-description: Automated content moderation with classification and review
+```yaml
+# Battalion Configuration: sequential_workflow
+# Pattern: formation
+# Reasoning: Detected sequential steps in task description
+# Generated by: paladin-cli muster at 2026-12-31 16:08:13.547665052 UTC
 
-battalion:
-  type: campaign
-  graph:
-    nodes:
-      - id: content_classifier
-        paladin: classifier
-      - id: toxicity_detector
-        paladin: toxicity
-      - id: human_review
-        paladin: reviewer
-        condition: "{{toxicity_detector.score}} > 0.7"
-      - id: final_decision
-        paladin: decision_maker
-
-    edges:
-      - from: content_classifier
-        to: toxicity_detector
-      - from: toxicity_detector
-        to: human_review
-      - from: toxicity_detector
-        to: final_decision
-      - from: human_review
-        to: final_decision
+type: formation
+name: "sequential_workflow"
 
 paladins:
-  classifier:
-    system_prompt: "Classify content into categories..."
-    model: gpt-4o-mini
-    temperature: 0.3
-  # ... additional paladins
+  - inline:
+      name: "Analyzer"
+      system_prompt: |
+        Analyze the input and identify key points.
+      model: "gpt-4o-mini"
+      temperature: 0.7
+      max_loops: 3
+      timeout_seconds: 300
+      stop_words: []
+      provider:
+        type: openai
 
-Accept this configuration? [Y/n]:
+  - inline:
+      name: "Processor"
+      system_prompt: |
+        Process the analysis and generate output.
+      model: "gpt-4o-mini"
+      temperature: 0.7
+      max_loops: 3
+      timeout_seconds: 300
+      stop_words: []
+      provider:
+        type: openai
+
+# Pass output from each agent to the next
+pass_output_to_next: true
+```
+
+Then it asks:
+
+```text
+Accept this configuration? [Y/n]
 ```
 
 ### 4. Save (and optional Execute)
 
-The configuration is written to `--output` (or a timestamped default,
-`muster_<battalion_name>_<timestamp>.yaml`, if `--output` is omitted). If `--execute` was given,
-the battalion runs immediately after saving; otherwise the command prints the follow-up
-`paladin-cli battalion run -c <path>` invocation.
+The configuration is written to `--output`, or to
+`muster_<battalion_name>_<timestamp>.yaml` if `--output` is omitted. The command then prints how
+to run the file:
+
+```text
+To run this battalion: paladin-cli battalion run -c <path> -t formation
+```
+
+The input is one line on standard input:
+
+```bash
+echo "The text to analyze" | paladin-cli battalion run -c <path> -t formation
+```
+
+With `--execute`, the command saves the file, prints
+`Immediate battalion execution - use 'paladin-cli battalion run' manually` as an error, and exits
+with code 2.
 
 ## Configuration Options
 
 ### Orchestration Patterns
 
-The LLM analysis recommends one of six patterns based on the task description — there is no flag
-to force a pattern:
+There is no flag to force a pattern. The command looks for these words in the task text, in this
+order, and the first row that matches wins. The match ignores case and also finds a word inside a
+longer one: "authentication" holds "then".
 
-| Pattern | Best for |
-|---------|----------|
-| **Formation** (Sequential) | Linear workflows, step-by-step processing (extract → transform → load) |
-| **Phalanx** (Parallel) | Independent parallel tasks — multiple perspectives on the same input |
-| **Campaign** (Graph/DAG) | Complex workflows with branching or conditional logic |
-| **Chain of Command** (Hierarchical) | Manager-worker patterns, dynamic task distribution |
-| **Conclave** | Expert-panel discussion with voting, for consensus decisions |
-| **Maneuver** | Dynamic workflow adaptation at runtime |
+| Order | The task text holds | Pattern | Agents in the file |
+|-------|---------------------|---------|--------------------|
+| 1 | `then`, `after`, `followed by`, or both `analyze` and `summarize` | **Formation** (sequential) | `Analyzer`, `Processor` |
+| 2 | `multiple`, `different perspectives`, `various`, `compare` | **Phalanx** (parallel) | `Analyst1`, `Analyst2` |
+| 3 | `discuss`, `debate`, `consensus`, `decide` | **Conclave** (experts and an aggregator) | experts `Advocate`, `Critic`; aggregator `Moderator` |
+| 4 | none of these | **Formation** | `Processor` |
 
-Describe the dependency shape you want in `--task` to steer the recommendation, for example:
+Only row 4 puts the task text into the file, in the system prompt of its one agent. The other
+rows write fixed system prompts: edit them, and give your material as input when you run the
+battalion.
 
 ```bash
 paladin-cli muster --task "Data processing pipeline: extract, then transform, then load"
 
 paladin-cli muster --task "Analyze documents from multiple independent perspectives in parallel"
 
-paladin-cli muster --task "Complex workflow with conditional branches based on review outcome"
+paladin-cli muster --task "Discuss the release plan and decide on a date"
+```
+
+For the other patterns, start from a template:
+
+```bash
+paladin-cli battalion new -n review -t maneuver -o review.yaml
 ```
 
 ### Provider Selection
 
-```bash
-# Use a specific provider
-paladin-cli muster --task "Customer support workflow" --provider openai
-
-# Use a specific model
-paladin-cli muster --task "Research synthesis" --provider anthropic --model claude-3-opus
-```
+`--provider` and `--model` are accepted and change nothing in this release. To use another
+provider or model, edit `provider.type` and `model` of each agent in the saved file.
 
 There is no `--temperature` flag on `muster` — generation temperature is not user-configurable
 for this subcommand.
 
 ## Best Practices
 
-### 1. Write Clear Descriptions
+### 1. Name the Shape You Want
 
 ✅ **Good:**
 ```bash
-paladin-cli muster --task "Create a 3-stage content pipeline:
-1. Extract key information from articles
-2. Summarize findings into bullet points
-3. Generate social media posts from summaries"
+paladin-cli muster --task "Extract the key facts from the article, then summarize them"
 ```
 
-❌ **Avoid:**
+❌ **Avoid** (no word of the table, so one agent):
 ```bash
 paladin-cli muster --task "do content stuff"
 ```
 
-### 2. Specify Requirements
+### 2. Set the Details in the File
 
-```bash
-paladin-cli muster --task "
-Research workflow that:
-- Searches multiple sources in parallel
-- Synthesizes findings sequentially
-- Requires 4-5 specialized agents
-- Should complete within 2 minutes
-"
-```
+The number of agents, their names, prompts, models, loops and timeouts are fixed by the pattern.
+Requirements written into the task text do not change them. Edit the saved file.
 
 ### 3. Use the Review Step to Confirm or Cancel
 
-The review prompt (skipped with `--no-review`) lets you accept the generated configuration or
-cancel the run before anything is saved:
+The review prompt (skipped with `--no-review`) lets you accept the configuration. To cancel before
+anything is saved, answer `n` to "Accept this configuration?" and `n` to "Edit configuration?".
 
 ```bash
 paladin-cli muster --task "Customer onboarding workflow"
-# Review the printed YAML, then answer the "Accept this configuration?" prompt
 ```
 
 ### 4. Review Before Production
@@ -243,138 +269,81 @@ paladin-cli muster --task "Customer onboarding workflow"
 paladin-cli muster --task "Workflow" --output config.yaml
 
 # Test before relying on it
-paladin-cli battalion run -c config.yaml -t <type>
+echo "A sample input" | paladin-cli battalion run -c config.yaml -t formation
 ```
 
 ### 5. Use Version Control
 
 ```bash
 # Save with descriptive names
-paladin-cli muster --task "v2 with retry logic" --output workflow_v2.yaml
+paladin-cli muster --task "Draft the answer, then check it" --output workflow_v2.yaml
 
 # Track changes
 git add workflow_v2.yaml
-git commit -m "feat: add retry logic to workflow"
+git commit -m "feat: add the draft-and-check workflow"
 ```
 
 ## Examples
 
-### Example 1: Data Analysis Pipeline
+### Example 1: Data Analysis Pipeline (Formation)
 
 ```bash
-paladin-cli muster --output data_pipeline.yaml --task "
-Sequential data analysis:
-1. Fetch data from API
-2. Clean and validate data
-3. Perform statistical analysis
-4. Generate visualization recommendations
-5. Create final report
-"
+paladin-cli muster --output data_pipeline.yaml --task "Clean the data, then analyze it, then write a report"
+echo "Sales by week: 10, 12, 15" | paladin-cli battalion run -c data_pipeline.yaml -t formation
 ```
 
-### Example 2: Parallel Content Processing
+### Example 2: Parallel Content Processing (Phalanx)
 
 ```bash
-paladin-cli muster --output content_processor.yaml --task "
-Process a blog post in parallel:
-- Generate SEO keywords
-- Create social media summaries
-- Extract key quotes
-- Suggest related topics
-- Analyze sentiment
-"
+paladin-cli muster --output content_processor.yaml --task "Compare multiple summaries of a blog post"
+echo "The text of the post" | paladin-cli battalion run -c content_processor.yaml -t phalanx
 ```
 
-### Example 3: Approval Workflow
+### Example 3: Review Panel (Conclave)
 
 ```bash
-paladin-cli muster --output approval_workflow.yaml --task "
-Document approval workflow with conditional branching:
-1. Initial review checks format and completeness
-2. If incomplete, request revisions
-3. If complete, route to appropriate reviewer based on category
-4. Technical docs go to tech reviewer
-5. Business docs go to business reviewer
-6. Final approval from manager
-"
+paladin-cli muster --output design_review.yaml --task "Discuss the approval of the design document"
+echo "The design in one paragraph" | paladin-cli battalion run -c design_review.yaml -t conclave
 ```
 
-### Example 4: Customer Support Routing
+### Example 4: One Agent That Holds the Task
 
 ```bash
-paladin-cli muster --output support_routing.yaml --task "
-Hierarchical customer support ticket routing:
-- Manager paladin receives all tickets
-- Routes technical questions to tech support team
-- Routes billing questions to billing team
-- Routes general inquiries to customer service
-- Escalates complex issues to senior support
-"
-```
-
-### Example 5: Research & Synthesis
-
-```bash
-paladin-cli muster --output research_workflow.yaml --task "
-Research workflow:
-1. Parallel search across academic papers, news, and blogs
-2. Collect and filter relevant information
-3. Synthesize findings into coherent summary
-4. Generate citation list
-"
+paladin-cli muster --output translate.yaml --task "Translate the release notes into French"
+echo "The release notes" | paladin-cli battalion run -c translate.yaml -t formation
 ```
 
 ## Troubleshooting
 
 ### Common Issues
 
+#### Issue: "LLM analysis failed"
+
+This warning appears on every run. `muster` then picks the pattern from the table above. It is not
+a sign of a missing API key.
+
 #### Issue: Generated config is too simple
 
-**Solution:**
-```bash
-# Provide a more detailed description
-paladin-cli muster --task "Detailed workflow with specific steps: ..." --verbose
-
-# Describe the dependency shape you want more explicitly
-paladin-cli muster --task "..."
-```
+No word of the table matched, so the file holds one agent. Use a word of the table, or edit the
+file.
 
 #### Issue: Wrong orchestration pattern recommended
 
-**Solution:**
-```bash
-# Describe the dependency shape explicitly — the LLM analysis picks the
-# pattern, there is no flag to force one
-paladin-cli muster --task "Workflow where step B depends on step A, and step C depends on step B"
-```
+The rows of the table are checked in order, and a word inside a longer word counts. Reword the
+task, or start from `paladin-cli battalion new`.
 
-#### Issue: Configuration doesn't match expectations
+#### Issue: `--execute` stops with an error
 
-**Solution:**
-```bash
-# Use the review step to reject and regenerate
-paladin-cli muster --task "..."
-# Answer "n" at the "Accept this configuration?" prompt, then retry with a clearer task
-
-# Or iterate manually
-paladin-cli muster --output v1.yaml --task "..."
-# Edit v1.yaml as needed
-paladin-cli battalion run -c v1.yaml -t <type>  # Test
-paladin-cli muster --output v2.yaml --task "improved description"
-```
+The file is saved. Run it with `paladin-cli battalion run` and the command the page shows under
+"Save".
 
 #### Issue: LLM provider errors
 
-**Solution:**
+`muster` calls no provider, so these come from `battalion run`. For "Missing API key", set
+`OPENAI_API_KEY`, or change the provider in the file. Then check the setup:
+
 ```bash
-# Check API keys and provider configuration
 paladin-cli setup-check
-
-# Try a different provider
-paladin-cli muster --task "..." --provider deepseek
-
-# Simplify the task description
-paladin-cli muster --task "simplified version of workflow"
 ```
 
 ### Getting Help
@@ -385,47 +354,6 @@ paladin-cli muster --help
 
 # Check provider status
 paladin-cli setup-check
-
-# Enable verbose output for debugging
-paladin-cli muster --task "..." --verbose
-```
-
-## Advanced Usage
-
-### Custom System Prompts
-
-While `muster` generates system prompts, you can provide hints in the task description:
-
-```bash
-paladin-cli muster --task "
-Code review workflow:
-- Use technical, professional tone
-- Focus on security and performance
-- Provide actionable feedback
-"
-```
-
-### Resource Requirements
-
-Specify computational constraints in the task description:
-
-```bash
-paladin-cli muster --task "
-Fast processing workflow:
-- Each step should complete in under 5 seconds
-- Use lighter models (gpt-4o-mini)
-- Minimize agent loops
-"
-```
-
-### Integration with Existing Configs
-
-```bash
-# Generate a new component
-paladin-cli muster --output retry_component.yaml --task "Add retry logic component"
-
-# Manually integrate into existing config
-# Or use as reference for manual updates
 ```
 
 ## See Also

@@ -15,10 +15,6 @@
 # Used in logs and when multiple Paladins interact
 name: "BasicPaladin"
 
-# User name shown in conversation context
-# The Paladin uses this when addressing you
-user_name: "User"
-
 # ============================================================================
 # SYSTEM PROMPT (MOST IMPORTANT SETTING)
 # ============================================================================
@@ -86,10 +82,11 @@ provider:
 #   # - sqlite: Persistent across sessions (stored in database)
 #   type: in_memory
 #
-#   # For persistent memory, specify database path:
+#   # For persistent memory, use these lines instead of `type: in_memory`:
 #   # type: sqlite
-#   # path: ./garrison.db
-#   # max_entries: 1000
+#   # config:
+#   #   path: ./garrison.db
+#   #   max_entries: 1000
 
 # ============================================================================
 # OPTIONAL: ARSENAL (EXTERNAL TOOLS)

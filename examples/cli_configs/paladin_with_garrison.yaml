@@ -16,7 +16,6 @@
 # ============================================================================
 
 name: "MemoryPaladin"
-user_name: "User"
 
 # ============================================================================
 # SYSTEM PROMPT
@@ -58,7 +57,7 @@ provider:
 
 garrison:
   # Garrison type: "in_memory" or "sqlite"
-  garrison_type: in_memory
+  type: in_memory
 
   # Optional configuration
   config:
@@ -76,7 +75,7 @@ garrison:
 
 # Uncomment to use persistent SQLite storage:
 # garrison:
-#   garrison_type: sqlite
+#   type: sqlite
 #
 #   config:
 #     # Database file path (will be created if doesn't exist)
@@ -88,12 +87,6 @@ garrison:
 #
 #     # Maximum entries (optional, default: 100)
 #     max_entries: 1000
-#
-#     # Maximum tokens (same as in-memory)
-#     max_tokens: 16000
-#
-#     # Eviction strategy (same as in-memory)
-#     eviction_strategy: lru
 
 # ============================================================================
 # GARRISON CONFIGURATION: MINIMAL (EXAMPLE 3)
@@ -102,11 +95,11 @@ garrison:
 
 # Minimal in-memory garrison (uses all defaults):
 # garrison:
-#   garrison_type: in_memory
+#   type: in_memory
 
 # Minimal SQLite garrison (only path required):
 # garrison:
-#   garrison_type: sqlite
+#   type: sqlite
 #   config:
 #     path: ./garrison.db
 
@@ -167,7 +160,7 @@ garrison:
 # ============================================================================
 
 # You can combine garrison memory with arsenal tools for powerful agents.
-# See paladin_with_rag.yaml for a complete example with both.
+# See paladin_full_config.yaml for a complete example with both.
 
 # arsenal:
 #   mcp_servers:
@@ -182,10 +175,10 @@ garrison:
 # ============================================================================
 
 # Error: "path is required for sqlite garrison"
-# → Add config.path when using garrison_type: sqlite
+# → Add config.path when using type: sqlite
 
 # Error: "garrison.type must be 'in_memory' or 'sqlite'"
-# → Check garrison_type is exactly "in_memory" or "sqlite" (case-sensitive)
+# → Check garrison.type is exactly "in_memory" or "sqlite" (case-sensitive)
 
 # Warning: "Garrison eviction threshold reached"
 # → Increase max_entries, or this is normal behavior
@@ -200,7 +193,7 @@ garrison:
 # Parent directories are automatically created for SQLite databases:
 
 # garrison:
-#   garrison_type: sqlite
+#   type: sqlite
 #   config:
 #     # This will create ./data/paladins/ if it doesn't exist:
 #     path: ./data/paladins/memory.db

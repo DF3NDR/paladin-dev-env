@@ -426,29 +426,19 @@ let chunks = adapter.chunk(&document, config).await;
 
 ## CLI Usage
 
-### Image Analysis
+`agent run` takes the configuration with `--config` and the question with `--input`.
 
-`agent run` takes the configuration with `--config` and the question with `--input`. `--image` is
-available in a build with the `vision` feature (`--features cli,vision`).
+### Images
 
-Analyze a single image:
-
-```bash
-paladin-cli agent run --config vision_config.yaml --image photo.jpg --input "Describe this image"
-```
-
-Multiple images:
-
-```bash
-paladin-cli agent run --config vision_config.yaml \
-  --image before.jpg \
-  --image after.jpg \
-  --input "Compare these images"
-```
+`paladin-cli` cannot send images to a model in this release. A build with the `vision` feature has the
+`--image` option, but the command registers no vision adapter, so the run stops with
+`No vision adapter registered for provider`. Use the [Paladin Vision API](#paladin-vision-api) for
+image analysis.
 
 ### Document Processing
 
-Process a PDF document:
+`--document` adds one document (PDF, TXT or Markdown) to the input. It needs a build with the
+`content-processing` feature (`--features cli,content-processing`):
 
 ```bash
 paladin-cli agent run --config vision_config.yaml \
@@ -456,23 +446,14 @@ paladin-cli agent run --config vision_config.yaml \
   --input "Summarize this document"
 ```
 
-### Combined Vision and Document
-
-```bash
-paladin-cli agent run --config vision_config.yaml \
-  --image chart.png \
-  --document report.pdf \
-  --input "Explain the chart in context of the report"
-```
-
 ### Using Configuration Files
 
 ```bash
-paladin-cli agent run --config vision_config.yaml --input "Describe the images"
+paladin-cli agent run --config vision_config.yaml --input "Which checks should an image review cover?"
 ```
 
-`agent run` checks that every path under `images` and `documents` exists, but it does not send those
-files to the model. Pass the files to analyze with `--image` and `--document`.
+`agent run` checks that every path under `images` and `documents` in the configuration exists, but it
+does not send those files to the model.
 
 ## YAML Configuration
 

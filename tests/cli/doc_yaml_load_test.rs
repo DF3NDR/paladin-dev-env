@@ -472,6 +472,165 @@ fn documented_paladin_configs_load() {
     );
 }
 
+/// The files of `examples/cli_configs/` that configure a Battalion. Every other file there must
+/// be named `*paladin*`, `vision_*` or `document_*` and is checked as a Paladin configuration.
+const BATTALION_EXAMPLES: &[&str] = &[
+    "campaign.yaml",
+    "chain_of_command.yaml",
+    "conclave_code_review.yaml",
+    "conclave_expert_panel.yaml",
+    "formation.yaml",
+    "maneuver.yaml",
+    "phalanx.yaml",
+];
+
+/// The shipped examples that ask the reader for their own files: (file, the single error the
+/// rules may report for it).
+const EXAMPLE_EXEMPTIONS: &[(&str, &str)] = &[
+    (
+        "document_processing.yaml",
+        "Invalid file path '/path/to/report.pdf': Document file not found: /path/to/report.pdf",
+    ),
+    (
+        "vision_document_combined.yaml",
+        "Invalid file path '/path/to/diagram.png': Image file not found: /path/to/diagram.png",
+    ),
+    (
+        "vision_multiple_images.yaml",
+        "Invalid file path '/path/to/image1.jpg': Image file not found: /path/to/image1.jpg",
+    ),
+    (
+        "vision_single_image.yaml",
+        "Invalid file path '/path/to/your/image.png': Image file not found: \
+         /path/to/your/image.png",
+    ),
+];
+
+fn is_paladin_example(name: &str) -> bool {
+    name.contains("paladin") || name.starts_with("vision_") || name.starts_with("document_")
+}
+
+/// The Paladin examples as (file name, contents), after checking that every file in the
+/// directory is in exactly one of the two groups.
+fn paladin_examples() -> Vec<(String, String)> {
+    let directory = manifest_dir().join("examples/cli_configs");
+    let mut names: Vec<String> = fs::read_dir(&directory)
+        .unwrap_or_else(|e| panic!("cannot read {}: {e}", directory.display()))
+        .map(|entry| {
+            entry
+                .expect("directory entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    names.sort();
+
+    for battalion in BATTALION_EXAMPLES {
+        assert!(
+            names.iter().any(|n| n == battalion),
+            "{battalion} is listed as a Battalion example and does not exist"
+        );
+    }
+    let mut paladins = Vec::new();
+    for name in names {
+        let listed = BATTALION_EXAMPLES.contains(&name.as_str());
+        assert!(
+            listed != is_paladin_example(&name),
+            "examples/cli_configs/{name} must be either a Paladin file (`*paladin*`, `vision_*`, \
+             `document_*`) or listed in BATTALION_EXAMPLES"
+        );
+        if !listed {
+            let contents = fs::read_to_string(directory.join(&name))
+                .unwrap_or_else(|e| panic!("cannot read {name}: {e}"));
+            paladins.push((name, contents));
+        }
+    }
+    assert!(!paladins.is_empty(), "no Paladin example found");
+    paladins
+}
+
+#[test]
+fn shipped_paladin_examples_load() {
+    let examples = paladin_examples();
+    let mut failures = Vec::new();
+    for (file, _) in EXAMPLE_EXEMPTIONS {
+        if !examples.iter().any(|(name, _)| name == file) {
+            failures.push(format!("the exemption for {file} matches no file"));
+        }
+    }
+    for (name, contents) in &examples {
+        let errors = paladin_errors(contents);
+        let as_expected = match EXAMPLE_EXEMPTIONS.iter().find(|(file, _)| file == name) {
+            Some((_, expected)) => errors == [*expected],
+            None => errors.is_empty(),
+        };
+        if !as_expected {
+            failures.push(format!(
+                "examples/cli_configs/{name}: {}",
+                if errors.is_empty() {
+                    "loads although it is exempted; remove the exemption".to_string()
+                } else {
+                    errors.join("; ")
+                }
+            ));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} of {} shipped Paladin examples are wrong:\n{}",
+        failures.len(),
+        examples.len(),
+        failures.join("\n")
+    );
+}
+
+/// A commented alternative is copied by removing the `#`, so it must use the loader's keys too.
+/// Returns what is wrong with a line, commented out or not.
+fn wrong_in_line(line: &str) -> Option<&'static str> {
+    let unquoted = line.replace(['"', '\''], "");
+    if unquoted.contains("garrison_type") {
+        Some("`garrison_type`; the key is `type` under `garrison`")
+    } else if unquoted.contains("ttl_seconds") {
+        Some("`ttl_seconds`; entries do not expire")
+    } else if unquoted.contains("user_name") {
+        Some("`user_name`; the loader ignores it")
+    } else if unquoted.contains("type: sse") {
+        Some("the retired `sse` server type; use `streamable_http`")
+    } else {
+        None
+    }
+}
+
+#[test]
+fn example_comments_use_the_loader_keys() {
+    let mut failures = Vec::new();
+    for (name, contents) in paladin_examples() {
+        for (index, line) in contents.lines().enumerate() {
+            if let Some(wrong) = wrong_in_line(line) {
+                failures.push(format!(
+                    "examples/cli_configs/{name}:{}: {wrong}",
+                    index + 1
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn planted_wrong_keys_in_comments_are_found() {
+    for line in [
+        "#   garrison_type: sqlite",
+        "  ttl_seconds: 60",
+        "user_name: \"User\"",
+        "#       type: \"sse\"",
+    ] {
+        assert!(wrong_in_line(line).is_some(), "not found: {line}");
+    }
+    assert_eq!(wrong_in_line("#   type: sqlite"), None);
+}
+
 /// A valid configuration with `extra` appended.
 fn planted(extra: &str) -> String {
     format!("{FRAGMENT_BASE}{extra}")

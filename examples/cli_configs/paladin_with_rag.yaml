@@ -1,105 +1,46 @@
-# Paladin with RAG (Retrieval-Augmented Generation)
-# This demonstrates a Paladin with semantic search capabilities over a document corpus
-
-name: rag_assistant
-description: AI assistant with document retrieval and context-aware responses
-
-# Paladin configuration
-paladin:
-  system_prompt: |
-    You are an intelligent research assistant with access to a document database.
-
-    Your workflow:
-    1. Understand the user's question
-    2. Search the document database for relevant information
-    3. Synthesize the retrieved information
-    4. Provide a comprehensive, well-cited answer
-
-    Guidelines:
-    - Always cite sources when using retrieved information
-    - If information isn't in the database, clearly state this
-    - Combine multiple sources when relevant
-    - Provide context and explain connections
-    - Be concise but thorough
-
-  name: rag_assistant
-  user_name: Researcher
-  model: gpt-4o-mini
-  temperature: 0.6
-  max_loops: 5
-
-# Garrison (Memory) configuration
-garrison:
-  type: semantic  # Enable semantic search
-  backend: qdrant  # Vector database
-
-  # Qdrant configuration
-  connection:
-    url: "http://localhost:6333"
-    collection: "documents"
-
-  # Embedding configuration
-  embeddings:
-    provider: openai
-    model: text-embedding-ada-002
-    dimensions: 1536
-
-  # Search configuration
-  search:
-    top_k: 5  # Retrieve top 5 most relevant chunks
-    score_threshold: 0.7  # Minimum similarity score
-
-  # Chunking strategy (for document ingestion)
-  chunking:
-    strategy: semantic  # or: fixed, sentence, paragraph
-    chunk_size: 500
-    overlap: 50
-
-# Arsenal (Tools) configuration
-arsenal:
-  tools:
-    # Document search tool
-    - name: search_documents
-      description: "Search the document database for relevant information"
-      type: builtin
-      function: garrison.search
-
-    # Citation formatter
-    - name: format_citation
-      description: "Format a citation in a standard format"
-      type: custom
-      implementation: |
-        fn format_citation(title: str, author: str, year: str) -> str {
-          return f"{author} ({year}). {title}"
-        }
-
-# Output configuration
-output:
-  include_sources: true  # Include retrieved document sources
-  citation_style: apa    # Citation format
-
-# Document ingestion:
-# The CLI has no ingestion command. Documents are loaded through the library;
-# examples/sanctum_rag_retrieval.rs shows content being stored in a Sanctum and
-# then retrieved.
-
-# Usage:
-# paladin-cli agent run -c examples/cli_configs/paladin_with_rag.yaml \
-#   -i "What are the best practices for implementing hexagonal architecture in Rust?"
+# Paladin that answers from a document you supply
 #
-# The assistant will:
-# 1. Search the document database for relevant information about hexagonal architecture and Rust
-# 2. Retrieve the most relevant document chunks
-# 3. Synthesize the information into a comprehensive answer
-# 4. Cite the sources used
+# `paladin-cli` has no setting for a vector store, so a configuration file cannot
+# search a document collection. Retrieval over a collection is configured through
+# the library's `sanctum` configuration; examples/sanctum_rag_retrieval.rs shows
+# content being stored in a Sanctum and then retrieved.
+#
+# What the CLI does: `--document` adds one document (PDF, TXT or Markdown) to the
+# question, and the SQLite garrison below keeps the conversation between runs.
+#
+# `--document` needs a build with the `content-processing` feature:
+#   cargo build --bin paladin-cli --features cli,content-processing
+#
+# Usage (set OPENAI_API_KEY first):
+#   paladin-cli agent run -c examples/cli_configs/paladin_with_rag.yaml \
+#     --document notes.md -i "What does this say about error handling?"
+#
+# A later question, answered with the earlier one in memory:
+#   paladin-cli agent run -c examples/cli_configs/paladin_with_rag.yaml \
+#     -i "Which of those points matters most?"
 
-# Advanced usage with conversation:
-# paladin-cli run -c examples/cli_configs/paladin_with_rag.yaml --interactive
-# > What are the main components of Paladin?
-# > Can you elaborate on the Battalion orchestration patterns?
-# > How does the Garrison memory system work?
+name: "rag_assistant"
 
-# Note: This configuration requires:
-# - Qdrant running (docker run -p 6333:6333 qdrant/qdrant)
-# - Documents ingested into the collection
-# - OpenAI API key for embeddings
+system_prompt: |
+  You are a research assistant. Answer from the document supplied with the
+  question and from the conversation so far.
+
+  Guidelines:
+  - Cite the part of the document you rely on
+  - If the answer is not in what you were given, say so
+  - Explain how the points connect
+  - Be concise but thorough
+
+model: "gpt-4o-mini"
+temperature: 0.6
+max_loops: 5
+
+provider:
+  type: openai
+
+# Conversation memory, kept in a SQLite database in the working directory
+garrison:
+  type: sqlite
+  config:
+    path: ./rag_memory.db
+    max_entries: 1000

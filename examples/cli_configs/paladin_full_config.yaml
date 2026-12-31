@@ -23,9 +23,6 @@
 # Unique name for this Paladin instance
 name: "FullStackPaladin"
 
-# User name shown in conversation context
-user_name: "Developer"
-
 # System prompt defines the Paladin's personality and capabilities
 system_prompt: |
   You are FullStackPaladin, an advanced AI assistant with both memory and tool access.
@@ -105,7 +102,7 @@ provider:
 
 garrison:
   # Type: "in_memory" (temporary) or "sqlite" (persistent)
-  garrison_type: sqlite
+  type: sqlite
 
   config:
     # Database path for persistent storage
@@ -117,7 +114,7 @@ garrison:
 
 # In-memory garrison alternative (faster, not persistent):
 # garrison:
-#   garrison_type: in_memory
+#   type: in_memory
 #   config:
 #     max_entries: 500
 
@@ -167,14 +164,16 @@ arsenal:
     #     - "@modelcontextprotocol/server-github"
 
     # ========================================================================
-    # CUSTOM API SERVICE (SSE EXAMPLE)
+    # CUSTOM API SERVICE (STREAMABLE-HTTP EXAMPLE)
     # ========================================================================
-    # Remote tools via HTTP/SSE
+    # Remote tools via HTTP(S)
     # Uncomment and configure endpoint:
     #
     # - name: "api_service"
-    #   type: "sse"
+    #   type: "streamable_http"
     #   endpoint: "https://tools.example.com/mcp"
+    #   # NAMES the variable that holds the bearer token; omit if none is needed
+    #   auth_token_env: "API_SERVICE_TOKEN"
 
 # ============================================================================
 # USAGE EXAMPLES
@@ -296,7 +295,7 @@ arsenal:
 
 # Arsenal Performance:
 # - STDIO servers: One process per server (low overhead)
-# - SSE servers: HTTP client pool (configurable)
+# - Streamable-HTTP servers: one HTTP connection per server
 # - Tool calls add latency to responses
 # - Consider caching frequently used tool results
 
@@ -317,7 +316,7 @@ arsenal:
 # "Failed to connect to MCP server":
 # → Verify command/endpoint is correct
 # → Check server is installed (uvx, npx)
-# → For SSE, verify endpoint is accessible
+# → For Streamable-HTTP, verify the endpoint is accessible
 
 # "Memory not persisting across sessions":
 # → Check using sqlite (not in_memory)

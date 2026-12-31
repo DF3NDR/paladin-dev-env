@@ -9,9 +9,6 @@
 # Unique identifier for this Paladin
 name: "AdvancedPaladin"
 
-# User name used in conversation context
-user_name: "Developer"
-
 # ============================================================================
 # SYSTEM PROMPT
 # ============================================================================
@@ -66,9 +63,8 @@ provider:
   # Provider type: openai, deepseek, or anthropic
   type: openai
 
-  # API key is loaded from environment variable
-  # Set OPENAI_API_KEY before running
-  # api_key_env: OPENAI_API_KEY (default)
+  # The API key is read from the provider's variable (OPENAI_API_KEY)
+  # Set it before running; no key goes in this file
 
 # ============================================================================
 # GARRISON (MEMORY) CONFIGURATION
@@ -79,17 +75,12 @@ garrison:
   # Memory type: in_memory (ephemeral) or sqlite (persistent)
   type: sqlite
 
-  # Path to SQLite database file
-  path: ./paladin_memory.db
+  config:
+    # Path to SQLite database file
+    path: ./paladin_memory.db
 
-  # Maximum number of memory entries to retain
-  max_entries: 1000
-
-  # Optional: Semantic search configuration
-  # Requires embedding model support
-  # semantic_search:
-  #   enabled: true
-  #   embedding_model: "text-embedding-ada-002"
+    # Maximum number of memory entries to retain
+    max_entries: 1000
 
 # ============================================================================
 # ARSENAL (TOOLS) CONFIGURATION
@@ -104,7 +95,6 @@ arsenal:
       command: uvx
       args:
         - mcp-web-search
-      description: "Search the web for current information"
 
     # File system access (be careful with permissions!)
     # - name: filesystem
@@ -114,18 +104,15 @@ arsenal:
     #     - -y
     #     - "@modelcontextprotocol/server-filesystem"
     #     - /path/to/allowed/directory
-    #   description: "Read and write files in specified directory"
 
     # GitHub integration
+    # The server reads GITHUB_TOKEN from the environment it inherits
     # - name: github
     #   type: stdio
     #   command: npx
     #   args:
     #     - -y
     #     - "@modelcontextprotocol/server-github"
-    #   description: "Interact with GitHub repositories"
-    #   env:
-    #     GITHUB_TOKEN: "${GITHUB_TOKEN}"
 
 # ============================================================================
 # USAGE EXAMPLES

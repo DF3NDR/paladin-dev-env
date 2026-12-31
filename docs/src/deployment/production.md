@@ -583,9 +583,18 @@ SYSTEM_LOG_FORMAT=json
 kubectl exec -n paladin deployment/backup -- \
   /scripts/snapshot-volumes.sh
 
-# 3. Configuration backups
-kubectl get all,cm,secrets -n paladin -o yaml > backup-$(date +%Y%m%d).yaml
+# 3. Configuration backups (no Secrets: this file is plain text)
+kubectl get all,cm -n paladin -o yaml > backup-$(date +%Y%m%d).yaml
+
+# 4. Secret backups, encrypted before they reach the disk
+kubectl get secrets -n paladin -o yaml | \
+  gpg --symmetric --cipher-algo AES256 -o secrets-backup-$(date +%Y%m%d).yaml.gpg
 ```
+
+Secrets are backed up apart from the rest because `kubectl` writes their values base64-encoded, not
+encrypted. Keep the encrypted file where only the people who may read the keys can reach it, and
+never commit it. If the keys come from an external secrets manager (see
+[Secrets Management](#secrets-management)), back them up there and skip step 4.
 
 ### Recovery Testing
 

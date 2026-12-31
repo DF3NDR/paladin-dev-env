@@ -3,6 +3,7 @@
 //! Interactive wizard to guide new users through Paladin setup
 
 use super::provider_probe::{validate_anthropic_key, validate_deepseek_key, validate_openai_key};
+use crate::application::cli::env_file;
 use crate::application::cli::error::{CliError, CliResult};
 use crate::application::cli::formatters::output::{OutputFormatter, chatter, notice};
 use crate::application::cli::formatters::progress::Spinner;
@@ -18,6 +19,7 @@ const KEY_SELECTED_PROVIDERS: &str = "selected_providers";
 const KEY_API_KEYS_PREFIX: &str = "api_key_";
 const KEY_CREATE_SAMPLES: &str = "create_samples";
 const KEY_ENV_ACTION: &str = "env_action";
+const KEY_ENV_PROBLEM: &str = "env_problem";
 const KEY_VALIDATED_COUNT: &str = "validated_count";
 const KEY_FAILED_PROVIDERS: &str = "failed_providers";
 
@@ -507,12 +509,14 @@ impl WizardStep for EnvFileStep {
                 formatter.info("Keeping existing .env file");
             }
             EnvFileAction::Merge => {
-                write_env_file(context, true)?;
+                let problem = write_env_file(context, true)?;
                 formatter.success("Merged with existing .env file");
+                report_env_problem(context, &formatter, problem.as_deref());
             }
             EnvFileAction::Overwrite => {
-                write_env_file(context, false)?;
+                let problem = write_env_file(context, false)?;
                 formatter.success("Created .env file");
+                report_env_problem(context, &formatter, problem.as_deref());
             }
         }
 
@@ -589,6 +593,8 @@ struct SetupFacts {
     validated: usize,
     failed: Vec<String>,
     env_action: Option<EnvFileAction>,
+    /// Why the written `.env` will not load or give the entered keys. It holds no value.
+    env_problem: Option<String>,
     samples_created: bool,
 }
 
@@ -611,6 +617,7 @@ impl SetupFacts {
             env_action: context
                 .get(KEY_ENV_ACTION)
                 .and_then(EnvFileAction::from_name),
+            env_problem: context.get(KEY_ENV_PROBLEM).map(String::from),
             samples_created: context.contains(KEY_CREATE_SAMPLES),
         }
     }
@@ -622,12 +629,24 @@ struct SetupSummary {
     headline: &'static str,
     /// Whether the environment may be called ready.
     ready: bool,
+    /// What to say about key validation.
     notice: Option<String>,
+    /// What to say about the written `.env`.
+    env_notice: Option<String>,
     completed: Vec<String>,
 }
 
-/// The closing screen for `facts`. Readiness follows the decision of the
-/// validation step ([`validation_summary`]), so the two cannot disagree.
+/// What to say when the written `.env` will not load or give the entered keys.
+fn env_notice(problem: &str) -> String {
+    format!(
+        "The .env file will not load as written. {problem}. Fix it, then run \
+         'paladin-cli setup-check'."
+    )
+}
+
+/// The closing screen for `facts`. The environment is ready when the validation
+/// step ([`validation_summary`]) found every key valid, so the two cannot
+/// disagree, and the written `.env` loads and gives those keys.
 fn setup_summary(facts: &SetupFacts) -> SetupSummary {
     let notice = match validation_summary(facts.validated, facts.failed.len()) {
         ValidationSummary::AllValidated => None,
@@ -640,7 +659,8 @@ fn setup_summary(facts: &SetupFacts) -> SetupSummary {
                 .to_string(),
         ),
     };
-    let ready = notice.is_none();
+    let env_notice = facts.env_problem.as_deref().map(env_notice);
+    let ready = notice.is_none() && env_notice.is_none();
 
     let mut completed = Vec::new();
     if facts.validated > 0 {
@@ -668,7 +688,30 @@ fn setup_summary(facts: &SetupFacts) -> SetupSummary {
         },
         ready,
         notice,
+        env_notice,
         completed,
+    }
+}
+
+/// Keep why the written `.env` will not load, for the closing screen.
+fn record_env_problem(context: &mut WizardContext, problem: Option<&str>) {
+    match problem {
+        Some(problem) => context.set(KEY_ENV_PROBLEM, problem),
+        None => {
+            context.remove(KEY_ENV_PROBLEM);
+        }
+    }
+}
+
+/// Warn about the `.env` just written, and keep the reason for the closing screen.
+fn report_env_problem(
+    context: &mut WizardContext,
+    formatter: &OutputFormatter,
+    problem: Option<&str>,
+) {
+    record_env_problem(context, problem);
+    if let Some(problem) = problem {
+        formatter.warning(&env_notice(problem));
     }
 }
 
@@ -688,7 +731,7 @@ impl WizardStep for SummaryStep {
             chatter!();
         }
 
-        if let Some(notice) = &summary.notice {
+        for notice in [&summary.notice, &summary.env_notice].into_iter().flatten() {
             formatter.warning(notice);
             chatter!();
         }
@@ -718,10 +761,11 @@ impl WizardStep for SummaryStep {
     }
 }
 
-/// Write .env file with API keys.
+/// Write .env file with API keys, and say why the written file will not load or
+/// give those keys, if so (see [`write_env_file_for`]).
 ///
 /// On unix the file is written at mode 0600 (see [`write_env_file_at`]).
-fn write_env_file(context: &WizardContext, merge: bool) -> CliResult<()> {
+fn write_env_file(context: &WizardContext, merge: bool) -> CliResult<Option<String>> {
     let provider_names = context
         .get(KEY_SELECTED_PROVIDERS)
         .ok_or_else(|| CliError::configuration("No providers selected".to_string()))?;
@@ -748,6 +792,10 @@ fn write_env_file(context: &WizardContext, merge: bool) -> CliResult<()> {
 ///
 /// Separate from [`write_env_file`] so tests can target an explicit path.
 ///
+/// The result is `None` when the written file loads and gives the collected keys,
+/// and otherwise the reason, which holds no value (see
+/// [`env_file::load_problem`]).
+///
 /// # Errors
 ///
 /// A Merge fails, and writes nothing, when the file exists but cannot be read as
@@ -756,7 +804,7 @@ fn write_env_file_for(
     path: &Path,
     api_keys: &HashMap<String, String>,
     merge: bool,
-) -> CliResult<()> {
+) -> CliResult<Option<String>> {
     let existing_content = if merge {
         match std::fs::read_to_string(path) {
             Ok(content) => Some(content),
@@ -780,7 +828,12 @@ fn write_env_file_for(
 
     write_env_file_at(path, &content)?;
 
-    Ok(())
+    let mut entered: Vec<(&str, &str)> = api_keys
+        .iter()
+        .map(|(name, key)| (name.as_str(), key.as_str()))
+        .collect();
+    entered.sort_unstable();
+    Ok(env_file::load_problem(path, &entered))
 }
 
 /// Write `content` to `path` as the whole `.env` file.
@@ -913,6 +966,7 @@ mod tests {
             validated,
             failed: failed.iter().map(|name| (*name).to_string()).collect(),
             env_action: Some(action),
+            env_problem: None,
             samples_created: false,
         }
     }
@@ -1019,9 +1073,120 @@ mod tests {
                 validated: 1,
                 failed: vec!["OpenAI".to_string(), "DeepSeek".to_string()],
                 env_action: Some(EnvFileAction::Skip),
+                env_problem: None,
                 samples_created: true,
             }
         );
+    }
+
+    const ENTERED: &str = "test-key-not-a-secret-wr01";
+
+    /// The problem reported after writing `entered` as the OpenAI key over `existing`, and the
+    /// text the file then holds.
+    fn written_over(existing: &str, entered: &str, merge: bool) -> (Option<String>, String) {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join(".env");
+        std::fs::write(&path, existing).unwrap();
+        let keys = HashMap::from([("OPENAI_API_KEY".to_string(), entered.to_string())]);
+
+        let problem = write_env_file_for(&path, &keys, merge).unwrap();
+
+        (problem, std::fs::read_to_string(&path).unwrap())
+    }
+
+    /// WR-01 (70.1-REVIEW): the file the wizard wrote may not give the CLI the keys entered.
+    #[test]
+    fn writing_reports_a_file_that_will_not_load() {
+        for (existing, reason) in [
+            // The key is appended after the line at which loading stops.
+            ("GREETING=hello world\n", "Line 1 could not be read"),
+            // The key is read, and the lines below the bad one are not.
+            (
+                "OPENAI_API_KEY=old\nGREETING=hello world\n",
+                "Line 2 could not be read",
+            ),
+            ("LD_LIBRARY_PATH=\n", "The file names LD_LIBRARY_PATH,"),
+            ("A=1\nDATA=${HOME}/data\n", "Line 2 sets DATA "),
+        ] {
+            let (problem, written) = written_over(existing, ENTERED, true);
+
+            let problem = problem.unwrap_or_default();
+            assert!(problem.starts_with(reason), "{existing:?}: {problem:?}");
+            for text in [ENTERED, "hello", "/data"] {
+                assert!(!problem.contains(text), "{problem}");
+            }
+            assert!(written.contains(ENTERED), "the key must still be written");
+        }
+    }
+
+    #[test]
+    fn writing_a_file_that_loads_reports_nothing() {
+        for merge in [true, false] {
+            let (problem, _) = written_over("# note\nCUSTOM='a$b'\n", ENTERED, merge);
+
+            assert_eq!(problem, None, "merge: {merge}");
+        }
+        // Overwrite drops the line that stopped the load.
+        assert_eq!(
+            written_over("GREETING=hello world\n", ENTERED, false).0,
+            None
+        );
+    }
+
+    /// The loader reads some entered texts as something else.
+    #[test]
+    fn writing_reports_a_key_that_is_not_read_back_as_entered() {
+        let (problem, _) = written_over("", "half-one #half-two", false);
+
+        let problem = problem.unwrap_or_default();
+        assert!(
+            problem.starts_with("OPENAI_API_KEY is not read back"),
+            "{problem:?}"
+        );
+        assert!(!problem.contains("half"), "{problem}");
+    }
+
+    #[test]
+    fn a_validated_key_is_not_enough_when_the_env_file_will_not_load() {
+        let reason = "Line 1 could not be read; that line and the lines after it were not loaded";
+        let facts = SetupFacts {
+            env_problem: Some(reason.to_string()),
+            ..facts(1, &[], EnvFileAction::Merge)
+        };
+
+        let summary = setup_summary(&facts);
+
+        assert_eq!(summary.headline, "Setup finished with warnings");
+        assert!(!summary.ready);
+        assert_eq!(summary.notice, None);
+        let notice = summary.env_notice.unwrap_or_default();
+        assert!(notice.contains("will not load"), "{notice}");
+        assert!(notice.contains(reason), "{notice}");
+        assert!(notice.contains("paladin-cli setup-check"), "{notice}");
+    }
+
+    /// The reverse also holds (HYG-11): a file that loads does not make a failed key ready.
+    #[test]
+    fn a_file_that_loads_is_not_enough_when_no_key_validated() {
+        let summary = setup_summary(&facts(0, &["OpenAI"], EnvFileAction::Merge));
+
+        assert!(!summary.ready);
+        assert_eq!(summary.env_notice, None);
+        assert!(summary.notice.is_some());
+    }
+
+    #[test]
+    fn the_stored_env_problem_reaches_the_closing_screen_and_a_later_write_clears_it() {
+        let mut context = WizardContext::new();
+
+        record_env_problem(&mut context, Some("Line 1 could not be read"));
+        assert_eq!(
+            SetupFacts::from_context(&context).env_problem.as_deref(),
+            Some("Line 1 could not be read")
+        );
+
+        record_env_problem(&mut context, None);
+        assert_eq!(SetupFacts::from_context(&context).env_problem, None);
     }
 
     /// A selected provider without a key is neither validated nor failed, and

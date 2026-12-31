@@ -157,10 +157,25 @@ asks what to do with it. Merge is listed first and is selected, so pressing Ente
 
 If the existing `.env` cannot be read as text, the wizard stops with an error and writes nothing.
 
-Merge keeps a line that uses `$` to expand a variable, such as one that holds `${HOME}`, and
-`paladin-cli` refuses to load such a file (see
-[only run `paladin-cli` in directories you trust](cli-setup-check.md#only-run-paladin-cli-in-directories-you-trust)).
-The keys you entered are then not used until that line is rewritten.
+After Merge or Overwrite the wizard reads the file back the way `paladin-cli` loads it at start. It
+warns when the file will not load as written:
+
+- a line cannot be parsed, such as one with an unquoted value that holds a space, which some other
+  tools accept. That line and the lines after it are not loaded, and Merge adds a missing key at
+  the end;
+- the file is [refused](cli-setup-check.md#only-run-paladin-cli-in-directories-you-trust) as a
+  whole, because a line names a loader variable or uses `$` to expand a variable, such as one that
+  holds `${HOME}`;
+- a key you entered is not read back as you entered it, for example because it holds a space or a
+  `#`.
+
+```text
+✓ Merged with existing .env file
+⚠ The .env file will not load as written. Line 1 could not be read; that line and the lines after it were not loaded. Fix it, then run 'paladin-cli setup-check'.
+```
+
+The warning holds a line number or a variable name, never a value. Merge does not change the line
+that it names, so correct the file yourself.
 
 **A new `.env` file** (also what Overwrite writes) holds one line for each key you entered:
 
@@ -239,6 +254,10 @@ Completed:
 │ 4. Read the docs at https://github.com/DF3NDR/paladin         │
 └───────────────────────────────────────────────────────────────┘
 ```
+
+The screen says the environment is ready only when every key that was checked validated, at least
+one was checked, and the `.env` the wizard wrote loads and gives the keys you entered. A file that
+will not load gives the headline `Setup finished with warnings` and repeats the warning of step 5.
 
 The number of configured providers counts the validated keys. If a key failed validation, the
 headline is `Setup finished with warnings`, the ready line is left out, and a warning names each

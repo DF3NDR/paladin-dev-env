@@ -177,10 +177,9 @@ impl EnvFileReport {
 /// assert_eq!(report, EnvFileReport::default());
 /// ```
 pub fn load(path: &Path) -> EnvFileReport {
-    let content = match std::fs::read_to_string(path) {
+    let content = match read(path) {
         Ok(content) => content,
-        Err(error) if error.kind() == ErrorKind::NotFound => return EnvFileReport::default(),
-        Err(_) => return EnvFileReport::not_loadable(),
+        Err(report) => return report,
     };
 
     // Scan first: once the file is loaded, its names can no longer be told from exported ones.
@@ -193,6 +192,50 @@ pub fn load(path: &Path) -> EnvFileReport {
     // failing line, and the report already names that line by number.
     let _ = dotenvy::from_read(content.as_bytes());
     report
+}
+
+/// Why [`load`] would not give the variables of `expected`, each a name and its value, from the
+/// file at `path`, or `None` when the whole file loads and gives them.
+///
+/// Whether a variable is already set in the environment is not looked at: this is about the file.
+/// The text holds a line number or a variable name, and never the text of a line or a value.
+pub(crate) fn load_problem(path: &Path, expected: &[(&str, &str)]) -> Option<String> {
+    let content = match read(path) {
+        Ok(content) => content,
+        Err(report) => {
+            return report
+                .warning()
+                .or_else(|| Some("The file is not there".to_string()));
+        }
+    };
+    if let Some(warning) = inspect(&content, &process_env).warning() {
+        return Some(warning);
+    }
+    let content = content.strip_prefix('\u{feff}').unwrap_or(&content);
+    expected.iter().find_map(|(name, value)| {
+        // The first assignment of a name is the one in use.
+        let read = dotenvy::from_read_iter(content.as_bytes())
+            .filter_map(Result::ok)
+            .find(|(found, _)| found == name);
+        match read {
+            None => Some(format!("{name} is not read from the file")),
+            Some((_, read)) if read != *value => {
+                Some(format!("{name} is not read back as you entered it"))
+            }
+            Some(_) => None,
+        }
+    })
+}
+
+/// The text of the file at `path`, or the report of a path from which there is none.
+fn read(path: &Path) -> Result<String, EnvFileReport> {
+    std::fs::read_to_string(path).map_err(|error| {
+        if error.kind() == ErrorKind::NotFound {
+            EnvFileReport::default()
+        } else {
+            EnvFileReport::not_loadable()
+        }
+    })
 }
 
 /// What [`load`] reports for a file that holds `content`, without setting anything.
@@ -763,5 +806,65 @@ mod tests {
             warning.starts_with("The file names LD_LIBRARY_PATH,"),
             "{warning}"
         );
+    }
+
+    /// `load_problem` of a file that holds `content`.
+    fn problem_of(content: &str, expected: &[(&str, &str)]) -> Option<String> {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join(".env");
+        std::fs::write(&path, content).expect("write .env");
+        load_problem(&path, expected)
+    }
+
+    #[test]
+    fn a_file_that_gives_the_expected_values_has_no_problem() {
+        let content = "\u{feff}# note\nSCAN_KEY=one\nSCAN_OTHER='a$b'\nSCAN_KEY=two\n";
+
+        assert_eq!(problem_of(content, &[("SCAN_KEY", "one")]), None);
+        assert_eq!(problem_of(content, &[]), None);
+    }
+
+    #[test]
+    fn a_file_that_does_not_give_the_expected_values_says_why() {
+        for (content, reason) in [
+            (
+                "SCAN_X=two words\nSCAN_KEY=entered-value\n",
+                "Line 1 could not be read",
+            ),
+            (
+                "SCAN_KEY=entered-value\nBROKEN LINE\n",
+                "Line 2 could not be read",
+            ),
+            (
+                "SCAN_KEY=entered-value\nLD_AUDIT=x\n",
+                "The file names LD_AUDIT,",
+            ),
+            (
+                "SCAN_KEY=entered-value\nSCAN_X=$SCAN_C\n",
+                "Line 2 sets SCAN_X ",
+            ),
+            ("SCAN_KEY=entered-value\0\n", "The file could not be read"),
+            (
+                "SCAN_OTHER=entered-value\n",
+                "SCAN_KEY is not read from the file",
+            ),
+            (
+                "SCAN_KEY=different-value\nSCAN_KEY=entered-value\n",
+                "SCAN_KEY is not read back as you entered it",
+            ),
+        ] {
+            let problem = problem_of(content, &[("SCAN_KEY", "entered-value")]).unwrap_or_default();
+
+            assert!(problem.starts_with(reason), "{content:?}: {problem:?}");
+            assert!(!problem.contains("entered-value"), "{problem}");
+            assert!(!problem.contains("different-value"), "{problem}");
+        }
+    }
+
+    #[test]
+    fn a_file_that_is_not_there_is_a_problem() {
+        let dir = tempfile::tempdir().expect("temp dir");
+
+        assert!(load_problem(&dir.path().join(".env"), &[]).is_some());
     }
 }

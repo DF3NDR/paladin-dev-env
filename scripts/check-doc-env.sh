@@ -77,6 +77,8 @@
 #   ZERO_READS       the product set is empty (exit 2)
 # The exit-2 failures mean the comparison could not be trusted: a gate that
 # reads nothing must never pass.
+# After the FAIL line of an exit-1 run, one `FIX (<CODE>): ...` line per kind of
+# failure present says how to fix or excuse it.
 #
 # Environment: DOC_ENV_ROOT (default: the repository root) is a test seam used
 # by tests/scripts/check-doc-env_test.sh; it also relocates the allowlist.
@@ -497,6 +499,46 @@ if findings or flat_problems or allow_problems or stale:
         f"{len(allow_problems)} bad allowlist line(s); {len(stale)} stale entr(ies); "
         f"{len(flat_problems)} stale flat key(s)"
     )
+    # How to fix or excuse each kind of failure that is present (T-70-20). The
+    # advice is fixed text: it carries no value and no line of a scanned file.
+    problems = flat_problems + allow_problems
+    advice = [
+        (
+            bool(findings),
+            "UNREAD_ENV",
+            "if the name is a Paladin setting, remove the name from the page or "
+            "make the code read it. If it is not one (a name the reader chooses, "
+            "a variable another tool reads, a switch only a test reads), excuse "
+            f"it with a line '<path>|<NAME>|<reason>' in {ALLOWLIST_REL}",
+        ),
+        (
+            any(p.startswith("ALLOW_MALFORMED") for p in problems),
+            "ALLOW_MALFORMED",
+            f"write the line in {ALLOWLIST_REL} as '<path>|<NAME>|<reason>', "
+            "path relative to the repository root",
+        ),
+        (
+            any(p.startswith("ALLOW_NO_REASON") for p in problems),
+            "ALLOW_NO_REASON",
+            "add a reason that says why the name is not a Paladin setting, or "
+            "delete the entry",
+        ),
+        (
+            bool(stale),
+            "STALE_ALLOW",
+            f"delete the entry from {ALLOWLIST_REL}: the page no longer uses the "
+            "name, or the code reads it now",
+        ),
+        (
+            any(p.startswith("FLAT_KEYS_STALE") for p in problems),
+            "FLAT_KEYS_STALE",
+            "remove the name from FLAT_KEYS in scripts/check-doc-env.sh, or "
+            "restore the `pub` field in `Settings`",
+        ),
+    ]
+    for present, code, text in advice:
+        if present:
+            print(f"FIX ({code}): {text}")
     sys.exit(1)
 
 print(

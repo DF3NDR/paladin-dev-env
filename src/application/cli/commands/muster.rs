@@ -423,6 +423,7 @@ fn review_configuration(
     formatter: &OutputFormatter,
 ) -> Result<String, CliError> {
     formatter.section("📄 Generated Configuration");
+    // Printed in quiet mode too: the operator is asked to accept this text.
     println!("\n{}\n", yaml_config);
 
     if PromptBuilder::confirm("Accept this configuration?")

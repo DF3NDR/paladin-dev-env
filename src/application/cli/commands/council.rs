@@ -202,7 +202,7 @@ async fn run_discussion(
 
     // Simulate discussion rounds
     for round in 1..=max_rounds {
-        formatter.info(&format!("\n═══ Round {} ═══", round));
+        print_result(formatter, &format!("\n═══ Round {} ═══", round));
 
         for participant in &participants {
             // Simulate a turn
@@ -248,8 +248,18 @@ fn display_turn(
     formatter: &OutputFormatter,
 ) {
     formatter.blank_line();
-    formatter.info(&format!("🗣️  {} [{}]", participant, role));
-    formatter.info(&format!("   {}", content));
+    print_result(formatter, &format!("🗣️  {} [{}]", participant, role));
+    print_result(formatter, &format!("   {}", content));
+}
+
+/// Print a part of the discussion or its summary. It is the result the operator
+/// asked for, so quiet mode prints it too, without the formatter's mark.
+fn print_result(formatter: &OutputFormatter, text: &str) {
+    if formatter.is_quiet() {
+        println!("{text}");
+    } else {
+        formatter.info(text);
+    }
 }
 
 /// Generate discussion summary
@@ -286,7 +296,7 @@ The council successfully completed {} rounds of discussion with {} participants 
         total_turns
     );
 
-    formatter.info(&summary);
+    print_result(formatter, &summary);
     Ok(summary)
 }
 

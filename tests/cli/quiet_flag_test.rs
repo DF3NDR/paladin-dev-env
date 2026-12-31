@@ -142,3 +142,174 @@ fn quiet_setup_check_reports_a_malformed_env_file() {
     assert!(stderr.contains("Line 3 could not be read"), "{stderr}");
     assert_eq!(output.status.code(), Some(2));
 }
+
+/// Runs `args`, then `args` with `--quiet`, each in a directory of its own, and returns both
+/// runs with their directories.
+fn normal_and_quiet(args: &[&str]) -> (Output, TempDir, Output, TempDir) {
+    let (normal_dir, quiet_dir) = (temp_dir(), temp_dir());
+    let normal = run_cli(normal_dir.path(), args, &[]);
+    let quiet_args: Vec<&str> = args.iter().copied().chain(["--quiet"]).collect();
+    let quiet = run_cli(quiet_dir.path(), &quiet_args, &[]);
+    (normal, normal_dir, quiet, quiet_dir)
+}
+
+#[test]
+fn quiet_features_prints_the_table_and_nothing_else() {
+    for args in [&["features"][..], &["features", "--category", "battalion"]] {
+        let (normal, _a, quiet, _b) = normal_and_quiet(args);
+        let table = stdout_of(&quiet);
+
+        assert_eq!(quiet.status.code(), Some(0), "{args:?}");
+        assert_eq!(stderr_of(&quiet), "", "{args:?}");
+        assert!(table.starts_with('┌'), "{args:?}:\n{table}");
+        assert!(table.trim_end().ends_with('┘'), "{args:?}:\n{table}");
+        assert!(table.contains("Description"), "{args:?}:\n{table}");
+        assert!(table.contains("Chain of Command"), "{args:?}:\n{table}");
+        for noise in [
+            "Usage:",
+            "Status Legend",
+            "Paladin Features",
+            "Documentation:",
+            "Filtered by category",
+        ] {
+            assert!(!table.contains(noise), "{noise:?} in {args:?}:\n{table}");
+        }
+        // The normal run shows the same table.
+        assert!(stdout_of(&normal).contains(&table), "{args:?}");
+    }
+}
+
+#[test]
+fn features_json_is_the_same_with_quiet() {
+    let (normal, _a, quiet, _b) = normal_and_quiet(&["features", "--format", "json"]);
+
+    assert_same_output(&normal, &quiet);
+    let parsed: serde_json::Value =
+        serde_json::from_str(&stdout_of(&quiet)).expect("features --format json is JSON");
+    assert!(parsed.as_array().is_some_and(|list| !list.is_empty()));
+}
+
+/// D-09: the warning about a malformed `.env` is not silenced.
+#[test]
+fn quiet_keeps_the_malformed_env_file_warning() {
+    let dir = dir_with_env("BROKEN line\n");
+
+    let output = run_cli(dir.path(), &["features", "--quiet"], &[]);
+
+    let stderr = stderr_of(&output);
+    assert!(stderr.starts_with("Warning: .env: Line 1 "), "{stderr}");
+    assert!(
+        !stdout_of(&output).contains("Warning"),
+        "{}",
+        stdout_of(&output)
+    );
+}
+
+const COUNCIL: [&str; 7] = [
+    "council",
+    "--topic",
+    "Releases",
+    "--participants",
+    "2",
+    "--max-rounds",
+    "1",
+];
+
+/// The statements of a council run, without the mark the formatter puts in front of them.
+fn statements(stdout: &str) -> Vec<String> {
+    stdout
+        .lines()
+        .map(|line| line.trim_start_matches('ℹ').trim_start())
+        .filter(|line| line.starts_with("As the ") || line.starts_with("🗣️"))
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn quiet_council_prints_every_statement_and_the_summary() {
+    let (normal, _a, quiet, _b) = normal_and_quiet(&COUNCIL);
+    let stdout = stdout_of(&quiet);
+
+    assert_eq!(quiet.status.code(), Some(0));
+    assert_eq!(stderr_of(&quiet), "");
+    assert_eq!(statements(&stdout).len(), 4, "{stdout}");
+    assert_eq!(statements(&stdout), statements(&stdout_of(&normal)));
+    for result in ["Round 1", "Discussion Topic: Releases", "Conclusion:"] {
+        assert!(stdout.contains(result), "{result:?} in:\n{stdout}");
+    }
+    for noise in ["Configuration", "Discussion ━━", "completed!", "ℹ"] {
+        assert!(!stdout.contains(noise), "{noise:?} in:\n{stdout}");
+    }
+}
+
+/// The saved transcript without its two time stamps.
+fn transcript(dir: &TempDir) -> String {
+    std::fs::read_to_string(dir.path().join("transcript.md"))
+        .expect("read the transcript")
+        .lines()
+        .filter(|line| !line.starts_with("Started: ") && !line.starts_with("Ended: "))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn quiet_council_saves_the_same_transcript_without_saying_so() {
+    let args: Vec<&str> = COUNCIL
+        .iter()
+        .copied()
+        .chain(["--save", "transcript.md"])
+        .collect();
+
+    let (normal, normal_dir, quiet, quiet_dir) = normal_and_quiet(&args);
+
+    assert_eq!(quiet.status.code(), Some(0), "{}", stderr_of(&quiet));
+    assert_eq!(transcript(&quiet_dir), transcript(&normal_dir));
+    assert!(stdout_of(&normal).contains("transcript.md"));
+    assert!(
+        !stdout_of(&quiet).contains("transcript.md"),
+        "{}",
+        stdout_of(&quiet)
+    );
+}
+
+const MUSTER: [&str; 6] = [
+    "muster",
+    "--task",
+    "Process this",
+    "--no-review",
+    "--output",
+    "battalion.yaml",
+];
+
+#[test]
+fn quiet_muster_writes_the_file_and_only_warns() {
+    let (_normal, _a, quiet, quiet_dir) = normal_and_quiet(&MUSTER);
+
+    assert_eq!(stdout_of(&quiet), "");
+    let stderr = stderr_of(&quiet);
+    assert!(stderr.contains("Using template fallback"), "{stderr}");
+    assert_eq!(stderr.lines().count(), 1, "{stderr}");
+    assert!(quiet_dir.path().join("battalion.yaml").is_file());
+    assert_eq!(quiet.status.code(), Some(0));
+}
+
+#[test]
+fn features_output_without_a_flag() {
+    let output = run_cli(temp_dir().path(), &["features"], &[]);
+
+    insta::assert_snapshot!("features_normal", stdout_of(&output));
+}
+
+#[test]
+fn council_output_without_a_flag() {
+    let output = run_cli(temp_dir().path(), &COUNCIL, &[]);
+
+    insta::assert_snapshot!("council_normal", stdout_of(&output));
+}
+
+#[test]
+fn muster_output_without_a_flag() {
+    let output = run_cli(temp_dir().path(), &MUSTER, &[]);
+
+    insta::assert_snapshot!("muster_normal", stdout_of(&output));
+}

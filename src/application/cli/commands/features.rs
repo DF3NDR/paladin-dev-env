@@ -4,7 +4,7 @@
 //! and memory systems with descriptions and documentation links.
 
 use crate::application::cli::error::{CliError, CliResult};
-use crate::application::cli::formatters::output::OutputFormatter;
+use crate::application::cli::formatters::output::{OutputFormatter, chatter};
 use crate::application::cli::formatters::table::TableFormatter;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -321,11 +321,11 @@ fn render_table(features: &[&Feature], _formatter: &OutputFormatter) {
     // Show documentation links if available
     let with_docs: Vec<_> = features.iter().filter(|f| f.doc_link.is_some()).collect();
     if !with_docs.is_empty() {
-        println!();
-        println!("Documentation:");
+        chatter!();
+        chatter!("Documentation:");
         for feature in with_docs {
             if let Some(link) = &feature.doc_link {
-                println!("  {} → {}", feature.name, link);
+                chatter!("  {} → {}", feature.name, link);
             }
         }
     }
@@ -377,24 +377,24 @@ pub async fn run_features(
     match output_format {
         OutputFormat::Table => {
             formatter.header("Paladin Features");
-            println!();
+            chatter!();
 
             if let Some(cat) = category {
                 formatter.info(&format!("Filtered by category: {}", cat));
-                println!();
+                chatter!();
             }
 
             render_table(&features_to_display, &formatter);
 
             // Legend for status
-            println!();
-            println!("Status Legend:");
-            println!("  Available      - Ready to use");
-            println!("  Requires: flag - Enable with cargo feature flag");
-            println!("  Experimental   - Under development");
+            chatter!();
+            chatter!("Status Legend:");
+            chatter!("  Available      - Ready to use");
+            chatter!("  Requires: flag - Enable with cargo feature flag");
+            chatter!("  Experimental   - Under development");
 
             // Help text
-            println!();
+            chatter!();
             formatter.box_message(&[
                 "Usage:",
                 "  --category <cat>  Filter by category (agent, battalion, orchestration, memory, utilities)",

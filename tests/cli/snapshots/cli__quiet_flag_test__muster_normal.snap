@@ -1,0 +1,19 @@
+---
+source: tests/cli/quiet_flag_test.rs
+expression: stdout_of(&output)
+---
+┌═══════════════════════════════════════════════════┐
+│ 🏰 Muster - Battalion Configuration Generator │
+└═══════════════════════════════════════════════════┘
+ℹ Analyzing task requirements with AI...
+⚠ LLM analysis failed: Paladin execution error: LLM integration in muster - using template fallback. Using template fallback.
+
+━━ 📋 Analysis Results ━━
+ℹ Pattern: formation
+ℹ Battalion: general_workflow
+ℹ Reasoning: General purpose sequential processing
+ℹ Agents: 1 recommended
+ℹ Generating battalion configuration...
+✓ Configuration saved to: battalion.yaml
+ℹ 
+To run this battalion: paladin-cli battalion run -c battalion.yaml -t formation

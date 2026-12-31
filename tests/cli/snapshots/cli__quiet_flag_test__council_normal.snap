@@ -1,0 +1,46 @@
+---
+source: tests/cli/quiet_flag_test.rs
+expression: stdout_of(&output)
+---
+┌══════════════════════════════════════┐
+│ 🏛️ Council - Group Discussion │
+└══════════════════════════════════════┘
+
+━━ ⚙️ Configuration ━━
+ℹ Topic: Releases
+ℹ Participants: 2
+ℹ Max Rounds: 1
+
+ℹ Roles:
+ℹ   1. Advocate
+ℹ   2. Critic
+
+
+━━ 💬 Discussion ━━
+ℹ 
+═══ Round 1 ═══
+
+ℹ 🗣️  Participant1 [Advocate]
+ℹ    As the Advocate, I believe this topic requires careful consideration of multiple perspectives.
+
+ℹ 🗣️  Participant2 [Critic]
+ℹ    As the Critic, I believe this topic requires careful consideration of multiple perspectives.
+
+━━ 📊 Summary ━━
+ℹ Discussion Topic: Releases
+Participants: 2
+Total Rounds: 1
+Total Contributions: 2
+
+Key Points:
+- Multiple perspectives were considered
+- All participants contributed to the discussion
+- The council reached a thorough examination of the topic
+
+Consensus:
+- The topic requires further consideration
+- All viewpoints were heard and acknowledged
+
+Conclusion:
+The council successfully completed 1 rounds of discussion with 2 participants contributing 2 total statements.
+✓ Council discussion completed!

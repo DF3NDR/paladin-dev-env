@@ -22,7 +22,7 @@ Complete guide to using the Paladin command-line interface for running AI agents
 - [Examples](#examples)
 - [Troubleshooting](#troubleshooting)
 
-> 📖 **For comprehensive configuration documentation**, see the [CLI Configuration Guide](cli-configuration.md) - covers garrison (memory), arsenal (tools), and scheduler configuration with complete examples.
+> 📖 **For comprehensive configuration documentation**, see the [CLI Configuration Guide](cli-configuration.md) - covers garrison (memory) and arsenal (tools) configuration with complete examples.
 
 ## Quick Start
 
@@ -181,7 +181,7 @@ paladin-cli onboarding
 **Features:**
 - ✅ Secure API key input with masking
 - ✅ Real-time validation with actual API calls
-- ✅ Intelligent `.env` file merging (no duplicates)
+- ✅ `.env` merging that keeps every existing line: only the values you enter change
 - ✅ Resumable state (interruption-safe)
 - ✅ Sample configuration generation
 
@@ -782,7 +782,6 @@ paladin-cli arsenal test --mcp-stdio "npx -y @modelcontextprotocol/server-filesy
 ```yaml
 # Identity
 name: "PaladinName"
-user_name: "UserName"
 
 # System prompt (most important!)
 system_prompt: |
@@ -801,9 +800,10 @@ provider:
 
 # Optional: Memory
 garrison:
-  type: sqlite
-  path: ./garrison.db
-  max_entries: 1000
+  type: sqlite          # or in_memory
+  config:
+    path: ./garrison.db # required for sqlite
+    max_entries: 1000
 
 # Optional: Tools
 arsenal:
@@ -1076,7 +1076,7 @@ paladin-cli agent run -c config.yaml -i "Query" --stream
 ## See Also
 
 ### Documentation
-- [CLI Configuration Guide](cli-configuration.md) - Complete reference for garrison, arsenal, and scheduler configuration
+- [CLI Configuration Guide](cli-configuration.md) - Complete reference for garrison and arsenal configuration
 - [CLI Testing Guide](../contributing/testing-guide.md) - Guide for testing CLI commands
 - [Main README](../introduction.md)
 

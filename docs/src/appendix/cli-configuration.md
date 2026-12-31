@@ -8,7 +8,6 @@ Comprehensive guide to configuring Paladin agents through YAML configuration fil
 - [Configuration File Structure](#configuration-file-structure)
 - [Garrison Configuration (Memory)](#garrison-configuration-memory)
 - [Arsenal Configuration (Tools)](#arsenal-configuration-tools)
-- [Scheduler Configuration](#scheduler-configuration)
 - [Complete Configuration Examples](#complete-configuration-examples)
 - [Environment Variables](#environment-variables)
 - [Troubleshooting](#troubleshooting)
@@ -29,16 +28,19 @@ Basic Paladin YAML configuration:
 ```yaml
 name: "my-agent"
 system_prompt: "You are a helpful AI assistant."
-llm:
-  provider: "openai"
-  model: "gpt-4o-mini"
-  temperature: 0.7
+model: "gpt-4o-mini"
+temperature: 0.7
 max_loops: 3
-user_name: "User"
 stop_words:
   - "TERMINATE"
   - "DONE"
+provider:
+  type: "openai"  # or "deepseek", "anthropic"
 ```
+
+`name`, `system_prompt`, `model` and `provider.type` are required. A `paladin-cli` configuration file
+has no scheduler settings: scheduled runs belong to the
+[Platform API's schedules](../api-reference/platform-api.md#schedules).
 
 ## Garrison Configuration (Memory)
 
@@ -51,12 +53,13 @@ Fast, non-persistent memory suitable for single-session use:
 ```yaml
 garrison:
   type: "in_memory"
-  max_entries: 1000
+  config:
+    max_entries: 1000
 ```
 
 **Configuration Options:**
 - `type`: Must be `"in_memory"`
-- `max_entries`: Maximum number of memory entries (default: 1000)
+- `config.max_entries`: Maximum number of memory entries (default: 100)
 
 **Use cases:**
 - Development and testing
@@ -70,16 +73,17 @@ Persistent memory backed by SQLite database:
 ```yaml
 garrison:
   type: "sqlite"
-  path: "./data/agent_memory.db"
-  max_entries: 10000
-  ttl_seconds: 86400  # 24 hours
+  config:
+    path: "./data/agent_memory.db"
+    max_entries: 10000
 ```
 
 **Configuration Options:**
 - `type`: Must be `"sqlite"`
-- `path`: Database file path (will be created if it doesn't exist)
-- `max_entries`: Maximum number of entries before cleanup (default: 10000)
-- `ttl_seconds`: Entry time-to-live in seconds (optional, default: no expiration)
+- `config.path`: Database file path, required (the file is created if it doesn't exist)
+- `config.max_entries`: Maximum number of entries before cleanup (default: 100)
+
+Entries do not expire with age: `config.max_entries` is the only limit a configuration file sets.
 
 **Use cases:**
 - Production deployments
@@ -171,36 +175,6 @@ Popular MCP servers you can integrate:
 
 See [MCP Server Directory](https://github.com/modelcontextprotocol/servers) for more.
 
-## Scheduler Configuration
-
-Configure scheduled task execution for async operations:
-
-```yaml
-scheduler:
-  enabled: true
-  default_cron: "0 0 * * *"  # Daily at midnight
-  channel_size: 100
-```
-
-**Configuration Options:**
-- `enabled`: Enable/disable scheduler (default: `false`)
-- `default_cron`: Default cron expression for scheduled tasks
-- `channel_size`: Task queue channel size (default: 100)
-
-**Cron Expression Examples:**
-```
-"0 * * * *"      # Every hour
-"0 0 * * *"      # Daily at midnight
-"0 0 * * 1"      # Weekly on Monday
-"*/15 * * * *"   # Every 15 minutes
-"0 9-17 * * *"   # Hourly between 9 AM and 5 PM
-```
-
-**Use cases:**
-- Scheduled content delivery
-- Periodic agent execution
-- Batch processing workflows
-
 ## Complete Configuration Examples
 
 ### Example 1: Basic Paladin with Memory
@@ -211,19 +185,18 @@ system_prompt: |
   You are a research assistant that helps users find and analyze information.
   You have access to web search tools and maintain conversation context.
 
-llm:
-  provider: "openai"
-  model: "gpt-4o-mini"
-  temperature: 0.7
-
+model: "gpt-4o-mini"
+temperature: 0.7
 max_loops: 5
-user_name: "Researcher"
+
+provider:
+  type: "openai"
 
 garrison:
   type: "sqlite"
-  path: "./data/research_memory.db"
-  max_entries: 5000
-  ttl_seconds: 604800  # 7 days
+  config:
+    path: "./data/research_memory.db"
+    max_entries: 5000
 ```
 
 ### Example 2: Paladin with Tools and Memory
@@ -235,18 +208,18 @@ system_prompt: |
   file system operations, and Git commands. Use tools to help users
   with coding tasks.
 
-llm:
-  provider: "openai"
-  model: "gpt-4o-mini"
-  temperature: 0.5
-
+model: "gpt-4o-mini"
+temperature: 0.5
 max_loops: 10
-user_name: "Developer"
+
+provider:
+  type: "openai"
 
 garrison:
   type: "sqlite"
-  path: "./data/dev_memory.db"
-  max_entries: 10000
+  config:
+    path: "./data/dev_memory.db"
+    max_entries: 10000
 
 arsenal:
   mcp_servers:
@@ -280,26 +253,24 @@ system_prompt: |
   You are a production AI agent with full capabilities:
   - Persistent memory for conversation context
   - Tool access for external operations
-  - Scheduled task execution
 
   Always maintain context across sessions and use tools when appropriate.
 
-llm:
-  provider: "openai"
-  model: "gpt-4o-mini"
-  temperature: 0.7
-
+model: "gpt-4o-mini"
+temperature: 0.7
 max_loops: 5
-user_name: "User"
 stop_words:
   - "TERMINATE"
   - "TASK_COMPLETE"
 
+provider:
+  type: "openai"
+
 garrison:
   type: "sqlite"
-  path: "/var/lib/paladin/memory/agent.db"
-  max_entries: 50000
-  ttl_seconds: 2592000  # 30 days
+  config:
+    path: "/var/lib/paladin/memory/agent.db"
+    max_entries: 50000
 
 arsenal:
   mcp_servers:
@@ -323,11 +294,6 @@ arsenal:
       type: "streamable_http"
       endpoint: "https://api.company.com/mcp"
       auth_token_env: "COMPANY_API_TOKEN"
-
-scheduler:
-  enabled: true
-  default_cron: "0 */6 * * *"  # Every 6 hours
-  channel_size: 200
 ```
 
 ## Environment Variables
@@ -378,7 +344,8 @@ reaches the command in three ways:
 ```yaml
 garrison:
   type: "sqlite"
-  path: "/var/lib/paladin/memory/agent.db"
+  config:
+    path: "/var/lib/paladin/memory/agent.db"
 
 arsenal:
   mcp_servers:
@@ -409,8 +376,8 @@ arsenal:
 
 **Solutions:**
 - Verify garrison type is `"sqlite"`, not `"in_memory"`
-- Check database file path is correct and writable
-- Verify `ttl_seconds` hasn't expired old entries
+- Check that `garrison.config.path` is correct and writable
+- Check that `garrison.config.max_entries` is large enough: older entries are removed at the limit
 - Check that the `agent` command actually built a garrison: it reads the config's `garrison`
   block and passes it to `instantiate_garrison` (`src/application/cli/config/loader.rs`), which
   constructs the `GarrisonPort` implementation (`InMemoryGarrison` or the SQLite-backed adapter)
@@ -460,32 +427,6 @@ arsenal:
 - Verify tool arguments are valid JSON
 - Check MCP server logs for errors
 
-### Scheduler Issues
-
-#### Scheduled Tasks Not Executing
-
-**Symptom:** Jobs scheduled but never run
-
-**Solutions:**
-- Verify `scheduler.enabled: true` in config
-- Check cron expression is valid: use [crontab.guru](https://crontab.guru/)
-- Check the schedule's status through the Platform API's `/v1/schedules*` route family (Phase 27)
-  — `GET /v1/schedules/{schedule_id}` reports `last_tick`/`next_tick`/`skipped_ticks`, which shows
-  whether the tick is firing and whether runs are being skipped because a `fixed_thread` is busy;
-  see [Platform API — Schedules](../api-reference/platform-api.md#schedules)
-- Review scheduler logs for errors
-- Verify `APP_SCHEDULES_ENABLED` and `APP_SCHEDULES_TICK_INTERVAL_MS` are set as expected
-
-#### Invalid Cron Expression
-
-**Symptom:** `SchedulerError: Invalid cron expression`
-
-**Solutions:**
-- Use standard cron format: `minute hour day month weekday`
-- Test expression at [crontab.guru](https://crontab.guru/)
-- Use quotes around cron expressions in YAML
-- Common format: `"0 0 * * *"` (daily), `"*/15 * * * *"` (every 15 min)
-
 ### Configuration File Errors
 
 #### YAML Parsing Failed
@@ -507,8 +448,8 @@ arsenal:
 - Ensure all required fields are present:
   - `name`
   - `system_prompt`
-  - `llm.provider`
-  - `llm.model`
+  - `model`
+  - `provider.type`
 
 #### Environment Variable Not Resolved
 
@@ -531,7 +472,6 @@ literal text.
 | `ArsenalConfigError: Missing required field 'command'` | STDIO config incomplete | Add `command` and `args` fields |
 | `ArsenalConfigError: Missing required field 'endpoint'` | Streamable-HTTP config incomplete | Add `endpoint` field for `streamable_http` type |
 | `ArsenalConfigError: ... 'type' 'sse' is deprecated` | Config still uses the retired `sse` type | Change `type` to `"streamable_http"` and rename `url`/`auth_token` to `endpoint`/`auth_token_env` |
-| `SchedulerError: Job not found` | Attempting to cancel non-existent job | Check JobId is valid before cancellation |
 | `LlmError: API key not found` | Missing environment variable | Set provider API key: `export OPENAI_API_KEY=...` |
 
 ### Getting Help

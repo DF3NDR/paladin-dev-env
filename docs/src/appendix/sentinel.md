@@ -428,19 +428,22 @@ let chunks = adapter.chunk(&document, config).await;
 
 ### Image Analysis
 
+`agent run` takes the configuration with `--config` and the question with `--input`. `--image` is
+available in a build with the `vision` feature (`--features cli,vision`).
+
 Analyze a single image:
 
 ```bash
-paladin-cli agent run vision_analyzer --image photo.jpg --task "Describe this image"
+paladin-cli agent run --config vision_config.yaml --image photo.jpg --input "Describe this image"
 ```
 
 Multiple images:
 
 ```bash
-paladin-cli agent run comparator \
+paladin-cli agent run --config vision_config.yaml \
   --image before.jpg \
   --image after.jpg \
-  --task "Compare these images"
+  --input "Compare these images"
 ```
 
 ### Document Processing
@@ -448,25 +451,28 @@ paladin-cli agent run comparator \
 Process a PDF document:
 
 ```bash
-paladin-cli agent run document_analyzer \
+paladin-cli agent run --config vision_config.yaml \
   --document report.pdf \
-  --task "Summarize this document"
+  --input "Summarize this document"
 ```
 
 ### Combined Vision and Document
 
 ```bash
-paladin-cli agent run multimodal_agent \
+paladin-cli agent run --config vision_config.yaml \
   --image chart.png \
   --document report.pdf \
-  --task "Explain the chart in context of the report"
+  --input "Explain the chart in context of the report"
 ```
 
 ### Using Configuration Files
 
 ```bash
-paladin-cli agent run vision_agent --config vision_config.yaml
+paladin-cli agent run --config vision_config.yaml --input "Describe the images"
 ```
+
+`agent run` checks that every path under `images` and `documents` exists, but it does not send those
+files to the model. Pass the files to analyze with `--image` and `--document`.
 
 ## YAML Configuration
 
@@ -481,11 +487,12 @@ temperature: 0.7
 max_loops: 1
 vision_enabled: true
 
+provider:
+  type: "openai"
+
 images:
   - "./photos/sample1.jpg"
   - "./photos/sample2.jpg"
-
-task: "Analyze these images and describe what you see"
 ```
 
 ### Advanced Configuration
@@ -502,10 +509,12 @@ max_loops: 3
 timeout_seconds: 600
 vision_enabled: true
 
-# Images to analyze
+provider:
+  type: "openai"
+
+# Images to analyze (local files)
 images:
   - "./data/medical_scan.jpg"
-  - "https://example.com/reference.png"
 
 # Documents for context
 documents:
@@ -514,18 +523,12 @@ documents:
 # Memory configuration
 garrison:
   type: "sqlite"
-  path: "./memory.db"
-
-# RAG configuration
-sanctum:
-  enabled: true
-  collection: "medical_knowledge"
-
-# Security
-encryption:
-  enabled: true
-  data_retention_days: 30
+  config:
+    path: "./memory.db"
 ```
+
+A Paladin configuration file has no settings for a vector store (RAG) or for encryption and data
+retention, and `paladin-cli` ignores such blocks.
 
 ### Configuration with Battalion
 

@@ -500,6 +500,15 @@ and
 [`chain_of_command_delegation.rs`](https://github.com/DF3NDR/paladin-dev-env/blob/main/examples/chain_of_command_delegation.rs)
 do.
 
+##### The provider `battalion run` supports
+
+`battalion run` supports only `openai` for now. A Formation, Phalanx, Conclave or Maneuver with a
+Paladin entry whose `provider.type` is `anthropic` or `deepseek`, written in the entry or in the
+file a `file:` entry names, is refused: the command names the entry and the provider on standard
+error and exits with code 1, before it asks for an API key and without sending a request. Before
+this check, such an entry's requests went to OpenAI. To run a single Paladin on another provider,
+use `agent run`.
+
 ##### Settings that `battalion run` does not apply
 
 A battalion file may hold these, in a Paladin entry or in the file a `file:` entry names. The
@@ -508,9 +517,6 @@ command loads them, does not apply them and gives no warning:
 - `inputs` (Phalanx): every Paladin gets the same line.
 - `pass_output_to_next: false` (Formation): each output is still passed on.
 - In a Paladin entry:
-  - `provider.type` other than `openai`: **the request still goes to OpenAI**, with
-    `OPENAI_API_KEY` and the model name of the entry. The command also asks for the key of the
-    provider the entry names. Do not run a battalion on data that may not be sent to OpenAI.
   - `timeout_seconds`: a Paladin attempt is bounded by `max_loops` times 60 seconds instead. A
     Formation and a Phalanx also bound each attempt at 600 seconds, and a Conclave bounds it by
     the top-level `timeout_seconds` of its file (300 if not set).
@@ -905,7 +911,8 @@ arsenal:
 A Paladin entry takes one of three forms: `file: PATH` naming a Paladin configuration file (the
 path is read from the directory you run the command in), the Paladin's own fields written in the
 entry, or those fields under `inline:`. Every entry names `provider.type: openai`: `battalion run`
-sends the requests of every Paladin to OpenAI, whatever the entry names.
+[supports no other provider](#the-provider-battalion-run-supports) and refuses an entry that names
+one.
 
 **Formation (Sequential):**
 ```yaml
@@ -1077,6 +1084,8 @@ export ANTHROPIC_API_KEY="sk-..."
 
 **Solution:**
 - Valid providers: `openai`, `deepseek`, `anthropic`
+- In a battalion file, only `openai`: see
+  [the provider `battalion run` supports](#the-provider-battalion-run-supports)
 - Check spelling in config file
 - Use `paladin-cli agent new -p <provider>` to generate correct template
 

@@ -9,6 +9,9 @@
 //! With `--quiet`, a run prints its result on stdout and nothing else there; the
 //! input prompt goes to stderr.
 //!
+//! A run supports one provider, `openai`, for now. An entry that names another is refused
+//! before any request is made.
+//!
 //! # Examples
 //!
 //! ```bash
@@ -28,7 +31,7 @@ use crate::application::cli::templates::battalion_template::generate_battalion_t
 use clap::Subcommand;
 use colored::Colorize;
 use paladin_core::platform::container::aegis::{Aegis, TimeoutPolicy};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -47,6 +50,76 @@ fn per_attempt_timeout(secs: u64) -> Aegis {
         }),
         ..Aegis::default()
     }
+}
+
+/// The one provider `battalion run` can send requests to: every run path builds its execution
+/// service on this provider's port, whatever port a Paladin was built with.
+const RUN_PROVIDER: &str = "openai";
+
+/// Refuses a Paladin that names a provider other than [`RUN_PROVIDER`], so that its requests are
+/// not sent to a vendor the file did not name. `index` is the entry's 1-based place, or 0 for a
+/// Conclave's aggregator. The message takes the Paladin's name and provider from the file and
+/// nothing else.
+fn require_run_provider(
+    paladin: &crate::application::cli::config::paladin_config::PaladinYamlConfig,
+    index: usize,
+) -> Result<(), CliError> {
+    let provider = &paladin.provider.provider_type;
+    if provider == RUN_PROVIDER {
+        return Ok(());
+    }
+    let entry = match index {
+        0 => "The aggregator".to_string(),
+        place => format!("Paladin {place}"),
+    };
+    Err(CliError::InvalidFieldValue {
+        field: "provider.type".to_string(),
+        message: format!(
+            "{entry} ({:?}) names provider {provider:?}. \
+             `battalion run` supports only `{RUN_PROVIDER}` for now",
+            paladin.name
+        ),
+    })
+}
+
+/// Applies [`require_run_provider`] to every entry of a type that runs, before any Paladin is
+/// built, so that the refusal comes before any API key is asked for.
+///
+/// An entry whose file does not load here is left to `build_paladin_from_reference`, which
+/// reports it, and which applies the same rule to whatever it loads.
+fn require_run_providers(
+    config: &crate::application::cli::config::battalion_config::BattalionYamlConfig,
+) -> Result<(), CliError> {
+    use crate::application::cli::config::battalion_config::{
+        BattalionYamlConfig, PaladinReference,
+    };
+    use crate::application::cli::config::loader::load_paladin_config;
+
+    let (paladins, aggregator) = match config {
+        BattalionYamlConfig::Formation(config) => (&config.paladins, None),
+        BattalionYamlConfig::Phalanx(config) => (&config.paladins, None),
+        BattalionYamlConfig::Conclave(config) => (&config.experts, Some(&config.aggregator)),
+        BattalionYamlConfig::Maneuver(config) => (&config.paladins, None),
+        // These two do not run.
+        BattalionYamlConfig::Campaign(_) | BattalionYamlConfig::ChainOfCommand(_) => return Ok(()),
+    };
+    let numbered = paladins
+        .iter()
+        .zip(1..)
+        .map(|(entry, place)| (place, entry));
+    for (index, reference) in numbered.chain(aggregator.map(|entry| (0, entry))) {
+        match reference {
+            PaladinReference::Inline(paladin) => require_run_provider(paladin, index)?,
+            // Only a regular file can be read a second time, when the Paladin is built.
+            PaladinReference::File { file } if Path::new(file).is_file() => {
+                if let Ok(paladin) = load_paladin_config(Path::new(file)) {
+                    require_run_provider(&paladin, index)?;
+                }
+            }
+            PaladinReference::File { .. } => {}
+        }
+    }
+    Ok(())
 }
 
 /// Battalion subcommands for multi-agent orchestration
@@ -153,7 +226,12 @@ pub fn handle_battalion_new(args: BattalionNewArgs) -> Result<(), CliError> {
 
 /// Handle the `paladin-cli battalion run` command
 ///
-/// Loads a Battalion configuration and executes it with appropriate orchestration
+/// Loads a Battalion configuration and executes it with appropriate orchestration.
+///
+/// # Errors
+///
+/// [`CliError::InvalidFieldValue`] when an entry of a type that runs names a provider other than
+/// `openai`; no request is made. Otherwise the error of loading, validating or running the file.
 pub async fn handle_battalion_run(args: BattalionRunArgs) -> Result<(), CliError> {
     use crate::application::cli::config::battalion_config::BattalionYamlConfig;
     use crate::application::cli::config::loader::load_battalion_config;
@@ -179,6 +257,8 @@ pub async fn handle_battalion_run(args: BattalionRunArgs) -> Result<(), CliError
             ),
         });
     }
+
+    require_run_providers(&battalion_config)?;
 
     if args.verbose {
         chatter!(
@@ -316,17 +396,17 @@ async fn execute_formation(
     // Create Paladin execution service with circuit breaker
     let circuit_breaker = Arc::new(CircuitBreaker::new(3, 2, Duration::from_secs(30)));
 
-    // Create a dummy LLM port (each Paladin already has its own configured)
+    // Every Paladin of the run is executed through this one port
     use paladin_llm::provider_factory::LlmProviderFactory;
     let factory = LlmProviderFactory::new();
-    let dummy_llm_port = factory
-        .create("openai")
+    let llm_port = factory
+        .create(RUN_PROVIDER)
         .map_err(|e| CliError::LlmProviderError {
             message: format!("Failed to create LLM port: {}", e),
         })?;
 
     let paladin_service = Arc::new(PaladinExecutionService::new(
-        dummy_llm_port,
+        llm_port,
         circuit_breaker,
         None,
         None,
@@ -479,14 +559,14 @@ async fn execute_phalanx(
     let circuit_breaker = Arc::new(CircuitBreaker::new(3, 2, Duration::from_secs(30)));
     use paladin_llm::provider_factory::LlmProviderFactory;
     let factory = LlmProviderFactory::new();
-    let dummy_llm_port = factory
-        .create("openai")
+    let llm_port = factory
+        .create(RUN_PROVIDER)
         .map_err(|e| CliError::LlmProviderError {
             message: format!("Failed to create LLM port: {}", e),
         })?;
 
     let paladin_service = Arc::new(PaladinExecutionService::new(
-        dummy_llm_port,
+        llm_port,
         circuit_breaker,
         None,
         None,
@@ -673,14 +753,14 @@ async fn execute_conclave(
 
     use paladin_llm::provider_factory::LlmProviderFactory;
     let factory = LlmProviderFactory::new();
-    let dummy_llm_port = factory
-        .create("openai")
+    let llm_port = factory
+        .create(RUN_PROVIDER)
         .map_err(|e| CliError::LlmProviderError {
             message: format!("Failed to create LLM port: {}", e),
         })?;
 
     let paladin_service = Arc::new(PaladinExecutionService::new(
-        dummy_llm_port,
+        llm_port,
         circuit_breaker,
         None,
         None,
@@ -886,14 +966,14 @@ async fn execute_maneuver(
 
     use paladin_llm::provider_factory::LlmProviderFactory;
     let factory = LlmProviderFactory::new();
-    let dummy_llm_port = factory
-        .create("openai")
+    let llm_port = factory
+        .create(RUN_PROVIDER)
         .map_err(|e| CliError::LlmProviderError {
             message: format!("Failed to create LLM port: {}", e),
         })?;
 
     let paladin_service = Arc::new(PaladinExecutionService::new(
-        dummy_llm_port,
+        llm_port,
         circuit_breaker,
         None,
         None,
@@ -1011,25 +1091,13 @@ async fn build_paladin_from_reference(
         }
     };
 
-    // Check API key
-    let env_var_name = match paladin_config.provider.provider_type.as_str() {
-        "openai" => "OPENAI_API_KEY",
-        "deepseek" => "DEEPSEEK_API_KEY",
-        "anthropic" => "ANTHROPIC_API_KEY",
-        _ => {
-            return Err(CliError::InvalidFieldValue {
-                field: "provider.type".to_string(),
-                message: format!(
-                    "Unknown provider: {}",
-                    paladin_config.provider.provider_type
-                ),
-            });
-        }
-    };
+    require_run_provider(&paladin_config, index)?;
 
+    // Check API key
+    let env_var_name = "OPENAI_API_KEY";
     if std::env::var(env_var_name).is_err() {
         return Err(CliError::MissingApiKey {
-            provider: paladin_config.provider.provider_type.clone(),
+            provider: RUN_PROVIDER.to_string(),
             env_var: env_var_name.to_string(),
         });
     }
@@ -1037,7 +1105,7 @@ async fn build_paladin_from_reference(
     // Create LLM port
     let factory = LlmProviderFactory::new();
     let llm_port = factory
-        .create(&paladin_config.provider.provider_type)
+        .create(RUN_PROVIDER)
         .map_err(|e| CliError::LlmProviderError {
             message: e.to_string(),
         })?;

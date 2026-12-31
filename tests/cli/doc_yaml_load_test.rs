@@ -918,7 +918,7 @@ const ENTRY_PLACES: &[&str] = &[
 /// Fields of a Paladin entry that load and that `battalion run` does not pass on:
 /// `build_paladin_from_reference` (`src/application/cli/commands/battalion.rs`) takes the name,
 /// prompt, model, temperature, loops, timeout and stop words. It reads the provider too, to
-/// check for a key; see [`APPLIED_PROVIDER`].
+/// refuse another one; see [`RUN_PROVIDER`].
 const UNAPPLIED_ENTRY_KEYS: &[&str] = &[
     "garrison",
     "arsenal",
@@ -928,13 +928,12 @@ const UNAPPLIED_ENTRY_KEYS: &[&str] = &[
     "documents",
 ];
 
-/// The one provider a Battalion entry may name. Every `execute_*` function of
-/// `battalion run` hands the execution service a port built by `factory.create("openai")`, so an
-/// entry that names another provider still has its requests sent to OpenAI.
-const APPLIED_PROVIDER: &str = "openai";
+/// The one provider a Battalion entry may name: `battalion run` refuses an entry that names
+/// another (`tests/cli/battalion_provider_test.rs`).
+const RUN_PROVIDER: &str = "openai";
 
 /// The other values the loader accepts for `provider.type`.
-const UNAPPLIED_PROVIDERS: &[&str] = &["anthropic", "deepseek"];
+const REFUSED_PROVIDERS: &[&str] = &["anthropic", "deepseek"];
 
 /// Options that no Battalion schema has: the commented alternatives and the `config` block that
 /// earlier versions of the shipped files held. A loader key does not belong here.
@@ -1013,10 +1012,12 @@ fn entry_fields(entry: &Value) -> (Option<&Value>, Vec<String>) {
     (fields, ignored)
 }
 
-/// The keys the loader ignores and the settings `battalion run` does not apply.
+/// The keys the loader ignores, the providers `battalion run` refuses and the settings it does
+/// not apply.
 fn check_battalion_settings(document: &Value) -> Vec<String> {
     let mut ignored = Vec::new();
     let mut unapplied = Vec::new();
+    let mut refused = Vec::new();
 
     if let Some(table) = document["type"].as_str().and_then(keys_of_type) {
         unknown_keys(document, "", table, &mut ignored);
@@ -1038,9 +1039,9 @@ fn check_battalion_settings(document: &Value) -> Vec<String> {
                     .map(|key| format!("{place}.{key}")),
             );
             if let Some(provider) = fields["provider"]["type"].as_str()
-                && provider != APPLIED_PROVIDER
+                && provider != RUN_PROVIDER
             {
-                unapplied.push(format!("{place}.provider.type: {provider}"));
+                refused.push(format!("{place}.provider.type: {provider}"));
             }
         }
     }
@@ -1058,6 +1059,12 @@ fn check_battalion_settings(document: &Value) -> Vec<String> {
     let mut errors = Vec::new();
     if !ignored.is_empty() {
         errors.push(format!("keys paladin-cli ignores: {}", list(&ignored)));
+    }
+    if !refused.is_empty() {
+        errors.push(format!(
+            "providers `battalion run` refuses: {}",
+            list(&refused)
+        ));
     }
     if !unapplied.is_empty() {
         errors.push(format!(
@@ -1143,8 +1150,8 @@ fn wrong_in_battalion_line(line: &str) -> Option<String> {
         Some(format!("`{key}`; no Battalion schema has it"))
     } else if UNAPPLIED_ENTRY_KEYS.contains(&key) || key == "inputs" {
         Some(format!("`{key}`; `battalion run` does not apply it"))
-    } else if key == "type" && UNAPPLIED_PROVIDERS.contains(&value.trim_matches(['"', '\''])) {
-        Some(format!("`type: {value}`; `battalion run` calls OpenAI"))
+    } else if key == "type" && REFUSED_PROVIDERS.contains(&value.trim_matches(['"', '\''])) {
+        Some(format!("`type: {value}`; `battalion run` refuses it"))
     } else if key == "pass_output_to_next" && value.starts_with("false") {
         Some("`pass_output_to_next: false`; `battalion run` does not apply it".to_string())
     } else {
@@ -1664,7 +1671,7 @@ fn planted_unapplied_settings_are_refused() {
 }
 
 #[test]
-fn planted_unapplied_provider_is_refused() {
+fn planted_other_provider_is_refused() {
     let config = planted_formation("").replace("type: openai", "type: anthropic");
     let error = refused(&config);
     assert!(
@@ -1968,19 +1975,4 @@ fn the_input_column_matches_the_binary() {
         let output = run_battalion(&config, &row.battalion_type, &env);
         assert_stops_with(&output, expected, &row.battalion_type);
     }
-}
-
-/// Holds [`APPLIED_PROVIDER`] and the usage page against the binary. When `battalion run` honours
-/// the provider of an entry this fails: change the page and drop the rule then.
-#[test]
-fn an_anthropic_entry_still_needs_the_openai_key() {
-    let directory = tempfile::tempdir().expect("temp dir");
-    let config = directory.path().join("formation.yaml");
-    // A Claude model that takes a temperature, so that the entry itself is accepted.
-    let anthropic = planted_formation("")
-        .replace("type: openai", "type: anthropic")
-        .replace("model: gpt-4o-mini", "model: claude-sonnet-4-6");
-    fs::write(&config, anthropic).expect("write");
-    let output = run_battalion(&config, "formation", &[("ANTHROPIC_API_KEY", "dummy")]);
-    assert_stops_with(&output, "OPENAI_API_KEY", "an anthropic entry");
 }

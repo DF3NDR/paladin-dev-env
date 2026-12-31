@@ -233,8 +233,11 @@ paladin-cli battalion new -n review -t maneuver -o review.yaml
 
 ### Provider Selection
 
-`--provider` and `--model` are accepted and change nothing in this release. To use another
-provider or model, edit `provider.type` and `model` of each agent in the saved file.
+`--provider` and `--model` are accepted and change nothing in this release. To use another OpenAI
+model, edit `model` of each agent in the saved file. Leave `provider.type` as `openai`:
+`battalion run`
+[supports no other provider](cli-usage.md#the-provider-battalion-run-supports) and refuses a file
+in which an agent names one.
 
 There is no `--temperature` flag on `muster` — generation temperature is not user-configurable
 for this subcommand.
@@ -345,7 +348,7 @@ The file is saved. Run it with `paladin-cli battalion run` and the command the p
 #### Issue: LLM provider errors
 
 `muster` calls no provider, so these come from `battalion run`. For "Missing API key", set
-`OPENAI_API_KEY`, or change the provider in the file. Then check the setup:
+`OPENAI_API_KEY`; `battalion run` supports no other provider. Then check the setup:
 
 ```bash
 paladin-cli setup-check

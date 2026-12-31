@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 4
+open_count: 7
 waived_count: 52
 fixed_count: 58
-total_count: 114
-last_updated: 2026-12-22T20:14:21.543Z
+total_count: 117
+last_updated: 2026-12-31T16:14:57.178Z
 ---
 
 # Broken Windows Ledger
@@ -129,6 +129,9 @@ last_updated: 2026-12-22T20:14:21.543Z
 | 112 | 69 | unrun-verify | .planning/phases/69-credential-config-hygiene/69-VALIDATION.md |  | A1: News API acceptance of the X-Api-Key header not checked against the provider (newsapi.org blocked) | open |  | 2026-12-16T22:45:42.170Z |  |
 | 113 | 69 | unrun-verify | k8s/server/worker-deployment.yaml |  | Worker manifests never rendered or applied to a cluster (no kubectl, helm or kustomize); HYG-04 rests on the structural gate | open |  | 2026-12-16T22:45:44.577Z |  |
 | 114 | 69 | unrun-verify | .github/workflows/ci.yml |  | 69-18 (G-69-3): CI jobs Code Quality and Docker Integration Tests not yet read on a commit containing cc4a8a3f (no Docker daemon in the execution environment); Docker Integration Tests is unconfirmed until that run is green | open |  | 2026-12-22T20:14:21.543Z |  |
+| 115 | 70.1 | stub | src/application/cli/commands/muster.rs | 161 | analyze_task_with_llm calls no provider; --provider and --model change nothing (pre-existing; todo 2026-12-31-muster-has-no-llm-analysis-and-no-execute, Phase 71) | open |  | 2026-12-31T16:14:56.916Z |  |
+| 116 | 70.1 | stub | src/application/cli/commands/muster.rs | 467 | execute_battalion runs nothing; --execute saves the file and ends with exit code 2 (pre-existing; todo 2026-12-31-muster-has-no-llm-analysis-and-no-execute, Phase 71) | open |  | 2026-12-31T16:14:57.066Z |  |
+| 117 | 70.1 | stub | src/application/cli/commands/muster.rs | 437 | muster 'Edit configuration?' opens no editor and keeps the generated text (pre-existing; documented in cli-muster.md) | open |  | 2026-12-31T16:14:57.178Z |  |
 
 ````json
 [
@@ -1498,6 +1501,42 @@ last_updated: 2026-12-22T20:14:21.543Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-22T20:14:21.543Z",
+    "resolved_at": null
+  },
+  {
+    "id": 115,
+    "kind": "stub",
+    "phase": "70.1",
+    "file": "src/application/cli/commands/muster.rs",
+    "line": 161,
+    "description": "analyze_task_with_llm calls no provider; --provider and --model change nothing (pre-existing; todo 2026-12-31-muster-has-no-llm-analysis-and-no-execute, Phase 71)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-31T16:14:56.916Z",
+    "resolved_at": null
+  },
+  {
+    "id": 116,
+    "kind": "stub",
+    "phase": "70.1",
+    "file": "src/application/cli/commands/muster.rs",
+    "line": 467,
+    "description": "execute_battalion runs nothing; --execute saves the file and ends with exit code 2 (pre-existing; todo 2026-12-31-muster-has-no-llm-analysis-and-no-execute, Phase 71)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-31T16:14:57.066Z",
+    "resolved_at": null
+  },
+  {
+    "id": 117,
+    "kind": "stub",
+    "phase": "70.1",
+    "file": "src/application/cli/commands/muster.rs",
+    "line": 437,
+    "description": "muster 'Edit configuration?' opens no editor and keeps the generated text (pre-existing; documented in cli-muster.md)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-31T16:14:57.178Z",
     "resolved_at": null
   }
 ]

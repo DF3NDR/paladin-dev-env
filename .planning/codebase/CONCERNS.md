@@ -4,7 +4,7 @@ last_mapped_commit: 948302af0fbc6667cfa49b163086db621044cfaa
 # Codebase Concerns
 
 **Analysis Date:** 2026-12-26
-**Corrected:** 2026-12-27, plan 70-14; 2026-12-31, plan 70.1-11 (`.env` entries and dependency counts)
+**Corrected:** 2026-12-27, plan 70-14; 2026-12-31, plan 70.1-11 (`.env` entries and dependency counts); 2026-12-31, plan 70.1-09 (entries that phase 70.1 answered)
 
 The workspace uses Rust edition 2024 (`.planning/decisions/0009-workspace-rust-edition-2024.md`).
 The one coverage figure is the 82% workspace line floor (`.planning/decisions/0006-coverage-gate.md`),
@@ -53,7 +53,7 @@ for credential-handling code.
 - Fix approach: Implement JSONPath matching and last-execution tracking, or remove the fields in a breaking release.
 
 **Stale planning bookkeeping:**
-- Issue: `.planning/todos/pending/` still holds items whose work is in the tree (for example the News API key header, the webhook secret refusal, the worker Secret split, the `Cancelled` eval status and the dependency upgrades). Check the tree before acting on a pending todo.
+- Issue: `.planning/todos/pending/` still holds items whose work is in the tree (for example the News API key header, the webhook secret refusal, the `Cancelled` eval status and the dependency upgrades). Check the tree before acting on a pending todo.
 - Files: `.planning/todos/pending/`, `.planning/REQUIREMENTS.md`
 - Impact: Fixed problems read as open. Requirement SHIP-11 (close or re-home every pending todo) is unchecked.
 - Fix approach: Move resolved todos out of `pending/` and give the rest an owner.
@@ -90,29 +90,11 @@ for credential-handling code.
 - Trigger: A debug build whose `.env`, in the working directory or a parent, holds a NUL byte in a variable that is not already set. Release builds do not read the file. `paladin-cli` refuses such a file (`src/application/cli/env_file.rs`).
 - Workaround: Remove the NUL byte, and treat a value that was printed to a shared log as exposed.
 
-**`--quiet` and the global `--verbose` are discarded:**
-- Symptoms: Global `--quiet` changes nothing.
-- Files: `src/bin/paladin-cli.rs` (`let _quiet`, `let _verbose`)
-- Trigger: Any command with the flag.
-- Workaround: None. See `.planning/todos/pending/2026-12-24-paladin-cli-quiet-flag-is-ignored.md`.
-
-**Worker manifests cannot boot as shipped:**
-- Symptoms: The worker refuses to start.
-- Files: `Dockerfile.server` (builds `web-server` only), `k8s/server/worker-deployment.yaml` (needs `storage-postgres` and `redis-queue`, sets no waypoint store), `k8s/README.md` (Redis URL names `redis`; the Service in `k8s/redis.yaml` is `paladin-redis`)
-- Trigger: Following the README for worker replicas.
-- Workaround: Build with `web-server,storage-postgres,redis-queue`, set the waypoint store variables, and use `paladin-redis`. See `.planning/todos/pending/2026-12-24-server-image-and-worker-manifest-cannot-boot-as-shipped.md`.
-
-**The API deployment passes the Redis password under a name the application does not read:**
-- Symptoms: `k8s/deployment.yaml` sets `REDIS_PASSWORD` and no `APP_REDIS_HOST`. The queue settings read `APP_REDIS_PASSWORD` and `APP_REDIS_HOST`.
-- Files: `k8s/deployment.yaml`, `src/config/queue.rs`
-- Trigger: Replacing the manifest's placeholder command with the application. Nothing consumes either variable today.
-- Workaround: Name the container variable `APP_REDIS_PASSWORD` and set `APP_REDIS_HOST`.
-
 **CLI surface and examples disagree:**
-- Symptoms: Documented or printed commands are rejected or unimplemented. `battalion run` has no `-i` and requires `--type`; `muster` prints a follow-up without `--type`; Campaign and Chain of Command return "not yet implemented"; `maneuver execute` does not exist; `paladin-cli features` prints links to missing pages; some example and documented YAML does not match the agent schema.
-- Files: `src/application/cli/commands/battalion.rs`, `src/application/cli/commands/muster.rs`, `src/application/cli/commands/features.rs`, `src/application/cli/templates/battalion_template.rs`, `examples/README.md`, `examples/cli_configs/paladin_with_rag.yaml`, `docs/src/appendix/cli-configuration.md`
-- Trigger: Copying the text. Full list in `.planning/phases/70-ci-evidence-documentation-currency/deferred-items.md`.
-- Workaround: Use `--help`.
+- Symptoms: `battalion run` does not run a Campaign or a Chain of Command ("not yet implemented in CLI. See Task 7.0"); `battalion new --help` and `battalion run --help` name four of the six types; the help of `maneuver` names an `execute` subcommand that does not exist; `paladin-cli features` prints links to missing pages; `cli-council.md` shows `muster ... --execute`, which ends with an error; some example headers link to missing pages, and `paladin_rag.yaml` is named but does not exist.
+- Files: `src/application/cli/commands/battalion.rs`, `src/bin/paladin-cli.rs`, `src/application/cli/commands/features.rs`, `docs/src/appendix/cli-council.md`, `examples/README.md`, `examples/paladin_with_rag.rs`, `examples/cli_configs/`
+- Trigger: Using the text, or following a link. See `.planning/todos/pending/2026-12-31-battalion-run-does-not-execute-campaign-or-chain-of-command.md` and `.planning/phases/70.1-pre-release-gap-closure-onboarding-merge-config-docs-k8s-man/deferred-items.md`.
+- Workaround: The table in `docs/src/appendix/cli-usage.md` says which types `battalion run` runs.
 
 **`JsonHerald` omits a Battalion's final output:**
 - Symptoms: The ignored test `test_herald_pipeline_with_consolidated_types` fails. Whether the formatter or the assertion is wrong is undecided.

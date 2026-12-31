@@ -5,15 +5,15 @@ milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-7
 current_phase: 70.1
 current_phase_name: pre-release-gap-closure-onboarding-merge-config-docs-k8s-man
 status: executing
-stopped_at: Completed 70.1-03-PLAN.md
-last_updated: "2026-12-31T16:03:13.899Z"
+stopped_at: Completed 70.1-12-PLAN.md
+last_updated: "2026-12-31T16:15:46.968Z"
 last_activity: 2026-12-31
 last_activity_desc: Phase 70.1 execution started
 progress:
   total_phases: 13
   completed_phases: 12
   total_plans: 157
-  completed_plans: 146
+  completed_plans: 147
 ---
 
 # Project State
@@ -54,11 +54,11 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 ## Current Position
 
 Phase: 70.1 (pre-release-gap-closure-onboarding-merge-config-docs-k8s-man) — EXECUTING
-Plan: 4 of 14
+Plan: 5 of 14
 Status: Ready to execute
 Last activity: 2026-12-31 — Phase 70.1 execution started
 
-Progress: [████████████████████] 25/25 plans ([█████████░] 93%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([█████████░] 94%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -604,6 +604,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 70.1 P01 | 24 min | 3 tasks | 3 files |
 | Phase 70.1 P02 | 17 min | 3 tasks | 11 files |
 | Phase 70.1 P03 | 21min | 2 tasks | 13 files |
+| Phase 70.1 P12 | 18 min | 3 tasks | 15 files |
 
 ## Accumulated Context
 
@@ -837,6 +838,8 @@ kept here:
 - [Phase 70.1]: 70.1-02: a documented change to paladin-secrets is a namespaced merge patch, never create or apply; a test holds it for the troubleshooting page
 - [Phase 70.1]: [70.1-03] A .env that holds a NUL byte loads nothing: setting such a value panics and the panic message prints the value
 - [Phase 70.1]: [70.1-03] A directory named .env is reported as not loaded, under the plan's rule for every error other than NotFound
+- [Phase 70.1]: 70.1-12: the battalion loader accepts Paladin entries under inline: and both spellings of Chain of Command; generated files use inline: and the hyphen
+- [Phase 70.1]: 70.1-12: muster says what it does: keyword analysis, no provider call, --execute fails; council and grove get no loader type and their five example files are removed
 
 ### Pending Todos
 
@@ -1377,8 +1380,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-31T16:03:13.852Z
-Stopped at: Completed 70.1-03-PLAN.md
+Last session: 2026-12-31T16:15:46.927Z
+Stopped at: Completed 70.1-12-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

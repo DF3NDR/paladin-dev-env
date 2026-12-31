@@ -931,7 +931,7 @@ Plans:
 - [x] 70.1-01-PLAN.md — Onboarding Merge edits `.env` line by line and loses nothing; an unreadable file aborts; CLI unit and doc tests run in CI (HYG-10, D-01, D-02, D-03, D-05) (wave 1)
 - [x] 70.1-02-PLAN.md — Worker image, worker manifest, Deployment variables and Secret commands corrected, held by a manifest test (HYG-14, HYG-15) (wave 1)
 - [x] 70.1-03-PLAN.md — `paladin-cli` loads `./.env` before the runtime starts, and `setup-check` shows key origin (HYG-12, D-06 to D-10) (wave 1)
-- [ ] 70.1-12-PLAN.md — The loader accepts `inline:` Paladin entries; files from `battalion new`, `muster` and the wizard load; council and grove examples removed (DOCS-18) (wave 1)
+- [x] 70.1-12-PLAN.md — The loader accepts `inline:` Paladin entries; files from `battalion new`, `muster` and the wizard load; council and grove examples removed (DOCS-18) (wave 1)
 
 **Wave 2** *(blocked on Wave 1: shares `onboarding.rs`, the CLI test registry, the usage page and `Cargo.toml`)*
 

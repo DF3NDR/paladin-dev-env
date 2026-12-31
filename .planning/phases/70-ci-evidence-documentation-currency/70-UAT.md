@@ -3,15 +3,15 @@ status: testing
 phase: 70-ci-evidence-documentation-currency
 source: [70-VERIFICATION.md]  # tests 9-12 from the re-verification of 2026-12-30
 started: 2026-12-27T22:10:00Z
-updated: 2026-12-30T23:30:00Z
+updated: 2026-12-31T00:05:00Z
 ---
 
 ## Current Test
 
-number: 10
-name: 70-16 cluster check of the paladin-secrets merge patch
+number: 11
+name: CI and docs.yml runs for 43e0a55e (or the first run that contains it)
 expected: |
-  With the k8s/ manifests and a secret made from k8s/secret.yaml.example, run the first pair of commands under "Invalid API Key" with a throwaway value, then `kubectl -n paladin get secret paladin-secrets -o jsonpath='{.data}'`. All eight keys are still there, only OPENAI_API_KEY changed, and the new pod starts. Not run in the session: no kubectl, no cluster.
+  Step `mdbook build docs/` is green with no broken link or undefined reference; CLI Snapshot Tests and the shell-guard step pass. mdbook is not installed in the session and CI runs were not read.
 awaiting: user response
 
 ## Tests
@@ -65,7 +65,8 @@ note: Maintainer ruling 2026-12-30: fix WR-12 now, todos before Phase 71 for the
 
 ### 10. 70-16 cluster check of the paladin-secrets merge patch
 expected: With the k8s/ manifests and a secret made from k8s/secret.yaml.example, run the first pair of commands under "Invalid API Key" with a throwaway value, then `kubectl -n paladin get secret paladin-secrets -o jsonpath='{.data}'`. All eight keys are still there, only OPENAI_API_KEY changed, and the new pod starts. Not run in the session: no kubectl, no cluster.
-result: [pending]
+result: pass
+note: Maintainer reported pass on 2026-12-31; the cluster check was run by the maintainer, not in the session.
 
 ### 11. CI and docs.yml runs for 43e0a55e (or the first run that contains it)
 expected: Step `mdbook build docs/` is green with no broken link or undefined reference; CLI Snapshot Tests and the shell-guard step pass. mdbook is not installed in the session and CI runs were not read.
@@ -78,9 +79,9 @@ result: [pending]
 ## Summary
 
 total: 12
-passed: 7
+passed: 8
 issues: 1
-pending: 3
+pending: 2
 skipped: 1
 blocked: 0
 

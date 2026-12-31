@@ -316,7 +316,7 @@ fn render_table(features: &[&Feature], _formatter: &OutputFormatter) {
         ]);
     }
 
-    table.render();
+    table.print();
 
     // Show documentation links if available
     let with_docs: Vec<_> = features.iter().filter(|f| f.doc_link.is_some()).collect();

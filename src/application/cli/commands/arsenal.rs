@@ -11,6 +11,9 @@
 //!   NAME the environment variable holding the bearer token host-side — the
 //!   token itself is never accepted as a CLI argument and never logged.
 //!
+//! With `--quiet`, the tool rows and schemas are printed on stdout and nothing
+//! else is; a failure or an empty result goes to stderr.
+//!
 //! # Examples
 //!
 //! ```bash
@@ -30,6 +33,7 @@
 //! ```
 
 use crate::application::cli::error::CliError;
+use crate::application::cli::formatters::output::{OutputMode, chatter, notice, output_mode};
 use clap::Subcommand;
 use colored::Colorize;
 
@@ -76,7 +80,7 @@ pub async fn handle_arsenal_command(command: ArsenalCommands) -> Result<(), CliE
 pub async fn handle_arsenal_list() -> Result<(), CliError> {
     use crate::config::Settings;
 
-    println!("{} Discovering MCP tools...\n", "→".cyan().bold());
+    chatter!("{} Discovering MCP tools...\n", "→".cyan().bold());
 
     // Load configuration
     let config = Settings::new().map_err(|e| CliError::ValidationError {
@@ -91,18 +95,18 @@ pub async fn handle_arsenal_list() -> Result<(), CliError> {
         })?;
 
     if arsenal_config.mcp_servers.is_empty() {
-        println!("{} No MCP servers configured.", "⚠".yellow().bold());
-        println!("\nTo add MCP servers, edit your config.yml file:");
-        println!("\narsenal:");
-        println!("  mcp_servers:");
-        println!("    - name: \"web_search\"");
-        println!("      server_type: \"stdio\"");
-        println!("      command: \"uvx\"");
-        println!("      args: [\"mcp-web-search\"]");
+        notice!("{} No MCP servers configured.", "⚠".yellow().bold());
+        chatter!("\nTo add MCP servers, edit your config.yml file:");
+        chatter!("\narsenal:");
+        chatter!("  mcp_servers:");
+        chatter!("    - name: \"web_search\"");
+        chatter!("      server_type: \"stdio\"");
+        chatter!("      command: \"uvx\"");
+        chatter!("      args: [\"mcp-web-search\"]");
         return Ok(());
     }
 
-    println!(
+    chatter!(
         "{} Found {} configured MCP server(s)\n",
         "✓".green().bold(),
         arsenal_config.mcp_servers.len()
@@ -121,7 +125,7 @@ pub async fn handle_arsenal_list() -> Result<(), CliError> {
 
     // Try to connect to each configured MCP server
     for server_config in &arsenal_config.mcp_servers {
-        println!(
+        chatter!(
             "{} Connecting to '{}' ({})...",
             "→".cyan(),
             server_config.name,
@@ -145,7 +149,7 @@ pub async fn handle_arsenal_list() -> Result<(), CliError> {
                 // Try to connect and discover tools
                 match connect_and_discover_stdio(command, args).await {
                     Ok(tools) => {
-                        println!("  {} Discovered {} tool(s)", "✓".green(), tools.len());
+                        chatter!("  {} Discovered {} tool(s)", "✓".green(), tools.len());
                         for tool in tools {
                             all_tools.push(ToolEntry {
                                 name: tool.name,
@@ -157,7 +161,7 @@ pub async fn handle_arsenal_list() -> Result<(), CliError> {
                         }
                     }
                     Err(e) => {
-                        println!("  {} Connection failed: {}", "✗".red(), e);
+                        notice!("  {} Connection failed: {}", "✗".red(), e);
                         all_tools.push(ToolEntry {
                             name: format!("<{}>", server_config.name),
                             description: format!("Connection failed: {}", e),
@@ -170,7 +174,7 @@ pub async fn handle_arsenal_list() -> Result<(), CliError> {
             }
             "streamable_http" => match connect_and_discover_streamable_http(server_config).await {
                 Ok(tools) => {
-                    println!("  {} Discovered {} tool(s)", "✓".green(), tools.len());
+                    chatter!("  {} Discovered {} tool(s)", "✓".green(), tools.len());
                     for tool in tools {
                         all_tools.push(ToolEntry {
                             name: tool.name,
@@ -182,7 +186,7 @@ pub async fn handle_arsenal_list() -> Result<(), CliError> {
                     }
                 }
                 Err(e) => {
-                    println!("  {} Connection failed: {}", "✗".red(), e);
+                    notice!("  {} Connection failed: {}", "✗".red(), e);
                     all_tools.push(ToolEntry {
                         name: format!("<{}>", server_config.name),
                         description: format!("Connection failed: {}", e),
@@ -193,7 +197,7 @@ pub async fn handle_arsenal_list() -> Result<(), CliError> {
                 }
             },
             "sse" => {
-                println!(
+                notice!(
                     "  {} 'sse' transport retired — use 'streamable_http' instead",
                     "⚠".yellow()
                 );
@@ -206,18 +210,29 @@ pub async fn handle_arsenal_list() -> Result<(), CliError> {
                 });
             }
             unknown => {
-                println!("  {} Unknown server type: {}", "✗".red(), unknown);
+                // There is no table row for this server, so in quiet mode the
+                // notice has to name it.
+                if output_mode() == OutputMode::Quiet {
+                    eprintln!(
+                        "  {} Unknown server type: {} (server '{}')",
+                        "✗".red(),
+                        unknown,
+                        server_config.name
+                    );
+                } else {
+                    println!("  {} Unknown server type: {}", "✗".red(), unknown);
+                }
             }
         }
     }
 
     // Display results table
     if all_tools.is_empty() {
-        println!("\n{} No tools discovered", "⚠".yellow().bold());
+        notice!("\n{} No tools discovered", "⚠".yellow().bold());
         return Ok(());
     }
 
-    println!("\n{}", "═".repeat(120));
+    chatter!("\n{}", "═".repeat(120));
     println!(
         "{:30} | {:50} | {:10} | {:10} | {}",
         "Tool Name".bold(),
@@ -226,7 +241,7 @@ pub async fn handle_arsenal_list() -> Result<(), CliError> {
         "Type".bold(),
         "Status".bold()
     );
-    println!("{}", "═".repeat(120));
+    chatter!("{}", "═".repeat(120));
 
     for tool in &all_tools {
         let status_colored = match tool.status.as_str() {
@@ -249,8 +264,8 @@ pub async fn handle_arsenal_list() -> Result<(), CliError> {
         );
     }
 
-    println!("{}", "═".repeat(120));
-    println!(
+    chatter!("{}", "═".repeat(120));
+    chatter!(
         "\n{} {} tool(s) from {} server(s)",
         "✓".green().bold(),
         all_tools.iter().filter(|t| t.status == "connected").count(),
@@ -323,12 +338,12 @@ async fn handle_arsenal_test(args: ArsenalTestArgs) -> Result<(), CliError> {
         });
     }
 
-    println!("{} Testing MCP server connection...\n", "→".cyan().bold());
+    chatter!("{} Testing MCP server connection...\n", "→".cyan().bold());
 
     // Handle STDIO server testing
     if let Some(stdio_command) = args.mcp_stdio {
-        println!("{} Server type: {}", "→".cyan(), "STDIO".bold());
-        println!("{} Command string: {}", "→".cyan(), stdio_command.cyan());
+        chatter!("{} Server type: {}", "→".cyan(), "STDIO".bold());
+        chatter!("{} Command string: {}", "→".cyan(), stdio_command.cyan());
 
         // Parse command and args
         let parts: Vec<&str> = stdio_command.split_whitespace().collect();
@@ -342,12 +357,12 @@ async fn handle_arsenal_test(args: ArsenalTestArgs) -> Result<(), CliError> {
         let command = parts[0];
         let args_vec: Vec<String> = parts[1..].iter().map(|s| s.to_string()).collect();
 
-        println!("{} Parsed command: {}", "→".cyan(), command.yellow());
+        chatter!("{} Parsed command: {}", "→".cyan(), command.yellow());
         if !args_vec.is_empty() {
-            println!("{} Arguments: {}", "→".cyan(), args_vec.join(" ").yellow());
+            chatter!("{} Arguments: {}", "→".cyan(), args_vec.join(" ").yellow());
         }
 
-        println!("\n{} Connecting to MCP server...", "→".cyan().bold());
+        chatter!("\n{} Connecting to MCP server...", "→".cyan().bold());
 
         // Connect (spawn + full MCP handshake, D-01/D-04) and measure timing.
         let start = Instant::now();
@@ -355,20 +370,20 @@ async fn handle_arsenal_test(args: ArsenalTestArgs) -> Result<(), CliError> {
         match MCPClient::connect_stdio(command, &args_vec).await {
             Ok(client) => {
                 let connection_time = start.elapsed();
-                println!(
+                chatter!(
                     "{} Connected successfully in {:.2}ms\n",
                     "✓".green().bold(),
                     connection_time.as_secs_f64() * 1000.0
                 );
 
                 // Discover tools
-                println!("{} Discovering available tools...", "→".cyan());
+                chatter!("{} Discovering available tools...", "→".cyan());
 
                 let discovery_start = Instant::now();
                 match client.discover_tools().await {
                     Ok(tools) => {
                         let discovery_time = discovery_start.elapsed();
-                        println!(
+                        chatter!(
                             "{} Discovered {} tool(s) in {:.2}ms\n",
                             "✓".green().bold(),
                             tools.len(),
@@ -376,15 +391,15 @@ async fn handle_arsenal_test(args: ArsenalTestArgs) -> Result<(), CliError> {
                         );
 
                         if tools.is_empty() {
-                            println!(
+                            notice!(
                                 "{} No tools available from this server",
                                 "⚠".yellow().bold()
                             );
                         } else {
                             // Display tools table
-                            println!("{}", "═".repeat(100));
+                            chatter!("{}", "═".repeat(100));
                             println!("{:30} | {}", "Tool Name".bold(), "Description".bold());
-                            println!("{}", "═".repeat(100));
+                            chatter!("{}", "═".repeat(100));
 
                             for tool in &tools {
                                 let description = if tool.description.len() > 65 {
@@ -395,61 +410,61 @@ async fn handle_arsenal_test(args: ArsenalTestArgs) -> Result<(), CliError> {
                                 println!("{:30} | {}", tool.name.cyan(), description);
                             }
 
-                            println!("{}", "═".repeat(100));
+                            chatter!("{}", "═".repeat(100));
 
                             // Show detailed schema for first tool as example
                             if let Some(first_tool) = tools.first() {
-                                println!(
+                                chatter!(
                                     "\n{} Example tool schema ({})",
                                     "→".cyan().bold(),
                                     first_tool.name.cyan()
                                 );
-                                println!("{}", "─".repeat(100));
+                                chatter!("{}", "─".repeat(100));
                                 let schema_json =
                                     serde_json::to_string_pretty(&first_tool.parameters)
                                         .unwrap_or_else(|_| {
                                             "Unable to serialize schema".to_string()
                                         });
                                 println!("{}", schema_json.dimmed());
-                                println!("{}", "─".repeat(100));
+                                chatter!("{}", "─".repeat(100));
                             }
                         }
 
                         // Display summary
-                        println!("\n{}", "═".repeat(100));
-                        println!("{} Connection Test Summary", "📊".cyan().bold());
-                        println!("{}", "═".repeat(100));
-                        println!(
+                        chatter!("\n{}", "═".repeat(100));
+                        chatter!("{} Connection Test Summary", "📊".cyan().bold());
+                        chatter!("{}", "═".repeat(100));
+                        chatter!(
                             "  {} Connection:  {}",
                             "→".cyan(),
                             "Successful".green().bold()
                         );
-                        println!(
+                        chatter!(
                             "  {} Latency:     {:.2}ms",
                             "→".cyan(),
                             connection_time.as_secs_f64() * 1000.0
                         );
-                        println!(
+                        chatter!(
                             "  {} Discovery:   {:.2}ms",
                             "→".cyan(),
                             discovery_time.as_secs_f64() * 1000.0
                         );
-                        println!(
+                        chatter!(
                             "  {} Tools:       {}",
                             "→".cyan(),
                             tools.len().to_string().yellow().bold()
                         );
-                        println!("{}", "═".repeat(100));
+                        chatter!("{}", "═".repeat(100));
 
                         Ok(())
                     }
                     Err(e) => {
-                        println!("{} Tool discovery failed: {}", "✗".red().bold(), e);
+                        notice!("{} Tool discovery failed: {}", "✗".red().bold(), e);
 
-                        println!("\n{} Debugging Tips:", "💡".yellow().bold());
-                        println!("  • Ensure the MCP server responds to 'tools/list' requests");
-                        println!("  • Check server logs for protocol errors");
-                        println!("  • Verify the server implements the MCP protocol correctly");
+                        chatter!("\n{} Debugging Tips:", "💡".yellow().bold());
+                        chatter!("  • Ensure the MCP server responds to 'tools/list' requests");
+                        chatter!("  • Check server logs for protocol errors");
+                        chatter!("  • Verify the server implements the MCP protocol correctly");
 
                         Err(CliError::ToolError {
                             message: format!("Tool discovery failed: {}", e),
@@ -459,18 +474,18 @@ async fn handle_arsenal_test(args: ArsenalTestArgs) -> Result<(), CliError> {
             }
             Err(e) => {
                 let connection_time = start.elapsed();
-                println!(
+                notice!(
                     "{} Connection failed after {:.2}ms",
                     "✗".red().bold(),
                     connection_time.as_secs_f64() * 1000.0
                 );
-                println!("\n{} Error: {}", "→".red(), e);
+                notice!("\n{} Error: {}", "→".red(), e);
 
-                println!("\n{} Debugging Tips:", "💡".yellow().bold());
-                println!("  • Verify the command exists and is in your PATH");
-                println!("  • Check that the command accepts STDIO communication");
-                println!("  • Ensure the command implements the MCP protocol");
-                println!(
+                chatter!("\n{} Debugging Tips:", "💡".yellow().bold());
+                chatter!("  • Verify the command exists and is in your PATH");
+                chatter!("  • Check that the command accepts STDIO communication");
+                chatter!("  • Ensure the command implements the MCP protocol");
+                chatter!(
                     "  • Try running the command manually to test: {}",
                     stdio_command.yellow()
                 );
@@ -485,8 +500,8 @@ async fn handle_arsenal_test(args: ArsenalTestArgs) -> Result<(), CliError> {
     else if let Some(endpoint) = args.mcp_streamable_http {
         use crate::infrastructure::adapters::arsenal::mcp_streamable_http_adapter::MCPStreamableHttpAdapter;
 
-        println!("{} Server type: {}", "→".cyan(), "Streamable-HTTP".bold());
-        println!("{} Endpoint: {}", "→".cyan(), endpoint.cyan());
+        chatter!("{} Server type: {}", "→".cyan(), "Streamable-HTTP".bold());
+        chatter!("{} Endpoint: {}", "→".cyan(), endpoint.cyan());
 
         // The token, if any, is resolved host-side from the NAMED env var --
         // never printed, never logged, never accepted as a raw CLI value
@@ -497,40 +512,46 @@ async fn handle_arsenal_test(args: ArsenalTestArgs) -> Result<(), CliError> {
                 provider: "streamable_http MCP server".to_string(),
                 env_var: env_var_name.clone(),
             })?;
-            println!(
+            chatter!(
                 "{} Auth: bearer token sourced from ${}",
                 "→".cyan(),
                 env_var_name.yellow()
             );
             adapter = adapter.with_bearer_token(token);
         } else {
-            println!("{} Auth: none configured", "→".cyan());
+            chatter!("{} Auth: none configured", "→".cyan());
         }
 
-        println!("\n{} Connecting to MCP server...", "→".cyan().bold());
+        chatter!("\n{} Connecting to MCP server...", "→".cyan().bold());
 
         let start = Instant::now();
 
         match adapter.connect().await {
             Ok(client) => {
                 let connection_time = start.elapsed();
-                println!(
+                chatter!(
                     "{} Connected successfully in {:.2}ms\n",
                     "✓".green().bold(),
                     connection_time.as_secs_f64() * 1000.0
                 );
 
-                println!("{} Discovering available tools...", "→".cyan());
+                chatter!("{} Discovering available tools...", "→".cyan());
                 match client.discover_tools().await {
                     Ok(tools) => {
-                        println!("{} Discovered {} tool(s)", "✓".green().bold(), tools.len());
+                        chatter!("{} Discovered {} tool(s)", "✓".green().bold(), tools.len());
+                        if tools.is_empty() && output_mode() == OutputMode::Quiet {
+                            eprintln!(
+                                "{} No tools available from this server",
+                                "⚠".yellow().bold()
+                            );
+                        }
                         for tool in &tools {
                             println!("  {} {}", "•".cyan(), tool.name);
                         }
                         Ok(())
                     }
                     Err(e) => {
-                        println!("{} Tool discovery failed: {}", "✗".red().bold(), e);
+                        notice!("{} Tool discovery failed: {}", "✗".red().bold(), e);
                         Err(CliError::ToolError {
                             message: format!("Tool discovery failed: {}", e),
                         })
@@ -539,16 +560,16 @@ async fn handle_arsenal_test(args: ArsenalTestArgs) -> Result<(), CliError> {
             }
             Err(e) => {
                 let connection_time = start.elapsed();
-                println!(
+                notice!(
                     "{} Connection failed after {:.2}ms",
                     "✗".red().bold(),
                     connection_time.as_secs_f64() * 1000.0
                 );
-                println!("\n{} Error: {}", "→".red(), e);
+                notice!("\n{} Error: {}", "→".red(), e);
 
-                println!("\n{} Debugging Tips:", "💡".yellow().bold());
-                println!("  • Verify the endpoint URL and that the server is reachable");
-                println!(
+                chatter!("\n{} Debugging Tips:", "💡".yellow().bold());
+                chatter!("  • Verify the endpoint URL and that the server is reachable");
+                chatter!(
                     "  • If the server requires auth, pass --mcp-auth-token-env <ENV_VAR_NAME>"
                 );
 

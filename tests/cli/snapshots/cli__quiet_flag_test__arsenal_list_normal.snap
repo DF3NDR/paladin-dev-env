@@ -1,0 +1,22 @@
+---
+source: tests/cli/quiet_flag_test.rs
+expression: stdout_of(&normal)
+---
+→ Discovering MCP tools...
+
+✓ Found 2 configured MCP server(s)
+
+→ Connecting to 'good' (stdio)...
+  ✓ Discovered 2 tool(s)
+→ Connecting to 'broken' (stdio)...
+  ✗ Connection failed: Connection failed: Transport error: failed to spawn MCP server: No such file or directory (os error 2)
+
+════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+Tool Name                      | Description                                        | Server     | Type       | Status
+════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+echo                           | Echoes the input back                              | good       | stdio      | connected
+calculator                     | Performs basic arithmetic                          | good       | stdio      | connected
+<broken>                       | Connection failed: Connection failed: Transport... | broken     | stdio      | failed
+════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+
+✓ 2 tool(s) from 2 server(s)

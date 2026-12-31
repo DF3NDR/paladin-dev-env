@@ -6,6 +6,7 @@ Complete guide to using the Paladin command-line interface for running AI agents
 
 - [Quick Start](#quick-start)
 - [Installation](#installation)
+  - [Quiet and verbose output](#quiet-and-verbose-output)
 - [Environment Setup](#environment-setup)
 - [Getting Started](#getting-started)
   - [paladin-cli onboarding](#paladin-cli-onboarding)
@@ -107,6 +108,54 @@ Options:
   -V, --version  Print version
 ```
 
+### Quiet and verbose output
+
+`--quiet` and `--verbose` may stand before or after the subcommand. Five rules hold for every
+command:
+
+1. With `--quiet`, standard output carries the requested result and nothing else: no banner,
+   ruler, progress line, timing, hint or "written to" message. With `--output` (`agent run`,
+   `battalion run`, `maneuver visualize`) or `--out` (`graph export`, `run export`) the result goes
+   to the file, and standard output stays empty.
+2. Errors and warnings go to standard error, and exit codes do not change. So do an input prompt,
+   an empty result and a tool server that could not be used.
+3. The JSON, YAML, Mermaid and DOT text of a result, and every file a command writes, are the same
+   with and without `--quiet`.
+4. `--quiet` wins when both flags are given.
+5. Without either flag a command prints its normal output.
+
+`--verbose` adds detail to `agent run`, `battalion run`, `maneuver validate` and `setup-check`. The
+other commands have none to add and accept the flag without effect.
+
+What the result is, where that is not obvious:
+
+| Command | With `--quiet`, standard output holds |
+|---------|---------------------------------------|
+| `agent run` | The answer |
+| `battalion run` | The final or aggregated output; for a Phalanx, each output under a `Paladin N:` line |
+| `maneuver validate` | The verdict |
+| `maneuver visualize` | The diagram |
+| `arsenal list` | The table's header and rows; a server that failed keeps its row, with the status `failed` |
+| `arsenal test` | The tools, and for a STDIO server the first tool's schema |
+| `setup-check` | The rows that fail or warn, their reasons on standard error; nothing when all pass |
+| `agent new`, `battalion new` | Nothing |
+| `council` | The round lines, every statement and the summary, also with `--save` |
+| `features` | The feature table |
+| `muster` | The configuration under review, or nothing with `--no-review`; give `--output` to know the file's name |
+| `onboarding` | The record of the files it created, merged or kept; its questions go to standard error |
+
+For example, to capture an answer in a shell variable:
+
+```bash
+answer=$(paladin-cli agent run -c agent.yaml -i "What is Rust?" --quiet) || exit 1
+printf '%s\n' "$answer"
+```
+
+**Exception: a Maneuver.** `battalion run` of type `maneuver` asks for its input on a terminal. It
+cannot be piped or captured, with or without `--quiet`: when standard input or standard output is
+not a terminal, the command stops with an error. On a terminal, `--quiet` prints the result alone,
+and `--output <PATH>` saves it.
+
 ## Environment Setup
 
 ### Required: API Keys
@@ -126,8 +175,9 @@ export ANTHROPIC_API_KEY="sk-..."
 
 Or put the same names in a `.env` file in the directory you run `paladin-cli` in. Every command loads
 it at start. A variable already set in the environment wins, even with an empty value; parent
-directories are not searched; and a malformed line is reported by number. The file can set any
-variable, so
+directories are not searched; and a malformed line is reported by number. A file that names a
+variable starting with `LD_` or `DYLD_` is refused as a whole, and nothing is loaded from it. The
+file can set every other variable that you have not set, so
 [only run `paladin-cli` in directories you trust](cli-setup-check.md#only-run-paladin-cli-in-directories-you-trust).
 
 ### Optional: MCP Servers
@@ -200,7 +250,8 @@ paladin-cli setup-check [OPTIONS]
 
 **Options:**
 - `--verbose` - Add detail under passing rows, and a skipped count to the summary
-- `--quiet` - The global flag; `setup-check` accepts it, but it has no effect on this command
+- `--quiet` - Print only the rows that fail or warn, with their reasons on standard error, and
+  nothing when there are none; the exit code is the same
 
 **What it checks:**
 1. **System**: Paladin CLI version, Rust toolchain version
@@ -766,11 +817,10 @@ paladin-cli arsenal list
 ```bash
 paladin-cli arsenal list
 
-# Output:
-# Tool Name       | Description          | Type   | Status
-# ────────────────┼──────────────────────┼────────┼─────────
-# web_search      | Search the web       | stdio  | ✓ Connected
-# filesystem      | File operations      | stdio  | ✓ Connected
+# The table it ends with (rulers and padding shortened):
+# Tool Name  | Description      | Server     | Type  | Status
+# web_search | Search the web   | web_search | stdio | connected
+# read_file  | Read a file      | filesystem | stdio | connected
 ```
 
 #### `paladin-cli arsenal test`
@@ -1059,7 +1109,6 @@ export ANTHROPIC_API_KEY="sk-..."
 
 **Solution:**
 - Wait and retry
-- Use `--verbose` to see which call failed
 - Consider using cheaper model for testing
 - Check provider's rate limits
 - Add delays between requests
@@ -1068,7 +1117,8 @@ export ANTHROPIC_API_KEY="sk-..."
 
 - **Documentation:** See `examples/cli_configs/` for working examples
 - **Issues:** Report bugs at https://github.com/DF3NDR/paladin-dev-env/issues
-- **Verbose Mode:** Use `--verbose` flag to see detailed execution logs
+- **Verbose Mode:** `--verbose` adds detail on some commands; see
+  [Quiet and verbose output](#quiet-and-verbose-output)
 - **Logs:** Check stderr output for detailed error messages
 
 ### Performance Tips

@@ -784,3 +784,171 @@ fn quiet_maneuver_run_without_a_terminal_prints_only_the_error() {
     assert_eq!(quiet.status.code(), Some(1));
     assert_eq!(normal.status.code(), Some(1));
 }
+
+/// The command line of the MCP server the integration tests use, as separate words.
+fn mcp_test_server() -> (&'static str, String) {
+    let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/mcp_test_server.py");
+    ("python3", script.to_str().expect("UTF-8 path").to_owned())
+}
+
+/// A server entry of `config.yml` that runs `command` with `args`.
+fn server_entry(name: &str, server_type: &str, command: &str, args: &[&str]) -> String {
+    let quoted = |text: &str| serde_json::to_string(text).expect("quote");
+    let args: Vec<String> = args.iter().map(|arg| quoted(arg)).collect();
+    format!(
+        "    - name: {}\n      server_type: {}\n      command: {}\n      args: [{}]\n",
+        quoted(name),
+        quoted(server_type),
+        quoted(command),
+        args.join(", ")
+    )
+}
+
+/// A directory with a `config.yml` whose arsenal holds `servers` (see [`server_entry`]).
+fn dir_with_servers(servers: &[String]) -> TempDir {
+    let dir = temp_dir();
+    let list = if servers.is_empty() {
+        " []\n".to_owned()
+    } else {
+        format!("\n{}", servers.concat())
+    };
+    std::fs::write(
+        dir.path().join("config.yml"),
+        format!(
+            "llm_type: openai\nllm_url: http://localhost\nllm_api_key: \"\"\n\
+             server:\n  host: 127.0.0.1\n  port: 1111\nsources: []\nmax_file_size: 1\n\
+             arsenal:\n  default_timeout_seconds: 30\n  max_concurrent_tools: 5\n  \
+             mcp_servers:{list}"
+        ),
+    )
+    .expect("write config.yml");
+    dir
+}
+
+/// One server that answers and one whose program does not exist.
+fn dir_with_a_good_and_a_broken_server() -> TempDir {
+    let (python, script) = mcp_test_server();
+    dir_with_servers(&[
+        server_entry("good", "stdio", python, &[&script]),
+        server_entry("broken", "stdio", "/nonexistent/mcp-server", &[]),
+    ])
+}
+
+/// `arsenal list` in `dir`, without and with `--quiet`.
+fn arsenal_list(dir: &TempDir) -> (Output, Output) {
+    let normal = run_cli(dir.path(), &["arsenal", "list"], &[]);
+    let quiet = run_cli(dir.path(), &["arsenal", "list", "--quiet"], &[]);
+    assert_eq!(quiet.status.code(), normal.status.code());
+    (normal, quiet)
+}
+
+#[test]
+fn arsenal_list_output_without_a_flag() {
+    let (normal, _quiet) = arsenal_list(&dir_with_a_good_and_a_broken_server());
+
+    insta::assert_snapshot!("arsenal_list_normal", stdout_of(&normal));
+}
+
+#[test]
+fn quiet_arsenal_list_prints_the_table_and_keeps_the_failed_server() {
+    let (_normal, quiet) = arsenal_list(&dir_with_a_good_and_a_broken_server());
+    let stdout = stdout_of(&quiet);
+    let rows: Vec<&str> = stdout.lines().collect();
+
+    assert_eq!(quiet.status.code(), Some(0), "{}", stderr_of(&quiet));
+    assert_eq!(rows.len(), 4, "{stdout}");
+    assert!(rows[0].starts_with("Tool Name"), "{stdout}");
+    for (row, name, status) in [
+        (rows[1], "echo", "connected"),
+        (rows[2], "calculator", "connected"),
+        (rows[3], "<broken>", "failed"),
+    ] {
+        assert!(row.starts_with(name), "{stdout}");
+        assert!(row.ends_with(status), "{stdout}");
+    }
+    assert!(
+        stderr_of(&quiet).contains("Connection failed"),
+        "{}",
+        stderr_of(&quiet)
+    );
+}
+
+#[test]
+fn quiet_arsenal_list_reports_an_unknown_server_type_on_stderr() {
+    let dir = dir_with_servers(&[server_entry("odd", "carrier-pigeon", "true", &[])]);
+
+    let (_normal, quiet) = arsenal_list(&dir);
+
+    assert_eq!(quiet.status.code(), Some(0), "{}", stderr_of(&quiet));
+    assert_eq!(stdout_of(&quiet), "");
+    let stderr = stderr_of(&quiet);
+    // There is no row for such a server, so the notice has to name it.
+    assert!(
+        stderr.contains("Unknown server type: carrier-pigeon (server 'odd')"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn quiet_arsenal_list_with_no_server_prints_the_notice_on_stderr() {
+    let (normal, quiet) = arsenal_list(&dir_with_servers(&[]));
+
+    assert_eq!(quiet.status.code(), Some(0), "{}", stderr_of(&quiet));
+    assert_eq!(stdout_of(&quiet), "");
+    assert_eq!(stderr_of(&quiet), "⚠ No MCP servers configured.\n");
+    assert!(stdout_of(&normal).contains("To add MCP servers"));
+}
+
+#[test]
+fn quiet_arsenal_test_prints_the_tool_list() {
+    let (python, script) = mcp_test_server();
+    let command = format!("{python} {script}");
+
+    let output = run_cli(
+        temp_dir().path(),
+        &["arsenal", "test", "--mcp-stdio", &command, "--quiet"],
+        &[],
+    );
+    let stdout = stdout_of(&output);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr_of(&output));
+    assert!(stdout.starts_with("Tool Name"), "{stdout}");
+    for result in ["echo", "calculator", "\"message\""] {
+        assert!(stdout.contains(result), "{result:?} in:\n{stdout}");
+    }
+    for noise in [
+        "Testing MCP",
+        "Connected",
+        "Discover",
+        "Summary",
+        "Latency",
+        "schema (",
+        "═",
+        "─",
+    ] {
+        assert!(!stdout.contains(noise), "{noise:?} in:\n{stdout}");
+    }
+}
+
+#[test]
+fn quiet_arsenal_test_reports_a_failed_connection_on_stderr() {
+    for transport in [
+        ["--mcp-stdio", "/nonexistent/mcp-server"],
+        ["--mcp-streamable-http", "http://127.0.0.1:9/mcp"],
+    ] {
+        let dir = temp_dir();
+        let args = [&["arsenal", "test"][..], &transport[..]].concat();
+
+        let normal = run_cli(dir.path(), &args, &[]);
+        let quiet = run_cli(dir.path(), &[&args[..], &["--quiet"]].concat(), &[]);
+
+        assert_eq!(stdout_of(&quiet), "", "{transport:?}");
+        assert!(
+            stderr_of(&quiet).contains("Connection failed after"),
+            "{transport:?}: {}",
+            stderr_of(&quiet)
+        );
+        assert_eq!(quiet.status.code(), normal.status.code(), "{transport:?}");
+        assert_ne!(quiet.status.code(), Some(0), "{transport:?}");
+    }
+}

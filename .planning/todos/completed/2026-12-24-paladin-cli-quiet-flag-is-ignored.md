@@ -30,3 +30,26 @@ that passes it gets the full output and no warning.
 Either honour the flag (pass it to the commands and their formatters, and say which lines survive)
 or remove it from the parser. Removing it makes `--quiet` a usage error for scripts that pass it,
 so it needs a CHANGELOG and MIGRATION entry. Check the global `--verbose` at the same time.
+
+## Resolution
+
+Closed 2026-12-31 by Phase 70.1 (HYG-13). The flag is honoured, not removed, so no script that
+passes it breaks.
+
+The contract:
+
+1. stdout carries the requested result and nothing else.
+2. Errors and warnings go to stderr. Exit codes do not change.
+3. JSON, Mermaid, DOT and YAML output is the same with and without the flag.
+4. `--quiet` wins over `--verbose`.
+5. Without a flag the output is unchanged.
+
+- Plan 70.1-06: the binary sets one output mode from `--quiet` and the global `--verbose`;
+  `setup-check`, `features`, `council`, `muster` and `onboarding` follow it. It also fixed
+  `paladin-cli features` not printing its table, the one change to output without a flag.
+- Plan 70.1-07: `agent`, `maneuver`, `battalion`, `arsenal` and the export confirmation of
+  `graph` and `run` follow it, and `docs/src/appendix/cli-usage.md` states it under "Quiet and
+  verbose output".
+
+One thing stays outside the flag's reach: a Maneuver run asks for its input on a terminal, so its
+output cannot be captured (todo `2026-12-31-maneuver-run-needs-a-terminal-for-its-input.md`).

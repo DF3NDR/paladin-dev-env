@@ -5,12 +5,23 @@
 //! `HTTPS_PROXY` points at a closed loopback port, so a provider request for a configured key
 //! fails at once and no request leaves the host.
 
+use super::setup_check_test::normalise;
 use std::path::Path;
 use std::process::{Command, Output};
 use tempfile::TempDir;
 
 /// Stands for a credential. Deliberately not shaped like a real key.
 const MARKER: &str = "test-key-not-a-secret-70-1-03";
+
+/// Stands for the text of a line the parser rejects, which may be a credential.
+const SECRET_LINE: &str = "test-key-not-a-secret-70-1-03-bad-line";
+
+/// What follows the line number in the warning for a malformed file.
+const COULD_NOT_BE_READ: &str =
+    "could not be read; that line and the lines after it were not loaded";
+
+/// The warning for a file that could not be read at all.
+const NOTHING_LOADED: &str = "The file could not be read; nothing was loaded from it";
 
 /// The row text of a provider whose variable is unset or empty.
 const OPENAI_NOT_CONFIGURED: &str = "OPENAI_API_KEY not configured";
@@ -54,9 +65,26 @@ fn stderr_of(output: &Output) -> String {
 }
 
 fn assert_marker_in_neither_stream(output: &Output) {
+    assert_in_neither_stream(output, MARKER);
+}
+
+fn assert_in_neither_stream(output: &Output, secret: &str) {
     for (stream, text) in [("stdout", stdout_of(output)), ("stderr", stderr_of(output))] {
-        assert!(!text.contains(MARKER), "value on {stream}:\n{text}");
+        assert!(!text.contains(secret), "value on {stream}:\n{text}");
     }
+}
+
+/// A file with one good key, a rejected third line and a second key after it.
+fn malformed_third_line() -> String {
+    format!("# keys\nOPENAI_API_KEY={MARKER}\nBROKEN {SECRET_LINE}\nDEEPSEEK_API_KEY={MARKER}\n")
+}
+
+/// stderr is one line: the warning about `.env`, which carries `text`.
+fn assert_one_warning_line(output: &Output, text: &str) {
+    let stderr = stderr_of(output);
+    assert_eq!(stderr.lines().count(), 1, "stderr:\n{stderr}");
+    assert!(stderr.starts_with("Warning: .env: "), "stderr:\n{stderr}");
+    assert!(stderr.contains(text), "stderr:\n{stderr}");
 }
 
 /// D-06: a key that exists only in `./.env` is used.
@@ -115,4 +143,190 @@ fn version_does_not_touch_a_malformed_env_file() {
         stdout_of(&output)
     );
     assert_eq!(stderr_of(&output), "");
+}
+
+/// D-09: `setup-check` says the file was loaded and that the key came from it.
+#[test]
+fn setup_check_says_a_key_came_from_the_env_file() {
+    let dir = temp_dir();
+    write_env(dir.path(), &format!("OPENAI_API_KEY={MARKER}\n"));
+
+    let output = run_cli(dir.path(), &["setup-check"], &[]);
+    let stdout = stdout_of(&output);
+
+    assert!(stdout.contains(".env file (loaded)\n"), "{stdout}");
+    assert!(stdout.contains("OpenAI (key from .env)\n"), "{stdout}");
+    assert_marker_in_neither_stream(&output);
+}
+
+/// D-09: an exported key is reported as coming from the environment.
+#[test]
+fn setup_check_says_a_key_came_from_the_environment() {
+    let dir = temp_dir();
+
+    let output = run_cli(dir.path(), &["setup-check"], &[("OPENAI_API_KEY", MARKER)]);
+    let stdout = stdout_of(&output);
+
+    assert!(
+        stdout.contains("OpenAI (key from environment)\n"),
+        "{stdout}"
+    );
+    assert_marker_in_neither_stream(&output);
+}
+
+/// D-07 and D-09: with both set, the exported value is the one in use, and the row says so.
+#[test]
+fn an_exported_key_is_the_origin_when_the_file_also_sets_it() {
+    let dir = temp_dir();
+    write_env(dir.path(), &format!("OPENAI_API_KEY={SECRET_LINE}\n"));
+
+    let output = run_cli(dir.path(), &["setup-check"], &[("OPENAI_API_KEY", MARKER)]);
+    let stdout = stdout_of(&output);
+
+    assert!(
+        stdout.contains("OpenAI (key from environment)\n"),
+        "{stdout}"
+    );
+    assert_marker_in_neither_stream(&output);
+    assert_in_neither_stream(&output, SECRET_LINE);
+}
+
+/// D-09: loading a readable file prints nothing.
+#[test]
+fn a_loaded_env_file_adds_no_output_to_another_command() {
+    let empty = temp_dir();
+    let dir = temp_dir();
+    write_env(dir.path(), &format!("OPENAI_API_KEY={MARKER}\n"));
+
+    let without = run_cli(empty.path(), &["features"], &[]);
+    let with = run_cli(dir.path(), &["features"], &[]);
+
+    assert_eq!(with.status.code(), Some(0));
+    assert_eq!(stdout_of(&with), stdout_of(&without));
+    assert_eq!(stderr_of(&with), "");
+}
+
+/// D-09: the row of a malformed file is a warning that names the line, and never its text.
+#[test]
+fn setup_check_names_the_line_of_a_malformed_env_file() {
+    let dir = temp_dir();
+    write_env(dir.path(), &malformed_third_line());
+
+    let output = run_cli(dir.path(), &["setup-check"], &[]);
+    let stdout = stdout_of(&output);
+
+    assert!(stdout.contains("⚠ .env file (partly loaded)\n"), "{stdout}");
+    assert!(
+        stdout.contains(&format!("Line 3 {COULD_NOT_BE_READ}")),
+        "{stdout}"
+    );
+    // The key above the line is used; the one below it was not loaded.
+    assert!(stdout.contains("OpenAI (key from .env)\n"), "{stdout}");
+    assert!(
+        stdout.contains("DEEPSEEK_API_KEY not configured"),
+        "{stdout}"
+    );
+    // The closed proxy makes the one configured provider fail: 1, not a crash.
+    assert_eq!(output.status.code(), Some(1), "{stdout}");
+    assert!(
+        !stderr_of(&output).contains("Warning: .env"),
+        "the row carries the warning:\n{}",
+        stderr_of(&output)
+    );
+    assert_marker_in_neither_stream(&output);
+    assert_in_neither_stream(&output, SECRET_LINE);
+}
+
+/// FA-70.1-03-b: every other command warns once on stderr and carries on.
+#[test]
+fn another_command_warns_once_on_stderr_about_a_malformed_env_file() {
+    let empty = temp_dir();
+    let dir = temp_dir();
+    write_env(dir.path(), &malformed_third_line());
+
+    let without = run_cli(empty.path(), &["features"], &[]);
+    let with = run_cli(dir.path(), &["features"], &[]);
+
+    assert_eq!(with.status.code(), Some(0));
+    assert_eq!(stdout_of(&with), stdout_of(&without));
+    assert_one_warning_line(&with, &format!("Line 3 {COULD_NOT_BE_READ}"));
+    assert_marker_in_neither_stream(&with);
+    assert_in_neither_stream(&with, SECRET_LINE);
+}
+
+/// The reported number counts every line of a quoted value that spans several.
+#[test]
+fn a_multi_line_value_before_the_bad_line_keeps_the_number_right() {
+    let dir = temp_dir();
+    write_env(
+        dir.path(),
+        &format!("QUOTED=\"one\ntwo\nthree\"\nBROKEN {SECRET_LINE}\n"),
+    );
+
+    let output = run_cli(dir.path(), &["features"], &[]);
+
+    assert_one_warning_line(&output, &format!("Line 4 {COULD_NOT_BE_READ}"));
+    assert_in_neither_stream(&output, SECRET_LINE);
+}
+
+/// A file that is not UTF-8 loads nothing, and the command still runs.
+#[test]
+fn an_env_file_that_is_not_utf_8_is_reported_and_loads_nothing() {
+    let dir = temp_dir();
+    let mut content = format!("OPENAI_API_KEY={MARKER}\n").into_bytes();
+    content.extend_from_slice(b"\xff\xfe\n");
+    std::fs::write(dir.path().join(".env"), content).expect("write .env");
+
+    let check = run_cli(dir.path(), &["setup-check"], &[]);
+    let stdout = stdout_of(&check);
+    let features = run_cli(dir.path(), &["features"], &[]);
+
+    assert!(stdout.contains("⚠ .env file (not loaded)\n"), "{stdout}");
+    assert!(stdout.contains(NOTHING_LOADED), "{stdout}");
+    assert!(stdout.contains(OPENAI_NOT_CONFIGURED), "{stdout}");
+    assert_eq!(check.status.code(), Some(2), "{stdout}");
+    assert_eq!(features.status.code(), Some(0));
+    assert_one_warning_line(&features, NOTHING_LOADED);
+    assert_marker_in_neither_stream(&check);
+    assert_marker_in_neither_stream(&features);
+}
+
+/// Setting a variable to a value with a NUL byte panics with the value in the message, so such
+/// a file must never reach the environment.
+#[test]
+fn an_env_file_with_a_nul_byte_neither_crashes_nor_prints_the_value() {
+    let dir = temp_dir();
+    write_env(dir.path(), &format!("OPENAI_API_KEY={MARKER}\0\n"));
+
+    let output = run_cli(dir.path(), &["features"], &[]);
+
+    assert_marker_in_neither_stream(&output);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr_of(&output));
+    assert_one_warning_line(&output, NOTHING_LOADED);
+}
+
+#[test]
+fn setup_check_output_with_a_loaded_env_file() {
+    let dir = temp_dir();
+    write_env(dir.path(), &format!("OPENAI_API_KEY={MARKER}\n"));
+
+    let output = run_cli(dir.path(), &["setup-check"], &[]);
+
+    insta::assert_snapshot!(
+        "setup_check_env_file_loaded",
+        normalise(&stdout_of(&output))
+    );
+}
+
+#[test]
+fn setup_check_output_with_a_malformed_env_file() {
+    let dir = temp_dir();
+    write_env(dir.path(), &malformed_third_line());
+
+    let output = run_cli(dir.path(), &["setup-check"], &[]);
+
+    insta::assert_snapshot!(
+        "setup_check_env_file_malformed",
+        normalise(&stdout_of(&output))
+    );
 }

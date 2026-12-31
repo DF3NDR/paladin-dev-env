@@ -36,10 +36,52 @@ pub struct EnvFileReport {
     /// The 1-based number of the first line that could not be parsed. That line and the lines
     /// after it were not loaded.
     pub bad_line: Option<usize>,
-    /// Whether the path exists but could not be read as UTF-8 text. Nothing was loaded from it.
+    /// Whether the path exists but holds no loadable text: it cannot be read, it is not UTF-8,
+    /// or it holds a NUL byte. Nothing was loaded from it.
     pub unreadable: bool,
     /// The names of the variables the file set: those in the file that were not already set.
     pub supplied: BTreeSet<String>,
+}
+
+impl EnvFileReport {
+    /// What to tell the operator about the file, or `None` when it loaded cleanly or does not
+    /// exist.
+    ///
+    /// The text names no file, so each caller adds the file name. It holds a line number and
+    /// never the text of a line or a value.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use paladin::application::cli::env_file::EnvFileReport;
+    ///
+    /// let report = EnvFileReport {
+    ///     found: true,
+    ///     bad_line: Some(3),
+    ///     ..EnvFileReport::default()
+    /// };
+    /// assert!(report.warning().is_some_and(|text| text.starts_with("Line 3 ")));
+    /// assert_eq!(EnvFileReport::default().warning(), None);
+    /// ```
+    pub fn warning(&self) -> Option<String> {
+        if self.unreadable {
+            return Some("The file could not be read; nothing was loaded from it".to_string());
+        }
+        self.bad_line.map(|line| {
+            format!(
+                "Line {line} could not be read; that line and the lines after it were not loaded"
+            )
+        })
+    }
+
+    /// The report of a file that exists and from which nothing can be loaded.
+    fn not_loadable() -> Self {
+        Self {
+            found: true,
+            unreadable: true,
+            ..Self::default()
+        }
+    }
 }
 
 /// Loads `path` into the process environment and reports what happened.
@@ -47,6 +89,7 @@ pub struct EnvFileReport {
 /// A variable that is already set keeps its value, even when that value is empty. Where the file
 /// names a variable twice, the first occurrence wins. Loading stops at the first line that cannot
 /// be parsed, and the lines before it stay loaded. A path that does not exist is not an error.
+/// A file that cannot be read, is not UTF-8 or holds a NUL byte loads nothing.
 ///
 /// Only `path` is read: no parent directory is searched.
 ///
@@ -66,20 +109,21 @@ pub fn load(path: &Path) -> EnvFileReport {
     let content = match std::fs::read_to_string(path) {
         Ok(content) => content,
         Err(error) if error.kind() == ErrorKind::NotFound => return EnvFileReport::default(),
-        Err(_) => {
-            return EnvFileReport {
-                found: true,
-                unreadable: true,
-                ..EnvFileReport::default()
-            };
-        }
+        Err(_) => return EnvFileReport::not_loadable(),
     };
+
+    // Setting a value that holds a NUL byte panics, and the panic message prints the value.
+    // Such a file is not text, so none of it is loaded.
+    if content.contains('\0') {
+        return EnvFileReport::not_loadable();
+    }
 
     // Scan first: once the file is loaded, its names can no longer be told from exported ones.
     let report = scan(&content, &process_env);
-    // This applies the same prefix the scan accepted. The error is dropped on purpose: its text
-    // holds the failing line, and the report already names that line by number.
-    let _ = dotenvy::from_path(path);
+    // This applies the same prefix the scan accepted, from the same bytes: a second read of the
+    // path could hold something else. The error is dropped on purpose: its text holds the
+    // failing line, and the report already names that line by number.
+    let _ = dotenvy::from_read(content.as_bytes());
     report
 }
 
@@ -166,6 +210,7 @@ impl Read for LineByLine<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::application::cli::templates::env::EnvTemplate;
 
     /// A lookup in which exactly the names of `set` are set.
     fn env_with<'a>(set: &'a [&'a str]) -> impl Fn(&str) -> Option<String> + 'a {
@@ -178,6 +223,23 @@ mod tests {
 
     fn supplied(report: &EnvFileReport) -> Vec<&str> {
         report.supplied.iter().map(String::as_str).collect()
+    }
+
+    /// The file the onboarding wizard writes is one this loader reads in full.
+    #[test]
+    fn a_file_written_by_the_wizard_loads_in_full() {
+        let keys = std::collections::HashMap::from([(
+            "OPENAI_API_KEY".to_string(),
+            "test-key-not-a-secret".to_string(),
+        )]);
+        let content = EnvTemplate::new()
+            .generate(&keys, None)
+            .expect("generate .env content");
+
+        let report = scan_in_empty_env(&content);
+
+        assert_eq!(report.bad_line, None);
+        assert_eq!(supplied(&report), ["OPENAI_API_KEY"]);
     }
 
     #[test]
@@ -210,6 +272,15 @@ mod tests {
         assert!(report.supplied.is_empty());
         assert_eq!(report.bad_line, None);
         assert!(!report.unreadable);
+    }
+
+    /// A directory, such as a virtual environment named `.env`, is reported rather than
+    /// passed over in silence. Nothing is read, so nothing is set.
+    #[test]
+    fn a_directory_at_the_path_is_not_loadable() {
+        let dir = tempfile::tempdir().expect("temp dir");
+
+        assert_eq!(load(dir.path()), EnvFileReport::not_loadable());
     }
 
     #[test]

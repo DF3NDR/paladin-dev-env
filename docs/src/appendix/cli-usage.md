@@ -124,6 +124,12 @@ export DEEPSEEK_API_KEY="sk-..."
 export ANTHROPIC_API_KEY="sk-..."
 ```
 
+Or put the same names in a `.env` file in the directory you run `paladin-cli` in. Every command loads
+it at start. A variable already set in the environment wins, even with an empty value; parent
+directories are not searched; and a malformed line is reported by number. The file can set any
+variable, so
+[only run `paladin-cli` in directories you trust](cli-setup-check.md#only-run-paladin-cli-in-directories-you-trust).
+
 ### Optional: MCP Servers
 
 For external tool access (Arsenal), install MCP servers:
@@ -198,9 +204,11 @@ paladin-cli setup-check [OPTIONS]
 
 **What it checks:**
 1. **System**: Paladin CLI version, Rust toolchain version
-2. **Environment**: whether a `.env` file exists in the working directory (the file is not read)
-3. **LLM Provider**: OpenAI, Anthropic and DeepSeek connectivity, when the key is exported
-4. **Service**: the `REDIS_URL` scheme and Qdrant reachability, when the URL is exported
+2. **Environment**: whether the `.env` file in the working directory was loaded; a malformed line is
+   reported by number
+3. **LLM Provider**: OpenAI, Anthropic and DeepSeek connectivity, when the key is set in the
+   environment or in `.env`; the row says which of the two it came from
+4. **Service**: the `REDIS_URL` scheme and Qdrant reachability, when the URL is set
 
 **Examples:**
 ```bash

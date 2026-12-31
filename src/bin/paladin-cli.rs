@@ -166,7 +166,7 @@ fn main() {
 }
 
 /// Runs the parsed command and exits the process on failure.
-async fn run(cli: Cli, _env_file: EnvFileReport) {
+async fn run(cli: Cli, env_file: EnvFileReport) {
     // Setup SIGINT handler for graceful shutdown (Ctrl+C)
     let _sigint_handler = tokio::spawn(async {
         if signal::ctrl_c().await.is_ok() {
@@ -178,6 +178,14 @@ async fn run(cli: Cli, _env_file: EnvFileReport) {
     // Store global flags for later use
     let _quiet = cli.quiet;
     let _verbose = cli.verbose;
+
+    // A partly loaded `.env` could leave the wrong credential in use, so every command says so.
+    // `setup-check` carries the warning on its own `.env file` row.
+    if !matches!(cli.command, Commands::SetupCheck { .. })
+        && let Some(warning) = env_file.warning()
+    {
+        eprintln!("Warning: .env: {warning}");
+    }
 
     let result = match cli.command {
         Commands::Agent { action } => match action {
@@ -192,7 +200,7 @@ async fn run(cli: Cli, _env_file: EnvFileReport) {
         Commands::Maneuver { action } => handle_maneuver_command(action).await,
         Commands::Onboarding => onboarding::run_onboarding().await,
         Commands::SetupCheck { verbose } => {
-            setup_check::run_setup_check(verbose)
+            setup_check::run_setup_check_with_env_file(verbose, &env_file)
                 .await
                 .map(|exit_code| {
                     process::exit(exit_code);

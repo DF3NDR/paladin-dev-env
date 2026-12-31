@@ -7,6 +7,7 @@
 //! - Optional service connectivity (Redis, Qdrant)
 
 use super::provider_probe::{validate_anthropic_key, validate_deepseek_key, validate_openai_key};
+use crate::application::cli::env_file::EnvFileReport;
 use crate::application::cli::error::{CliError, CliResult};
 use crate::application::cli::formatters::output::OutputFormatter;
 use crate::application::cli::formatters::progress::Spinner;
@@ -58,6 +59,8 @@ struct CheckResult {
     category: CheckCategory,
     name: String,
     status: CheckStatus,
+    /// Printed in parentheses after the name.
+    detail: Option<String>,
 }
 
 impl CheckResult {
@@ -66,6 +69,20 @@ impl CheckResult {
             category,
             name: name.into(),
             status,
+            detail: None,
+        }
+    }
+
+    fn with_detail(mut self, detail: impl Into<String>) -> Self {
+        self.detail = Some(detail.into());
+        self
+    }
+
+    /// The text of the row after its mark.
+    fn title(&self) -> String {
+        match &self.detail {
+            Some(detail) => format!("{} ({})", self.name, detail),
+            None => self.name.clone(),
         }
     }
 }
@@ -151,31 +168,58 @@ fn check_rust_version() -> CheckResult {
     }
 }
 
-/// Check for .env file
-fn check_env_file() -> CheckResult {
-    let env_path = Path::new(".env");
-    if env_path.exists() {
-        CheckResult::new(CheckCategory::Environment, ".env file", CheckStatus::Pass)
-    } else {
-        CheckResult::new(
-            CheckCategory::Environment,
-            ".env file",
-            CheckStatus::Warn("Not found - run 'paladin-cli onboarding' to create".into()),
-        )
+/// The `.env file` row. `load_ran` says whether this process loaded the file.
+fn check_env_file(env_file: &EnvFileReport, load_ran: bool) -> CheckResult {
+    let row = |status| CheckResult::new(CheckCategory::Environment, ".env file", status);
+    if !env_file.found {
+        return row(CheckStatus::Warn(
+            "Not found - run 'paladin-cli onboarding' to create".into(),
+        ));
+    }
+    match env_file.warning() {
+        Some(warning) => {
+            let detail = if env_file.unreadable {
+                "not loaded"
+            } else {
+                "partly loaded"
+            };
+            row(CheckStatus::Warn(warning)).with_detail(detail)
+        }
+        None => {
+            let detail = if load_ran { "loaded" } else { "not loaded" };
+            row(CheckStatus::Pass).with_detail(detail)
+        }
     }
 }
 
+/// The row of a provider whose key is configured, with where the key came from.
+fn provider_row(
+    name: &str,
+    variable: &str,
+    env_file: &EnvFileReport,
+    outcome: CliResult<()>,
+) -> CheckResult {
+    let status = match outcome {
+        Ok(()) => CheckStatus::Pass,
+        Err(e) => CheckStatus::Fail(format!("API validation failed: {}", e)),
+    };
+    let origin = if env_file.supplied.contains(variable) {
+        "key from .env"
+    } else {
+        "key from environment"
+    };
+    CheckResult::new(CheckCategory::Provider, name, status).with_detail(origin)
+}
+
 /// Check OpenAI configuration
-async fn check_openai(env: EnvLookup<'_>) -> CheckResult {
+async fn check_openai(env: EnvLookup<'_>, env_file: &EnvFileReport) -> CheckResult {
     match env("OPENAI_API_KEY") {
-        Some(api_key) if !api_key.is_empty() => match validate_openai_key(&api_key).await {
-            Ok(_) => CheckResult::new(CheckCategory::Provider, "OpenAI", CheckStatus::Pass),
-            Err(e) => CheckResult::new(
-                CheckCategory::Provider,
-                "OpenAI",
-                CheckStatus::Fail(format!("API validation failed: {}", e)),
-            ),
-        },
+        Some(api_key) if !api_key.is_empty() => provider_row(
+            "OpenAI",
+            "OPENAI_API_KEY",
+            env_file,
+            validate_openai_key(&api_key).await,
+        ),
         _ => CheckResult::new(
             CheckCategory::Provider,
             "OpenAI",
@@ -185,16 +229,14 @@ async fn check_openai(env: EnvLookup<'_>) -> CheckResult {
 }
 
 /// Check Anthropic configuration
-async fn check_anthropic(env: EnvLookup<'_>) -> CheckResult {
+async fn check_anthropic(env: EnvLookup<'_>, env_file: &EnvFileReport) -> CheckResult {
     match env("ANTHROPIC_API_KEY") {
-        Some(api_key) if !api_key.is_empty() => match validate_anthropic_key(&api_key).await {
-            Ok(_) => CheckResult::new(CheckCategory::Provider, "Anthropic", CheckStatus::Pass),
-            Err(e) => CheckResult::new(
-                CheckCategory::Provider,
-                "Anthropic",
-                CheckStatus::Fail(format!("API validation failed: {}", e)),
-            ),
-        },
+        Some(api_key) if !api_key.is_empty() => provider_row(
+            "Anthropic",
+            "ANTHROPIC_API_KEY",
+            env_file,
+            validate_anthropic_key(&api_key).await,
+        ),
         _ => CheckResult::new(
             CheckCategory::Provider,
             "Anthropic",
@@ -204,16 +246,14 @@ async fn check_anthropic(env: EnvLookup<'_>) -> CheckResult {
 }
 
 /// Check DeepSeek configuration
-async fn check_deepseek(env: EnvLookup<'_>) -> CheckResult {
+async fn check_deepseek(env: EnvLookup<'_>, env_file: &EnvFileReport) -> CheckResult {
     match env("DEEPSEEK_API_KEY") {
-        Some(api_key) if !api_key.is_empty() => match validate_deepseek_key(&api_key).await {
-            Ok(_) => CheckResult::new(CheckCategory::Provider, "DeepSeek", CheckStatus::Pass),
-            Err(e) => CheckResult::new(
-                CheckCategory::Provider,
-                "DeepSeek",
-                CheckStatus::Fail(format!("API validation failed: {}", e)),
-            ),
-        },
+        Some(api_key) if !api_key.is_empty() => provider_row(
+            "DeepSeek",
+            "DEEPSEEK_API_KEY",
+            env_file,
+            validate_deepseek_key(&api_key).await,
+        ),
         _ => CheckResult::new(
             CheckCategory::Provider,
             "DeepSeek",
@@ -264,8 +304,63 @@ async fn check_qdrant(env: EnvLookup<'_>) -> CheckResult {
     }
 }
 
-/// Run environment setup checks
+/// Run environment setup checks without having loaded `.env`.
+///
+/// The `.env file` row says whether the file exists and that it was not loaded, and every
+/// configured key is reported as coming from the environment. To report what a loaded file
+/// supplied, use [`run_setup_check_with_env_file`].
 pub async fn run_setup_check(verbose: bool) -> Result<i32, CliError> {
+    let env_file = EnvFileReport {
+        found: Path::new(".env").exists(),
+        ..EnvFileReport::default()
+    };
+    run_checks(verbose, &env_file, false).await
+}
+
+/// Run environment setup checks after `.env` was loaded, and say where each key came from.
+///
+/// `env_file` is the report of [`load`](crate::application::cli::env_file::load). The checks
+/// read the process environment, and the report only labels what they find.
+///
+/// The returned exit code is `0` when no row failed and there is no warning, `1` when a row
+/// failed, and `2` when nothing failed and there is a warning: a `.env` file that is missing,
+/// malformed or unreadable.
+///
+/// # Errors
+///
+/// Returns a [`CliError`] when the checks themselves cannot run. A failed check is a row and an
+/// exit code, not an error.
+///
+/// # Examples
+///
+/// The call contacts each provider whose key is configured, so this example is not run.
+///
+/// ```rust,no_run
+/// use paladin::application::cli::commands::setup_check::run_setup_check_with_env_file;
+/// use paladin::application::cli::env_file;
+/// use std::path::Path;
+///
+/// fn main() -> Result<(), Box<dyn std::error::Error>> {
+///     // Load before the runtime starts: see `env_file::load`.
+///     let report = env_file::load(Path::new(".env"));
+///     let runtime = tokio::runtime::Runtime::new()?;
+///     let exit_code = runtime.block_on(run_setup_check_with_env_file(false, &report))?;
+///     std::process::exit(exit_code);
+/// }
+/// ```
+pub async fn run_setup_check_with_env_file(
+    verbose: bool,
+    env_file: &EnvFileReport,
+) -> Result<i32, CliError> {
+    run_checks(verbose, env_file, true).await
+}
+
+/// Runs every check and prints the rows and the summary.
+async fn run_checks(
+    verbose: bool,
+    env_file: &EnvFileReport,
+    load_ran: bool,
+) -> Result<i32, CliError> {
     let formatter = OutputFormatter::new();
 
     formatter.header("Paladin Setup Check");
@@ -279,13 +374,13 @@ pub async fn run_setup_check(verbose: bool) -> Result<i32, CliError> {
     results.push(check_rust_version());
 
     // Environment checks
-    results.push(check_env_file());
+    results.push(check_env_file(env_file, load_ran));
 
     // Provider checks (with async validation)
     let spinner = Spinner::new("Checking LLM providers...");
-    results.push(check_openai(&process_env).await);
-    results.push(check_anthropic(&process_env).await);
-    results.push(check_deepseek(&process_env).await);
+    results.push(check_openai(&process_env, env_file).await);
+    results.push(check_anthropic(&process_env, env_file).await);
+    results.push(check_deepseek(&process_env, env_file).await);
     spinner.finish_with_message("LLM provider checks complete");
     println!();
 
@@ -305,24 +400,24 @@ pub async fn run_setup_check(verbose: bool) -> Result<i32, CliError> {
         for check in results.iter().filter(|r| r.category == category) {
             match &check.status {
                 CheckStatus::Pass => {
-                    println!("  ✓ {}", check.name);
+                    println!("  ✓ {}", check.title());
                     if verbose {
                         formatter.info("  All checks passed");
                     }
                 }
                 CheckStatus::Warn(msg) => {
                     has_warnings = true;
-                    println!("  ⚠ {}", check.name);
+                    println!("  ⚠ {}", check.title());
                     formatter.warning(&format!("  {}", msg));
                 }
                 CheckStatus::Fail(msg) => {
                     has_failures = true;
-                    println!("  ✗ {}", check.name);
+                    println!("  ✗ {}", check.title());
                     formatter.error(&format!("  {}", msg));
                 }
                 CheckStatus::Skip(msg) => {
                     // Printed without `--verbose` too, so that no heading is bare (D-13).
-                    println!("  ○ {}", check.name);
+                    println!("  ○ {}", check.title());
                     formatter.info(&format!("  {}", msg));
                 }
             }
@@ -408,12 +503,62 @@ mod tests {
 
     #[test]
     fn test_check_env_file() {
-        let result = check_env_file();
-        // Should either pass or warn, never fail
-        assert!(matches!(
-            result.status,
-            CheckStatus::Pass | CheckStatus::Warn(_)
-        ));
+        let found = EnvFileReport {
+            found: true,
+            ..EnvFileReport::default()
+        };
+        let bad_line = EnvFileReport {
+            bad_line: Some(3),
+            ..found.clone()
+        };
+        let unreadable = EnvFileReport {
+            unreadable: true,
+            ..found.clone()
+        };
+
+        let absent = check_env_file(&EnvFileReport::default(), true);
+        assert!(matches!(absent.status, CheckStatus::Warn(_)));
+        assert_eq!(absent.title(), ".env file");
+
+        for (report, load_ran, warns, title) in [
+            (&found, true, false, ".env file (loaded)"),
+            (&found, false, false, ".env file (not loaded)"),
+            (&bad_line, true, true, ".env file (partly loaded)"),
+            (&unreadable, true, true, ".env file (not loaded)"),
+        ] {
+            let row = check_env_file(report, load_ran);
+            assert_eq!(row.title(), title);
+            assert_eq!(matches!(row.status, CheckStatus::Warn(_)), warns, "{title}");
+            assert_eq!(row.status == CheckStatus::Pass, !warns, "{title}");
+        }
+    }
+
+    /// A passing provider row needs a provider, so the two outcomes are passed in here.
+    #[test]
+    fn a_configured_provider_row_says_where_its_key_came_from() {
+        let from_file = EnvFileReport {
+            found: true,
+            supplied: ["OPENAI_API_KEY".to_string()].into(),
+            ..EnvFileReport::default()
+        };
+
+        for (report, title) in [
+            (&from_file, "OpenAI (key from .env)"),
+            (&EnvFileReport::default(), "OpenAI (key from environment)"),
+        ] {
+            let passed = provider_row("OpenAI", "OPENAI_API_KEY", report, Ok(()));
+            let failed = provider_row(
+                "OpenAI",
+                "OPENAI_API_KEY",
+                report,
+                Err(CliError::execution("refused")),
+            );
+
+            assert_eq!(passed.status, CheckStatus::Pass);
+            assert!(matches!(failed.status, CheckStatus::Fail(_)));
+            assert_eq!(passed.title(), title);
+            assert_eq!(failed.title(), title);
+        }
     }
 
     #[tokio::test]
@@ -442,7 +587,7 @@ mod tests {
         // An empty lookup stands for "OPENAI_API_KEY is not set": the check
         // is skipped and nothing touches the process environment (HYG-07).
         let none = |_: &str| None;
-        let result = check_openai(&none).await;
+        let result = check_openai(&none, &EnvFileReport::default()).await;
         assert!(matches!(result.status, CheckStatus::Skip(_)));
     }
 
@@ -451,16 +596,17 @@ mod tests {
         // A key present but empty counts as not configured, so no network
         // validation is attempted.
         let empty = |name: &str| (name == "OPENAI_API_KEY").then(String::new);
-        let result = check_openai(&empty).await;
+        let result = check_openai(&empty, &EnvFileReport::default()).await;
         assert!(matches!(result.status, CheckStatus::Skip(_)));
     }
 
     #[tokio::test]
     async fn test_check_provider_and_service_readers_use_the_lookup() {
         let none = |_: &str| None;
+        let env_file = EnvFileReport::default();
         for result in [
-            check_anthropic(&none).await,
-            check_deepseek(&none).await,
+            check_anthropic(&none, &env_file).await,
+            check_deepseek(&none, &env_file).await,
             check_redis(&none).await,
             check_qdrant(&none).await,
         ] {

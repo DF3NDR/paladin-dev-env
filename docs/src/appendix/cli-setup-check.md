@@ -8,7 +8,7 @@ Comprehensive environment validation to ensure your Paladin installation is corr
 groups, always in this order:
 
 1. **System**: the CLI version and the Rust toolchain
-2. **Environment**: whether a `.env` file exists in the working directory
+2. **Environment**: whether the `.env` file in the working directory was loaded
 3. **LLM Provider**: OpenAI, Anthropic and DeepSeek keys
 4. **Service**: Redis and Qdrant URLs
 
@@ -56,16 +56,52 @@ configured. A skipped check is not an error and does not change the exit code.
 
 ### Environment
 
-The command only tests whether a file named `.env` exists in the working directory. A missing file
-is a warning. The file is not opened, read or validated.
+Every `paladin-cli` command loads the file `.env` from the working directory when it starts, and the
+checks below then read the process environment. No export step is needed. (`--help`, `--version` and
+a usage error exit before the file is read.)
 
-`paladin-cli` does not load `.env`. The provider and service checks below read the process
-environment, so the variables have to be exported before you run the command:
+- A variable that is already set in the environment wins. The file only fills variables that are
+  unset. A variable exported with an empty value is set, so it also wins, and its provider then shows
+  as not configured.
+- Only the `.env` in the working directory is read. Parent directories are not searched.
+- The file can set any variable, not only keys. A copy of `.env.example`, for example, also sets
+  `RUST_LOG` and several `APP_*` settings. Where a name appears twice, the first line counts.
+- Loading prints nothing.
 
-```bash
-set -a; . ./.env; set +a
-paladin-cli setup-check
+The `.env file` row says what happened:
+
+| Row | Mark | Meaning |
+|-----|------|---------|
+| `.env file (loaded)` | `✓` | The file was read and loaded |
+| `.env file` | `⚠` | There is no `.env` file in the working directory |
+| `.env file (partly loaded)` | `⚠` | A line could not be parsed. That line and the lines after it were not loaded |
+| `.env file (not loaded)` | `⚠` | Nothing was loaded: the file cannot be read, is not UTF-8, holds a NUL byte, or is a directory |
+
+A malformed line is reported by its number, and its text is never shown:
+
+```text
+Environment:
+  ⚠ .env file (partly loaded)
+⚠   Line 3 could not be read; that line and the lines after it were not loaded
 ```
+
+Every other command prints one line on standard error for such a file, then carries on:
+
+```text
+Warning: .env: Line 3 could not be read; that line and the lines after it were not loaded
+```
+
+### Only run `paladin-cli` in directories you trust
+
+A `.env` file can set any variable: a provider base URL such as `OPENAI_BASE_URL`, a proxy such as
+`HTTPS_PROXY`, or a loader variable such as `LD_PRELOAD`. A `.env` that you did not write can
+therefore redirect a request that carries your exported key. The programs that `paladin-cli` starts
+inherit these variables (`setup-check` starts `rustc`, and an MCP tool server is another), so a
+loader variable can run code as you.
+
+The environment wins, so the file cannot replace a variable that you have already set. It can set
+every variable that you have not. Read the `.env` of a cloned or shared directory before you run any
+`paladin-cli` command there, or run the command from a directory of your own.
 
 ### LLM Provider
 
@@ -74,6 +110,10 @@ paladin-cli setup-check
 | OpenAI | `OPENAI_API_KEY` | `GET https://api.openai.com/v1/models` |
 | Anthropic | `ANTHROPIC_API_KEY` | `POST https://api.anthropic.com/v1/messages`, one token |
 | DeepSeek | `DEEPSEEK_API_KEY` | `GET https://api.deepseek.com/v1/models` |
+
+A row with a configured key says where the key came from, on a passing and on a failing row:
+`(key from environment)` or `(key from .env)`, for example `✗ OpenAI (key from .env)`. When both set
+the variable, the environment's value is the one used and the row says `key from environment`.
 
 A variable that is unset or empty gives a skipped row that names it, and no request is made.
 Otherwise the check passes on a successful (2xx) reply. The addresses are fixed, each request times
@@ -157,7 +197,7 @@ output is redirected. Failure messages (the text under a `✗` row) are written 
 |-----------|--------------|
 | `0` | No row failed and there is no warning. Skipped rows do not count. |
 | `1` | At least one row failed: `rustc` could not be started, a provider request failed, or a service check failed. A failure wins over a warning. |
-| `2` | No row failed and there is a warning. The only warning is the missing `.env` file. |
+| `2` | No row failed and there is a warning. Both causes are on the `.env file` row: the file is missing, or it is malformed or unreadable. |
 
 Keys exported in the environment do not avoid the warning: without a `.env` file in the working
 directory the command exits with `2` at best. The command line parser also exits with `2` when an
@@ -187,25 +227,32 @@ Install a toolchain, or select a default one, until this prints a version.
 The message under the row carries the HTTP status and the provider's reply, or the request error
 when no reply arrived.
 
-1. Check that the variable is exported in the shell that runs the command, without printing it:
+1. Read where the key in use came from, `(key from environment)` or `(key from .env)`. An exported
+   value wins over the file, so an old exported key hides a new one in `.env`. Run
+   `unset OPENAI_API_KEY` to let the file supply it.
 
-   ```bash
-   test -n "$OPENAI_API_KEY" && echo "set" || echo "not set"
-   ```
-
-2. Repeat the request yourself:
+2. Repeat the request yourself with the same key. A key that is only in `.env` is not in your shell;
+   enter it first with `read -rs OPENAI_API_KEY`, which does not echo it:
 
    ```bash
    curl https://api.openai.com/v1/models \
      -H "Authorization: Bearer $OPENAI_API_KEY"
    ```
 
-3. Run `paladin-cli onboarding` to configure the key again, then export the variables as shown under
-   [Environment](#environment).
+3. Run `paladin-cli onboarding` to set the key again. It writes `.env`, and an exported value of the
+   same name still wins over it.
 
 A request waits at most 10 seconds for a reply. The limit is fixed; when a request error names a
 timeout or a connection failure, check the network and any proxy settings in your environment
-(`env | grep -i proxy`).
+(`env | grep -i proxy`) and in `.env`.
+
+### A provider row says not configured
+
+The key is in neither source that the command reads. Check these, in order:
+
+- The variable is exported with an empty value, which wins over `.env`.
+- The command runs in a directory other than the one that holds `.env`.
+- The `.env file` row is a warning, and the key is on or after the line it names.
 
 ### The Redis row fails
 

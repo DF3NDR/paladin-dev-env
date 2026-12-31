@@ -60,7 +60,7 @@ fn stdout_of(output: &Output) -> String {
 
 /// Replaces the two values that differ between machines and releases: the CLI version and the
 /// `rustc --version` text. Everything else, trailing spaces included, is kept.
-fn normalise(stdout: &str) -> String {
+pub(super) fn normalise(stdout: &str) -> String {
     const VERSION: &str = "Paladin CLI v";
     const TOOLCHAIN: &str = "Rust Toolchain (";
 

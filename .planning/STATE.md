@@ -6,11 +6,11 @@ current_phase: 70
 current_phase_name: ci-evidence-documentation-currency
 status: verifying
 stopped_at: Completed 70-14-PLAN.md
-last_updated: "2026-12-27T21:39:21.175Z"
+last_updated: "2026-12-31T02:47:22.951Z"
 last_activity: 2026-12-27
 last_activity_desc: Phase 70 execution started
 progress:
-  total_phases: 12
+  total_phases: 13
   completed_phases: 12
   total_plans: 143
   completed_plans: 143
@@ -1165,6 +1165,7 @@ close notes this section carried for Phases 38-51 are archived with their phases
 - Milestone v0.11.1 "Dogfood Cleanup" roadmap created 2026-10-27: Phases 52-58 — CI & Release Pipeline Repair (52), Tenant Isolation Closure (53), First-Run Usability (54), Correctness Fixes / Test Hygiene / Lint Bar (55), Dogfood Findings (56, scope filled from the findings log), Register Hygiene Close-Out (57), Crate Release (58); 53 requirements mapped (CIREL-08 placed in 55 beside TESTS-03/04); integer phases only, no insertions yet
 - Milestone v0.11.1 closed 2026-11-07 (tag `v0.11.1` 2026-11-06): Phases 52-58 archived to `milestones/v0.11.1-*` and `v0.11.1-phases/`; ROADMAP.md collapsed to a `<details>` block; the roadmap held its shape (no insertion, no extension); next phases start at 59
 - Milestone v0.12.0 "Hardening, Provider Completion and Local Embeddings" roadmap created 2026-12-02: Phases 59-71 — Owner Decisions & Gate Repair (59), rmcp 3 Migration (60), Durable-Runtime Correctness (61), Base-Layer Retirement (62), sqlx 0.9 & MSRV 1.94 (63), utoipa Trio & Advisory Register Close-Out (64), z.ai Full Provider (65), OpenAI Responses Wire (66), Model Registry / Pricing / Reasoning Budget (67), Local Embeddings (68), Credential & Config Hygiene (69), CI Evidence & Documentation Currency (70), Crate Release (71); 92 requirements mapped (SEC-18 placed in 59 for the 2026-12-31 lapse date, REG and REASON share 67); integer phases only; 60, 61, 62, 65 and 69 each need only Phase 59, the provider track 65-67 runs parallel to the dependency chain 60-64, 68 follows 64; the FIXES-07 mechanism is left to Phase 61's discuss step
+- Phase 70.1 inserted after Phase 70: Pre-release gap closure: onboarding merge, config docs, k8s manifests, bare-host coverage (URGENT)
 
 ## Deferred Items
 

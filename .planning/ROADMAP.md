@@ -908,6 +908,17 @@ Plans:
 - **Human gates:** CIREL-11 needs the maintainer's decision (a `CODECOV_TOKEN` and `fail_ci_if_error`, or dropping the step), and CIREL-12 needs a bare host with Docker; they are checkpoints, not agent-run steps, and the documentation items do not wait on them.
 - The docs are written last on purpose: DOCS-10 and DOCS-11 can only be true once the `zai` and `local-embeddings` features and every new variable exist. DOCS-15 exists because the research could not reach the OpenAI documentation hosts, so a fetched quote needs a session that can.
 
+### Phase 70.1: Pre-release gap closure: onboarding merge, config docs, k8s manifests, bare-host coverage (INSERTED)
+
+**Goal:** [Urgent work - to be planned]
+**Requirements**: TBD
+**Depends on:** Phase 70
+**Plans:** 0 plans
+
+Plans:
+
+- [ ] TBD (run /gsd-plan-phase 70.1 to break down)
+
 ### Phase 71: Crate Release
 
 **Goal**: `v0.12.0` is cut through the repaired pipeline after a rehearsal: every pending item is closed or re-homed with an owner, an rc tag publishes all twelve crates, and the real tag leaves all twelve on crates.io.

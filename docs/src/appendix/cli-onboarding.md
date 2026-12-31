@@ -157,6 +157,11 @@ asks what to do with it. Merge is listed first and is selected, so pressing Ente
 
 If the existing `.env` cannot be read as text, the wizard stops with an error and writes nothing.
 
+Merge keeps a line that uses `$` to expand a variable, such as one that holds `${HOME}`, and
+`paladin-cli` refuses to load such a file (see
+[only run `paladin-cli` in directories you trust](cli-setup-check.md#only-run-paladin-cli-in-directories-you-trust)).
+The keys you entered are then not used until that line is rewritten.
+
 **A new `.env` file** (also what Overwrite writes) holds one line for each key you entered:
 
 ```bash

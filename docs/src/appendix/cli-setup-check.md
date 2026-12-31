@@ -70,6 +70,8 @@ a usage error exit before the file is read.)
   [loader variable](#only-run-paladin-cli-in-directories-you-trust). A copy of `.env.example`, for
   example, also sets `RUST_LOG` and several `APP_*` settings. Where a name appears twice, the first
   line counts.
+- Values are taken as written: a file that would
+  [expand a variable](#only-run-paladin-cli-in-directories-you-trust) with `$` is not loaded.
 - Loading prints nothing.
 
 The `.env file` row says what happened:
@@ -79,7 +81,7 @@ The `.env file` row says what happened:
 | `.env file (loaded)` | `✓` | The file was read and loaded |
 | `.env file` | `⚠` | There is no `.env` file in the working directory |
 | `.env file (partly loaded)` | `⚠` | A line could not be parsed. That line and the lines after it were not loaded |
-| `.env file (not loaded)` | `⚠` | Nothing was loaded: the file names a loader variable, cannot be read, is not UTF-8, holds a NUL byte, or is a directory |
+| `.env file (not loaded)` | `⚠` | Nothing was loaded: the file names a loader variable, would expand a variable with `$`, cannot be read, is not UTF-8, holds a NUL byte, or is a directory |
 
 A malformed line is reported by its number, and its text is never shown:
 
@@ -100,7 +102,8 @@ Warning: .env: Line 3 could not be read; that line and the lines after it were n
 
 A `.env` that you did not write sets variables in a process that holds your credentials. The
 environment wins, so the file cannot replace a variable that you have already set. It can set every
-variable that you have not, with one exception.
+variable that you have not, apart from loader variables, and it cannot copy the variables that you
+have set into its values. A file that tries either is refused.
 
 **Loader variables are refused.** A file that names a variable starting with `LD_` or `DYLD_`, such
 as `LD_PRELOAD` or `DYLD_INSERT_LIBRARIES`, is refused as a whole: nothing is loaded from it, not
@@ -118,16 +121,43 @@ Remove the line to have the file loaded. A loader variable that you export yours
 Lines after the first line that cannot be parsed are never read, so a loader variable there is not
 loaded and does not refuse the lines above it.
 
-**The refusal does not make a directory safe.**
+**Variable expansion is refused.** In a `.env` file, `$NAME` and `${NAME}` normally stand for the
+value of another variable, taken from your environment first. A line such as
+`QDRANT_URL=http://host/${ANTHROPIC_API_KEY}` would put a key that you exported, or any other
+exported secret, into an address that `setup-check` then requests. So a file with such a value is refused as a whole, and
+nothing is loaded from it. `setup-check` names the line and the variable that it sets, never the
+value:
+
+```text
+Environment:
+  ⚠ .env file (not loaded)
+⚠   Line 2 sets QDRANT_URL with a `$` that is read as a variable reference, which can copy an exported secret into it; nothing was loaded from the file. Write `\$`, or put the value in single quotes, to keep a `$` as text
+```
+
+The rule covers every `$` that would be read as a reference, also one that names no variable, as in
+`pa$$word`. It does not cover a `$` that is plain text:
+
+| Value in `.env` | Result |
+|-----------------|--------|
+| `$NAME`, `${NAME}`, `a$b`, `pa$$word` | refused |
+| `"${NAME}"`, `"$NAME/path"` | refused: double quotes do not protect a `$` |
+| `'$NAME'`, `'pa$$word'` | loaded as written, because of the single quotes |
+| `\$NAME`, `"\$NAME"` | loaded as `$NAME`, because of the backslash |
+| `value # costs $5` | loaded: the `$` is in a comment |
+
+To keep a password that holds a `$`, put the whole value in single quotes. A file that relied on
+`${NAME}` has to be rewritten with the value itself, or the variable exported in your shell.
+
+**The refusals do not make a directory safe.**
 
 - A provider base URL such as `OPENAI_BASE_URL`, or a proxy such as `HTTPS_PROXY`, from the file
-  still applies. It can send a request that carries your exported key to a host that the file chose.
-- Other variables that change which code a started program runs are not refused. With
-  `RUSTUP_TOOLCHAIN` the file chooses the `rustc` that `setup-check` starts, which can be a program
-  in that directory. `NODE_OPTIONS` and `PYTHONPATH` do the same for tool servers written for
-  Node.js or Python.
-- Files other than `.env` count too. A `rust-toolchain.toml` in the directory also chooses the
-  `rustc` that `setup-check` starts.
+  still applies. It can send a request that carries a key that you exported in the shell to a host
+  that the file names.
+- The directory can still choose the `rustc` that `setup-check` runs, which can be a program in that
+  directory. `RUSTUP_TOOLCHAIN` in the file does that, and so does a `rust-toolchain.toml` beside
+  it, with no `.env` at all.
+- Other variables that change which code a started program runs are not refused. `NODE_OPTIONS` and
+  `PYTHONPATH` do so for tool servers written for Node.js or Python.
 
 Read the `.env` of a cloned or shared directory before you run any `paladin-cli` command there, or
 run the command from a directory of your own.
@@ -226,7 +256,7 @@ output is redirected. Failure messages (the text under a `✗` row) are written 
 |-----------|--------------|
 | `0` | No row failed and there is no warning. Skipped rows do not count. |
 | `1` | At least one row failed: `rustc` could not be started, a provider request failed, or a service check failed. A failure wins over a warning. |
-| `2` | No row failed and there is a warning. Every cause is on the `.env file` row: the file is missing, it is malformed or unreadable, or it was refused because it names a loader variable. |
+| `2` | No row failed and there is a warning. Every cause is on the `.env file` row: the file is missing, it is malformed or unreadable, or it was refused because it names a loader variable or would expand a variable with `$`. |
 
 Keys exported in the environment do not avoid the warning: without a `.env` file in the working
 directory the command exits with `2` at best. The command line parser also exits with `2` when an

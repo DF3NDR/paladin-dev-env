@@ -175,9 +175,10 @@ export ANTHROPIC_API_KEY="sk-..."
 
 Or put the same names in a `.env` file in the directory you run `paladin-cli` in. Every command loads
 it at start. A variable already set in the environment wins, even with an empty value; parent
-directories are not searched; and a malformed line is reported by number. A file that names a
-variable starting with `LD_` or `DYLD_` is refused as a whole, and nothing is loaded from it. The
-file can set every other variable that you have not set, so
+directories are not searched; and a malformed line is reported by number. A file is refused as a
+whole, and nothing is loaded from it, when it names a variable starting with `LD_` or `DYLD_`, or
+when a value holds a `$` that would expand a variable (in single quotes or written `\$`, a `$` is
+text). The file can still set every other variable that you have not set, so
 [only run `paladin-cli` in directories you trust](cli-setup-check.md#only-run-paladin-cli-in-directories-you-trust).
 
 ### Optional: MCP Servers

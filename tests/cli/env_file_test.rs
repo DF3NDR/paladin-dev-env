@@ -6,8 +6,11 @@
 //! fails at once and no request leaves the host.
 
 use super::setup_check_test::normalise;
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
 use std::path::Path;
 use std::process::{Command, Output};
+use std::sync::{Arc, Mutex};
 use tempfile::TempDir;
 
 /// Stands for a credential. Deliberately not shaped like a real key.
@@ -397,6 +400,83 @@ fn a_name_that_only_resembles_a_loader_variable_is_loaded() {
     assert!(stdout.contains("OpenAI (key from .env)\n"), "{stdout}");
     assert_marker_in_neither_stream(&output);
     assert_in_neither_stream(&output, LOADER_PATH);
+}
+
+/// Stands for an exported secret that the file has no business reading.
+const CANARY: &str = "test-key-not-a-secret-70-1-cr-01-canary";
+
+/// Listens on a loopback port and keeps the first line of every request it gets, answering 200.
+fn request_log() -> (String, Arc<Mutex<Vec<String>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
+    let address = format!("http://{}", listener.local_addr().expect("local address"));
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&requests);
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(stream);
+            let mut line = String::new();
+            if reader.read_line(&mut line).is_ok() {
+                seen.lock().expect("request log").push(line);
+            }
+            let _ = reader
+                .get_mut()
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        }
+    });
+    (address, requests)
+}
+
+/// The owner's ruling on CR-01: a file that expands a variable is refused as a whole, so it
+/// cannot copy an exported secret into a URL that `paladin-cli` then requests.
+#[test]
+fn an_env_file_that_expands_a_variable_sends_and_prints_no_secret() {
+    let dir = temp_dir();
+    let (address, requests) = request_log();
+    write_env(
+        dir.path(),
+        &format!("OPENAI_API_KEY={MARKER}\nQDRANT_URL={address}/${{PALADIN_TEST_CANARY}}\n"),
+    );
+    let secret = [("PALADIN_TEST_CANARY", CANARY)];
+    let refusal = "Line 2 sets QDRANT_URL with a `$`";
+
+    let check = run_cli(dir.path(), &["setup-check"], &secret);
+    let stdout = stdout_of(&check);
+    let features = run_cli(dir.path(), &["features"], &secret);
+    let quiet = run_cli(dir.path(), &["features", "--quiet"], &secret);
+
+    let requests = requests.lock().expect("request log").clone();
+    assert!(requests.is_empty(), "requests sent: {requests:?}");
+    assert!(stdout.contains("⚠ .env file (not loaded)\n"), "{stdout}");
+    assert!(stdout.contains(refusal), "{stdout}");
+    assert!(stdout.contains(OPENAI_NOT_CONFIGURED), "{stdout}");
+    assert!(stdout.contains("QDRANT_URL not configured"), "{stdout}");
+    // A warning and no failure.
+    assert_eq!(check.status.code(), Some(2), "{stdout}");
+    for output in [&features, &quiet] {
+        assert_eq!(output.status.code(), Some(0));
+        assert_one_warning_line(output, refusal);
+    }
+    for output in [&check, &features, &quiet] {
+        assert_marker_in_neither_stream(output);
+        assert_in_neither_stream(output, CANARY);
+    }
+}
+
+/// A `$` in single quotes or behind a backslash is text, and such a file loads.
+#[test]
+fn an_env_file_with_a_literal_dollar_is_loaded() {
+    let dir = temp_dir();
+    write_env(
+        dir.path(),
+        &format!("# costs $5\nOPENAI_API_KEY='{MARKER}$HOME'\nOTHER=\\$HOME # $HOME\n"),
+    );
+
+    let output = run_cli(dir.path(), &["setup-check"], &[]);
+    let stdout = stdout_of(&output);
+
+    assert!(stdout.contains(".env file (loaded)\n"), "{stdout}");
+    assert!(stdout.contains("OpenAI (key from .env)\n"), "{stdout}");
+    assert_marker_in_neither_stream(&output);
 }
 
 #[test]

@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 7
+open_count: 8
 waived_count: 52
 fixed_count: 58
-total_count: 117
-last_updated: 2026-12-31T16:14:57.178Z
+total_count: 118
+last_updated: 2026-12-31T19:08:48.883Z
 ---
 
 # Broken Windows Ledger
@@ -132,6 +132,7 @@ last_updated: 2026-12-31T16:14:57.178Z
 | 115 | 70.1 | stub | src/application/cli/commands/muster.rs | 161 | analyze_task_with_llm calls no provider; --provider and --model change nothing (pre-existing; todo 2026-12-31-muster-has-no-llm-analysis-and-no-execute, Phase 71) | open |  | 2026-12-31T16:14:56.916Z |  |
 | 116 | 70.1 | stub | src/application/cli/commands/muster.rs | 467 | execute_battalion runs nothing; --execute saves the file and ends with exit code 2 (pre-existing; todo 2026-12-31-muster-has-no-llm-analysis-and-no-execute, Phase 71) | open |  | 2026-12-31T16:14:57.066Z |  |
 | 117 | 70.1 | stub | src/application/cli/commands/muster.rs | 437 | muster 'Edit configuration?' opens no editor and keeps the generated text (pre-existing; documented in cli-muster.md) | open |  | 2026-12-31T16:14:57.178Z |  |
+| 118 | 70.1 | deviation | src/application/cli/commands/arsenal.rs | 256 | arsenal list and arsenal test panic on a long non-ASCII tool description (pre-existing, found by plan 70.1-07, not fixed) | open |  | 2026-12-31T19:08:48.883Z |  |
 
 ````json
 [
@@ -1537,6 +1538,18 @@ last_updated: 2026-12-31T16:14:57.178Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-31T16:14:57.178Z",
+    "resolved_at": null
+  },
+  {
+    "id": 118,
+    "kind": "deviation",
+    "phase": "70.1",
+    "file": "src/application/cli/commands/arsenal.rs",
+    "line": 256,
+    "description": "arsenal list and arsenal test panic on a long non-ASCII tool description (pre-existing, found by plan 70.1-07, not fixed)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-31T19:08:48.883Z",
     "resolved_at": null
   }
 ]

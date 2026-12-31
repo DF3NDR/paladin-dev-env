@@ -56,7 +56,7 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 Phase: 71 — Crate Release
 Plan: Not started
 Status: Ready to plan
-Last activity: 2026-12-31 - Completed quick task 261231-2va: fix todo 2026-12-30-sentinel-page-agent-run-commands-are-rejected-by-the-cli (WR-11)
+Last activity: 2026-12-31 - Completed quick task 261231-3ke: fix todo 2026-12-30-example-agent-files-commented-sse-samples-are-rejected (WR-13)
 
 Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete
 
@@ -1148,6 +1148,7 @@ close notes this section carried for Phases 38-51 are archived with their phases
 | 261117-t5c | Add z.ai (GLM) LLM provider adapter (`paladin_llm::zai`, feature `zai` / facade `llm-zai`), env-var configured; `llm.zai` config block deferred to the next milestone | 2026-11-17 | 6858079 | [261117-t5c-we-need-to-create-a-new-ai-provider-adap](./quick/261117-t5c-we-need-to-create-a-new-ai-provider-adap/) |
 | 261231-2ia | fix todo 2026-12-30-troubleshooting-step-prints-api-key-values (WR-14) | 2026-12-31 | 45014120 | [261231-2ia-fix-todo-2026-12-30-troubleshooting-step](./quick/261231-2ia-fix-todo-2026-12-30-troubleshooting-step/) |
 | 261231-2va | fix todo 2026-12-30-sentinel-page-agent-run-commands-are-rejected-by-the-cli (WR-11) | 2026-12-31 | 80f5a67d | [261231-2va-fix-todo-2026-12-30-sentinel-page-agent-](./quick/261231-2va-fix-todo-2026-12-30-sentinel-page-agent-/) |
+| 261231-3ke | fix todo 2026-12-30-example-agent-files-commented-sse-samples-are-rejected (WR-13) | 2026-12-31 | 74f6ff42 | [261231-3ke-fix-todo-2026-12-30-example-agent-files-](./quick/261231-3ke-fix-todo-2026-12-30-example-agent-files-/) |
 
 ### Roadmap Evolution
 

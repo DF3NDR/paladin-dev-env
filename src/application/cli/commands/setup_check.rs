@@ -9,7 +9,7 @@
 use super::provider_probe::{validate_anthropic_key, validate_deepseek_key, validate_openai_key};
 use crate::application::cli::env_file::EnvFileReport;
 use crate::application::cli::error::{CliError, CliResult};
-use crate::application::cli::formatters::output::OutputFormatter;
+use crate::application::cli::formatters::output::{OutputFormatter, chatter};
 use crate::application::cli::formatters::progress::Spinner;
 use crate::config::env_utils::{EnvLookup, process_env};
 use reqwest::Client;
@@ -364,7 +364,7 @@ async fn run_checks(
     let formatter = OutputFormatter::new();
 
     formatter.header("Paladin Setup Check");
-    println!();
+    chatter!();
 
     // Collect all checks
     let mut results = Vec::new();
@@ -382,25 +382,25 @@ async fn run_checks(
     results.push(check_anthropic(&process_env, env_file).await);
     results.push(check_deepseek(&process_env, env_file).await);
     spinner.finish_with_message("LLM provider checks complete");
-    println!();
+    chatter!();
 
     // Service checks
     let spinner = Spinner::new("Checking optional services...");
     results.push(check_redis(&process_env).await);
     results.push(check_qdrant(&process_env).await);
     spinner.finish_with_message("Service checks complete");
-    println!();
+    chatter!();
 
     // Display results by category, in a fixed order
     let mut has_failures = false;
     let mut has_warnings = false;
 
     for category in CATEGORY_ORDER {
-        println!("{}:", category.label());
+        chatter!("{}:", category.label());
         for check in results.iter().filter(|r| r.category == category) {
             match &check.status {
                 CheckStatus::Pass => {
-                    println!("  ✓ {}", check.title());
+                    chatter!("  ✓ {}", check.title());
                     if verbose {
                         formatter.info("  All checks passed");
                     }
@@ -417,12 +417,12 @@ async fn run_checks(
                 }
                 CheckStatus::Skip(msg) => {
                     // Printed without `--verbose` too, so that no heading is bare (D-13).
-                    println!("  ○ {}", check.title());
+                    chatter!("  ○ {}", check.title());
                     formatter.info(&format!("  {}", msg));
                 }
             }
         }
-        println!();
+        chatter!();
     }
 
     // Summary
@@ -444,31 +444,36 @@ async fn run_checks(
         .count();
 
     formatter.header("Summary");
-    println!("  Passed: {}", pass_count);
+    chatter!("  Passed: {}", pass_count);
     if warn_count > 0 {
-        println!("  Warnings: {}", warn_count);
+        chatter!("  Warnings: {}", warn_count);
     }
     if fail_count > 0 {
-        println!("  Failed: {}", fail_count);
+        chatter!("  Failed: {}", fail_count);
     }
     if verbose && skip_count > 0 {
-        println!("  Skipped: {}", skip_count);
+        chatter!("  Skipped: {}", skip_count);
     }
-    println!();
+    chatter!();
 
-    // Exit code
+    // Exit code. A quiet run says nothing more: the rows already carry the failures and
+    // the warnings, and `error` and `warning` would repeat them on stderr.
     let exit_code = if has_failures {
-        formatter.error("Setup check failed - please address the errors above");
+        if !formatter.is_quiet() {
+            formatter.error("Setup check failed - please address the errors above");
+        }
         1
     } else if has_warnings {
-        formatter.warning("Setup check completed with warnings");
+        if !formatter.is_quiet() {
+            formatter.warning("Setup check completed with warnings");
+        }
         2
     } else {
         formatter.success("All checks passed! ✨");
         0
     };
 
-    println!();
+    chatter!();
     if exit_code > 0 {
         formatter.box_message(&[
             "Next Steps:",

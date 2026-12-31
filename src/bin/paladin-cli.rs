@@ -16,6 +16,7 @@ use paladin::application::cli::commands::{
 };
 use paladin::application::cli::env_file::{self, EnvFileReport};
 use paladin::application::cli::error::CliError;
+use paladin::application::cli::formatters::{OutputMode, set_output_mode};
 use std::path::Path;
 use std::process;
 use tokio::signal;
@@ -151,6 +152,9 @@ fn main() {
     // is why `main` is not `#[tokio::main]`.
     let env_file = env_file::load(Path::new(".env"));
 
+    // Set once, before any command runs: every formatter and spinner reads it.
+    set_output_mode(OutputMode::from_flags(cli.quiet, cli.verbose));
+
     // Multi-threaded: the onboarding wizard calls `tokio::task::block_in_place`.
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -174,10 +178,6 @@ async fn run(cli: Cli, env_file: EnvFileReport) {
             process::exit(130); // Standard SIGINT exit code
         }
     });
-
-    // Store global flags for later use
-    let _quiet = cli.quiet;
-    let _verbose = cli.verbose;
 
     // A partly loaded `.env` could leave the wrong credential in use, so every command says so.
     // `setup-check` carries the warning on its own `.env file` row.

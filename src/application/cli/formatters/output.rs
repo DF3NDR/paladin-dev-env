@@ -2,10 +2,116 @@
 //!
 //! Provides utilities for formatted terminal output that respects NO_COLOR
 //! environment variable and supports quiet/verbose modes.
+//!
+//! In quiet mode standard output carries the requested result and nothing else,
+//! and errors and warnings go to standard error.
 
 use colored::*;
 use paladin_ports::output::llm_port::TokenUsage;
 use std::env;
+use std::sync::OnceLock;
+
+/// How much `paladin-cli` prints, chosen by its `--quiet` and `--verbose` flags.
+///
+/// The default is [`OutputMode::Normal`].
+///
+/// ```
+/// use paladin::application::cli::formatters::OutputMode;
+///
+/// assert_eq!(OutputMode::default(), OutputMode::Normal);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OutputMode {
+    /// Neither flag was given.
+    #[default]
+    Normal,
+    /// The requested result only; errors and warnings on standard error.
+    Quiet,
+    /// The normal output plus the extra detail a command has.
+    Verbose,
+}
+
+impl OutputMode {
+    /// The mode for the two flags. `quiet` wins when both are given.
+    ///
+    /// ```
+    /// use paladin::application::cli::formatters::OutputMode;
+    ///
+    /// assert_eq!(OutputMode::from_flags(true, true), OutputMode::Quiet);
+    /// assert_eq!(OutputMode::from_flags(false, true), OutputMode::Verbose);
+    /// ```
+    pub fn from_flags(quiet: bool, verbose: bool) -> Self {
+        match (quiet, verbose) {
+            (true, _) => Self::Quiet,
+            (false, true) => Self::Verbose,
+            (false, false) => Self::Normal,
+        }
+    }
+}
+
+/// The mode of this process.
+///
+/// It is process-wide because the binary sets it once, before any command runs, and
+/// every formatter and spinner reads it. The public argument structs of the commands
+/// therefore stay unchanged.
+static OUTPUT_MODE: OnceLock<OutputMode> = OnceLock::new();
+
+/// Set the output mode of this process. Only the first call has an effect.
+///
+/// Call it before any command runs: a formatter reads the mode when it is created.
+///
+/// ```
+/// use paladin::application::cli::formatters::{OutputMode, output_mode, set_output_mode};
+///
+/// set_output_mode(OutputMode::Quiet);
+/// set_output_mode(OutputMode::Verbose);
+/// assert_eq!(output_mode(), OutputMode::Quiet);
+/// ```
+pub fn set_output_mode(mode: OutputMode) {
+    // A second call is ignored by design: the first choice holds for the process.
+    let _ = OUTPUT_MODE.set(mode);
+}
+
+/// The output mode of this process: [`OutputMode::Normal`] until
+/// [`set_output_mode`] is called.
+///
+/// ```
+/// use paladin::application::cli::formatters::{OutputMode, output_mode};
+///
+/// assert_eq!(output_mode(), OutputMode::Normal);
+/// ```
+pub fn output_mode() -> OutputMode {
+    OUTPUT_MODE.get().copied().unwrap_or_default()
+}
+
+/// Print a line to stdout unless the mode is quiet. Takes `println!` arguments.
+macro_rules! chatter {
+    ($($arg:tt)*) => {
+        if $crate::application::cli::formatters::output::output_mode()
+            != $crate::application::cli::formatters::output::OutputMode::Quiet
+        {
+            println!($($arg)*);
+        }
+    };
+}
+pub(crate) use chatter;
+
+/// Print a line the operator must see: to stdout, and in quiet mode to stderr
+/// instead. Takes `println!` arguments.
+#[allow(unused_macros)]
+macro_rules! notice {
+    ($($arg:tt)*) => {
+        if $crate::application::cli::formatters::output::output_mode()
+            == $crate::application::cli::formatters::output::OutputMode::Quiet
+        {
+            eprintln!($($arg)*);
+        } else {
+            println!($($arg)*);
+        }
+    };
+}
+#[allow(unused_imports)]
+pub(crate) use notice;
 
 /// Render a `TokenUsage` split as a compact human-readable summary: the
 /// total followed by its prompt/completion split, with cache and reasoning
@@ -63,11 +169,14 @@ pub struct OutputFormatter {
 
 impl OutputFormatter {
     /// Create a new output formatter
+    ///
+    /// Quiet and verbose follow the process's [`output_mode`].
     pub fn new() -> Self {
+        let mode = output_mode();
         Self {
             colors_enabled: !Self::no_color_requested(),
-            quiet: false,
-            verbose: false,
+            quiet: mode == OutputMode::Quiet,
+            verbose: mode == OutputMode::Verbose,
         }
     }
 
@@ -149,9 +258,15 @@ impl OutputFormatter {
     }
 
     /// Print a warning message
+    ///
+    /// It goes to stdout, and in quiet mode to stderr instead: quiet mode never
+    /// hides a warning.
     pub fn warning(&self, message: &str) {
-        if !self.quiet {
-            println!("{} {}", self.style("⚠", OutputStyle::Warning), message);
+        let mark = self.style("⚠", OutputStyle::Warning);
+        if self.quiet {
+            eprintln!("{} {}", mark, message);
+        } else {
+            println!("{} {}", mark, message);
         }
     }
 
@@ -639,6 +754,22 @@ mod tests {
             loop_count: 1,
             stop_reason: StopReason::Completed,
             ..Default::default()
+        }
+    }
+
+    #[test]
+    fn output_mode_from_flags_lets_quiet_win() {
+        for (quiet, verbose, mode) in [
+            (false, false, OutputMode::Normal),
+            (true, false, OutputMode::Quiet),
+            (false, true, OutputMode::Verbose),
+            (true, true, OutputMode::Quiet),
+        ] {
+            assert_eq!(
+                OutputMode::from_flags(quiet, verbose),
+                mode,
+                "quiet {quiet}, verbose {verbose}"
+            );
         }
     }
 

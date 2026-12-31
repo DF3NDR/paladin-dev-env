@@ -7,6 +7,9 @@ pub mod output;
 pub mod progress;
 pub mod table;
 
-pub use output::{OutputFormatter, OutputStyle, format_token_usage_summary};
+pub use output::{
+    OutputFormatter, OutputMode, OutputStyle, format_token_usage_summary, output_mode,
+    set_output_mode,
+};
 pub use progress::{ProgressIndicator, Spinner};
 pub use table::TableFormatter;

@@ -24,6 +24,7 @@ mod formation_execution_test;
 mod graph_export_test;
 mod paladin_execution_test;
 mod phalanx_execution_test;
+mod quiet_flag_test;
 mod run_export_test;
 mod setup_check_test;
 mod tool_integration_test;

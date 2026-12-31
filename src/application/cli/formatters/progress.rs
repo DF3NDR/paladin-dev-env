@@ -1,5 +1,6 @@
 //! Progress indicators (spinners and progress bars)
 
+use super::output::{OutputMode, output_mode};
 use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 use std::time::Duration;
 
@@ -20,8 +21,15 @@ pub struct Spinner {
 
 impl Spinner {
     /// Create a new spinner with a message
+    ///
+    /// In quiet mode the spinner draws nothing.
     pub fn new(message: impl Into<String>) -> Self {
-        let pb = ProgressBar::new_spinner();
+        let quiet = output_mode() == OutputMode::Quiet;
+        let pb = if quiet {
+            ProgressBar::hidden()
+        } else {
+            ProgressBar::new_spinner()
+        };
         pb.set_style(
             ProgressStyle::default_spinner()
                 .tick_strings(&["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"])
@@ -29,7 +37,9 @@ impl Spinner {
                 .unwrap(),
         );
         pb.set_message(message.into());
-        pb.enable_steady_tick(Duration::from_millis(80));
+        if !quiet {
+            pb.enable_steady_tick(Duration::from_millis(80));
+        }
 
         Self { pb }
     }

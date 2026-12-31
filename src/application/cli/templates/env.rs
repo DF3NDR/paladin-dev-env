@@ -2,6 +2,7 @@
 
 use crate::application::cli::error::CliError;
 use std::collections::HashMap;
+use std::ops::Range;
 
 /// The provider key variables the wizard writes, in the order it writes them.
 /// Each entry pairs the text looked for in a provider's name with its variable.
@@ -66,8 +67,8 @@ fn collected_vars<K: std::fmt::Debug>(api_keys: &HashMap<K, String>) -> Vec<(&'s
         .collect()
 }
 
-/// The variable name of an assignment line and the byte offset where its value
-/// starts. A comment or any other line is not an assignment.
+/// The variable name of an assignment line and the byte offset just after its
+/// `=`. A comment or any other line is not an assignment.
 fn assignment(line: &str) -> Option<(&str, usize)> {
     let body = line.trim_start();
     if body.starts_with('#') {
@@ -78,9 +79,54 @@ fn assignment(line: &str) -> Option<(&str, usize)> {
     Some((name.trim(), line.len() - value.len()))
 }
 
+/// The byte range of the value on the assignment line `text`, whose `=` ends at
+/// `after_equals`.
+///
+/// The range leaves out the spaces around the value and an inline comment. A `#`
+/// starts a comment only after a space or a tab, and not inside a leading quoted
+/// part.
+fn value_span(text: &str, after_equals: usize) -> Range<usize> {
+    let rest = &text[after_equals..];
+    let value = rest.trim_start_matches([' ', '\t']);
+    let start = text.len() - value.len();
+    // An empty value before a comment: the new value goes right after the `=`,
+    // so the space that separates it from the comment stays.
+    if value.starts_with('#') {
+        return after_equals..after_equals;
+    }
+
+    let quoted = quoted_len(value);
+    let comment = value.as_bytes()[quoted..]
+        .windows(2)
+        .position(|pair| matches!(pair[0], b' ' | b'\t') && pair[1] == b'#')
+        .map_or(value.len(), |index| quoted + index);
+    start..start + value[..comment].trim_end().len()
+}
+
+/// The length of the quoted part `value` starts with, both quotes included. It
+/// is 0 when `value` starts with no quote or the quote is not closed.
+fn quoted_len(value: &str) -> usize {
+    let mut chars = value.char_indices();
+    let Some((_, quote @ ('"' | '\''))) = chars.next() else {
+        return 0;
+    };
+    let mut escaped = false;
+    for (index, c) in chars {
+        if escaped {
+            escaped = false;
+        } else if c == '\\' && quote == '"' {
+            escaped = true;
+        } else if c == quote {
+            return index + 1;
+        }
+    }
+    0
+}
+
 /// The variable name a line mentions, whether the line is commented or not.
 fn mentioned_name(line: &str) -> Option<&str> {
-    assignment(line.trim_start_matches(['#', ' '])).map(|(name, _)| name)
+    let body = line.trim_start_matches(|c: char| c == '#' || c.is_whitespace());
+    assignment(body).map(|(name, _)| name)
 }
 
 /// The text of one optional group: its comment lines, then `settings`.
@@ -107,6 +153,7 @@ impl EnvTemplate {
     /// With `existing_content`, the result is that content edited in place: every
     /// line stays where it is, the value of each collected key is replaced, and
     /// the keys and optional lines the content lacks are appended at the end.
+    /// Line endings, inline comments and a leading byte-order mark are kept.
     ///
     /// # Arguments
     /// * `api_keys` - Map of provider enum keys to API key values
@@ -155,66 +202,100 @@ impl EnvTemplate {
     /// Edit `existing` in place for a merge.
     ///
     /// Every line is copied with its own ending. Only the value on a line that
-    /// assigns a collected key is replaced. Keys and optional groups the file
-    /// lacks are appended after the last line.
+    /// assigns a collected key is replaced, and every such line is updated:
+    /// `dotenvy` applies the first one, other readers the last. Keys and optional
+    /// settings the file lacks are appended after the last line.
     fn merge_env_content(&self, collected: &[(&'static str, &str)], existing: &str) -> String {
+        // `dotenvy` drops a byte-order mark, so the first line's name is read
+        // without it, and it is written back as the first bytes of the result.
+        let (mark, body) = match existing.strip_prefix('\u{feff}') {
+            Some(body) => ("\u{feff}", body),
+            None => ("", existing),
+        };
+
         let mut merged = String::with_capacity(existing.len());
-        for line in existing.split_inclusive('\n') {
+        merged.push_str(mark);
+        for line in body.split_inclusive('\n') {
             let text = line.trim_end_matches(['\r', '\n']);
-            let replacement = assignment(text).and_then(|(name, value_start)| {
+            let replacement = assignment(text).and_then(|(name, after_equals)| {
                 collected
                     .iter()
                     .find(|(variable, _)| *variable == name)
-                    .map(|(_, value)| (value_start, *value))
+                    .map(|(_, value)| (value_span(text, after_equals), *value))
             });
             match replacement {
-                Some((value_start, value)) => {
-                    merged.push_str(&text[..value_start]);
+                Some((span, value)) => {
+                    merged.push_str(&line[..span.start]);
                     merged.push_str(value);
-                    merged.push_str(&line[text.len()..]);
+                    merged.push_str(&line[span.end..]);
                 }
                 None => merged.push_str(line),
             }
         }
 
-        let mut blocks = Vec::new();
-
-        let missing_keys: String = collected
-            .iter()
-            .filter(|(variable, _)| {
-                !existing
-                    .lines()
-                    .any(|line| assignment(line).is_some_and(|(name, _)| name == *variable))
-            })
-            .map(|(variable, value)| format!("{variable}={value}\n"))
-            .collect();
-        if !missing_keys.is_empty() {
-            blocks.push(missing_keys);
+        let appended = missing_blocks(collected, body).join("\n");
+        if appended.is_empty() {
+            return merged;
         }
 
-        for group in &OPTIONAL_GROUPS {
-            let group_is_mentioned = group.settings.iter().any(|setting| {
-                existing
-                    .lines()
-                    .any(|line| mentioned_name(line) == mentioned_name(setting))
-            });
-            if !group_is_mentioned {
-                blocks.push(group_text(group, group.settings));
+        // Appended lines end the way the file's first line ends.
+        let newline = match body.split_inclusive('\n').next() {
+            Some(first) if first.ends_with("\r\n") => "\r\n",
+            _ => "\n",
+        };
+        if !body.is_empty() {
+            if !merged.ends_with('\n') {
+                merged.push_str(newline);
+            }
+            let ends_blank = body
+                .lines()
+                .next_back()
+                .is_some_and(|line| line.trim().is_empty());
+            if !ends_blank {
+                merged.push_str(newline);
             }
         }
-
-        if !blocks.is_empty() {
-            if !merged.is_empty() {
-                if !merged.ends_with('\n') {
-                    merged.push('\n');
-                }
-                merged.push('\n');
-            }
-            merged.push_str(&blocks.join("\n"));
-        }
+        merged.push_str(&appended.replace('\n', newline));
 
         merged
     }
+}
+
+/// The blocks a merge appends to `body`: the collected keys it does not assign,
+/// then each optional group with a setting it does not mention.
+fn missing_blocks(collected: &[(&'static str, &str)], body: &str) -> Vec<String> {
+    let mut blocks = Vec::new();
+
+    let missing_keys: String = collected
+        .iter()
+        .filter(|(variable, _)| {
+            !body
+                .lines()
+                .any(|line| assignment(line).is_some_and(|(name, _)| name == *variable))
+        })
+        .map(|(variable, value)| format!("{variable}={value}\n"))
+        .collect();
+    if !missing_keys.is_empty() {
+        blocks.push(missing_keys);
+    }
+
+    for group in &OPTIONAL_GROUPS {
+        let missing: Vec<&str> = group
+            .settings
+            .iter()
+            .copied()
+            .filter(|setting| {
+                !body
+                    .lines()
+                    .any(|line| mentioned_name(line) == mentioned_name(setting))
+            })
+            .collect();
+        if !missing.is_empty() {
+            blocks.push(group_text(group, &missing));
+        }
+    }
+
+    blocks
 }
 
 impl Default for EnvTemplate {
@@ -380,6 +461,249 @@ mod tests {
             "# QDRANT_URL=http://localhost:6333\n",
         ] {
             assert!(merged.contains(line), "missing {line:?} in:\n{merged}");
+        }
+    }
+
+    // Edge cases of the in-place merge. Each case is a label, the existing file
+    // and the whole text a merge of one new OpenAI key must give.
+    type Case = (&'static str, String, String);
+
+    /// A commented line for every optional name, so that a merge appends no group.
+    const SETTLED: &str = "# APP_REDIS_HOST=r\n# APP_REDIS_PORT=r\n\
+        # APP_MINIO_ENDPOINT=r\n# APP_MINIO_ACCESS_KEY=r\n# APP_MINIO_SECRET_KEY=r\n\
+        # REDIS_URL=r\n# QDRANT_URL=r\n";
+
+    /// The storage and setup-check lines of [`SETTLED`], without the queue lines.
+    const SETTLED_BUT_QUEUE: &str = "# APP_MINIO_ENDPOINT=r\n# APP_MINIO_ACCESS_KEY=r\n\
+        # APP_MINIO_SECRET_KEY=r\n# REDIS_URL=r\n# QDRANT_URL=r\n";
+
+    /// Every optional group as a merge appends it to a file that mentions none.
+    const GROUPS: &str = "# Optional: queue (Redis)\n# APP_REDIS_HOST=localhost\n\
+        # APP_REDIS_PORT=6379\n\n\
+        # Optional: file storage (MinIO or another S3 endpoint)\n\
+        # APP_MINIO_ENDPOINT=localhost:9000\n# APP_MINIO_ACCESS_KEY=minioadmin\n\
+        # APP_MINIO_SECRET_KEY=minioadmin\n\n\
+        # Optional: setup check. Only `paladin-cli setup-check` reads these two.\n\
+        # They configure neither the queue nor the vector store.\n\
+        # REDIS_URL=redis://localhost:6379\n# QDRANT_URL=http://localhost:6333\n";
+
+    /// A case whose optional names are all mentioned already.
+    fn settled_case(label: &'static str, existing: &str, expected: &str) -> Case {
+        (
+            label,
+            format!("{existing}{SETTLED}"),
+            format!("{expected}{SETTLED}"),
+        )
+    }
+
+    fn value_cases() -> Vec<Case> {
+        [
+            (
+                "export prefix",
+                "export OPENAI_API_KEY=old\n",
+                "export OPENAI_API_KEY=new\n",
+            ),
+            (
+                "spaces around the equals sign",
+                "OPENAI_API_KEY = old\n",
+                "OPENAI_API_KEY = new\n",
+            ),
+            (
+                "double quotes",
+                "OPENAI_API_KEY=\"old\"\n",
+                "OPENAI_API_KEY=new\n",
+            ),
+            (
+                "single quotes",
+                "OPENAI_API_KEY='old'\n",
+                "OPENAI_API_KEY=new\n",
+            ),
+            (
+                "inline comment",
+                "OPENAI_API_KEY=old # primary\n",
+                "OPENAI_API_KEY=new # primary\n",
+            ),
+            (
+                "a hash inside quotes, then a comment",
+                "OPENAI_API_KEY=\"a \\\" # b\" # primary\n",
+                "OPENAI_API_KEY=new # primary\n",
+            ),
+            (
+                "a hash that is part of the value",
+                "OPENAI_API_KEY=old#1\n",
+                "OPENAI_API_KEY=new\n",
+            ),
+            ("empty value", "OPENAI_API_KEY=\n", "OPENAI_API_KEY=new\n"),
+            (
+                "empty value before a comment",
+                "OPENAI_API_KEY= # primary\n",
+                "OPENAI_API_KEY=new # primary\n",
+            ),
+        ]
+        .into_iter()
+        .map(|(label, existing, expected)| settled_case(label, existing, expected))
+        .collect()
+    }
+
+    fn matching_cases() -> Vec<Case> {
+        vec![
+            settled_case(
+                "every assignment of the key",
+                "OPENAI_API_KEY=a\nX=1\nOPENAI_API_KEY=b\n",
+                "OPENAI_API_KEY=new\nX=1\nOPENAI_API_KEY=new\n",
+            ),
+            (
+                "similar names are other keys",
+                format!("OPENAI_API_KEY_2=x\nMY_OPENAI_API_KEY=x\n{SETTLED}"),
+                format!("OPENAI_API_KEY_2=x\nMY_OPENAI_API_KEY=x\n{SETTLED}\nOPENAI_API_KEY=new\n"),
+            ),
+            (
+                "a commented assignment stays and the key is appended",
+                format!("# OPENAI_API_KEY=old\n{SETTLED}"),
+                format!("# OPENAI_API_KEY=old\n{SETTLED}\nOPENAI_API_KEY=new\n"),
+            ),
+        ]
+    }
+
+    fn layout_cases() -> Vec<Case> {
+        let crlf = |text: String| text.replace('\n', "\r\n");
+        vec![
+            (
+                "CRLF endings stay, appended lines included",
+                crlf("X=1\nOPENAI_API_KEY=old # primary\n".to_string()),
+                crlf(format!("X=1\nOPENAI_API_KEY=new # primary\n\n{GROUPS}")),
+            ),
+            (
+                "CRLF file that lacks the key",
+                crlf("X=1\n".to_string()),
+                crlf(format!("X=1\n\nOPENAI_API_KEY=new\n\n{GROUPS}")),
+            ),
+            (
+                "last line without a newline",
+                "X=1".to_string(),
+                format!("X=1\n\nOPENAI_API_KEY=new\n\n{GROUPS}"),
+            ),
+            (
+                "nothing missing and no final newline",
+                format!("{SETTLED}OPENAI_API_KEY=old"),
+                format!("{SETTLED}OPENAI_API_KEY=new"),
+            ),
+            (
+                "empty file",
+                String::new(),
+                format!("OPENAI_API_KEY=new\n\n{GROUPS}"),
+            ),
+            (
+                "file that already ends in a blank line",
+                "X=1\n\n".to_string(),
+                format!("X=1\n\nOPENAI_API_KEY=new\n\n{GROUPS}"),
+            ),
+        ]
+    }
+
+    fn byte_order_mark_cases() -> Vec<Case> {
+        vec![
+            settled_case(
+                "a key behind the mark",
+                "\u{feff}OPENAI_API_KEY=old\n",
+                "\u{feff}OPENAI_API_KEY=new\n",
+            ),
+            (
+                "an optional name behind the mark",
+                format!("\u{feff}# APP_REDIS_HOST=r\n# APP_REDIS_PORT=r\n{SETTLED_BUT_QUEUE}"),
+                format!(
+                    "\u{feff}# APP_REDIS_HOST=r\n# APP_REDIS_PORT=r\n{SETTLED_BUT_QUEUE}\
+                     \nOPENAI_API_KEY=new\n"
+                ),
+            ),
+            (
+                "a file that holds only the mark",
+                "\u{feff}".to_string(),
+                format!("\u{feff}OPENAI_API_KEY=new\n\n{GROUPS}"),
+            ),
+        ]
+    }
+
+    fn mention_cases() -> Vec<Case> {
+        [
+            ("set", "APP_REDIS_HOST=r"),
+            ("commented without a space", "#APP_REDIS_HOST=r"),
+            ("commented export", "# export APP_REDIS_HOST=r"),
+            ("spaces before the equals sign", "# APP_REDIS_HOST = r"),
+        ]
+        .into_iter()
+        .map(|(label, line)| {
+            let existing = format!("OPENAI_API_KEY=old\n{line}\n{SETTLED_BUT_QUEUE}");
+            let expected = format!(
+                "OPENAI_API_KEY=new\n{line}\n{SETTLED_BUT_QUEUE}\
+                 \n# Optional: queue (Redis)\n# APP_REDIS_PORT=6379\n"
+            );
+            (label, existing, expected)
+        })
+        .collect()
+    }
+
+    /// Check every case, and that `dotenvy` then reads the new key.
+    fn assert_merges(cases: Vec<Case>) {
+        let mut failures = Vec::new();
+        for (label, existing, expected) in cases {
+            let merged = merged_with_a_new_openai_key(&existing);
+            if merged != expected {
+                failures.push(format!("{label}: expected {expected:?}, got {merged:?}"));
+                continue;
+            }
+            // `dotenvy::from_path` drops the byte-order mark; the iterator does not.
+            let text = merged.trim_start_matches('\u{feff}');
+            let loaded = dotenvy::from_read_iter(text.as_bytes())
+                .filter_map(Result::ok)
+                .find(|(name, _)| name == PROVIDER_VARS[0].1)
+                .map(|(_, value)| value);
+            if loaded.as_deref() != Some("new") {
+                failures.push(format!("{label}: dotenvy does not read the new key"));
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn merge_replaces_only_the_value_span() {
+        assert_merges(value_cases());
+    }
+
+    #[test]
+    fn merge_updates_exactly_the_collected_names() {
+        assert_merges(matching_cases());
+    }
+
+    #[test]
+    fn merge_keeps_line_endings_and_blank_lines_tidy() {
+        assert_merges(layout_cases());
+    }
+
+    #[test]
+    fn merge_matches_a_key_behind_a_byte_order_mark() {
+        assert_merges(byte_order_mark_cases());
+    }
+
+    #[test]
+    fn merge_appends_only_the_optional_settings_not_mentioned() {
+        assert_merges(mention_cases());
+    }
+
+    #[test]
+    fn merge_twice_changes_nothing() {
+        let cases = [
+            value_cases(),
+            matching_cases(),
+            layout_cases(),
+            byte_order_mark_cases(),
+            mention_cases(),
+        ];
+        for (label, existing, _) in cases.into_iter().flatten() {
+            let once = merged_with_a_new_openai_key(&existing);
+            let twice = merged_with_a_new_openai_key(&once);
+
+            assert_eq!(twice, once, "{label}");
         }
     }
 }

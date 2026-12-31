@@ -10,6 +10,7 @@ use crate::application::cli::interactive::prompts::PromptBuilder;
 use crate::application::cli::interactive::wizard::{StepResult, Wizard, WizardContext, WizardStep};
 use crate::application::cli::templates::env::EnvTemplate;
 use std::collections::HashMap;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 // Constants for context keys
@@ -598,13 +599,28 @@ fn write_env_file(context: &WizardContext, merge: bool) -> CliResult<()> {
 /// file holds when `merge` is set.
 ///
 /// Separate from [`write_env_file`] so tests can target an explicit path.
+///
+/// # Errors
+///
+/// A Merge fails, and writes nothing, when the file exists but cannot be read as
+/// text. Only a file that is not there counts as absent.
 fn write_env_file_for(
     path: &Path,
     api_keys: &HashMap<String, String>,
     merge: bool,
 ) -> CliResult<()> {
     let existing_content = if merge {
-        std::fs::read_to_string(path).ok()
+        match std::fs::read_to_string(path) {
+            Ok(content) => Some(content),
+            Err(error) if error.kind() == ErrorKind::NotFound => None,
+            // The message names the kind of failure only: the file holds secrets.
+            Err(error) => {
+                return Err(CliError::configuration(format!(
+                    "Could not read the existing .env file, so it was left unchanged: {}",
+                    error.kind()
+                )));
+            }
+        }
     } else {
         None
     };
@@ -903,5 +919,43 @@ mod tests {
             1,
             "no backup or temporary file may be left next to .env"
         );
+    }
+
+    /// HYG-10: a `.env` that cannot be read as text is not an absent one.
+    #[test]
+    fn merge_refuses_a_file_it_cannot_read() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join(".env");
+        let bytes = [0xFF, 0xFE, 0x41];
+        std::fs::write(&path, bytes).unwrap();
+        let api_keys = HashMap::from([(Provider::OpenAI.env_var().to_string(), "new".to_string())]);
+
+        let error = write_env_file_for(&path, &api_keys, true)
+            .expect_err("an unreadable .env must stop the wizard");
+
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        let message = error.to_string();
+        assert!(
+            message.contains("so it was left unchanged: invalid data"),
+            "{message}"
+        );
+    }
+
+    /// HYG-10: a Merge with no file yet creates one.
+    #[test]
+    fn merge_into_a_missing_file_creates_it() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join(".env");
+        let api_keys = HashMap::from([(Provider::OpenAI.env_var().to_string(), "new".to_string())]);
+
+        write_env_file_for(&path, &api_keys, true).unwrap();
+
+        let written = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            written.lines().any(|line| line == "OPENAI_API_KEY=new"),
+            "{written}"
+        );
+        #[cfg(unix)]
+        assert_eq!(mode_of(&path), 0o600, "a new .env must be 0600");
     }
 }

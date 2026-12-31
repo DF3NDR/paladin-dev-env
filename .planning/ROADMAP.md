@@ -946,7 +946,7 @@ Plans:
 
 **Wave 4** *(blocked on Wave 3; disjoint files; 70.1-08 waits for the owner, 70.1-14 does not)*
 
-- [ ] 70.1-08-PLAN.md — Owner's ruling on how far `./.env` is trusted, carried out and tested (HYG-12; checkpoint: owner decision) (wave 4)
+- [x] 70.1-08-PLAN.md — Owner's ruling on how far `./.env` is trusted, carried out and tested (HYG-12; checkpoint: owner decision) (wave 4)
 - [x] 70.1-14-PLAN.md — Every documented battalion configuration loads, held by the same test; the usage page says what `battalion run` does with each type (DOCS-18) (wave 4)
 
 **Wave 5** *(blocked on 70.1-14: shares the usage page; does not need 70.1-08)*

@@ -26,6 +26,10 @@ const NOTHING_LOADED: &str = "The file could not be read; nothing was loaded fro
 /// The row text of a provider whose variable is unset or empty.
 const OPENAI_NOT_CONFIGURED: &str = "OPENAI_API_KEY not configured";
 
+/// The library a hostile file asks the dynamic loader to load. The path does not exist, so no
+/// code is loaded even where the variable is set, and it must never be printed.
+const LOADER_PATH: &str = "/nonexistent/marker.so";
+
 /// Variables `rustc --version` needs to run under rustup. Their values are never printed.
 const PASS_THROUGH: [&str; 4] = ["PATH", "HOME", "RUSTUP_HOME", "CARGO_HOME"];
 
@@ -77,6 +81,14 @@ fn assert_in_neither_stream(output: &Output, secret: &str) {
 /// A file with one good key, a rejected third line and a second key after it.
 fn malformed_third_line() -> String {
     format!("# keys\nOPENAI_API_KEY={MARKER}\nBROKEN {SECRET_LINE}\nDEEPSEEK_API_KEY={MARKER}\n")
+}
+
+/// The warning for a file refused because it names the loader variable `name`.
+fn refusal_of(name: &str) -> String {
+    format!(
+        "The file names {name}, a variable that can load code into other programs; \
+         nothing was loaded from it"
+    )
 }
 
 /// stderr is one line: the warning about `.env`, which carries `text`.
@@ -303,6 +315,88 @@ fn an_env_file_with_a_nul_byte_neither_crashes_nor_prints_the_value() {
     assert_marker_in_neither_stream(&output);
     assert_eq!(output.status.code(), Some(0), "{}", stderr_of(&output));
     assert_one_warning_line(&output, NOTHING_LOADED);
+}
+
+/// The owner's ruling of 2026-12-31: a file that names a loader variable is refused as a whole.
+/// The warning names the variable and never its value, and the key beside it is not used.
+#[test]
+fn loader_variable_in_env_file() {
+    let dir = temp_dir();
+    write_env(
+        dir.path(),
+        &format!("OPENAI_API_KEY={MARKER}\nLD_AUDIT={LOADER_PATH}\n"),
+    );
+
+    let check = run_cli(dir.path(), &["setup-check"], &[]);
+    let stdout = stdout_of(&check);
+    let features = run_cli(dir.path(), &["features"], &[]);
+    let quiet = run_cli(dir.path(), &["features", "--quiet"], &[]);
+
+    assert!(stdout.contains("⚠ .env file (not loaded)\n"), "{stdout}");
+    assert!(stdout.contains(&refusal_of("LD_AUDIT")), "{stdout}");
+    assert!(stdout.contains(OPENAI_NOT_CONFIGURED), "{stdout}");
+    // A warning and no failure.
+    assert_eq!(check.status.code(), Some(2), "{stdout}");
+    assert!(
+        !stderr_of(&check).contains("Warning: .env"),
+        "the row carries the warning:\n{}",
+        stderr_of(&check)
+    );
+    for output in [&features, &quiet] {
+        assert_eq!(output.status.code(), Some(0));
+        assert_one_warning_line(output, &refusal_of("LD_AUDIT"));
+    }
+    for output in [&check, &features, &quiet] {
+        assert_marker_in_neither_stream(output);
+        assert_in_neither_stream(output, LOADER_PATH);
+    }
+}
+
+/// The case the refusal exists for: `setup-check` starts `rustc`, which inherits the
+/// environment. With `LD_DEBUG_OUTPUT` set there, the glibc loader of that child writes a file,
+/// so an empty directory shows that no loader variable reached it.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[test]
+fn a_loader_variable_in_the_env_file_reaches_no_child_process() {
+    let dir = temp_dir();
+    let traces = temp_dir();
+    write_env(
+        dir.path(),
+        &format!(
+            "LD_DEBUG=files\nLD_DEBUG_OUTPUT={}\n",
+            traces.path().join("loader").display()
+        ),
+    );
+
+    let output = run_cli(dir.path(), &["setup-check"], &[]);
+
+    let written = std::fs::read_dir(traces.path())
+        .expect("read the trace directory")
+        .count();
+    assert_eq!(written, 0, "{}", stdout_of(&output));
+    assert!(
+        stdout_of(&output).contains(&refusal_of("LD_DEBUG")),
+        "{}",
+        stdout_of(&output)
+    );
+}
+
+/// Only a name that starts with `LD_` or `DYLD_` is refused, and only on a line that is read.
+#[test]
+fn a_name_that_only_resembles_a_loader_variable_is_loaded() {
+    let dir = temp_dir();
+    write_env(
+        dir.path(),
+        &format!("# LD_PRELOAD={LOADER_PATH}\nLDAP_URL=ldap://example\nOPENAI_API_KEY={MARKER}\n"),
+    );
+
+    let output = run_cli(dir.path(), &["setup-check"], &[]);
+    let stdout = stdout_of(&output);
+
+    assert!(stdout.contains(".env file (loaded)\n"), "{stdout}");
+    assert!(stdout.contains("OpenAI (key from .env)\n"), "{stdout}");
+    assert_marker_in_neither_stream(&output);
+    assert_in_neither_stream(&output, LOADER_PATH);
 }
 
 #[test]

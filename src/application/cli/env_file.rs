@@ -6,6 +6,26 @@
 //!
 //! Nothing here prints. [`EnvFileReport`] carries variable names and a line number, never a value
 //! or the text of a line, so it is safe to show.
+//!
+//! # Trust
+//!
+//! A `.env` in a directory that someone else wrote is their input to a process that holds your
+//! credentials. It can set every variable that you have not set, including where a request that
+//! carries your key is sent.
+//!
+//! Ruling of the owner, 2026-12-31: a file that names a variable starting with `LD_` or `DYLD_`
+//! is refused as a whole, and nothing is loaded from it. These variables steer the dynamic
+//! loader, which can load code into the programs that `paladin-cli` starts, and they have no use
+//! in this file.
+//!
+//! What remains, so read the file before you run a command beside it:
+//!
+//! - A provider base URL such as `OPENAI_BASE_URL`, or a proxy such as `HTTPS_PROXY`, still
+//!   applies and can send your exported key to a host the file chose.
+//! - Other variables that change which code a started program runs, such as `RUSTUP_TOOLCHAIN`,
+//!   `NODE_OPTIONS` or `PYTHONPATH`, are not refused.
+//! - Lines after the first one that cannot be parsed are not read. A loader variable there is
+//!   not loaded, and does not refuse the lines before it.
 
 use crate::config::env_utils::{EnvLookup, process_env};
 use std::cell::Cell;
@@ -27,6 +47,7 @@ use std::path::Path;
 /// assert!(!report.found);
 /// assert_eq!(report.bad_line, None);
 /// assert!(!report.unreadable);
+/// assert_eq!(report.refused, None);
 /// assert!(report.supplied.is_empty());
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -41,14 +62,18 @@ pub struct EnvFileReport {
     pub unreadable: bool,
     /// The names of the variables the file set: those in the file that were not already set.
     pub supplied: BTreeSet<String>,
+    /// The first variable in the file that starts with `LD_` or `DYLD_`, whether or not it is
+    /// already set. The file is then refused: nothing was loaded from it and `supplied` is
+    /// empty. See the [module's trust rules](self#trust).
+    pub refused: Option<String>,
 }
 
 impl EnvFileReport {
     /// What to tell the operator about the file, or `None` when it loaded cleanly or does not
     /// exist.
     ///
-    /// The text names no file, so each caller adds the file name. It holds a line number and
-    /// never the text of a line or a value.
+    /// The text names no file, so each caller adds the file name. It holds a line number or a
+    /// variable name, and never the text of a line or a value.
     ///
     /// # Examples
     ///
@@ -61,11 +86,25 @@ impl EnvFileReport {
     ///     ..EnvFileReport::default()
     /// };
     /// assert!(report.warning().is_some_and(|text| text.starts_with("Line 3 ")));
+    ///
+    /// let report = EnvFileReport {
+    ///     found: true,
+    ///     refused: Some("LD_PRELOAD".to_string()),
+    ///     ..EnvFileReport::default()
+    /// };
+    /// assert!(report.warning().is_some_and(|text| text.contains("LD_PRELOAD")));
+    ///
     /// assert_eq!(EnvFileReport::default().warning(), None);
     /// ```
     pub fn warning(&self) -> Option<String> {
         if self.unreadable {
             return Some("The file could not be read; nothing was loaded from it".to_string());
+        }
+        if let Some(name) = &self.refused {
+            return Some(format!(
+                "The file names {name}, a variable that can load code into other programs; \
+                 nothing was loaded from it"
+            ));
         }
         self.bad_line.map(|line| {
             format!(
@@ -89,7 +128,9 @@ impl EnvFileReport {
 /// A variable that is already set keeps its value, even when that value is empty. Where the file
 /// names a variable twice, the first occurrence wins. Loading stops at the first line that cannot
 /// be parsed, and the lines before it stay loaded. A path that does not exist is not an error.
-/// A file that cannot be read, is not UTF-8 or holds a NUL byte loads nothing.
+/// A file that cannot be read, is not UTF-8 or holds a NUL byte loads nothing, and so does one
+/// that names a variable starting with `LD_` or `DYLD_` (see the
+/// [module's trust rules](self#trust)).
 ///
 /// Only `path` is read: no parent directory is searched.
 ///
@@ -120,6 +161,9 @@ pub fn load(path: &Path) -> EnvFileReport {
 
     // Scan first: once the file is loaded, its names can no longer be told from exported ones.
     let report = scan(&content, &process_env);
+    if report.refused.is_some() {
+        return report;
+    }
     // This applies the same prefix the scan accepted, from the same bytes: a second read of the
     // path could hold something else. The error is dropped on purpose: its text holds the
     // failing line, and the report already names that line by number.
@@ -147,6 +191,11 @@ fn scan(content: &str, env: EnvLookup<'_>) -> EnvFileReport {
         match item {
             Ok((name, _)) => {
                 good = taken.get();
+                if is_loader_variable(&name) {
+                    report.supplied.clear();
+                    report.refused = Some(name);
+                    break;
+                }
                 if env(&name).is_none() {
                     report.supplied.insert(name);
                 }
@@ -164,6 +213,12 @@ fn scan(content: &str, env: EnvLookup<'_>) -> EnvFileReport {
         }
     }
     report
+}
+
+/// Whether the dynamic loader of Linux (`LD_`) or macOS (`DYLD_`) reads a variable of this
+/// name. The loaders match names case-sensitively, so this does too.
+fn is_loader_variable(name: &str) -> bool {
+    name.starts_with("LD_") || name.starts_with("DYLD_")
 }
 
 /// The 1-based number of the line the failing entry starts on, where `good` lines were consumed
@@ -272,6 +327,63 @@ mod tests {
         assert!(report.supplied.is_empty());
         assert_eq!(report.bad_line, None);
         assert!(!report.unreadable);
+    }
+
+    #[test]
+    fn a_loader_variable_refuses_the_whole_file() {
+        for (line, name) in [
+            ("LD_PRELOAD=x", "LD_PRELOAD"),
+            ("LD_LIBRARY_PATH=", "LD_LIBRARY_PATH"),
+            ("export LD_AUDIT=x", "LD_AUDIT"),
+            ("  DYLD_INSERT_LIBRARIES = x", "DYLD_INSERT_LIBRARIES"),
+        ] {
+            let report = scan_in_empty_env(&format!("SCAN_ALPHA=1\n{line}\nSCAN_BRAVO=2\n"));
+
+            assert_eq!(report.refused.as_deref(), Some(name), "{line}");
+            assert!(report.supplied.is_empty(), "{line}");
+        }
+    }
+
+    #[test]
+    fn the_first_loader_variable_is_the_one_named() {
+        let report = scan_in_empty_env("DYLD_LIBRARY_PATH=a\nLD_PRELOAD=b\n");
+
+        assert_eq!(report.refused.as_deref(), Some("DYLD_LIBRARY_PATH"));
+    }
+
+    /// The rule is about what the file names, not about what it would change.
+    #[test]
+    fn an_exported_loader_variable_still_refuses_the_file() {
+        let report = scan("LD_PRELOAD=x\nSCAN_ALPHA=1\n", &env_with(&["LD_PRELOAD"]));
+
+        assert_eq!(report.refused.as_deref(), Some("LD_PRELOAD"));
+        assert!(report.supplied.is_empty());
+    }
+
+    #[test]
+    fn a_name_that_is_not_a_loader_variable_is_not_refused() {
+        for content in [
+            "LDAP_URL=x\n",
+            "LDFLAGS=x\n",
+            "DYLDX=x\n",
+            "OLD_LD_PATH=x\n",
+            "ld_preload=x\n",
+            "# LD_PRELOAD=x\n",
+            "SCAN_ALPHA=LD_PRELOAD\n",
+            "SCAN_ALPHA=\"one\nLD_PRELOAD=x\"\n",
+        ] {
+            assert_eq!(scan_in_empty_env(content).refused, None, "{content:?}");
+        }
+    }
+
+    /// Nothing after the first bad line is loaded, so a loader variable there changes nothing.
+    #[test]
+    fn a_loader_variable_after_a_bad_line_is_never_loaded_and_does_not_refuse() {
+        let report = scan_in_empty_env("SCAN_ALPHA=1\nBROKEN LINE\nLD_PRELOAD=x\n");
+
+        assert_eq!(report.refused, None);
+        assert_eq!(report.bad_line, Some(2));
+        assert_eq!(supplied(&report), ["SCAN_ALPHA"]);
     }
 
     /// A directory, such as a virtual environment named `.env`, is reported rather than

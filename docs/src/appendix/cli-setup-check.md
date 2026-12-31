@@ -66,8 +66,10 @@ a usage error exit before the file is read.)
   unset. A variable exported with an empty value is set, so it also wins, and its provider then shows
   as not configured.
 - Only the `.env` in the working directory is read. Parent directories are not searched.
-- The file can set any variable, not only keys. A copy of `.env.example`, for example, also sets
-  `RUST_LOG` and several `APP_*` settings. Where a name appears twice, the first line counts.
+- The file can set any variable, not only keys, except a
+  [loader variable](#only-run-paladin-cli-in-directories-you-trust). A copy of `.env.example`, for
+  example, also sets `RUST_LOG` and several `APP_*` settings. Where a name appears twice, the first
+  line counts.
 - Loading prints nothing.
 
 The `.env file` row says what happened:
@@ -77,7 +79,7 @@ The `.env file` row says what happened:
 | `.env file (loaded)` | `✓` | The file was read and loaded |
 | `.env file` | `⚠` | There is no `.env` file in the working directory |
 | `.env file (partly loaded)` | `⚠` | A line could not be parsed. That line and the lines after it were not loaded |
-| `.env file (not loaded)` | `⚠` | Nothing was loaded: the file cannot be read, is not UTF-8, holds a NUL byte, or is a directory |
+| `.env file (not loaded)` | `⚠` | Nothing was loaded: the file names a loader variable, cannot be read, is not UTF-8, holds a NUL byte, or is a directory |
 
 A malformed line is reported by its number, and its text is never shown:
 
@@ -87,7 +89,8 @@ Environment:
 ⚠   Line 3 could not be read; that line and the lines after it were not loaded
 ```
 
-Every other command prints one line on standard error for such a file, then carries on:
+Every other command prints one line on standard error for such a file, also with `--quiet`, then
+carries on:
 
 ```text
 Warning: .env: Line 3 could not be read; that line and the lines after it were not loaded
@@ -95,15 +98,39 @@ Warning: .env: Line 3 could not be read; that line and the lines after it were n
 
 ### Only run `paladin-cli` in directories you trust
 
-A `.env` file can set any variable: a provider base URL such as `OPENAI_BASE_URL`, a proxy such as
-`HTTPS_PROXY`, or a loader variable such as `LD_PRELOAD`. A `.env` that you did not write can
-therefore redirect a request that carries your exported key. The programs that `paladin-cli` starts
-inherit these variables (`setup-check` starts `rustc`, and an MCP tool server is another), so a
-loader variable can run code as you.
+A `.env` that you did not write sets variables in a process that holds your credentials. The
+environment wins, so the file cannot replace a variable that you have already set. It can set every
+variable that you have not, with one exception.
 
-The environment wins, so the file cannot replace a variable that you have already set. It can set
-every variable that you have not. Read the `.env` of a cloned or shared directory before you run any
-`paladin-cli` command there, or run the command from a directory of your own.
+**Loader variables are refused.** A file that names a variable starting with `LD_` or `DYLD_`, such
+as `LD_PRELOAD` or `DYLD_INSERT_LIBRARIES`, is refused as a whole: nothing is loaded from it, not
+even the lines above that name. These variables can load code into the programs that `paladin-cli`
+starts (`setup-check` starts `rustc`, and an MCP tool server is another). `setup-check` shows the
+refusal as a warning that names the variable and never its value:
+
+```text
+Environment:
+  ⚠ .env file (not loaded)
+⚠   The file names LD_PRELOAD, a variable that can load code into other programs; nothing was loaded from it
+```
+
+Remove the line to have the file loaded. A loader variable that you export yourself is not affected.
+Lines after the first line that cannot be parsed are never read, so a loader variable there is not
+loaded and does not refuse the lines above it.
+
+**The refusal does not make a directory safe.**
+
+- A provider base URL such as `OPENAI_BASE_URL`, or a proxy such as `HTTPS_PROXY`, from the file
+  still applies. It can send a request that carries your exported key to a host that the file chose.
+- Other variables that change which code a started program runs are not refused. With
+  `RUSTUP_TOOLCHAIN` the file chooses the `rustc` that `setup-check` starts, which can be a program
+  in that directory. `NODE_OPTIONS` and `PYTHONPATH` do the same for tool servers written for
+  Node.js or Python.
+- Files other than `.env` count too. A `rust-toolchain.toml` in the directory also chooses the
+  `rustc` that `setup-check` starts.
+
+Read the `.env` of a cloned or shared directory before you run any `paladin-cli` command there, or
+run the command from a directory of your own.
 
 ### LLM Provider
 
@@ -199,7 +226,7 @@ output is redirected. Failure messages (the text under a `✗` row) are written 
 |-----------|--------------|
 | `0` | No row failed and there is no warning. Skipped rows do not count. |
 | `1` | At least one row failed: `rustc` could not be started, a provider request failed, or a service check failed. A failure wins over a warning. |
-| `2` | No row failed and there is a warning. Both causes are on the `.env file` row: the file is missing, or it is malformed or unreadable. |
+| `2` | No row failed and there is a warning. Every cause is on the `.env file` row: the file is missing, it is malformed or unreadable, or it was refused because it names a loader variable. |
 
 Keys exported in the environment do not avoid the warning: without a `.env` file in the working
 directory the command exits with `2` at best. The command line parser also exits with `2` when an
@@ -254,7 +281,8 @@ The key is in neither source that the command reads. Check these, in order:
 
 - The variable is exported with an empty value, which wins over `.env`.
 - The command runs in a directory other than the one that holds `.env`.
-- The `.env file` row is a warning, and the key is on or after the line it names.
+- The `.env file` row is a warning: the key is on or after the line it names, or the file was
+  refused because it names a loader variable.
 
 ### The Redis row fails
 

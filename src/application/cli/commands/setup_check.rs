@@ -178,7 +178,7 @@ fn check_env_file(env_file: &EnvFileReport, load_ran: bool) -> CheckResult {
     }
     match env_file.warning() {
         Some(warning) => {
-            let detail = if env_file.unreadable {
+            let detail = if env_file.unreadable || env_file.refused.is_some() {
                 "not loaded"
             } else {
                 "partly loaded"
@@ -324,7 +324,7 @@ pub async fn run_setup_check(verbose: bool) -> Result<i32, CliError> {
 ///
 /// The returned exit code is `0` when no row failed and there is no warning, `1` when a row
 /// failed, and `2` when nothing failed and there is a warning: a `.env` file that is missing,
-/// malformed or unreadable.
+/// malformed, unreadable or refused.
 ///
 /// # Errors
 ///
@@ -521,6 +521,11 @@ mod tests {
             ..found.clone()
         };
 
+        let refused = EnvFileReport {
+            refused: Some("LD_PRELOAD".to_string()),
+            ..found.clone()
+        };
+
         let absent = check_env_file(&EnvFileReport::default(), true);
         assert!(matches!(absent.status, CheckStatus::Warn(_)));
         assert_eq!(absent.title(), ".env file");
@@ -530,6 +535,7 @@ mod tests {
             (&found, false, false, ".env file (not loaded)"),
             (&bad_line, true, true, ".env file (partly loaded)"),
             (&unreadable, true, true, ".env file (not loaded)"),
+            (&refused, true, true, ".env file (not loaded)"),
         ] {
             let row = check_env_file(report, load_ran);
             assert_eq!(row.title(), title);

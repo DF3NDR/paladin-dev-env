@@ -238,8 +238,8 @@ pub fn handle_battalion_new(args: BattalionNewArgs) -> Result<(), CliError> {
 /// The error of `battalion run` for a type that loads and that the CLI does not run.
 fn not_run(kind: &str, service: &str) -> CliError {
     CliError::Other(format!(
-        "paladin-cli does not run {kind}. `battalion run` runs formation, phalanx, conclave and \
-         maneuver; to run {kind}, use {service} of the paladin-battalion crate"
+        "{kind} execution not yet implemented in CLI. `battalion run` runs formation, phalanx, \
+         conclave and maneuver; to run a {kind}, use {service} of the paladin-battalion crate"
     ))
 }
 
@@ -297,10 +297,10 @@ pub async fn handle_battalion_run(args: BattalionRunArgs) -> Result<(), CliError
             execute_phalanx(config, &written, args.verbose, args.output).await
         }
         BattalionYamlConfig::Campaign(_config) => {
-            Err(not_run("a Campaign", "CampaignExecutionService"))
+            Err(not_run("Campaign", "CampaignExecutionService"))
         }
         BattalionYamlConfig::ChainOfCommand(_config) => Err(not_run(
-            "a Chain of Command",
+            "Chain of Command",
             "ChainOfCommandExecutionService",
         )),
         BattalionYamlConfig::Conclave(config) => {

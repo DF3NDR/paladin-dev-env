@@ -8,10 +8,10 @@ use tempfile::TempDir;
 #[test]
 fn a_type_that_is_not_run_says_what_can_be_done() {
     for (battalion_type, name, service) in [
-        ("campaign", "a Campaign", "CampaignExecutionService"),
+        ("campaign", "Campaign", "CampaignExecutionService"),
         (
             "chain-of-command",
-            "a Chain of Command",
+            "Chain of Command",
             "ChainOfCommandExecutionService",
         ),
     ] {
@@ -54,7 +54,7 @@ fn a_type_that_is_not_run_says_what_can_be_done() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(2), "{stderr}");
         for text in [
-            &format!("paladin-cli does not run {name}"),
+            &format!("{name} execution not yet implemented in CLI"),
             "formation, phalanx, conclave and maneuver",
             service,
         ] {

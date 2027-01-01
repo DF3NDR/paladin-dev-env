@@ -193,6 +193,15 @@ pub fn handle_battalion_new(args: BattalionNewArgs) -> Result<(), CliError> {
         });
     }
 
+    // The template quotes the name with JSON escapes, which leave DEL and the C1 controls as
+    // they are, and a YAML file may not hold them. The message does not echo the name.
+    if args.name.chars().any(|c| matches!(c, '\u{7f}'..='\u{9f}')) {
+        return Err(CliError::InvalidFieldValue {
+            field: "name".to_string(),
+            message: "must not hold DEL or a C1 control character".to_string(),
+        });
+    }
+
     // Check if output file already exists and prompt for confirmation
     if args.output.exists() {
         let should_overwrite = confirm(

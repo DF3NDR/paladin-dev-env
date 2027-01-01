@@ -87,10 +87,10 @@ enum Commands {
         /// Execute immediately after generation
         #[arg(long)]
         execute: bool,
-        /// LLM provider to use
+        /// Has no effect: muster does not call a model
         #[arg(long)]
         provider: Option<String>,
-        /// Model to use
+        /// Has no effect: muster does not call a model
         #[arg(long)]
         model: Option<String>,
         /// Skip review step

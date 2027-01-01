@@ -79,6 +79,11 @@ pub async fn run_muster(
     let formatter = OutputFormatter::new();
     formatter.header("🏰 Muster - Battalion Configuration Generator");
 
+    // Printed in every output mode: a flag that was given did nothing.
+    if let Some(warning) = ignored_flags_warning(provider.as_deref(), model.as_deref()) {
+        eprintln!("Warning: {warning}");
+    }
+
     // Step 1: Get task description
     let task_description = get_task_description(task, &formatter).await?;
 
@@ -132,6 +137,17 @@ pub async fn run_muster(
     }
 
     Ok(())
+}
+
+/// What to say when `--provider` or `--model` was given: `muster` calls no model.
+fn ignored_flags_warning(provider: Option<&str>, model: Option<&str>) -> Option<String> {
+    let named = match (provider, model) {
+        (Some(_), Some(_)) => "--provider and --model have",
+        (Some(_), None) => "--provider has",
+        (None, Some(_)) => "--model has",
+        (None, None) => return None,
+    };
+    Some(format!("{named} no effect: muster does not call a model"))
 }
 
 /// The closing line of a run that did not execute: the command that runs the saved file

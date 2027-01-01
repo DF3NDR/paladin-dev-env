@@ -28,6 +28,7 @@ mod eval_run_test;
 mod formation_execution_test;
 mod generated_paladin_test;
 mod graph_export_test;
+mod muster_test;
 mod paladin_env_file_test;
 mod paladin_execution_test;
 mod phalanx_execution_test;

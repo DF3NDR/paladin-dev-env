@@ -27,7 +27,8 @@ The `muster` command:
 - Formation, Phalanx and Conclave are the possible results. Campaign, Chain of Command and
   Maneuver are never recommended.
 - `--provider` and `--model` are accepted and change nothing. Every agent in the file uses the
-  provider `openai` and the model `gpt-4o-mini`.
+  provider `openai` and the model `gpt-4o-mini`. When either is given, one warning line on
+  standard error says so, also with `--quiet`.
 - `--execute` saves the file and then stops with an error (exit code 2).
 - Answering `n` to "Accept this configuration?" and `y` to "Edit configuration?" keeps the
   generated text. No editor opens.
@@ -77,8 +78,8 @@ Options:
       --task <TASK>          Task description
   -o, --output <OUTPUT>      Output file path
       --execute              Execute immediately after generation
-      --provider <PROVIDER>  LLM provider to use
-      --model <MODEL>        Model to use
+      --provider <PROVIDER>  Has no effect: muster does not call a model
+      --model <MODEL>        Has no effect: muster does not call a model
       --no-review            Skip review step
       --quiet                Enable quiet mode (minimal output)
       --verbose              Enable verbose mode (detailed output)
@@ -231,8 +232,15 @@ paladin-cli battalion new -n review -t maneuver -o review.yaml
 
 ### Provider Selection
 
-`--provider` and `--model` are accepted and change nothing in this release. To use another OpenAI
-model, edit `model` of each agent in the saved file. Leave `provider.type` as `openai`:
+`--provider` and `--model` are accepted and change nothing in this release. `muster` says so on
+standard error, also with `--quiet`, and goes on:
+
+```text
+Warning: --provider and --model have no effect: muster does not call a model
+```
+
+To use another OpenAI model, edit `model` of each agent in the saved file. Leave `provider.type` as
+`openai`:
 `battalion run`
 [supports no other provider](cli-usage.md#the-provider-battalion-run-supports) and refuses a file
 in which an agent names one.

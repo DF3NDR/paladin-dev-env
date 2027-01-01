@@ -769,7 +769,7 @@ impl WizardStep for SummaryStep {
 /// Write .env file with API keys, and say why the written file will not load or
 /// give those keys, if so (see [`write_env_file_for`]).
 ///
-/// On unix the file is written at mode 0600 (see [`write_env_file_at`]).
+/// The file is replaced in one step, and on unix has mode 0600 (see [`write_env_file_at`]).
 fn write_env_file(context: &WizardContext, merge: bool) -> CliResult<Option<String>> {
     let provider_names = context
         .get(KEY_SELECTED_PROVIDERS)
@@ -846,30 +846,77 @@ fn write_env_file_for(
 /// Separate from [`write_env_file`] so tests can target an explicit path instead of
 /// changing the working directory (tests run in parallel).
 ///
-/// On unix the file is created with mode 0600 (it holds provider API keys), and an
-/// existing, wider file is narrowed to 0600 through the open handle before the first
-/// byte is written (WR-04). Other targets keep the plain whole-file write.
-#[cfg(unix)]
+/// The file is replaced, not written over (see [`replace_env_file`]). On unix the result has
+/// mode 0600, as it holds provider API keys (WR-04).
 fn write_env_file_at(path: &Path, content: &str) -> std::io::Result<()> {
     use std::io::Write;
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(path)?;
-    // The create mode applies only to a new file; narrow an older, wider one before
-    // any key goes in.
-    file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-    file.write_all(content.as_bytes())
+    replace_env_file(path, |file| file.write_all(content.as_bytes()))
 }
 
-/// Write `content` to `path` as the whole `.env` file (plain write on non-unix targets).
-#[cfg(not(unix))]
-fn write_env_file_at(path: &Path, content: &str) -> std::io::Result<()> {
-    std::fs::write(path, content)
+/// Replace the `.env` file at `path` with what `write` puts into a new file.
+///
+/// The new file is made in the same directory, owner-only from the start, and renamed over the
+/// old one once it is written and on disk. When any step fails, the old file is what it was and
+/// the new file is removed. A symbolic link keeps pointing where it did: its target is replaced.
+///
+/// # Errors
+///
+/// Fails when the file exists and may not be written to, when no file can be made beside it,
+/// when `write` fails, or when the new file cannot be renamed over the old one.
+fn replace_env_file(
+    path: &Path,
+    write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    let target = link_target(path)?;
+    // A rename would replace a file that is protected against writing. Opening it without
+    // truncating changes nothing and keeps such a file refused.
+    match std::fs::OpenOptions::new().write(true).open(&target) {
+        Ok(_) => {}
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    let directory = target
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+
+    // Removed when dropped, so every early return below leaves nothing behind.
+    let mut temporary = tempfile::Builder::new()
+        .prefix(".env.")
+        .suffix(".tmp")
+        .tempfile_in(directory)?;
+    // The file is created 0600 less the umask; set the mode so the umask does not decide it.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        temporary
+            .as_file()
+            .set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
+    write(temporary.as_file_mut())?;
+    temporary.as_file().sync_all()?;
+    temporary.persist(&target).map_err(|failed| failed.error)?;
+    Ok(())
+}
+
+/// The file that `path` names once every symbolic link is followed, which may not exist yet.
+fn link_target(path: &Path) -> std::io::Result<PathBuf> {
+    // The limit Linux applies to one path.
+    const MAX_LINKS: usize = 40;
+
+    let mut target = path.to_path_buf();
+    for _ in 0..MAX_LINKS {
+        // An error means that this is no link, or is not there: it is the file to replace.
+        let Ok(link) = std::fs::read_link(&target) else {
+            return Ok(target);
+        };
+        target = match target.parent() {
+            Some(parent) => parent.join(link),
+            None => link,
+        };
+    }
+    Err(std::io::Error::other("too many levels of symbolic links"))
 }
 
 /// Run the onboarding wizard
@@ -1368,6 +1415,107 @@ mod tests {
 
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "NEW=2\n");
         assert_eq!(mode_of(&path), 0o600);
+    }
+
+    /// WR-03 (70.1-REVIEW): the file is replaced, never emptied and filled again, so the old
+    /// content is whole until the new one is. A second name for the old file shows which.
+    #[cfg(unix)]
+    #[test]
+    fn write_env_file_at_replaces_the_file_instead_of_truncating_it() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join(".env");
+        let old = dir.path().join("old-env");
+        std::fs::write(&path, "OLD=1\n").unwrap();
+        std::fs::hard_link(&path, &old).unwrap();
+
+        write_env_file_at(&path, "NEW=2\n").unwrap();
+
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "NEW=2\n");
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), "OLD=1\n");
+    }
+
+    /// The names in `dir`, sorted.
+    fn names_in(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// WR-03: a write that fails part of the way leaves the old file and no other.
+    #[test]
+    fn a_write_that_fails_leaves_the_env_file_and_no_temporary_file() {
+        use std::io::Write;
+
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join(".env");
+        std::fs::write(&path, "OLD=1\n").unwrap();
+
+        let error = replace_env_file(&path, |file| {
+            file.write_all(b"NEW")?;
+            Err(std::io::Error::other("disk full"))
+        })
+        .expect_err("the failed write is reported");
+
+        assert_eq!(error.to_string(), "disk full");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "OLD=1\n");
+        assert_eq!(names_in(dir.path()), [".env"]);
+    }
+
+    /// WR-03: a rename that cannot be done leaves no temporary file either.
+    #[test]
+    fn a_path_that_cannot_be_replaced_leaves_no_temporary_file() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join(".env");
+        std::fs::create_dir(&path).unwrap();
+
+        write_env_file_at(&path, "NEW=2\n").expect_err("a directory is not replaced");
+
+        assert_eq!(names_in(dir.path()), [".env"]);
+        assert!(path.is_dir());
+    }
+
+    /// WR-03: the new file is owner-only before the first byte of a key is written to it.
+    #[cfg(unix)]
+    #[test]
+    fn the_new_env_file_is_owner_only_before_any_byte_is_written() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut seen = None;
+
+        replace_env_file(&dir.path().join(".env"), |file| {
+            let metadata = file.metadata()?;
+            seen = Some((metadata.len(), metadata.permissions().mode() & 0o777));
+            Ok(())
+        })
+        .unwrap();
+
+        assert_eq!(seen, Some((0, 0o600)));
+    }
+
+    /// A `.env` that is a link keeps pointing at its target, which gets the new text.
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_env_file_keeps_its_link() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let elsewhere = dir.path().join("shared");
+        std::fs::create_dir(&elsewhere).unwrap();
+        let target = elsewhere.join("env");
+        let path = dir.path().join(".env");
+        std::os::unix::fs::symlink("shared/env", &path).unwrap();
+
+        // First through a link that points at no file yet, then at the file just made.
+        for content in ["FIRST=1\n", "SECOND=2\n"] {
+            write_env_file_at(&path, content).unwrap();
+
+            assert!(std::fs::symlink_metadata(&path).unwrap().is_symlink());
+            assert_eq!(std::fs::read_to_string(&target).unwrap(), content);
+            assert_eq!(mode_of(&target), 0o600);
+            assert_eq!(names_in(&elsewhere), ["env"]);
+        }
     }
 
     /// HYG-10: the acceptance fixture of the Merge defect, on a real file.

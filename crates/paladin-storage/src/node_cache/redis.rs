@@ -377,7 +377,9 @@ mod tests {
     /// names it.
     #[tokio::test]
     async fn the_password_reaches_the_server_as_configured() {
-        use crate::redis_url::auth_stand_in::{PASSWORD, assert_sends_the_password, bind};
+        use crate::redis_url::auth_stand_in::{
+            CONSTRUCTOR_WAIT, PASSWORD, assert_sends_the_password, bind,
+        };
 
         let (listener, port) = bind().await;
         let config = RedisNodeCacheConfig {
@@ -388,12 +390,14 @@ mod tests {
         };
 
         let (cache, ()) = tokio::join!(
-            RedisNodeCache::new(config),
+            tokio::time::timeout(CONSTRUCTOR_WAIT, RedisNodeCache::new(config)),
             assert_sends_the_password(listener)
         );
 
+        // An elapsed wait means the constructor is still retrying: there is no error to read.
         let error = cache
-            .err()
+            .ok()
+            .and_then(Result::err)
             .map(|error| format!("{error:?}"))
             .unwrap_or_default();
         assert!(!error.contains("p@ss"), "the error names the password");

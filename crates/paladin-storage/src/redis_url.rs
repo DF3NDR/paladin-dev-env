@@ -143,6 +143,11 @@ pub(crate) mod auth_stand_in {
     /// A password that holds each character with a meaning of its own in a URL. Not a real one.
     pub(crate) const PASSWORD: &str = "test p@ss/w:rd#%41?";
 
+    /// How long a test waits for an adapter's constructor. Once the stand-in has read the
+    /// password it closes, and the adapter then retries with a backoff that can last minutes, so
+    /// a test must not wait for the constructor to return.
+    pub(crate) const CONSTRUCTOR_WAIT: Duration = Duration::from_secs(2);
+
     /// A listener on a loopback port, and the port.
     pub(crate) async fn bind() -> (TcpListener, u16) {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");

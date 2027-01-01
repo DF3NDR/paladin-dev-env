@@ -4,16 +4,16 @@ milestone: v0.12.0
 milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-71) — in progress
 current_phase: 70.1
 current_phase_name: pre-release-gap-closure-onboarding-merge-config-docs-k8s-man
-status: executing
-stopped_at: Completed 70.1-09-PLAN.md
-last_updated: "2026-12-31T20:19:32.587Z"
+status: verifying
+stopped_at: Completed 70.1-10-PLAN.md
+last_updated: "2027-01-01T01:06:29.485Z"
 last_activity: 2026-12-31
 last_activity_desc: Phase 70.1 execution started
 progress:
   total_phases: 13
   completed_phases: 12
   total_plans: 157
-  completed_plans: 156
+  completed_plans: 157
 ---
 
 # Project State
@@ -55,10 +55,10 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 Phase: 70.1 (pre-release-gap-closure-onboarding-merge-config-docs-k8s-man) — EXECUTING
 Plan: 14 of 14
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-31 — Phase 70.1 execution started
 
-Progress: [████████████████████] 25/25 plans ([██████████] 99%) — v0.12.0: Phases 59-61 of 13 complete
+Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete
 
 ## Performance Metrics
 
@@ -614,6 +614,7 @@ Progress: [████████████████████] 25/25 p
 | Phase 70.1 P08 | 12 min | 2 tasks | 4 files |
 | Phase 70.1 P07 | 18 min | 3 tasks | 13 files |
 | Phase 70.1 P09 | 26 min | 2 tasks | 3 files |
+| Phase 70.1 P10 | 6 min | 3 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -866,6 +867,8 @@ kept here:
 - [Phase 70.1]: 70.1-07: a Maneuver run still asks for its input on a terminal, so its output cannot be captured; reading stdin as the other types do is an owner decision (FA-70.1-07-c)
 - [Phase 70.1]: 70.1-09: DOCS-17 stays Pending; steps 1 to 4 of cli-onboarding.md still describe what the wizard does not do (recorded in deferred-items.md and WINDOWS.md)
 - [Phase 70.1]: 70.1-09: the release notes say battalion run sent such a request to OpenAI before, with no advice on past exposure and no version numbers; whether to warn is an open owner decision
+- [Phase 70.1]: 70.1-10: the plain make coverage does not complete on the maintainer's host (slow disk commits); 93.47% lines measured with TMPDIR=/dev/shm at 2473059; the maintainer chose option (b), synchronous=normal in the test's pool (2027-01-01, no reason given), filed as a todo and not implemented
+- [Phase 70.1]: 70.1-10: CIREL-13 is Complete on FA-70.1-10-a (cause plus decision meets the exit bar), which the owner has not confirmed; CIREL-12 ticked from both walks while 70-UAT test 2 is still pending
 
 ### Pending Todos
 
@@ -1406,8 +1409,8 @@ The full debt inventory — 25 recorded items across 10 phases, plus 12 open and
 
 ## Session Continuity
 
-Last session: 2026-12-31T20:19:32.550Z
-Stopped at: Completed 70.1-09-PLAN.md
+Last session: 2027-01-01T01:06:29.452Z
+Stopped at: Completed 70.1-10-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

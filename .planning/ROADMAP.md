@@ -959,7 +959,7 @@ Plans:
 
 **Wave 7** *(measured on the finished tree)*
 
-- [ ] 70.1-10-PLAN.md — Bare-host coverage walk with a control run, recorded and the guide corrected (CIREL-13; checkpoint: maintainer's walk) (wave 7)
+- [x] 70.1-10-PLAN.md — Bare-host coverage walk with a control run, recorded and the guide corrected (CIREL-13; checkpoint: maintainer's walk) (wave 7)
 
 **Scope notes**:
 

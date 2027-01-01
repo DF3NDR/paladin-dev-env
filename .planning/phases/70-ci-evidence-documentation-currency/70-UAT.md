@@ -23,7 +23,7 @@ result: [pending]
 
 ### 2. Accept or reject CIREL-12 as met by the recorded bare-host walk
 expected: Accept (keep Complete), or reopen and repeat runbook steps 1-6 on the current head with cargo-llvm-cov 0.8.7. The walk gave no coverage figure, ran on c3621020 (which does not contain the runbook) and used cargo-llvm-cov 0.7.1 (CI pins 0.8.7).
-result: [pending]
+result: passed — owner accepted on 2027-01-01 ("Accept (Recommended)", asked during Phase 70.1 verification). The Phase 70.1 walk (70.1-BARE-HOST-EVIDENCE.md) later established the cause of the SQLite failures and gave a figure under TMPDIR=/dev/shm.
 
 ### 3. Decide the 70-11 truth "guide, coverage.sh text and make help name the sequence that worked on that host"
 expected: Accept that the test-stack service steps are that sequence although `make coverage` still failed there, or require a completed bare-host run. The cause of the two SQLite failures is not established.

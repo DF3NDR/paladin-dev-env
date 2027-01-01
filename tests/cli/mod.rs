@@ -43,6 +43,7 @@ mod tool_integration_test;
 
 // CLI output snapshot tests (Task 4.0 - Epic 24)
 mod error_output_test;
+mod features_doc_link_test;
 mod help_output_test;
 mod progress_output_test;
 mod table_output_test;

@@ -55,28 +55,27 @@ expression: stdout_of(&output)
 └──────────────────────────┴───────────────┴──────────────────┴───────────────────────────────────────────────────────────────────┘
 
 Documentation:
-  Paladin → docs/QUICKSTART.md
+  Paladin → docs/src/user-guides/paladin-agents.md
   Dynamic Temperature → examples/dynamic_temperature.rs
-  Stop Words → docs/QUICKSTART.md
-  Formation → docs/BATTALION.md#formation
-  Phalanx → docs/BATTALION.md#phalanx
-  Campaign → docs/BATTALION.md#campaign
-  Chain of Command → docs/BATTALION.md#chain-of-command
-  Conclave → docs/COUNCIL.md#conclave
-  Council → docs/COUNCIL.md
-  Grove → docs/GROVE.md
-  Maneuver → docs/MANEUVER.md
-  Commander → docs/BATTALION.md#commander
-  Garrison (In-Memory) → docs/GARRISON.md#in-memory
-  Garrison (SQLite) → docs/GARRISON.md#sqlite
-  Garrison Semantic Search → docs/GARRISON.md#semantic-search
-  Sanctum → docs/SANCTUM.md
-  Arsenal (MCP) → docs/ARSENAL.md
-  Citadel → docs/QUICKSTART.md#citadel
-  Herald → docs/HERALD.md
-  Sentinel → docs/SENTINEL.md
-  CLI Onboarding → docs/CLI_USAGE.md#onboarding
-  Setup Check → docs/CLI_USAGE.md#setup-check
+  Stop Words → docs/src/user-guides/paladin-configuration.md#stop-words-and-termination
+  Formation → docs/src/user-guides/battalion-patterns.md#formation--sequential
+  Phalanx → docs/src/user-guides/battalion-patterns.md#phalanx--concurrent
+  Campaign → docs/src/user-guides/battalion-patterns.md#campaign--graphdag
+  Chain of Command → docs/src/user-guides/battalion-patterns.md#chain-of-command--hierarchical
+  Conclave → docs/src/appendix/conclave-pattern.md
+  Council → docs/src/appendix/council.md
+  Grove → docs/src/appendix/grove.md
+  Maneuver → docs/src/user-guides/maneuver-flow-dsl.md
+  Commander → docs/src/user-guides/battalion-patterns.md#commander--strategy-router
+  Garrison (In-Memory) → docs/src/user-guides/garrison-memory.md#inmemorygarrison
+  Garrison (SQLite) → docs/src/user-guides/garrison-memory.md#sqlitegarrison
+  Garrison Semantic Search → docs/src/user-guides/memory-management.md#semantic-search
+  Sanctum → docs/src/user-guides/sanctum-vector-memory.md
+  Arsenal (MCP) → docs/src/user-guides/arsenal-tools.md
+  Citadel → docs/src/getting-started/configuration.md#citadel-state-persistence
+  Herald → docs/src/user-guides/herald-output.md
+  CLI Onboarding → docs/src/appendix/cli-onboarding.md
+  Setup Check → docs/src/appendix/cli-setup-check.md
 
 Status Legend:
   Available      - Ready to use

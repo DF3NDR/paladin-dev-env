@@ -163,7 +163,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `paladin-cli battalion run` refuses a `file:` entry that names an unknown provider before it asks for a key, and says that it supports only `openai`, instead of listing providers it does not run.
 
-- `paladin-cli features` names documentation pages that are in the repository (under `docs/src/`) in its table and its JSON; before, 21 of its links named files that do not exist. Sentinel has no link.
+- `paladin-cli features` names files that are in the repository in its table and its JSON (pages under `docs/src/`, and one example file); before, 21 of its links named files that do not exist. Sentinel has no link.
 
 - The headers of the example CLI configurations and the RAG example name documentation and configuration files that exist.
 

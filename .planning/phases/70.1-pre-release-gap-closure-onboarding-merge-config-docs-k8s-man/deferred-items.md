@@ -4,8 +4,8 @@ Out-of-scope discoveries made while executing a plan. None was changed by the pl
 
 **Owner disposition, 2027-01-01.** The owner was shown every open row sorted into three groups (A fix now, B defer to
 Phase 71, C waive) and answered, verbatim: "Approve grouping". The last column records the outcome per row. Group A
-commits are listed in `70.1-GAP-CLOSURE.md`, "Group A defect fixes". The rows under "Found by the group A fixes" have
-no owner ruling yet.
+commits are listed in `70.1-GAP-CLOSURE.md`, "Group A defect fixes". The rows under "Found by the group A fixes" and
+"Found by the N1 and N2 fixes" carry their own ruling or say that there is none.
 
 | Found in | Item | Detail | Disposition |
 |----------|------|--------|-------------|
@@ -81,16 +81,29 @@ no owner ruling yet.
 | WINDOWS rows 111, 112, 114 (earlier phases, each needs a person) | outside this phase (group C42); left open on the ledger |
 | WINDOWS row 113 (worker manifests never applied to a cluster) | left open; it is the same check as HYG-14 in `70.1-HUMAN-UAT.md` |
 
-## Found by the group A fixes (no owner ruling yet)
+## Found by the group A fixes
 
 | Found in | Item | Detail | Disposition |
 |----------|------|--------|-------------|
-| 70.1 group A | Long non-ASCII output can panic | `src/application/cli/formatters/output.rs`, about line 666, cuts an output at byte 200: the same defect as group A2, in another place. | open |
-| 70.1 group A | `agent new -n` writes the name into YAML unescaped | `src/application/cli/templates/paladin_template.rs`. A quote, DEL or a C1 character gives a file that does not load, and `agent new` exits 0. Group A11 fixed `battalion new` only. | open |
-| 70.1 group A | `muster --execute` help says it executes | The help reads "Execute immediately after generation"; nothing is executed. | open |
-| 70.1 group A | `maneuver` help names an `execute` subcommand | There is none. | open |
-| 70.1 group A | Rust examples and `examples/README.md` name `docs/` pages that do not exist | `AUTONOMOUS.md`, `SANCTUM*.md`, `QUICKSTART.md` and others. | open |
-| 70.1 group A | `features` describes Sentinel as rate limiting and cost tracking | The one Sentinel page is about vision. | open |
-| 70.1 group A | A killed wizard write can leave a key-holding temporary file | The owner-only `.env.*.tmp` file of group A1; `.gitignore` lists only `.env`. | open |
-| 70.1 group A | After Skip, a different key already present for a selected provider does not count as ready | Group A5 says "ready" only when the environment or the kept `.env` gives the key that was entered and checked. Owner's choice whether any key should count. | open |
-| 70.1 group A (gate run) | `RedisQueueAdapter::new` and `RedisNodeCache::new` can take minutes to fail when the server closes or refuses | Seen on 2027-01-01 with `strace` against the test stand-in: after the stand-in closed, the connection manager retried after about 1.5 seconds and then waited 113 seconds for the next attempt. Not introduced by this phase. The two group A8 tests waited for the constructor and stalled `make test`; they now wait 2 seconds at most (the test only, no product change). | open |
+| 70.1 group A | Long non-ASCII output can panic | `src/application/cli/formatters/output.rs`, about line 666, cuts an output at byte 200: the same defect as group A2, in another place. | fixed (`1ccfac9`), owner 2027-01-01: "Fix those two". No `paladin-cli` command reaches it; only the public formatter method does |
+| 70.1 group A | `agent new -n` writes the name into YAML unescaped | `src/application/cli/templates/paladin_template.rs`. A quote, DEL or a C1 character gives a file that does not load, and `agent new` exits 0. Group A11 fixed `battalion new` only. | fixed (`f1d20ea`), owner 2027-01-01: "Fix those two" |
+| 70.1 group A | `muster --execute` help says it executes | The help reads "Execute immediately after generation"; nothing is executed. | deferred to Phase 71: the owner was offered "fix the output crash and the `agent new` name defect now, or defer all nine" and answered on 2027-01-01 "Fix those two"; todo `2027-01-01-findings-of-the-phase-70-1-defect-fixes` |
+| 70.1 group A | `maneuver` help names an `execute` subcommand | There is none. | deferred to Phase 71: the owner was offered "fix the output crash and the `agent new` name defect now, or defer all nine" and answered on 2027-01-01 "Fix those two"; todo `2027-01-01-findings-of-the-phase-70-1-defect-fixes` |
+| 70.1 group A | Rust examples and `examples/README.md` name `docs/` pages that do not exist | `AUTONOMOUS.md`, `SANCTUM*.md`, `QUICKSTART.md` and others. | deferred to Phase 71: the owner was offered "fix the output crash and the `agent new` name defect now, or defer all nine" and answered on 2027-01-01 "Fix those two"; todo `2027-01-01-findings-of-the-phase-70-1-defect-fixes` |
+| 70.1 group A | `features` describes Sentinel as rate limiting and cost tracking | The one Sentinel page is about vision. | deferred to Phase 71: the owner was offered "fix the output crash and the `agent new` name defect now, or defer all nine" and answered on 2027-01-01 "Fix those two"; todo `2027-01-01-findings-of-the-phase-70-1-defect-fixes` |
+| 70.1 group A | A killed wizard write can leave a key-holding temporary file | The owner-only `.env.*.tmp` file of group A1; `.gitignore` lists only `.env`. | `.env.*.tmp` added to `.gitignore` (`978ddbd`); the file itself can still be left behind, deferred to Phase 71: the owner was offered "fix the output crash and the `agent new` name defect now, or defer all nine" and answered on 2027-01-01 "Fix those two"; todo `2027-01-01-findings-of-the-phase-70-1-defect-fixes` |
+| 70.1 group A | After Skip, a different key already present for a selected provider does not count as ready | Group A5 says "ready" only when the environment or the kept `.env` gives the key that was entered and checked. Owner's choice whether any key should count. | deferred to Phase 71: the owner was offered "fix the output crash and the `agent new` name defect now, or defer all nine" and answered on 2027-01-01 "Fix those two"; todo `2027-01-01-findings-of-the-phase-70-1-defect-fixes` |
+| 70.1 group A (gate run) | `RedisQueueAdapter::new` and `RedisNodeCache::new` can take minutes to fail when the server closes or refuses | Seen on 2027-01-01 with `strace` against the test stand-in: after the stand-in closed, the connection manager retried after about 1.5 seconds and then waited 113 seconds for the next attempt. Not introduced by this phase. The two group A8 tests waited for the constructor and stalled `make test`; they now wait 2 seconds at most (the test only, no product change). | deferred to Phase 71: the owner was offered "fix the output crash and the `agent new` name defect now, or defer all nine" and answered on 2027-01-01 "Fix those two"; todo `2027-01-01-findings-of-the-phase-70-1-defect-fixes` |
+
+## Found by the N1 and N2 fixes and by re-verification (no owner ruling)
+
+| Found in | Item | Detail | Disposition |
+|----------|------|--------|-------------|
+| 70.1 N2 | `battalion new -n ""` exits 0 and writes a file that does not load | `agent new` now refuses an empty name; `battalion new` does not. | open |
+| 70.1 N2 | `battalion new` with U+FFFF in the name writes a file that does not load | Exit 0. U+FFFE was not tried. `agent new` escapes both. | open |
+| 70.1 N2 | `battalion new` with U+2028 followed by a space loses the space | The file loads with a different name. | open |
+| 70.1 N1 | `battalion run --verbose` can print "(truncated)" for a Maneuver step output that was not cut | Over 100 bytes but not over 100 characters. No panic. | open |
+| 70.1 re-verification | The Redis password tests would miss a leaked URL | They look for `p@ss` in the error text; a URL would hold `p%40ss`. | open |
+| 70.1 re-verification | The wizard refuses a `.env` it cannot replace by rename | From reading the code only: a single-file bind mount, or a directory that cannot be written. The old file stays whole. | open |
+| 70.1 re-verification | `cli-onboarding.md` about line 258 on quoting | Says a key ending in a backslash is double-quoted; with an even number of trailing backslashes it is single-quoted (`templates/env.rs` line 64). It loads either way. | open |
+| 70.1 re-verification | MIGRATION M-B-102 leaves out two details | The Skip message "The keys you entered were not written to .env", and that a selected provider left without a key is not checked. | open |

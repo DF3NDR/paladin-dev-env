@@ -21,6 +21,7 @@ mod battalion_help_test;
 mod battalion_new_name_test;
 mod battalion_provider_test;
 mod battalion_run_temperature_test;
+mod battalion_unimplemented_test;
 mod command_name_test;
 mod doc_yaml_load_test;
 mod env_file_test;

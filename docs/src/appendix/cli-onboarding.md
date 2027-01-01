@@ -102,8 +102,8 @@ You can select several providers. OpenAI is selected when the question opens. Af
 prints the selection, for example `✓ Selected providers: OpenAI, Anthropic`.
 
 Select at least one. With nothing selected the wizard prints
-`✗ At least one provider must be selected.` and does not ask again: it stops at the next step with
-`Error: Configuration validation failed: No providers selected`. Run it again.
+`✗ At least one provider must be selected.` and asks again. To leave the wizard instead, press
+Ctrl+C.
 
 **Supported Providers:**
 

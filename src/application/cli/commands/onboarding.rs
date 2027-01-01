@@ -262,17 +262,14 @@ impl WizardStep for ProviderSelectionStep {
             .map(|p| p.name().to_string())
             .collect();
 
-        let selections = PromptBuilder::multi_select(
-            "Select providers (use Space to select, Enter to confirm)",
-            provider_options.clone(),
-        )
-        .with_defaults(vec![true, false, false])
-        .prompt()?;
-
-        if selections.is_empty() {
-            formatter.error("At least one provider must be selected.");
-            return Ok(StepResult::Continue); // Retry this step
-        }
+        let selections = selected_providers(&formatter, || {
+            PromptBuilder::multi_select(
+                "Select providers (use Space to select, Enter to confirm)",
+                provider_options.clone(),
+            )
+            .with_defaults(vec![true, false, false])
+            .prompt()
+        })?;
 
         // selections are already the provider names (Vec<String>), not indices
         context.set(KEY_SELECTED_PROVIDERS, selections.join(","));
@@ -289,6 +286,25 @@ impl WizardStep for ProviderSelectionStep {
 
     fn name(&self) -> &str {
         "Provider Selection"
+    }
+}
+
+/// The selection that `ask` gives, asked again for as long as it is empty. Ctrl+C ends the
+/// wizard at the question, as at every other.
+///
+/// # Errors
+///
+/// Fails when `ask` does, such as on a run without a terminal.
+fn selected_providers(
+    formatter: &OutputFormatter,
+    mut ask: impl FnMut() -> CliResult<Vec<String>>,
+) -> CliResult<Vec<String>> {
+    loop {
+        let selections = ask()?;
+        if !selections.is_empty() {
+            return Ok(selections);
+        }
+        formatter.error("At least one provider must be selected.");
     }
 }
 
@@ -1548,6 +1564,36 @@ mod tests {
             let sample = generate_battalion_template("Sample", pattern).unwrap();
             assert!(sample.contains("type: openai"), "{sample}");
         }
+    }
+
+    /// An empty answer is asked again until a provider is selected.
+    #[test]
+    fn an_empty_selection_asks_again() {
+        let mut answers = vec![vec![], vec![], vec!["Anthropic".to_string()]].into_iter();
+        let mut asked = 0;
+
+        let selected = selected_providers(&OutputFormatter::new(), || {
+            asked += 1;
+            Ok(answers.next().expect("no question after the answer"))
+        })
+        .unwrap();
+
+        assert_eq!(selected, ["Anthropic"]);
+        assert_eq!(asked, 3);
+    }
+
+    /// A question that cannot be asked, such as on a run without a terminal, ends the wizard.
+    #[test]
+    fn a_selection_that_cannot_be_asked_is_not_asked_again() {
+        let mut asked = 0;
+
+        let result = selected_providers(&OutputFormatter::new(), || {
+            asked += 1;
+            Err(CliError::user_input("not a terminal"))
+        });
+
+        assert!(result.is_err());
+        assert_eq!(asked, 1);
     }
 
     #[test]

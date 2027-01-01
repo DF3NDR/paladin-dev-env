@@ -152,7 +152,7 @@ These land before any of them.
 - [x] **HYG-14**: The image `Dockerfile.server` builds and `k8s/server/worker-deployment.yaml` boot together as shipped: the image has every backend the manifest selects, and the manifest satisfies the boot rules
 - [x] **HYG-15**: `k8s/deployment.yaml` passes its Redis and object-store settings under names the application reads, no documented command removes a Secret key it does not name, and worker pods hold no admin API key (70 WR-05, 70 WR-06, R-30)
 - [x] **DOCS-16**: Every Paladin configuration shown on the CLI pages or shipped in `examples/cli_configs/` loads through the loader `paladin-cli` uses, with no key the loader ignores, and a CI test holds it
-- [ ] **DOCS-17**: The onboarding page describes only what the wizard does (70 WR-08)
+- [x] **DOCS-17**: The onboarding page describes only what the wizard does (70 WR-08)
 - [x] **DOCS-18**: Every battalion configuration that is shipped, shown in the documentation, or written by `battalion new`, `muster` or the onboarding wizard loads through the loader `paladin-cli battalion run` uses; the usage page says which types the command runs; and a CI test holds both
 - [x] **CIREL-13**: A bare-host `make coverage` run has a recorded `Lines:` figure, or the cause of `database is locked` is established and the owner's decision is recorded
 
@@ -309,7 +309,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | HYG-14 | Phase 70.1 | Complete |
 | HYG-15 | Phase 70.1 | Complete |
 | DOCS-16 | Phase 70.1 | Complete |
-| DOCS-17 | Phase 70.1 | Pending |
+| DOCS-17 | Phase 70.1 | Complete |
 | DOCS-18 | Phase 70.1 | Complete |
 | CIREL-13 | Phase 70.1 | Complete |
 | SHIP-11 | Phase 71 | Pending |

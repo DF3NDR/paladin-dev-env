@@ -42,3 +42,6 @@ scripts/sdk-smoke/__pycache__/
 crates/*/tests/fixtures/**/*.db-wal
 crates/*/tests/fixtures/**/*.db-shm
 crates/*/tests/fixtures/**/*.db-journal
+
+# The onboarding wizard's temporary file beside .env (it holds the keys until it is renamed)
+.env.*.tmp

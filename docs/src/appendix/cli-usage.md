@@ -520,7 +520,8 @@ command loads them, does not apply them and gives no warning:
 - In a Paladin entry:
   - `timeout_seconds`: a Paladin attempt is bounded by `max_loops` times 60 seconds instead. A
     Formation and a Phalanx also bound each attempt at 600 seconds, and a Conclave bounds it by
-    the top-level `timeout_seconds` of its file (300 if not set).
+    the top-level `timeout_seconds` of its file (300 if not set). The shipped examples,
+    `battalion new` and `muster` write no `timeout_seconds` in a Paladin entry.
   - `garrison`, `arsenal`, `autonomous`, `vision_enabled`, `images` and `documents`: the Paladin
     gets no memory, tools, autonomous features or images.
 

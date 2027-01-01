@@ -57,7 +57,6 @@ paladins:
       model: "gpt-4o-mini"
       temperature: 0.7
       max_loops: 2
-      timeout_seconds: 180
       stop_words: []
 
       provider:
@@ -94,7 +93,6 @@ paladins:
       model: "gpt-4o-mini"
       temperature: 0.5
       max_loops: 2
-      timeout_seconds: 180
       stop_words: []
 
       provider:
@@ -116,7 +114,6 @@ paladins:
   #     model: "gpt-4o-mini"
   #     temperature: 0.3
   #     max_loops: 1
-  #     timeout_seconds: 120
   #     provider:
   #       type: openai
 

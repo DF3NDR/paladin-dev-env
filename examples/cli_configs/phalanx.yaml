@@ -56,7 +56,6 @@ paladins:
       model: "gpt-4o-mini"
       temperature: 0.5
       max_loops: 2
-      timeout_seconds: 180
       stop_words: []
 
       provider:
@@ -92,7 +91,6 @@ paladins:
       model: "gpt-4o-mini"
       temperature: 0.3
       max_loops: 2
-      timeout_seconds: 180
       stop_words: []
 
       provider:
@@ -127,7 +125,6 @@ paladins:
       model: "gpt-4o-mini"
       temperature: 0.3
       max_loops: 2
-      timeout_seconds: 180
       stop_words: []
 
       provider:
@@ -149,7 +146,6 @@ paladins:
   #     model: "gpt-4o-mini"
   #     temperature: 0.2
   #     max_loops: 1
-  #     timeout_seconds: 120
   #     provider:
   #       type: openai
 
@@ -163,7 +159,6 @@ paladins:
   #     model: "gpt-4o-mini"
   #     temperature: 0.4
   #     max_loops: 2
-  #     timeout_seconds: 180
   #     provider:
   #       type: openai
 
@@ -231,5 +226,5 @@ paladins:
 # 1. INDEPENDENCE: Ensure tasks are truly independent (no dependencies)
 # 2. DIVERSITY: Choose complementary perspectives or analyses
 # 3. BALANCE: Mix different temperature/model settings for variety
-# 4. TIMEOUTS: Set appropriate timeouts (slowest Paladin determines total time)
+# 4. DURATION: The slowest Paladin determines the total time
 # 5. AGGREGATION: Plan how to combine results (in application layer)

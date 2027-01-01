@@ -45,6 +45,7 @@ use std::process::{Command, Output};
 use paladin::application::cli::config::battalion_config::{BattalionYamlConfig, PaladinReference};
 use paladin::application::cli::config::paladin_config::Validate;
 use paladin::application::cli::config::{load_battalion_config, load_paladin_config};
+use paladin::application::cli::templates::battalion_template::generate_battalion_template;
 use serde_yaml::Value;
 
 /// The accepted keys of a schema: for the mapping at a dotted path, the keys read from it.
@@ -915,11 +916,13 @@ const ENTRY_PLACES: &[&str] = &[
     "aggregator",
 ];
 
-/// Fields of a Paladin entry that load and that `battalion run` does not pass on:
+/// Fields of a Paladin entry that load and that `battalion run` does not apply:
 /// `build_paladin_from_reference` (`src/application/cli/commands/battalion.rs`) takes the name,
-/// prompt, model, temperature, loops, timeout and stop words. It reads the provider too, to
-/// refuse another one; see [`RUN_PROVIDER`].
+/// prompt, model, temperature, loops and stop words. It reads the provider too, to refuse another
+/// one; see [`RUN_PROVIDER`]. It also hands `timeout_seconds` to the builder, which drops it. A
+/// Conclave's top-level `timeout_seconds` is another setting, and is applied.
 const UNAPPLIED_ENTRY_KEYS: &[&str] = &[
+    "timeout_seconds",
     "garrison",
     "arsenal",
     "autonomous",
@@ -1143,11 +1146,22 @@ fn assigned_key(line: &str) -> Option<(&str, &str)> {
     is_key.then(|| (key, rest.trim()))
 }
 
+/// Whether a line, commented out or not, is written below the top level of its document.
+fn is_nested(line: &str) -> bool {
+    let body = line
+        .strip_prefix('#')
+        .map_or(line, |comment| comment.strip_prefix(' ').unwrap_or(comment));
+    body.starts_with([' ', '-'])
+}
+
 /// What is wrong with a line of a Battalion file, commented out or not.
 fn wrong_in_battalion_line(line: &str) -> Option<String> {
     let (key, value) = assigned_key(line)?;
     if UNKNOWN_BATTALION_OPTIONS.contains(&key) {
         Some(format!("`{key}`; no Battalion schema has it"))
+    } else if key == "timeout_seconds" {
+        // At the top level it is the Conclave setting, which is applied.
+        is_nested(line).then(|| format!("`{key}` of a Paladin; `battalion run` does not apply it"))
     } else if UNAPPLIED_ENTRY_KEYS.contains(&key) || key == "inputs" {
         Some(format!("`{key}`; `battalion run` does not apply it"))
     } else if key == "type" && REFUSED_PROVIDERS.contains(&value.trim_matches(['"', '\''])) {
@@ -1668,6 +1682,51 @@ fn planted_unapplied_settings_are_refused() {
     ] {
         assert!(error.contains(setting), "{setting} is not named: {error}");
     }
+}
+
+#[test]
+fn planted_entry_timeout_is_refused() {
+    let error = refused(&planted_formation("    timeout_seconds: 300\n"));
+    assert!(
+        error.contains("does not apply: `paladins[].timeout_seconds`"),
+        "{error}"
+    );
+    for line in [
+        "      timeout_seconds: 300",
+        "  #     timeout_seconds: 120",
+        "#     timeout_seconds: 240",
+    ] {
+        assert!(wrong_in_battalion_line(line).is_some(), "not found: {line}");
+    }
+    // The Conclave setting of the same name is applied.
+    for line in ["timeout_seconds: 300", "# timeout_seconds: 300"] {
+        assert_eq!(wrong_in_battalion_line(line), None, "{line}");
+    }
+    let config = format!(
+        "type: conclave\nname: c\nexperts:\n{PLANTED_ENTRY}{PLANTED_ENTRY}aggregator:\n  \
+         name: a\n  system_prompt: b\n  model: gpt-4o-mini\n  provider:\n    type: openai\n\
+         timeout_seconds: 300\n"
+    );
+    assert_eq!(battalion_errors(&config), Vec::<String>::new());
+}
+
+/// The files `paladin-cli battalion new` writes follow the rules of the shipped ones.
+#[test]
+fn generated_battalion_templates_follow_the_rules() {
+    let mut failures = Vec::new();
+    for battalion_type in CLI_TYPES {
+        let template = generate_battalion_template("Generated", battalion_type)
+            .unwrap_or_else(|e| panic!("{battalion_type}: {e}"));
+        let mut errors = battalion_errors(&template);
+        for line in template.lines() {
+            errors.extend(wrong_in_line(line).map(String::from));
+            errors.extend(wrong_in_battalion_line(line));
+        }
+        if !errors.is_empty() {
+            failures.push(format!("{battalion_type}: {}", errors.join("; ")));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 #[test]

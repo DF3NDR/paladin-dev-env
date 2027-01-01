@@ -62,7 +62,6 @@ paladins:
       model: "gpt-4o-mini"
       temperature: 0.7
       max_loops: 3
-      timeout_seconds: 300
       stop_words: []
       provider:
         type: openai
@@ -74,7 +73,6 @@ paladins:
       model: "gpt-4o-mini"
       temperature: 0.5
       max_loops: 2
-      timeout_seconds: 300
       stop_words: []
       provider:
         type: openai
@@ -114,7 +112,6 @@ paladins:
       model: "gpt-4o-mini"
       temperature: 0.5
       max_loops: 2
-      timeout_seconds: 300
       stop_words: []
       provider:
         type: openai
@@ -126,7 +123,6 @@ paladins:
       model: "gpt-4o-mini"
       temperature: 0.3
       max_loops: 2
-      timeout_seconds: 300
       stop_words: []
       provider:
         type: openai
@@ -138,7 +134,6 @@ paladins:
       model: "gpt-4o-mini"
       temperature: 0.3
       max_loops: 2
-      timeout_seconds: 300
       stop_words: []
       provider:
         type: openai
@@ -173,7 +168,6 @@ nodes:
         model: "gpt-4o-mini"
         temperature: 0.3
         max_loops: 2
-        timeout_seconds: 300
         stop_words: []
         provider:
           type: openai
@@ -187,7 +181,6 @@ nodes:
         model: "gpt-4o-mini"
         temperature: 0.5
         max_loops: 3
-        timeout_seconds: 300
         stop_words: []
         provider:
           type: openai
@@ -201,7 +194,6 @@ nodes:
         model: "gpt-4o-mini"
         temperature: 0.3
         max_loops: 2
-        timeout_seconds: 300
         stop_words: []
         provider:
           type: openai
@@ -249,7 +241,6 @@ commander:
     model: "gpt-4o-mini"
     temperature: 0.7
     max_loops: 5
-    timeout_seconds: 600
     stop_words: []
     provider:
       type: openai
@@ -264,7 +255,6 @@ delegates:
       model: "gpt-4o-mini"
       temperature: 0.5
       max_loops: 3
-      timeout_seconds: 300
       stop_words: []
       provider:
         type: openai
@@ -277,7 +267,6 @@ delegates:
       model: "gpt-4o-mini"
       temperature: 0.7
       max_loops: 3
-      timeout_seconds: 300
       stop_words: []
       provider:
         type: openai
@@ -290,7 +279,6 @@ delegates:
       model: "gpt-4o-mini"
       temperature: 0.3
       max_loops: 2
-      timeout_seconds: 300
       stop_words: []
       provider:
         type: openai
@@ -329,7 +317,6 @@ experts:
       model: "gpt-4o-mini"
       temperature: 0.7
       max_loops: 3
-      timeout_seconds: 300
       stop_words: []
       provider:
         type: openai
@@ -344,7 +331,6 @@ experts:
       model: "gpt-4o-mini"
       temperature: 0.7
       max_loops: 3
-      timeout_seconds: 300
       stop_words: []
       provider:
         type: openai
@@ -359,7 +345,6 @@ experts:
       model: "gpt-4o-mini"
       temperature: 0.7
       max_loops: 3
-      timeout_seconds: 300
       stop_words: []
       provider:
         type: openai
@@ -385,7 +370,6 @@ aggregator:
     model: "gpt-4o-mini"
     temperature: 0.5
     max_loops: 3
-    timeout_seconds: 300
     stop_words: []
     provider:
       type: openai
@@ -450,7 +434,6 @@ paladins:
       model: "gpt-4o-mini"
       temperature: 0.7
       max_loops: 1
-      timeout_seconds: 300
       provider:
         type: openai
 
@@ -461,7 +444,6 @@ paladins:
       model: "gpt-4o-mini"
       temperature: 0.5
       max_loops: 1
-      timeout_seconds: 300
       provider:
         type: openai
 
@@ -472,7 +454,6 @@ paladins:
       model: "gpt-4o-mini"
       temperature: 0.5
       max_loops: 1
-      timeout_seconds: 300
       provider:
         type: openai
 
@@ -483,7 +464,6 @@ paladins:
       model: "gpt-4o-mini"
       temperature: 0.6
       max_loops: 1
-      timeout_seconds: 300
       provider:
         type: openai
 

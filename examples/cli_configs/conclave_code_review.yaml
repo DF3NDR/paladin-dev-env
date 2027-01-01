@@ -42,7 +42,6 @@ experts:
       model: "gpt-4o-mini"
       temperature: 0.3  # Lower for more consistent security analysis
       max_loops: 2
-      timeout_seconds: 300
       stop_words: []
       provider:
         type: openai
@@ -74,7 +73,6 @@ experts:
       model: "gpt-4o-mini"
       temperature: 0.4
       max_loops: 2
-      timeout_seconds: 300
       stop_words: []
       provider:
         type: openai
@@ -109,7 +107,6 @@ experts:
       model: "gpt-4o-mini"
       temperature: 0.5
       max_loops: 2
-      timeout_seconds: 300
       stop_words: []
       provider:
         type: openai
@@ -156,7 +153,6 @@ aggregator:
     model: "gpt-4o-mini"
     temperature: 0.4
     max_loops: 2
-    timeout_seconds: 300
     stop_words: []
     provider:
       type: openai

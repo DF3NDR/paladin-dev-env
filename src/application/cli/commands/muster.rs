@@ -394,7 +394,6 @@ fn push_agent(yaml: &mut String, agent: &AgentRole, indent: usize, list_item: bo
     yaml.push_str(&format!("{field}model: \"gpt-4o-mini\"\n"));
     yaml.push_str(&format!("{field}temperature: 0.7\n"));
     yaml.push_str(&format!("{field}max_loops: 3\n"));
-    yaml.push_str(&format!("{field}timeout_seconds: 300\n"));
     yaml.push_str(&format!("{field}stop_words: []\n"));
     yaml.push_str(&format!("{field}provider:\n"));
     yaml.push_str(&format!("{field}  type: openai\n"));
@@ -676,6 +675,27 @@ mod tests {
         }
 
         assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    /// `battalion run` does not apply an entry's `timeout_seconds`, so a mustered
+    /// configuration must not offer it.
+    #[test]
+    fn a_mustered_configuration_gives_no_paladin_a_timeout() {
+        for pattern in [
+            BattalionPattern::Formation,
+            BattalionPattern::Phalanx,
+            BattalionPattern::Conclave,
+        ] {
+            let name = pattern.as_str().to_string();
+            let analysis = analysis_of(pattern, &["First", "Second", "Third"]);
+            let yaml = generate_battalion_yaml(&analysis).expect("the configuration");
+
+            let lines: Vec<&str> = yaml
+                .lines()
+                .filter(|line| line.contains("timeout_seconds"))
+                .collect();
+            assert!(lines.is_empty(), "{name}: {lines:?}");
+        }
     }
 
     #[test]

@@ -41,13 +41,17 @@ and an answer after 4 seconds, both `battalion run` and `agent run` succeeded. S
 it too. `agent run` (`agent.rs`, `handle_agent_run`) also reads images and documents from its flags
 only, not from `images`, `documents` or `vision_enabled` of the file.
 
-`timeout_seconds` is in every shipped battalion file, in the templates of `battalion new`, in the
-output of `muster`, and in the sample of that output in `docs/src/appendix/cli-muster.md`. The
-documentation guard therefore does not refuse it.
+Since the phase 70.1 gap closure (2027-01-01) no shipped battalion file, `battalion new`
+template, `muster` output or documented sample writes `timeout_seconds` in a Paladin entry, and the
+guard in `tests/cli/doc_yaml_load_test.rs` refuses it there (a Conclave's top-level
+`timeout_seconds` is applied and stays). The key still loads from a user's own file, without a
+warning. Standalone Paladin files and `paladin-cli agent new` still write it, and `agent run` drops
+it too.
 
 ## What to do
 
-For each row, either apply the setting or have `battalion run` say that it is ignored. Start with
-`timeout_seconds`: the generated files invite the operator to rely on it. Then take the row off
+For each row, either apply the setting or have `battalion run` say that it is ignored. For
+`timeout_seconds`, the Paladin files of `agent new`, the wizard and `examples/cli_configs/` still
+invite the operator to rely on it with `agent run`. Then take the row off
 "Settings that `battalion run` does not apply" in `docs/src/appendix/cli-usage.md` and out of
 `UNAPPLIED_ENTRY_KEYS` or `check_battalion_settings` in `tests/cli/doc_yaml_load_test.rs`.

@@ -57,7 +57,6 @@ commander:
     model: "gpt-4o-mini"
     temperature: 0.7
     max_loops: 3
-    timeout_seconds: 300
     stop_words: []
 
     provider:
@@ -93,7 +92,6 @@ delegates:
       model: "gpt-4o-mini"
       temperature: 0.6
       max_loops: 2
-      timeout_seconds: 240
 
       provider:
         type: openai
@@ -120,7 +118,6 @@ delegates:
       model: "gpt-4o-mini"
       temperature: 0.6
       max_loops: 2
-      timeout_seconds: 240
 
       provider:
         type: openai
@@ -148,7 +145,6 @@ delegates:
       model: "gpt-4o-mini"
       temperature: 0.5
       max_loops: 2
-      timeout_seconds: 240
 
       provider:
         type: openai
@@ -163,7 +159,6 @@ delegates:
   #     model: "gpt-4o-mini"
   #     temperature: 0.4
   #     max_loops: 2
-  #     timeout_seconds: 240
   #     provider:
   #       type: openai
 

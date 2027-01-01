@@ -300,9 +300,9 @@ prints `ℹ Skipped sample generation` and writes none.
 `OPENAI_API_KEY`: [`battalion run` uses OpenAI only](cli-usage.md#the-provider-battalion-run-supports).
 
 If the first provider you selected is Anthropic, the two Paladin samples name `claude-haiku-5-5` and
-set `temperature: 1.0`. Keep that line: the model takes no other temperature, and `agent run` refuses
-a file that has another value or no `temperature` at all. `paladin-cli agent new -p anthropic` writes
-the same two values.
+set `temperature: 1.0`. The model takes no other temperature, and `agent run` refuses a file that
+has another value. A file with no `temperature` line runs, and the request then carries none.
+`paladin-cli agent new -p anthropic` writes the same two values.
 
 ### Step 7: Completion Summary
 

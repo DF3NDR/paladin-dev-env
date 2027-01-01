@@ -38,7 +38,11 @@ provider:
   type: "openai"  # or "deepseek", "anthropic"
 ```
 
-`name`, `system_prompt`, `model` and `provider.type` are required. A `paladin-cli` configuration file
+`name`, `system_prompt`, `model` and `provider.type` are required. `temperature` is optional: without
+it `agent run` uses 0.7, and sends none to a model that does not take 0.7. A value you write is
+refused when the model does not take it.
+
+A `paladin-cli` configuration file
 has no scheduler settings: scheduled runs belong to the
 [Platform API's schedules](../api-reference/platform-api.md#schedules).
 

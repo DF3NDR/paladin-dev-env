@@ -30,13 +30,13 @@ pub(crate) fn default_model(provider: &str) -> &'static str {
 /// The `temperature` line a generated Paladin file holds for `provider`, with the comment it
 /// needs.
 ///
-/// The Anthropic default model takes `1.0` only (`registry/seeded.rs`), and `agent run` hands
-/// the builder the file's value, or 0.7 without one, which the builder refuses.
+/// The Anthropic default model takes `1.0` only (`registry/seeded.rs`), and `agent run` refuses
+/// a file that writes another value. The line says so in the file itself.
 pub(crate) fn temperature_setting(provider: &str) -> &'static str {
     match provider {
         "anthropic" => {
             "# Anthropic: keep 1.0. The model above takes no other temperature, and `agent run`\n\
-             # refuses the file with another value or without this line.\n\
+             # refuses the file with another value.\n\
              temperature: 1.0"
         }
         _ => "temperature: 0.7",

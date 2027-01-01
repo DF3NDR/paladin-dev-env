@@ -172,7 +172,7 @@ pub fn handle_agent_new(args: AgentNewArgs) -> Result<(), CliError> {
 ///
 /// Loads a Paladin configuration and executes it with the given input
 pub async fn handle_agent_run(args: AgentRunArgs) -> Result<(), CliError> {
-    use crate::application::cli::config::loader::load_paladin_config;
+    use crate::application::cli::config::loader::load_paladin_config_noting_temperature;
     use crate::application::cli::interactive::prompt_for_input;
     use crate::application::services::paladin::paladin_execution_service::PaladinExecutionService;
     #[cfg(feature = "vision")]
@@ -260,7 +260,7 @@ pub async fn handle_agent_run(args: AgentRunArgs) -> Result<(), CliError> {
     }
 
     // Load configuration
-    let config = load_paladin_config(&args.config)?;
+    let (config, writes_temperature) = load_paladin_config_noting_temperature(&args.config)?;
 
     // Get input - prompt interactively if not provided per FR-6.
     // Cloned rather than moved out of `args.input`: `args` is borrowed again
@@ -335,9 +335,16 @@ pub async fn handle_agent_run(args: AgentRunArgs) -> Result<(), CliError> {
         .system_prompt(&config.system_prompt)
         .name(&config.name)
         .model(&config.model)
-        .temperature(config.temperature)
         .max_loops(config.max_loops.as_u32())
         .timeout_seconds(config.timeout_seconds);
+
+    // Only a temperature the file writes is the operator's request, which the
+    // builder refuses when the model does not take it. Without one the builder
+    // keeps its own 0.7, which is not judged and which the adapter leaves out
+    // of a request to a model that does not take it (ADR-0061).
+    if writes_temperature {
+        builder = builder.temperature(config.temperature);
+    }
 
     // Add stop words
     for word in &config.stop_words {

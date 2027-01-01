@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 /// Runs `paladin-cli` in `dir` with only `vars` and what every run needs.
-fn paladin_cli(dir: &Path, args: &[&str], vars: &[(&str, &str)]) -> Output {
+pub(crate) fn paladin_cli(dir: &Path, args: &[&str], vars: &[(&str, &str)]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_paladin-cli"));
     command
         .args(args)

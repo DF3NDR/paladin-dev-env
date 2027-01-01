@@ -29,6 +29,23 @@ use std::sync::Arc;
 /// * `Ok(PaladinYamlConfig)` - Loaded and validated configuration
 /// * `Err(CliError)` - File not found, invalid YAML, or validation error
 pub fn load_paladin_config(path: &Path) -> Result<PaladinYamlConfig, CliError> {
+    load_paladin_config_noting_temperature(path).map(|(config, _)| config)
+}
+
+/// [`load_paladin_config`], plus whether the file writes `temperature`.
+///
+/// The loaded configuration cannot say: a file without the key loads with the
+/// default value.
+pub(crate) fn load_paladin_config_noting_temperature(
+    path: &Path,
+) -> Result<(PaladinYamlConfig, bool), CliError> {
+    /// The one key asked about; serde skips the others, as it does for the
+    /// full configuration.
+    #[derive(serde::Deserialize)]
+    struct Written {
+        temperature: Option<serde::de::IgnoredAny>,
+    }
+
     // Check if file exists
     if !path.exists() {
         return Err(CliError::ConfigFileNotFound {
@@ -52,7 +69,12 @@ pub fn load_paladin_config(path: &Path) -> Result<PaladinYamlConfig, CliError> {
     // Validate configuration
     config.validate()?;
 
-    Ok(config)
+    let written: Written = serde_yaml::from_str(&contents).map_err(|e| CliError::InvalidYaml {
+        path: path.to_path_buf(),
+        source: e,
+    })?;
+
+    Ok((config, written.temperature.is_some()))
 }
 
 /// Load Battalion configuration from YAML file
@@ -397,6 +419,26 @@ provider:
         assert_eq!(config.name, "test-paladin");
         assert_eq!(config.model, "gpt-4o-mini");
         assert_eq!(config.provider.provider_type, "openai");
+    }
+
+    #[test]
+    fn only_a_temperature_the_file_writes_is_noted() {
+        let base = "name: p\nsystem_prompt: s\nmodel: m\nprovider:\n  type: openai\n";
+        // The loaded value is the same for the first two; only the note differs.
+        for (extra, written) in [
+            ("", false),
+            ("temperature: 0.7\n", true),
+            ("# temperature: 0.2\n", false),
+            ("other:\n  temperature: 0.2\n", false),
+        ] {
+            let mut file = NamedTempFile::new().unwrap();
+            write!(file, "{base}{extra}").unwrap();
+            file.flush().unwrap();
+
+            let (config, noted) = load_paladin_config_noting_temperature(file.path()).unwrap();
+            assert_eq!(noted, written, "{extra:?}");
+            assert_eq!(config.temperature, 0.7, "{extra:?}");
+        }
     }
 
     #[test]

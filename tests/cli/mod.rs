@@ -13,6 +13,7 @@ mod helpers;
 // mod garrison_config_test;
 // mod integration_tests;
 
+mod agent_run_temperature_test;
 #[cfg(unix)]
 mod arsenal_list_env_test;
 mod battalion_provider_test;

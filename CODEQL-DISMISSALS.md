@@ -277,9 +277,9 @@ revisit_condition = "as for alert 45 -- field-sensitive setter taint in rust-que
 [[dismissal]]
 alert_number = 49
 rule_id = "rust/cleartext-logging"
-path = "src/bin/paladin-server.rs:581"
+path = "src/bin/paladin-server.rs:599"
 anchor = '"agent API authentication ENABLED ({} API key(s){})",'
-why_present = "`build_auth_config` collects `cfg.api_keys` into the `AgentAuthConfig::api_keys` map; both names match the rule's credential heuristic, so the map is a tainted source. The startup banner `info!(\"agent API authentication ENABLED ({} API key(s){})\", auth.api_keys.len(), ...)` at paladin-server.rs:581 interpolates `auth.api_keys.len()`, and taint propagates through `.len()`."
+why_present = "`build_auth_config` collects `cfg.api_keys` into the `AgentAuthConfig::api_keys` map; both names match the rule's credential heuristic, so the map is a tainted source. The startup banner `info!(\"agent API authentication ENABLED ({} API key(s){})\", auth.api_keys.len(), ...)` at paladin-server.rs:599 interpolates `auth.api_keys.len()`, and taint propagates through `.len()`."
 why_dismissed = "The value written is the integer count of configured API keys, never a key, a key prefix, or a principal name. Direct inspection of the `info!` arguments confirms only `.len()` and a static `\" + bearer token\"` suffix are interpolated. The count is deliberately logged so an operator can confirm at boot that fail-closed auth found the credentials it expected (the surrounding `has_credentials()` guard refuses to start otherwise)."
 dismissed_reason = "false positive"
 owner = "DF3NDR"
@@ -669,15 +669,15 @@ revisit_condition = "the rust-queries heuristic stops treating a field named `se
 [[dismissal]]
 alert_number = 93
 rule_id = "rust/cleartext-logging"
-path = "src/main.rs:59"
+path = "src/main.rs:71"
 anchor = 'info!("{}", settings_summary(&config));'
-why_present = "`info!(\"{}\", settings_summary(&config));` at src/main.rs:59 in `main`, immediately after the configuration loads, logs the String built by `settings_summary` (src/main.rs:19-36). The flagged expression is the `... .len()` in `http.auth.api_keys.len()` at line 24, which the rule treats as derived from the `api_keys` credential field; the annotation reads \"This operation writes [... .len()](1) to a log file.\""
+why_present = "`info!(\"{}\", settings_summary(&config));` at src/main.rs:71 in `run` (called by `main`), immediately after the configuration loads, logs the String built by `settings_summary` (src/main.rs:19-36). The flagged expression is the `... .len()` in `http.auth.api_keys.len()` at line 24, which the rule treats as derived from the `api_keys` credential field; the annotation reads \"This operation writes [... .len()](1) to a log file.\""
 why_dismissed = "F-58-08. `settings_summary` was introduced by `74317f48a` (fix(56-11), DF-07) precisely to stop the whole `Settings` being logged. It renders `llm_type`, `server.host`, `server.port`, `agents.len()`, and either `http.auth.enabled` with `http.auth.api_keys.len()` -- an integer COUNT of configured keys -- or `http=none`. No key value, no `llm_api_key` and no URL is read into the line; a count of credentials is not a credential."
 dismissed_reason = "false positive"
 owner = "DF3NDR"
 review_date = "2027-06-30"
-scope = "the single info! call at line 59 of `main` in src/main.rs (shipped binary); the tainted expression is `http.auth.api_keys.len()` flowing through settings_summary"
-compensating_control = "DF-07 redaction (ApiKeyConfig redacts in Debug; the whole Settings is no longer logged); the unit tests `settings_summary_names_no_credential` and `settings_summary_names_the_shape_without_values` (src/main.rs:88-120) assert neither the `llm_api_key` sentinel nor an `http.auth.api_keys` sentinel appears in the line, that the line does not dump `Settings {`, and that only the count `http.auth.api_keys=1` is shown; CodeQL is advisory-only; the manual credential-handling review in security.instructions.md covers this call site."
+scope = "the single info! call at line 71, in `run` of src/main.rs (shipped binary); the tainted expression is `http.auth.api_keys.len()` flowing through settings_summary"
+compensating_control = "DF-07 redaction (ApiKeyConfig redacts in Debug; the whole Settings is no longer logged); the unit tests `settings_summary_names_no_credential` and `settings_summary_names_the_shape_without_values` (src/main.rs:100-149) assert neither the `llm_api_key` sentinel nor an `http.auth.api_keys` sentinel appears in the line, that the line does not dump `Settings {`, and that only the count `http.auth.api_keys=1` is shown; CodeQL is advisory-only; the manual credential-handling review in security.instructions.md covers this call site."
 revisit_condition = "the rust-queries heuristic stops treating `.len()` of a credential collection as the collection's content, or `settings_summary` is changed to render any key, token, URL or value from `Settings` (a security regression this row must not outlive) -- whichever comes first"
 ```
 <!-- END MACHINE-READABLE REGISTER -->

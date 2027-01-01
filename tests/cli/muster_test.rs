@@ -77,3 +77,49 @@ fn a_run_without_those_flags_warns_of_nothing() {
     assert!(output.status.success(), "{}", stderr_of(&output));
     assert!(!stderr_of(&output).contains("no effect"));
 }
+
+/// The run hint of `stdout`, without its `paladin-cli` word.
+fn hinted_arguments(stdout: &str) -> &str {
+    stdout
+        .lines()
+        .find_map(|line| line.split_once("To run this battalion: paladin-cli "))
+        .map(|(_, arguments)| arguments)
+        .unwrap_or_else(|| panic!("no run hint:\n{stdout}"))
+}
+
+/// The run hint can be pasted into a POSIX shell: the shell reads the saved path as one word.
+#[cfg(unix)]
+#[test]
+fn the_run_hint_quotes_a_path_for_the_shell() {
+    for path in [
+        "my team.yaml",
+        "it's a team.yaml",
+        "team;touch pasted.yaml",
+        "$HOME-`id`.yaml",
+        "plain-team_1.yaml",
+    ] {
+        let dir = temp_dir();
+        let output = muster(dir.path(), &["-o", path]);
+        assert!(output.status.success(), "{}", stderr_of(&output));
+        let stdout = stdout_of(&output);
+        let arguments = hinted_arguments(&stdout);
+
+        // The words the shell makes of the arguments, one on each line.
+        let words = Command::new("sh")
+            .args(["-c", &format!("printf '%s\\n' {arguments}")])
+            .current_dir(dir.path())
+            .env_clear()
+            .output()
+            .expect("run sh");
+
+        assert_eq!(
+            stdout_of(&words),
+            format!("battalion\nrun\n-c\n{path}\n-t\nformation\n"),
+            "{arguments}"
+        );
+        assert!(!dir.path().join("pasted.yaml").exists(), "{arguments}");
+        if path.starts_with("plain") {
+            assert!(arguments.contains(&format!("-c {path} -t")), "{arguments}");
+        }
+    }
+}

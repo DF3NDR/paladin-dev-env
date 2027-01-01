@@ -147,6 +147,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The Redis queue adapter and the Redis node cache (`paladin-storage`) percent-encode the password in the URL they build, so a password holding `@`, `/`, `:`, `#`, `?`, `%` or a space is sent as configured. A password that was percent-encoded by hand to get around this must now be written as it is (MIGRATION 12.1).
 
+- The run hint `paladin-cli muster` prints quotes a saved path that a POSIX shell would split or expand, so the line can be pasted.
+
 ### Security
 
 - The Arsenal MCP client moves to rmcp 3.12, closing RUSTSEC-2026-0457 and RUSTSEC-2026-0462; both rows are deleted from `SECURITY-EXCEPTIONS.md`, `deny.toml` and `.cargo/audit.toml`. An MCP response body is now bounded: a JSON body or one SSE event over 16 MiB fails the call, and a non-JSON error body is read only up to a 64 KiB prefix (SEC-08). The caps bound one response or event, not how long a server takes to send it.

@@ -9,6 +9,7 @@ use crate::application::cli::formatters::output::OutputFormatter;
 use crate::application::cli::interactive::prompts::PromptBuilder;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use tokio::fs;
 
 /// Battalion pattern types that can be recommended
@@ -150,8 +151,28 @@ fn ignored_flags_warning(provider: Option<&str>, model: Option<&str>) -> Option<
     Some(format!("{named} no effect: muster does not call a model"))
 }
 
+/// `path` as one word of a POSIX shell: as it is when no character of it means anything to the
+/// shell, otherwise in single quotes.
+fn shell_word(path: &str) -> Cow<'_, str> {
+    let plain = |c: char| {
+        c.is_ascii_alphanumeric()
+            || matches!(
+                c,
+                '_' | '-' | '.' | '/' | '@' | '%' | '+' | '=' | ':' | ','
+            )
+            // The path separator of Windows, whose shells do not take these quotes.
+            || (cfg!(windows) && c == '\\')
+    };
+    if !path.is_empty() && path.chars().all(plain) {
+        return Cow::Borrowed(path);
+    }
+    // A single quote ends the quoted part, stands behind a backslash, and opens it again.
+    Cow::Owned(format!("'{}'", path.replace('\'', "'\\''")))
+}
+
 /// The closing line of a run that did not execute: the command that runs the saved file
 fn run_hint(path: &str, pattern: &BattalionPattern) -> String {
+    let path = shell_word(path);
     format!(
         "\nTo run this battalion: paladin-cli battalion run -c {path} -t {}",
         pattern.as_str()

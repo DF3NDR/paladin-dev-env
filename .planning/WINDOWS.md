@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 9
+open_count: 8
 waived_count: 52
-fixed_count: 58
+fixed_count: 59
 total_count: 119
-last_updated: 2026-12-31T20:18:13.123Z
+last_updated: 2027-01-01T01:26:37.068Z
 ---
 
 # Broken Windows Ledger
@@ -133,7 +133,7 @@ last_updated: 2026-12-31T20:18:13.123Z
 | 116 | 70.1 | stub | src/application/cli/commands/muster.rs | 467 | execute_battalion runs nothing; --execute saves the file and ends with exit code 2 (pre-existing; todo 2026-12-31-muster-has-no-llm-analysis-and-no-execute, Phase 71) | open |  | 2026-12-31T16:14:57.066Z |  |
 | 117 | 70.1 | stub | src/application/cli/commands/muster.rs | 437 | muster 'Edit configuration?' opens no editor and keeps the generated text (pre-existing; documented in cli-muster.md) | open |  | 2026-12-31T16:14:57.178Z |  |
 | 118 | 70.1 | deviation | src/application/cli/commands/arsenal.rs | 256 | arsenal list and arsenal test panic on a long non-ASCII tool description (pre-existing, found by plan 70.1-07, not fixed) | open |  | 2026-12-31T19:08:48.883Z |  |
-| 119 | 70.1 | unmet-truth | docs/src/appendix/cli-onboarding.md |  | DOCS-17 left Pending by 70.1-09: the sample screens and prose of steps 1 to 4 still describe what the onboarding wizard does not do | open |  | 2026-12-31T20:18:13.123Z |  |
+| 119 | 70.1 | unmet-truth | docs/src/appendix/cli-onboarding.md |  | DOCS-17 left Pending by 70.1-09: the sample screens and prose of steps 1 to 4 still describe what the onboarding wizard does not do | fixed | 70.1 gap closure, gap 1 (2027-01-01): steps 1 to 4 and 6 of the page, the step 5 prompt, the step 7 screen and the troubleshooting section were rewritten from onboarding.rs and from runs of the built binary through a pseudo-terminal. The all-keys-validated lines come from code and unit tests only. DOCS-17 awaits re-verification. | 2026-12-31T20:18:13.123Z | 2027-01-01T01:26:37.068Z |
 
 ````json
 [
@@ -1560,10 +1560,10 @@ last_updated: 2026-12-31T20:18:13.123Z
     "file": "docs/src/appendix/cli-onboarding.md",
     "line": null,
     "description": "DOCS-17 left Pending by 70.1-09: the sample screens and prose of steps 1 to 4 still describe what the onboarding wizard does not do",
-    "status": "open",
-    "reason": "",
+    "status": "fixed",
+    "reason": "70.1 gap closure, gap 1 (2027-01-01): steps 1 to 4 and 6 of the page, the step 5 prompt, the step 7 screen and the troubleshooting section were rewritten from onboarding.rs and from runs of the built binary through a pseudo-terminal. The all-keys-validated lines come from code and unit tests only. DOCS-17 awaits re-verification.",
     "recorded_at": "2026-12-31T20:18:13.123Z",
-    "resolved_at": null
+    "resolved_at": "2027-01-01T01:26:37.068Z"
   }
 ]
 ````

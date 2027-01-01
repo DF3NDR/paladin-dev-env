@@ -6,7 +6,7 @@ Interactive setup wizard to configure your Paladin environment quickly and corre
 
 The `paladin-cli onboarding` command provides a step-by-step wizard that:
 - Guides you through provider selection (OpenAI, Anthropic, DeepSeek)
-- Securely collects and validates API keys
+- Collects API keys without showing them, and checks each one with one request to its provider
 - Creates/updates your `.env` file with proper configuration
 - Generates sample configuration files for quick start
 - Provides next steps and helpful resources
@@ -29,11 +29,13 @@ The `cli` feature is required, and `--locked` builds against the lockfile publis
 paladin-cli onboarding
 
 # Follow the interactive prompts
-# ✓ Provider selection
-# ✓ API key input (masked)
-# ✓ Real-time validation
-# ✓ Configuration file creation
-# ✓ Sample generation
+# 1. Welcome
+# 2. Provider selection
+# 3. API key input (nothing is shown while you type)
+# 4. Key check
+# 5. .env file
+# 6. Sample files
+# 7. Summary
 ```
 
 The `onboarding` subcommand takes no flags beyond the two global ones:
@@ -53,85 +55,128 @@ Options:
 ## Wizard Flow
 
 The wizard takes no arguments of its own, reads no environment variable of its own and needs a
-terminal.
+terminal. It runs seven steps, and each one opens with a `━━ name ━━` line and a boxed
+title. The screens below are the text the wizard prints, without its colours. On a real terminal the
+right edge of a boxed title does not line up with its top and bottom.
 
 ### Step 1: Welcome Screen
 
-```
-╔══════════════════════════════════════════════════════════╗
-║                                                          ║
-║   Welcome to Paladin! 🛡️                                 ║
-║                                                          ║
-║   This wizard will help you set up your environment.    ║
-║                                                          ║
-╚══════════════════════════════════════════════════════════╝
+```text
+━━ Welcome ━━
+┌═══════════════════════════════┐
+│ Welcome to Paladin! 🛡️ │
+└═══════════════════════════════┘
 
-What Paladin can do:
-  • Run autonomous AI agents (Paladins)
-  • Orchestrate multi-agent battalions
-  • Execute complex workflows with memory
-  • Integrate external tools via Arsenal
+✓ Let's get you set up with a multi-agent orchestration framework.
+
+This wizard will help you:
+  • Configure LLM provider API keys
+  • Set up your environment file
+  • Validate API connectivity
+  • Generate sample configurations
+
+Ready to begin? [Y/n]
 ```
+
+Press Enter or `y` to go on. With `n` the wizard prints
+`⚠ Onboarding cancelled. Run 'paladin-cli onboarding' anytime to restart.` and
+`Error: Operation cancelled by user`, and exits with code 2.
 
 ### Step 2: Provider Selection
 
-Choose your LLM provider(s):
+```text
+━━ Provider Selection ━━
+┌══════════════════════════┐
+│ LLM Provider Selection │
+└══════════════════════════┘
 
+Select one or more LLM providers to configure:
+
+Select providers (use Space to select, Enter to confirm):
+> [x] OpenAI
+  [ ] Anthropic
+  [ ] DeepSeek
 ```
-? Select your primary LLM provider:
-  ❯ OpenAI (GPT-4, GPT-3.5)
-    Anthropic (Claude 3)
-    DeepSeek (DeepSeek V2)
-```
+
+You can select several providers. OpenAI is selected when the question opens. After Enter the wizard
+prints the selection, for example `✓ Selected providers: OpenAI, Anthropic`.
+
+Select at least one. With nothing selected the wizard prints
+`✗ At least one provider must be selected.` and does not ask again: it stops at the next step with
+`Error: Configuration validation failed: No providers selected`. Run it again.
 
 **Supported Providers:**
 
-| Provider | Models | Best For | API Key Format |
-|----------|--------|----------|----------------|
-| **OpenAI** | GPT-4, GPT-3.5-turbo | General purpose, function calling | `sk-...` |
-| **Anthropic** | Claude 3 Opus/Sonnet/Haiku | Long context, analysis | `sk-ant-...` |
-| **DeepSeek** | DeepSeek V2 | Cost-effective, code generation | `sk-...` |
+| Provider | Variable in `.env` | Model in the sample Paladins | How the key is checked |
+|----------|--------------------|------------------------------|------------------------|
+| **OpenAI** | `OPENAI_API_KEY` | `gpt-4o-mini` | Requests the model list |
+| **Anthropic** | `ANTHROPIC_API_KEY` | `claude-3-5-sonnet-20241022` (see [step 6](#step-6-sample-configuration-generation)) | Sends a one-token message |
+| **DeepSeek** | `DEEPSEEK_API_KEY` | `deepseek-chat` | Requests the model list |
 
 ### Step 3: API Key Input
 
-Secure API key collection with masking:
+The wizard asks for one key for each selected provider:
 
+```text
+━━ API Key Input ━━
+┌═════════════════════════┐
+│ API Key Configuration │
+└═════════════════════════┘
+
+Enter your OpenAI API key:
+OPENAI_API_KEY:
 ```
-? Enter your OpenAI API key:
-  [****************************************]
 
-✓ Validating API key...
-✓ Connection successful!
-  Available models: gpt-4o-mini, gpt-5.4-mini
-```
+Nothing is shown while you type or paste. After Enter the line reads `OPENAI_API_KEY: [hidden]`, and
+after the last key the wizard prints how many it has, for example `✓ Configured 1 API key(s)`.
 
-**Security Features:**
-- ✅ Input is masked (not visible in terminal history)
-- ✅ Keys are validated before saving
-- ✅ Real API calls test connectivity
-- ✅ Clear error messages if validation fails
+An empty answer is not accepted: the same question is asked again. To leave out a provider you
+selected, press Ctrl+C and start the wizard again. Nothing has been written at this point.
 
 ### Step 4: API Key Validation
 
-Real-time validation ensures your keys work:
+The wizard sends one request to each provider you entered a key for. When the OpenAI key is accepted:
 
+```text
+━━ API Validation ━━
+┌══════════════════┐
+│ API Validation │
+└══════════════════┘
+
+Testing API connectivity...
+
+⠏ OpenAI ✓
+
+✓ All API keys validated successfully!
 ```
-Validating OpenAI API key...
-  ✓ Authentication successful
-  ✓ Models accessible: gpt-4o-mini, gpt-5.4-mini
-  ✓ Response time: 342ms
 
-Configuration Status:
-  ✓ OPENAI_API_KEY: Valid
-  ⚠ ANTHROPIC_API_KEY: Not configured (optional)
-  ⚠ DEEPSEEK_API_KEY: Not configured (optional)
+When the request fails, here because the provider could not be reached:
+
+```text
+Testing API connectivity...
+
+⠏ OpenAI ✗
+✗ Validation failed: Paladin execution error: API request failed: error sending request for url (https://api.openai.com/v1/models)
+
+⚠ You can continue setup, but verify your API key later.
+
+
+⚠ 1 of 1 API key validations failed; setup continues
 ```
 
-**Validation Process:**
-1. Calls provider's authentication endpoint
-2. Lists available models
-3. Measures response time
-4. Reports any errors with suggestions
+When the provider answers with an error, the line after the `✗` names the HTTP status and holds an
+excerpt of the reply with the key redacted. The wizard goes on to the next step either way.
+
+**What the check does:**
+
+- OpenAI: a `GET` of `https://api.openai.com/v1/models`.
+- DeepSeek: a `GET` of `https://api.deepseek.com/v1/models`.
+- Anthropic: a `POST` to `https://api.anthropic.com/v1/messages` that asks the model
+  `claude-haiku-5-5` for at most one token.
+
+A key passes when the reply has a success status. The wizard reads nothing else from a successful
+reply, so it does not check which models your account can use. A request waits at most 10 seconds and
+follows no redirect.
 
 ### Step 5: Environment File Creation
 
@@ -141,11 +186,15 @@ asks what to do with it. Merge is listed first and is selected, so pressing Ente
 ```text
 ⚠ Found existing file: .env
 
-? How should we proceed?
-  ❯ Merge (keep every existing line, update the keys you entered)
-    Overwrite (replace existing file)
-    Skip (keep existing file)
+How should we proceed?:
+> Merge (keep every existing line, update the keys you entered)
+  Overwrite (replace existing file)
+  Skip (keep existing file)
 ```
+
+Merge then prints `✓ Merged with existing .env file`, Overwrite prints `✓ Created .env file`, and Skip
+prints `ℹ Keeping existing .env file` and writes nothing. When there is no `.env` the wizard does not
+ask: it prints `Creating new .env file...` and `✓ Created .env file`.
 
 **Merge Strategy:**
 
@@ -217,21 +266,42 @@ an application reads through its own `Settings` (see
 
 ### Step 6: Sample Configuration Generation
 
-The wizard generates ready-to-use example files:
+```text
+━━ Sample Configurations ━━
+┌═════════════════════════┐
+│ Sample Configurations │
+└═════════════════════════┘
 
+Create sample configuration files? [Y/n]
 ```
-Generating sample configurations...
-  ✓ examples/basic_paladin.yaml
-  ✓ examples/formation.yaml
-  ✓ examples/phalanx.yaml
-  ✓ examples/paladin_with_rag.yaml
 
-These examples demonstrate:
-  • Basic single-agent configuration
-  • Sequential execution (Formation)
-  • Parallel execution (Phalanx)
-  • RAG-enabled agent with memory
+Press Enter or `y`, and the wizard writes four files into `examples/` under the working directory,
+creating the directory if needed:
+
+```text
+⠏ Sample files created
+  • examples/basic_paladin.yaml
+  • examples/formation.yaml
+  • examples/phalanx.yaml
+  • examples/paladin_with_rag.yaml
 ```
+
+A file of the same name that is already there is overwritten without a question. With `n` the wizard
+prints `ℹ Skipped sample generation` and writes none.
+
+| File | What it holds | Provider it names |
+|------|---------------|-------------------|
+| `basic_paladin.yaml` | One Paladin, `Assistant` | The first one you selected |
+| `formation.yaml` | A Formation of two Paladins, run in sequence | OpenAI, whatever you selected |
+| `phalanx.yaml` | A Phalanx of three Paladins, run in parallel | OpenAI, whatever you selected |
+| `paladin_with_rag.yaml` | A Paladin with a SQLite Garrison (`./garrison.db`, 100 entries) | The first one you selected |
+
+"First" follows the order of the list: OpenAI, Anthropic, DeepSeek. The two Battalion samples need
+`OPENAI_API_KEY`: [`battalion run` uses OpenAI only](cli-usage.md#the-provider-battalion-run-supports).
+
+If the first provider you selected is Anthropic, change the `model` line of the two Paladin samples
+before you run them. The wizard writes `claude-3-5-sonnet-20241022`, and Anthropic's API answered
+`404 not_found_error` for that id when this project probed it.
 
 ### Step 7: Completion Summary
 
@@ -239,7 +309,10 @@ When every key you entered was validated, the wizard ends like this (here with t
 merged `.env` and the sample files):
 
 ```text
-Setup Complete! 🎉
+━━ Summary ━━
+┌════════════════════════┐
+│ Setup Complete! 🎉 │
+└════════════════════════┘
 
 ✓ Your Paladin environment is ready!
 
@@ -264,8 +337,7 @@ will not load gives the headline `Setup finished with warnings` and repeats the 
 The number of configured providers counts the validated keys. If a key failed validation, the
 headline is `Setup finished with warnings`, the ready line is left out, and a warning names each
 provider whose key failed. A failed key is still written to `.env` by Merge and by Overwrite, so
-correct it and run `paladin-cli setup-check`. If no key was validated, the headline is the same and
-the warning reads `No API key was validated`. After Skip, the list reads
+correct it and run `paladin-cli setup-check`. After Skip, the list reads
 `Kept existing .env file unchanged`: the keys you entered were not written, even the ones that were
 validated.
 
@@ -273,20 +345,19 @@ validated.
 
 ### API Key Validation Fails
 
-**Problem:** "Authentication failed" error
+**Problem:** A `✗ Validation failed:` line under a provider.
 
 **Solutions:**
-1. **Check key format:**
-   - OpenAI: Must start with `sk-` (51+ characters)
-   - Anthropic: Must start with `sk-ant-` (40+ characters)
-   - DeepSeek: Must start with `sk-` (40+ characters)
+1. **Read the rest of the line.** `API request failed: error sending request for url (...)` means that
+   no reply came back: check the network, proxy and firewall. An HTTP status such as
+   `401 Unauthorized` means that the provider answered and refused the request.
 
-2. **Verify key is active:**
-   - Log into provider dashboard
-   - Check API key hasn't been revoked
-   - Verify account has credits/billing set up
+2. **Verify the key is active:**
+   - Log into the provider dashboard
+   - Check that the key was copied completely and has not been revoked
+   - Verify that the account has credits or billing set up
 
-3. **Network connectivity:**
+3. **Test the connection yourself.** Your shell does not read `.env`, so export the variable first:
    ```bash
    # Test OpenAI connectivity
    curl https://api.openai.com/v1/models \
@@ -295,22 +366,23 @@ validated.
 
 ### .env File Not Created
 
-**Problem:** No `.env` file after completion
+**Problem:** No `.env` file, or an unchanged one, after the wizard ends.
 
 **Solutions:**
-1. **Check file permissions:**
+1. **Check how far the wizard got.** It writes `.env` in step 5, so a run that you cancelled or that
+   stopped earlier wrote nothing. Skip in step 5 keeps the file as it is.
+
+2. **Run the wizard directly in a terminal.** When its output is piped or redirected, as with
+   `2>&1 | tee onboarding.log`, it stops at the first question with
+   `Error: User input error: IO error: not a terminal`.
+
+3. **Check file permissions:**
    ```bash
    # Ensure write permissions in current directory
    ls -la .
    ```
 
-2. **Run with explicit output:**
-   ```bash
-   # Check for error messages
-   paladin-cli onboarding 2>&1 | tee onboarding.log
-   ```
-
-3. **Create manually** from a checkout of the repository:
+4. **Create manually** from a checkout of the repository:
    ```bash
    # Copy from the example file
    cp .env.example .env
@@ -323,7 +395,7 @@ validated.
 
 ### Sample Configs Not Generated
 
-**Problem:** Examples directory is empty
+**Problem:** `✗ Error generating samples:`, or no files in `examples/` because you answered `n`.
 
 **Solutions:**
 1. **Check directory exists:**
@@ -333,7 +405,7 @@ validated.
 
 2. **Verify write permissions:**
    ```bash
-   chmod 755 examples
+   chmod u+w examples
    ```
 
 3. **Generate manually:**
@@ -354,4 +426,4 @@ validated.
 - [CLI Usage Guide](cli-usage.md)
 - [Quick Start Guide](../getting-started/quickstart.md)
 - [Installation Guide](../getting-started/installation.md)
-- [Provider Configuration](../contributing/contributing-providers.md)
+- [Contributing New LLM Providers](../contributing/contributing-providers.md)

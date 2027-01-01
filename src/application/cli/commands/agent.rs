@@ -19,6 +19,7 @@ use crate::application::cli::config::paladin_config::PaladinYamlConfig;
 use crate::application::cli::error::CliError;
 use crate::application::cli::formatters::output::chatter;
 use crate::application::cli::templates::paladin_template::generate_paladin_template;
+use crate::application::cli::templates::require_writable_name;
 use crate::application::services::paladin::paladin_builder::PaladinBuilder;
 use crate::core::platform::container::autonomous_config::HandoffConfig;
 use clap::Subcommand;
@@ -136,6 +137,15 @@ pub fn handle_agent_new(args: AgentNewArgs) -> Result<(), CliError> {
             ),
         });
     }
+
+    // A Paladin file without a name does not load.
+    if args.name.is_empty() {
+        return Err(CliError::InvalidFieldValue {
+            field: "name".to_string(),
+            message: "must not be empty".to_string(),
+        });
+    }
+    require_writable_name(&args.name)?;
 
     // Check if output file already exists and prompt for confirmation
     if args.output.exists() {

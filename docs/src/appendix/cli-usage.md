@@ -362,7 +362,8 @@ paladin-cli agent new -n <name> -o <output> [-p <provider>]
 ```
 
 **Options:**
-- `-n, --name <NAME>` - Paladin name (required)
+- `-n, --name <NAME>` - Paladin name (required). It must not be empty or hold DEL or a C1
+  control character
 - `-o, --output <PATH>` - Output file path (required)
 - `-p, --provider <PROVIDER>` - LLM provider (optional, default: openai)
   - Valid values: `openai`, `deepseek`, `anthropic`

@@ -169,6 +169,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `OutputFormatter::format_battalion_result` with `verbose` no longer panics on a long Paladin output that holds non-ASCII text: the 200-byte preview is cut between characters. No `paladin-cli` command calls it; code that uses the formatter was affected.
 
+- `paladin-cli agent new` writes a name that holds a double quote, a backslash or a line break so that the file loads and gives the name back; before, the file did not load or held another name. It refuses an empty name and a name with DEL or a C1 control character, with exit code 1 and nothing written (MIGRATION 12.1).
+
 ### Security
 
 - The Arsenal MCP client moves to rmcp 3.12, closing RUSTSEC-2026-0457 and RUSTSEC-2026-0462; both rows are deleted from `SECURITY-EXCEPTIONS.md`, `deny.toml` and `.cargo/audit.toml`. An MCP response body is now bounded: a JSON body or one SSE event over 16 MiB fails the call, and a non-JSON error body is read only up to a 64 KiB prefix (SEC-08). The caps bound one response or event, not how long a server takes to send it.

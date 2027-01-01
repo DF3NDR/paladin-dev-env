@@ -28,6 +28,7 @@
 use crate::application::cli::error::CliError;
 use crate::application::cli::formatters::output::{OutputMode, chatter, notice, output_mode};
 use crate::application::cli::templates::battalion_template::generate_battalion_template;
+use crate::application::cli::templates::require_writable_name;
 use clap::Subcommand;
 use colored::Colorize;
 use paladin_core::platform::container::aegis::{Aegis, TimeoutPolicy};
@@ -225,14 +226,7 @@ pub fn handle_battalion_new(args: BattalionNewArgs) -> Result<(), CliError> {
         });
     }
 
-    // The template quotes the name with JSON escapes, which leave DEL and the C1 controls as
-    // they are, and a YAML file may not hold them. The message does not echo the name.
-    if args.name.chars().any(|c| matches!(c, '\u{7f}'..='\u{9f}')) {
-        return Err(CliError::InvalidFieldValue {
-            field: "name".to_string(),
-            message: "must not hold DEL or a C1 control character".to_string(),
-        });
-    }
+    require_writable_name(&args.name)?;
 
     // Check if output file already exists and prompt for confirmation
     if args.output.exists() {

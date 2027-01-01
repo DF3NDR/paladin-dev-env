@@ -279,6 +279,12 @@ an application reads through its own `Settings` (see
 Create sample configuration files? [Y/n]
 ```
 
+The two Battalion samples use OpenAI. When you did not select it, the wizard says so before it asks:
+
+```text
+⚠ You did not select OpenAI. The two Battalion samples, formation.yaml and phalanx.yaml, use OpenAI whatever you selected and need OPENAI_API_KEY to run.
+```
+
 Press Enter or `y`, and the wizard writes four files into `examples/` under the working directory,
 creating the directory if needed:
 

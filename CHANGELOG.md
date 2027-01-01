@@ -143,6 +143,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `paladin-cli muster` says on standard error, also with `--quiet`, that `--provider` and `--model` have no effect, because it does not call a model. Their help text says the same.
 
+- The onboarding wizard says, before it offers sample files to someone who did not select OpenAI, that the two Battalion samples use OpenAI and need `OPENAI_API_KEY`.
+
 ### Security
 
 - The Arsenal MCP client moves to rmcp 3.12, closing RUSTSEC-2026-0457 and RUSTSEC-2026-0462; both rows are deleted from `SECURITY-EXCEPTIONS.md`, `deny.toml` and `.cargo/audit.toml`. An MCP response body is now bounded: a JSON body or one SSE event over 16 MiB fails the call, and a non-JSON error body is read only up to a 64 KiB prefix (SEC-08). The caps bound one response or event, not how long a server takes to send it.

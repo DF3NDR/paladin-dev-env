@@ -545,6 +545,19 @@ impl WizardStep for EnvFileStep {
     }
 }
 
+/// What to say before the samples are offered when OpenAI is not among `selected`, the
+/// comma-separated names of the selected providers: the two Battalion samples name `openai`.
+fn battalion_samples_notice(selected: &str) -> Option<&'static str> {
+    let openai_selected = selected
+        .split(',')
+        .filter_map(Provider::from_name)
+        .any(|provider| provider == Provider::OpenAI);
+    (!openai_selected).then_some(
+        "You did not select OpenAI. The two Battalion samples, formation.yaml and phalanx.yaml, \
+         use OpenAI whatever you selected and need OPENAI_API_KEY to run.",
+    )
+}
+
 // Sample Configurations Step
 struct SampleConfigsStep;
 
@@ -554,6 +567,14 @@ impl WizardStep for SampleConfigsStep {
 
         formatter.header("Sample Configurations");
         chatter!();
+
+        if let Some(notice) = context
+            .get(KEY_SELECTED_PROVIDERS)
+            .and_then(battalion_samples_notice)
+        {
+            formatter.warning(notice);
+            chatter!();
+        }
 
         let create = PromptBuilder::confirm("Create sample configuration files?")
             .with_default(true)
@@ -1504,6 +1525,29 @@ mod tests {
 
         // Restore original directory
         std::env::set_current_dir(original_dir).unwrap();
+    }
+
+    /// The generated battalion samples name `openai` whatever was selected, so the step that
+    /// offers them says so when OpenAI was not selected.
+    #[test]
+    fn the_battalion_samples_are_said_to_need_openai_when_it_was_not_selected() {
+        use crate::application::cli::templates::battalion_template::generate_battalion_template;
+
+        for selected in ["Anthropic", "DeepSeek", "Anthropic,DeepSeek"] {
+            let notice = battalion_samples_notice(selected).unwrap_or_default();
+
+            assert!(notice.contains("OPENAI_API_KEY"), "{selected}: {notice}");
+            assert!(notice.contains("formation.yaml"), "{notice}");
+            assert!(notice.contains("phalanx.yaml"), "{notice}");
+        }
+        for selected in ["OpenAI", "OpenAI,Anthropic"] {
+            assert_eq!(battalion_samples_notice(selected), None, "{selected}");
+        }
+        // The text holds as long as this does.
+        for pattern in ["formation", "phalanx"] {
+            let sample = generate_battalion_template("Sample", pattern).unwrap();
+            assert!(sample.contains("type: openai"), "{sample}");
+        }
     }
 
     #[test]

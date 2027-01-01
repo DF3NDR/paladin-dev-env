@@ -10,6 +10,7 @@ use crate::application::cli::formatters::progress::Spinner;
 use crate::application::cli::interactive::prompts::PromptBuilder;
 use crate::application::cli::interactive::wizard::{StepResult, Wizard, WizardContext, WizardStep};
 use crate::application::cli::templates::env::EnvTemplate;
+use crate::config::env_utils::{EnvLookup, process_env};
 use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -20,6 +21,7 @@ const KEY_API_KEYS_PREFIX: &str = "api_key_";
 const KEY_CREATE_SAMPLES: &str = "create_samples";
 const KEY_ENV_ACTION: &str = "env_action";
 const KEY_ENV_PROBLEM: &str = "env_problem";
+const KEY_UNWRITTEN: &str = "unwritten_providers";
 const KEY_VALIDATED_COUNT: &str = "validated_count";
 const KEY_FAILED_PROVIDERS: &str = "failed_providers";
 
@@ -508,10 +510,19 @@ impl WizardStep for EnvFileStep {
         };
 
         context.set(KEY_ENV_ACTION, action.name());
+        // Only Skip leaves entered keys unwritten.
+        record_unwritten(context, &[]);
 
         match action {
             EnvFileAction::Skip => {
                 formatter.info("Keeping existing .env file");
+                let entered = entered_keys(context)?;
+                let entered: Vec<(Provider, &str)> = entered
+                    .iter()
+                    .map(|(provider, key)| (*provider, key.as_str()))
+                    .collect();
+                let unwritten = unsupplied_providers(&entered, &process_env, &env_path);
+                record_unwritten(context, &unwritten);
             }
             EnvFileAction::Merge => {
                 let problem = write_env_file(context, true)?;
@@ -600,6 +611,8 @@ struct SetupFacts {
     env_action: Option<EnvFileAction>,
     /// Why the written `.env` will not load or give the entered keys. It holds no value.
     env_problem: Option<String>,
+    /// The providers whose entered key `paladin-cli` will not use, because `.env` was kept.
+    unwritten: Vec<String>,
     samples_created: bool,
 }
 
@@ -623,6 +636,13 @@ impl SetupFacts {
                 .get(KEY_ENV_ACTION)
                 .and_then(EnvFileAction::from_name),
             env_problem: context.get(KEY_ENV_PROBLEM).map(String::from),
+            unwritten: context
+                .get(KEY_UNWRITTEN)
+                .into_iter()
+                .flat_map(|names| names.split(','))
+                .filter(|name| !name.is_empty())
+                .map(String::from)
+                .collect(),
             samples_created: context.contains(KEY_CREATE_SAMPLES),
         }
     }
@@ -636,7 +656,8 @@ struct SetupSummary {
     ready: bool,
     /// What to say about key validation.
     notice: Option<String>,
-    /// What to say about the written `.env`.
+    /// What to say about the `.env` file: why the written one will not load, or which entered
+    /// keys a kept one does not give.
     env_notice: Option<String>,
     completed: Vec<String>,
 }
@@ -649,9 +670,39 @@ fn env_notice(problem: &str) -> String {
     )
 }
 
+/// What to say when Skip left keys out of `.env` that nothing else gives.
+fn unwritten_notice(providers: &[String]) -> String {
+    format!(
+        "The keys you entered were not written to .env. paladin-cli has no key, or one that was \
+         not checked, for {}. Add the key to .env, then run 'paladin-cli setup-check'.",
+        providers.join(", ")
+    )
+}
+
+/// The providers of `entered` for which `paladin-cli` would not use the entered key when the
+/// `.env` file at `path` stays as it is and `env` is the environment.
+///
+/// A variable that is set wins over the file, also when it is empty; otherwise the file has to
+/// load and give the entered key (see [`env_file::load_problem`]).
+fn unsupplied_providers(
+    entered: &[(Provider, &str)],
+    env: EnvLookup<'_>,
+    path: &Path,
+) -> Vec<&'static str> {
+    entered
+        .iter()
+        .filter(|(provider, key)| match env(provider.env_var()) {
+            Some(value) => value != *key,
+            None => env_file::load_problem(path, &[(provider.env_var(), key)]).is_some(),
+        })
+        .map(|(provider, _)| provider.name())
+        .collect()
+}
+
 /// The closing screen for `facts`. The environment is ready when the validation
 /// step ([`validation_summary`]) found every key valid, so the two cannot
-/// disagree, and the written `.env` loads and gives those keys.
+/// disagree, and `paladin-cli` will use those keys: the written `.env` loads and gives them,
+/// or, after Skip, the environment or the kept file does.
 fn setup_summary(facts: &SetupFacts) -> SetupSummary {
     let notice = match validation_summary(facts.validated, facts.failed.len()) {
         ValidationSummary::AllValidated => None,
@@ -664,11 +715,16 @@ fn setup_summary(facts: &SetupFacts) -> SetupSummary {
                 .to_string(),
         ),
     };
-    let env_notice = facts.env_problem.as_deref().map(env_notice);
+    let env_notice = facts
+        .env_problem
+        .as_deref()
+        .map(env_notice)
+        .or_else(|| (!facts.unwritten.is_empty()).then(|| unwritten_notice(&facts.unwritten)));
     let ready = notice.is_none() && env_notice.is_none();
 
     let mut completed = Vec::new();
-    if facts.validated > 0 {
+    // A validated key that nothing gives to `paladin-cli` configures no provider.
+    if facts.validated > 0 && facts.unwritten.is_empty() {
         completed.push(format!("Configured {} LLM provider(s)", facts.validated));
     }
     match facts.env_action {
@@ -696,6 +752,11 @@ fn setup_summary(facts: &SetupFacts) -> SetupSummary {
         env_notice,
         completed,
     }
+}
+
+/// Keep the providers whose entered key `paladin-cli` will not use, for the closing screen.
+fn record_unwritten(context: &mut WizardContext, providers: &[&str]) {
+    context.set(KEY_UNWRITTEN, providers.join(","));
 }
 
 /// Keep why the written `.env` will not load, for the closing screen.
@@ -771,25 +832,28 @@ impl WizardStep for SummaryStep {
 ///
 /// The file is replaced in one step, and on unix has mode 0600 (see [`write_env_file_at`]).
 fn write_env_file(context: &WizardContext, merge: bool) -> CliResult<Option<String>> {
+    let api_keys = entered_keys(context)?
+        .into_iter()
+        .map(|(provider, key)| (provider.env_var().to_string(), key))
+        .collect();
+
+    write_env_file_for(Path::new(".env"), &api_keys, merge)
+}
+
+/// The key entered for each selected provider that has one, in the order of selection.
+fn entered_keys(context: &WizardContext) -> CliResult<Vec<(Provider, String)>> {
     let provider_names = context
         .get(KEY_SELECTED_PROVIDERS)
         .ok_or_else(|| CliError::configuration("No providers selected".to_string()))?;
 
-    let providers: Vec<Provider> = provider_names
+    Ok(provider_names
         .split(',')
         .filter_map(Provider::from_name)
-        .collect();
-
-    // Collect API keys
-    let mut api_keys = HashMap::new();
-    for provider in providers {
-        let key_name = format!("{}{}", KEY_API_KEYS_PREFIX, provider.name());
-        if let Some(key) = context.get(&key_name) {
-            api_keys.insert(provider.env_var().to_string(), key.to_string());
-        }
-    }
-
-    write_env_file_for(Path::new(".env"), &api_keys, merge)
+        .filter_map(|provider| {
+            let key = context.get(&format!("{}{}", KEY_API_KEYS_PREFIX, provider.name()))?;
+            Some((provider, key.to_string()))
+        })
+        .collect())
 }
 
 /// Write the collected keys to the `.env` file at `path`, merging with what the
@@ -1019,6 +1083,7 @@ mod tests {
             failed: failed.iter().map(|name| (*name).to_string()).collect(),
             env_action: Some(action),
             env_problem: None,
+            unwritten: Vec::new(),
             samples_created: false,
         }
     }
@@ -1126,6 +1191,7 @@ mod tests {
                 failed: vec!["OpenAI".to_string(), "DeepSeek".to_string()],
                 env_action: Some(EnvFileAction::Skip),
                 env_problem: None,
+                unwritten: Vec::new(),
                 samples_created: true,
             }
         );
@@ -1235,6 +1301,90 @@ mod tests {
         assert!(!summary.ready);
         assert_eq!(summary.env_notice, None);
         assert!(summary.notice.is_some());
+    }
+
+    /// The providers for which `paladin-cli` would not use the entered key after Skip, when the
+    /// environment holds `exported` and the kept `.env` holds `content`.
+    fn unwritten_after_skip(content: &str, exported: &[(&str, &str)]) -> Vec<&'static str> {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join(".env");
+        std::fs::write(&path, content).unwrap();
+        let entered = [
+            (Provider::OpenAI, ENTERED),
+            (Provider::Anthropic, "test-key-not-a-secret-other"),
+        ];
+        let env = |name: &str| {
+            exported
+                .iter()
+                .find(|(found, _)| *found == name)
+                .map(|(_, value)| (*value).to_string())
+        };
+
+        unsupplied_providers(&entered, &env, &path)
+    }
+
+    #[test]
+    fn after_skip_a_key_counts_only_when_the_environment_or_the_env_file_gives_it() {
+        let both =
+            format!("OPENAI_API_KEY={ENTERED}\nANTHROPIC_API_KEY=test-key-not-a-secret-other\n");
+        let openai = ("OPENAI_API_KEY", ENTERED);
+        let anthropic = ("ANTHROPIC_API_KEY", "test-key-not-a-secret-other");
+
+        assert!(unwritten_after_skip(&both, &[]).is_empty());
+        assert!(unwritten_after_skip("", &[openai, anthropic]).is_empty());
+        assert!(unwritten_after_skip(&both, &[openai]).is_empty());
+        assert_eq!(unwritten_after_skip("", &[]), ["OpenAI", "Anthropic"]);
+        assert_eq!(unwritten_after_skip("", &[openai]), ["Anthropic"]);
+        // Another key in the file is one that was not checked.
+        assert_eq!(
+            unwritten_after_skip("OPENAI_API_KEY=old\n", &[anthropic]),
+            ["OpenAI"]
+        );
+        // An exported value wins over the file, also when it is empty.
+        assert_eq!(
+            unwritten_after_skip(&both, &[("OPENAI_API_KEY", "")]),
+            ["OpenAI"]
+        );
+    }
+
+    #[test]
+    fn keys_that_were_not_written_keep_the_environment_from_being_ready() {
+        let facts = SetupFacts {
+            unwritten: vec!["OpenAI".to_string()],
+            ..facts(1, &[], EnvFileAction::Skip)
+        };
+
+        let summary = setup_summary(&facts);
+
+        assert_eq!(summary.headline, "Setup finished with warnings");
+        assert!(!summary.ready);
+        let notice = summary.env_notice.clone().unwrap_or_default();
+        assert!(notice.contains("were not written"), "{notice}");
+        assert!(notice.contains("OpenAI"), "{notice}");
+        assert!(notice.contains("paladin-cli setup-check"), "{notice}");
+        assert!(has_line(&summary, "Kept existing .env file unchanged"));
+        assert!(
+            !summary
+                .completed
+                .iter()
+                .any(|item| item.contains("Configured")),
+            "{:?}",
+            summary.completed
+        );
+    }
+
+    #[test]
+    fn the_stored_unwritten_providers_reach_the_closing_screen() {
+        let mut context = WizardContext::new();
+
+        record_unwritten(&mut context, &["OpenAI", "DeepSeek"]);
+        assert_eq!(
+            SetupFacts::from_context(&context).unwritten,
+            ["OpenAI", "DeepSeek"]
+        );
+
+        record_unwritten(&mut context, &[]);
+        assert!(SetupFacts::from_context(&context).unwritten.is_empty());
     }
 
     #[test]

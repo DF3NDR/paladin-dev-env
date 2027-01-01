@@ -336,15 +336,26 @@ Completed:
 ```
 
 The screen says the environment is ready only when every key that was checked validated, at least
-one was checked, and the `.env` the wizard wrote loads and gives the keys you entered. A file that
-will not load gives the headline `Setup finished with warnings` and repeats the warning of step 5.
+one was checked, and `paladin-cli` will use the keys you entered: the `.env` the wizard wrote loads
+and gives them, or, after Skip, your environment or the kept `.env` already does. A file that will
+not load gives the headline `Setup finished with warnings` and repeats the warning of step 5.
 
 The number of configured providers counts the validated keys. If a key failed validation, the
 headline is `Setup finished with warnings`, the ready line is left out, and a warning names each
 provider whose key failed. A failed key is still written to `.env` by Merge and by Overwrite, so
-correct it and run `paladin-cli setup-check`. After Skip, the list reads
-`Kept existing .env file unchanged`: the keys you entered were not written, even the ones that were
-validated.
+correct it and run `paladin-cli setup-check`.
+
+After Skip, the list reads `Kept existing .env file unchanged`: the keys you entered were not
+written, even the ones that were validated. When a variable in your environment or the kept `.env`
+already gives each of them, the screen can still say ready. Otherwise the headline is
+`Setup finished with warnings`, no provider is counted as configured, and the warning names the
+providers:
+
+```text
+⚠ The keys you entered were not written to .env. paladin-cli has no key, or one that was not checked, for OpenAI. Add the key to .env, then run 'paladin-cli setup-check'.
+```
+
+A variable that is set wins over `.env`, so one that holds another value gives this warning too.
 
 ## Troubleshooting
 

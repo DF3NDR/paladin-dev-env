@@ -467,10 +467,11 @@ paladin-cli setup-check
 paladin-cli muster --task "workflow" --output workflow.yaml
 paladin-cli council --topic "Review this workflow config: $(cat workflow.yaml)"
 
-# Council for planning, then generate and execute the resulting config
+# Council for planning, then generate a config from the plan and run it
 paladin-cli council --topic "Best approach for task X" --save plan.md
-# Review plan.md, then generate and run the battalion config in one step
-paladin-cli muster --task "$(cat plan.md)" --execute
+# Review plan.md, then generate the battalion config. muster does not run it: it prints the
+# `paladin-cli battalion run` command, with the type it chose, for you to run
+paladin-cli muster --task "$(cat plan.md)" --output plan-team.yaml
 ```
 
 ### Batch Processing

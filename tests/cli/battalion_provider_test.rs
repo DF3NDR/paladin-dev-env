@@ -220,6 +220,32 @@ fn an_unknown_or_differently_spelled_provider_is_refused() {
     }
 }
 
+/// The loader refuses an unknown name in a `file:` entry, with a list that `agent run` accepts
+/// and `battalion run` does not. The refusal here is the Battalion's.
+#[test]
+fn an_unknown_provider_in_a_file_entry_is_answered_with_the_battalion_rule() {
+    for battalion_type in RUNNING_TYPES {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let dir = directory.path();
+        let config = config(
+            battalion_type,
+            entry(dir, Form::File, "one", "openai"),
+            entry(dir, Form::File, "two", "gemini"),
+            entry(dir, Form::File, "three", "openai"),
+        );
+
+        let (output, connected) = run(dir, battalion_type, &config, false);
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!connected, "{battalion_type}");
+        assert_eq!(output.status.code(), Some(1), "{battalion_type}:\n{stderr}");
+        for text in ["Paladin 2 (file \"two.yaml\")", SUPPORTS] {
+            assert!(stderr.contains(text), "{battalion_type}: {text}:\n{stderr}");
+        }
+        assert!(!stderr.contains("deepseek"), "{battalion_type}:\n{stderr}");
+    }
+}
+
 /// An `openai` battalion gets as far as it did: to the OpenAI key.
 #[test]
 fn an_openai_battalion_still_asks_for_the_openai_key() {

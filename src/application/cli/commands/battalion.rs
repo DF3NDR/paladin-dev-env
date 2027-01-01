@@ -82,11 +82,37 @@ fn require_run_provider(
     })
 }
 
+/// A `file:` entry's load error, put in the Battalion's terms when it is about the provider.
+/// The loader's own message lists the providers `agent run` accepts, which `battalion run` does
+/// not all run. `index` is as for [`require_run_provider`].
+fn file_entry_error(error: CliError, index: usize, file: &str) -> CliError {
+    if !is_provider_error(&error) {
+        return error;
+    }
+    let entry = match index {
+        0 => "The aggregator".to_string(),
+        place => format!("Paladin {place}"),
+    };
+    CliError::InvalidFieldValue {
+        field: "provider.type".to_string(),
+        message: format!(
+            "{entry} (file {file:?}) names a provider that is not known. \
+             `battalion run` supports only `{RUN_PROVIDER}` for now"
+        ),
+    }
+}
+
+/// Whether `error` is the loader's refusal of a Paladin file's `provider.type`.
+fn is_provider_error(error: &CliError) -> bool {
+    matches!(error, CliError::InvalidFieldValue { field, .. } if field == "provider.type")
+}
+
 /// Applies [`require_run_provider`] to every entry of a type that runs, before any Paladin is
 /// built, so that the refusal comes before any API key is asked for.
 ///
-/// An entry whose file does not load here is left to `build_paladin_from_reference`, which
-/// reports it, and which applies the same rule to whatever it loads.
+/// A file that names an unknown provider is refused here too. An entry whose file does not load
+/// for another reason is left to `build_paladin_from_reference`, which reports it, and which
+/// applies the same rule to whatever it loads.
 fn require_run_providers(
     config: &crate::application::cli::config::battalion_config::BattalionYamlConfig,
 ) -> Result<(), CliError> {
@@ -112,8 +138,12 @@ fn require_run_providers(
             PaladinReference::Inline(paladin) => require_run_provider(paladin, index)?,
             // Only a regular file can be read a second time, when the Paladin is built.
             PaladinReference::File { file } if Path::new(file).is_file() => {
-                if let Ok(paladin) = load_paladin_config(Path::new(file)) {
-                    require_run_provider(&paladin, index)?;
+                match load_paladin_config(Path::new(file)) {
+                    Ok(paladin) => require_run_provider(&paladin, index)?,
+                    Err(error) if is_provider_error(&error) => {
+                        return Err(file_entry_error(error, index, file));
+                    }
+                    Err(_) => {}
                 }
             }
             PaladinReference::File { .. } => {}
@@ -1096,7 +1126,8 @@ async fn build_paladin_from_reference(
             if verbose {
                 chatter!("  {} Loading Paladin {} from: {}", "→".cyan(), index, file);
             }
-            load_paladin_config_noting_temperature(&std::path::PathBuf::from(file))?
+            load_paladin_config_noting_temperature(&std::path::PathBuf::from(file))
+                .map_err(|error| file_entry_error(error, index, file))?
         }
         PaladinReference::Inline(inline) => {
             if verbose {

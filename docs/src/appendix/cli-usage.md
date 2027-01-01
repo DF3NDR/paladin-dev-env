@@ -37,7 +37,7 @@ paladin-cli setup-check
 # 3. Discover available features
 paladin-cli features
 
-# 4. Generate a battalion configuration using AI
+# 4. Generate a battalion configuration from a task description (no model is called)
 paladin-cli muster --task "Analyze market trends and generate a report"
 
 # 5. Start a quick group discussion

@@ -161,6 +161,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `paladin-cli muster --quiet` without `--output` prints the path of the file it wrote, alone on standard output. Before, the file held the time in its name and the name was printed nowhere (MIGRATION 12.1).
 
+- `paladin-cli battalion run` refuses a `file:` entry that names an unknown provider before it asks for a key, and says that it supports only `openai`, instead of listing providers it does not run.
+
 ### Security
 
 - The Arsenal MCP client moves to rmcp 3.12, closing RUSTSEC-2026-0457 and RUSTSEC-2026-0462; both rows are deleted from `SECURITY-EXCEPTIONS.md`, `deny.toml` and `.cargo/audit.toml`. An MCP response body is now bounded: a JSON body or one SSE event over 16 MiB fails the call, and a non-JSON error body is read only up to a 64 KiB prefix (SEC-08). The caps bound one response or event, not how long a server takes to send it.

@@ -1185,14 +1185,24 @@ mod tests {
         );
     }
 
-    /// The loader reads some entered texts as something else.
+    /// A key that an unquoted value would lose is quoted, so the file gives it back.
     #[test]
-    fn writing_reports_a_key_that_is_not_read_back_as_entered() {
-        let (problem, _) = written_over("", "half-one #half-two", false);
+    fn writing_keeps_a_key_with_special_characters() {
+        for merge in [true, false] {
+            let (problem, _) = written_over("OPENAI_API_KEY=old\n", "half one #$two '\\", merge);
+
+            assert_eq!(problem, None, "merge: {merge}");
+        }
+    }
+
+    /// No way of writing it makes the loader take a NUL byte.
+    #[test]
+    fn writing_reports_a_key_that_the_file_cannot_keep() {
+        let (problem, _) = written_over("", "half-one\0half-two", false);
 
         let problem = problem.unwrap_or_default();
         assert!(
-            problem.starts_with("OPENAI_API_KEY is not read back"),
+            problem.starts_with("The file could not be read"),
             "{problem:?}"
         );
         assert!(!problem.contains("half"), "{problem}");

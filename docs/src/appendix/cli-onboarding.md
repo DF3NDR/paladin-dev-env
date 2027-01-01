@@ -217,8 +217,7 @@ warns when the file will not load as written:
 - the file is [refused](cli-setup-check.md#only-run-paladin-cli-in-directories-you-trust) as a
   whole, because a line names a loader variable or uses `$` to expand a variable, such as one that
   holds `${HOME}`;
-- a key you entered is not read back as you entered it, for example because it holds a space or a
-  `#`.
+- a key you entered is not read back as you entered it.
 
 ```text
 ✓ Merged with existing .env file
@@ -254,6 +253,11 @@ DEEPSEEK_API_KEY=sk-...
 # REDIS_URL=redis://localhost:6379
 # QDRANT_URL=http://localhost:6333
 ```
+
+A key that holds a space, `#`, a quote, a backslash or `$` is written in quotes, so that it loads as
+you entered it: in single quotes, or, when the key holds a `'` or ends in a backslash, in double
+quotes with `\`, `"` and `$` behind a backslash. Other keys are written without quotes. Merge writes
+the values it changes the same way.
 
 The queue lines apply to a build with the Cargo feature `redis-queue`, and the file-storage lines to
 a build with `s3-storage`. `paladin-cli` loads `.env` from the working directory when it starts, so

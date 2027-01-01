@@ -47,9 +47,39 @@ const OPTIONAL_GROUPS: [OptionalGroup; 3] = [
     },
 ];
 
-/// The collected provider keys as `(variable, value)` pairs, in the fixed order
-/// OpenAI, Anthropic, DeepSeek.
-fn collected_vars<K: std::fmt::Debug>(api_keys: &HashMap<K, String>) -> Vec<(&'static str, &str)> {
+/// `value` as it is written after the `=`, so that the loader gives `value` back.
+///
+/// A value with no space, `#`, quote, backslash or `$` is written as it is. Any other is put in
+/// single quotes, where everything is text. Single quotes cannot hold a `'`, or a backslash in
+/// front of the closing quote, so such a value goes in double quotes with `\`, `"` and `$`
+/// behind a backslash.
+fn env_value(value: &str) -> String {
+    let plain = !value
+        .chars()
+        .any(|c| c.is_whitespace() || matches!(c, '#' | '\'' | '"' | '\\' | '$'));
+    if plain {
+        return value.to_string();
+    }
+    let trailing_backslashes = value.chars().rev().take_while(|&c| c == '\\').count();
+    if !value.contains('\'') && trailing_backslashes % 2 == 0 {
+        return format!("'{value}'");
+    }
+    let mut quoted = String::from("\"");
+    for c in value.chars() {
+        if matches!(c, '\\' | '"' | '$') {
+            quoted.push('\\');
+        }
+        quoted.push(c);
+    }
+    quoted.push('"');
+    quoted
+}
+
+/// The collected provider keys as `(variable, written value)` pairs (see [`env_value`]), in the
+/// fixed order OpenAI, Anthropic, DeepSeek.
+fn collected_vars<K: std::fmt::Debug>(
+    api_keys: &HashMap<K, String>,
+) -> Vec<(&'static str, String)> {
     // A provider is recognised by its name, taken from the key's Debug form.
     let providers: Vec<(String, &str)> = api_keys
         .iter()
@@ -62,7 +92,7 @@ fn collected_vars<K: std::fmt::Debug>(api_keys: &HashMap<K, String>) -> Vec<(&'s
             providers
                 .iter()
                 .find(|(name, _)| name.contains(marker))
-                .map(|(_, value)| (*variable, *value))
+                .map(|(_, value)| (*variable, env_value(value)))
         })
         .collect()
 }
@@ -199,6 +229,9 @@ impl EnvTemplate {
 
     /// Generate .env file content from API keys
     ///
+    /// A key that holds a space, `#`, a quote, a backslash or `$` is written in quotes, so that
+    /// `paladin-cli` loads it as it was given.
+    ///
     /// With `existing_content`, the result is that content edited in place: every
     /// line stays where it is, the value of each collected key is replaced (a
     /// quoted value that continues over lines as a whole), and the keys and
@@ -224,7 +257,7 @@ impl EnvTemplate {
     }
 
     /// The content of a new `.env` file.
-    fn new_env_content(&self, collected: &[(&'static str, &str)]) -> String {
+    fn new_env_content(&self, collected: &[(&'static str, String)]) -> String {
         let mut content = String::new();
 
         // Header comment
@@ -255,7 +288,7 @@ impl EnvTemplate {
     /// of a collected key is replaced, and every such assignment is updated:
     /// `dotenvy` applies the first one, other readers the last. Keys and optional
     /// settings the file lacks are appended after the last line.
-    fn merge_env_content(&self, collected: &[(&'static str, &str)], existing: &str) -> String {
+    fn merge_env_content(&self, collected: &[(&'static str, String)], existing: &str) -> String {
         // `dotenvy` drops a byte-order mark, so the first line's name is read
         // without it, and it is written back as the first bytes of the result.
         let (mark, body) = match existing.strip_prefix('\u{feff}') {
@@ -271,7 +304,7 @@ impl EnvTemplate {
                 collected
                     .iter()
                     .find(|(variable, _)| *variable == name)
-                    .map(|(_, value)| (value_span(text, after_equals), *value))
+                    .map(|(_, value)| (value_span(text, after_equals), value.as_str()))
             });
             match replacement {
                 Some((span, value)) => {
@@ -313,7 +346,7 @@ impl EnvTemplate {
 
 /// The blocks a merge appends to `body`: the collected keys it does not assign,
 /// then each optional group with a setting it does not mention.
-fn missing_blocks(collected: &[(&'static str, &str)], body: &str) -> Vec<String> {
+fn missing_blocks(collected: &[(&'static str, String)], body: &str) -> Vec<String> {
     let mut blocks = Vec::new();
 
     let missing_keys: String = collected
@@ -739,6 +772,96 @@ mod tests {
             }
         }
         assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    /// A key that the file gives back only when it is quoted as `written`.
+    const QUOTED_KEYS: [(&str, &str); 9] = [
+        ("two words", "'two words'"),
+        ("a#b", "'a#b'"),
+        ("a #b", "'a #b'"),
+        ("pa$$word", "'pa$$word'"),
+        ("a\\b", "'a\\b'"),
+        ("say\"so\"", "'say\"so\"'"),
+        // A single quote, or a backslash in front of the closing quote, needs double quotes.
+        ("it's", "\"it's\""),
+        ("end\\", "\"end\\\\\""),
+        ("'$\\\" #", "\"'\\$\\\\\\\" #\""),
+    ];
+
+    /// What the loader of `paladin-cli` says about a file that holds `content` and should give
+    /// `key` for the OpenAI variable.
+    fn load_problem_of(content: &str, key: &str) -> Option<String> {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join(".env");
+        std::fs::write(&path, content).expect("write .env");
+        crate::application::cli::env_file::load_problem(&path, &[(PROVIDER_VARS[0].1, key)])
+    }
+
+    fn with_key(key: &str, existing: Option<&str>) -> String {
+        let keys = HashMap::from([("OpenAI", key.to_string())]);
+        EnvTemplate::new().generate(&keys, existing).unwrap()
+    }
+
+    #[test]
+    fn a_key_with_a_special_character_is_quoted() {
+        for (key, written) in QUOTED_KEYS {
+            let content = with_key(key, None);
+
+            let line = format!("{}={written}\n", PROVIDER_VARS[0].1);
+            assert!(content.contains(&line), "{key:?} gave {content:?}");
+        }
+    }
+
+    #[test]
+    fn a_plain_key_is_written_without_quotes() {
+        for key in ["sk-proj-Ab1_2-3", "a.b:c/d+e=f,g;h{i}!@%^&*()[]|<>?~`", "é"] {
+            let line = format!("{}={key}\n", PROVIDER_VARS[0].1);
+
+            assert!(with_key(key, None).contains(&line), "{key:?}");
+        }
+    }
+
+    /// Every key of up to four of these pieces is read back byte for byte, from a new file and
+    /// from a merge into a file that already holds the variable, and a second merge changes
+    /// nothing.
+    #[test]
+    fn every_short_key_is_read_back_as_entered() {
+        const PIECES: [&str; 9] = ["a", " ", "\t", "#", "'", "\"", "\\", "$", "{"];
+        let mut keys = vec![String::new()];
+        let mut shorter = 0;
+        for _ in 0..4 {
+            let longer = keys.len();
+            for index in shorter..longer {
+                for piece in PIECES {
+                    let key = format!("{}{piece}", keys[index]);
+                    keys.push(key);
+                }
+            }
+            shorter = longer;
+        }
+        let existing = [
+            "OPENAI_API_KEY=old\nX=1\n",
+            "OPENAI_API_KEY='old' # primary\nX=1\n",
+            "export OPENAI_API_KEY=\"old\nstill-old\"\nX=1\n",
+        ];
+
+        let mut failures = Vec::new();
+        for (index, key) in keys.iter().enumerate().skip(1) {
+            let merged = with_key(key, Some(existing[index % existing.len()]));
+            let wrong = load_problem_of(&with_key(key, None), key).is_some()
+                || load_problem_of(&merged, key).is_some()
+                || with_key(key, Some(&merged)) != merged;
+            if wrong {
+                failures.push(key);
+            }
+        }
+
+        assert!(
+            failures.is_empty(),
+            "{} keys are not kept, such as {:?}",
+            failures.len(),
+            &failures[..failures.len().min(8)]
+        );
     }
 
     #[test]

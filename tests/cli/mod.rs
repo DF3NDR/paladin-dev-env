@@ -26,6 +26,7 @@ mod command_name_test;
 mod doc_yaml_load_test;
 mod env_file_test;
 mod env_quoted_key_test;
+mod error_colour_test;
 mod error_handling_test;
 mod eval_run_test;
 mod formation_execution_test;

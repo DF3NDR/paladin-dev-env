@@ -1,6 +1,7 @@
 //! CliError implementation - conversions, formatting, and helper methods
 
 use super::error::CliError;
+use std::io::IsTerminal;
 
 impl CliError {
     /// Create a configuration error
@@ -58,28 +59,45 @@ impl CliError {
     }
 
     /// Format error with actionable guidance
+    ///
+    /// The text is meant for standard error. Its headings are coloured when that is a terminal
+    /// and `NO_COLOR` is not set; otherwise it holds no escape code.
     pub fn format_detailed(&self) -> String {
+        // `NO_COLOR` counts when it is set at all, as in the output formatters.
+        let colour = std::env::var_os("NO_COLOR").is_none() && std::io::stderr().is_terminal();
+        self.detailed(colour)
+    }
+
+    /// [`CliError::format_detailed`], with the headings coloured or not.
+    fn detailed(&self, colour: bool) -> String {
+        let code = |code: &'static str| if colour { code } else { "" };
+        let red = code("\x1b[31m");
+        let green = code("\x1b[32m");
+        let yellow = code("\x1b[33m");
+        let cyan = code("\x1b[36m");
+        let reset = code("\x1b[0m");
+
         match self {
             CliError::ConfigFileNotFound { path } => {
                 format!(
-                    "\n\x1b[31mError:\x1b[0m Configuration file not found\n\n\
-                     \x1b[33mDetails:\x1b[0m The configuration file '{}' does not exist.\n\n\
-                     \x1b[32mSuggestion:\x1b[0m Check the file path and ensure the file exists. \
+                    "\n{red}Error:{reset} Configuration file not found\n\n\
+                     {yellow}Details:{reset} The configuration file '{}' does not exist.\n\n\
+                     {green}Suggestion:{reset} Check the file path and ensure the file exists. \
                      You can create a new configuration with:\n\n\
-                     \x1b[36mExample:\x1b[0m\n  paladin-cli agent new -n my-agent -o config.yaml\n",
+                     {cyan}Example:{reset}\n  paladin-cli agent new -n my-agent -o config.yaml\n",
                     path.display()
                 )
             }
             CliError::InvalidYaml { path, source } => {
                 format!(
-                    "\n\x1b[31mError:\x1b[0m Invalid YAML syntax\n\n\
-                     \x1b[33mDetails:\x1b[0m The configuration file '{}' contains invalid YAML:\n  {}\n\n\
-                     \x1b[32mSuggestion:\x1b[0m Check the YAML syntax. Common issues include:\n\
+                    "\n{red}Error:{reset} Invalid YAML syntax\n\n\
+                     {yellow}Details:{reset} The configuration file '{}' contains invalid YAML:\n  {}\n\n\
+                     {green}Suggestion:{reset} Check the YAML syntax. Common issues include:\n\
                      • Missing or extra colons\n\
                      • Incorrect indentation (use spaces, not tabs)\n\
                      • Unquoted special characters\n\
                      • Missing closing brackets or quotes\n\n\
-                     \x1b[36mExample:\x1b[0m Correct YAML structure:\n\
+                     {cyan}Example:{reset} Correct YAML structure:\n\
                      name: my_agent\n\
                      provider:\n\
                        type: openai\n\
@@ -90,64 +108,65 @@ impl CliError {
             }
             CliError::ValidationError { message } => {
                 format!(
-                    "\n\x1b[31mError:\x1b[0m Configuration validation failed\n\n\
-                     \x1b[33mDetails:\x1b[0m {}\n\n\
-                     \x1b[32mSuggestion:\x1b[0m Review the configuration file and ensure all fields meet the requirements.\n",
+                    "\n{red}Error:{reset} Configuration validation failed\n\n\
+                     {yellow}Details:{reset} {}\n\n\
+                     {green}Suggestion:{reset} Review the configuration file and ensure all fields meet the requirements.\n",
                     message
                 )
             }
             CliError::MissingRequiredField { field, message } => {
                 format!(
-                    "\n\x1b[31mError:\x1b[0m Missing required field\n\n\
-                     \x1b[33mDetails:\x1b[0m The configuration is missing the required field '{}'.\n  {}\n\n\
-                     \x1b[32mSuggestion:\x1b[0m Add the field to your configuration file.\n\n\
-                     \x1b[36mExample:\x1b[0m\n  {}: <value>\n",
+                    "\n{red}Error:{reset} Missing required field\n\n\
+                     {yellow}Details:{reset} The configuration is missing the required field '{}'.\n  {}\n\n\
+                     {green}Suggestion:{reset} Add the field to your configuration file.\n\n\
+                     {cyan}Example:{reset}\n  {}: <value>\n",
                     field, message, field
                 )
             }
             CliError::InvalidFieldValue { field, message } => {
                 format!(
-                    "\n\x1b[31mError:\x1b[0m Invalid field value\n\n\
-                     \x1b[33mDetails:\x1b[0m The field '{}' has an invalid value:\n  {}\n\n\
-                     \x1b[32mSuggestion:\x1b[0m Check the field value and ensure it meets the requirements.\n",
+                    "\n{red}Error:{reset} Invalid field value\n\n\
+                     {yellow}Details:{reset} The field '{}' has an invalid value:\n  {}\n\n\
+                     {green}Suggestion:{reset} Check the field value and ensure it meets the requirements.\n",
                     field, message
                 )
             }
             CliError::MissingApiKey { provider, env_var } => {
                 format!(
-                    "\n\x1b[31mError:\x1b[0m Missing API key\n\n\
-                     \x1b[33mDetails:\x1b[0m The environment variable '{}' is not set for provider '{}'.\n\n\
-                     \x1b[32mSuggestion:\x1b[0m Set the environment variable:\n\n\
-                     \x1b[36mExample:\x1b[0m\n  export {}=<your-api-key>\n  # Or add to your ~/.bashrc or ~/.zshrc:\n  echo 'export {}=<your-api-key>' >> ~/.bashrc\n",
+                    "\n{red}Error:{reset} Missing API key\n\n\
+                     {yellow}Details:{reset} The environment variable '{}' is not set for provider '{}'.\n\n\
+                     {green}Suggestion:{reset} Set the environment variable:\n\n\
+                     {cyan}Example:{reset}\n  export {}=<your-api-key>\n  # Or add to your ~/.bashrc or ~/.zshrc:\n  echo 'export {}=<your-api-key>' >> ~/.bashrc\n",
                     env_var, provider, env_var, env_var
                 )
             }
             CliError::FileAlreadyExists { path } => {
                 format!(
-                    "\n\x1b[31mError:\x1b[0m File already exists\n\n\
-                     \x1b[33mDetails:\x1b[0m The file '{}' already exists.\n\n\
-                     \x1b[32mSuggestion:\x1b[0m Choose a different output path or delete the existing file:\n\n\
-                     \x1b[36mExample:\x1b[0m\n  rm {}\n  # Or use a different output file:\n  --output ./new-config.yaml\n",
+                    "\n{red}Error:{reset} File already exists\n\n\
+                     {yellow}Details:{reset} The file '{}' already exists.\n\n\
+                     {green}Suggestion:{reset} Choose a different output path or delete the existing file:\n\n\
+                     {cyan}Example:{reset}\n  rm {}\n  # Or use a different output file:\n  --output ./new-config.yaml\n",
                     path.display(),
                     path.display()
                 )
             }
             CliError::IoError { message, .. } => {
                 format!(
-                    "\n\x1b[31mError:\x1b[0m IO operation failed\n\n\
-                     \x1b[33mDetails:\x1b[0m {}\n\n\
-                     \x1b[32mSuggestion:\x1b[0m Check file permissions and disk space. Ensure the path is accessible.\n",
+                    "\n{red}Error:{reset} IO operation failed\n\n\
+                     {yellow}Details:{reset} {}\n\n\
+                     {green}Suggestion:{reset} Check file permissions and disk space. Ensure the path is accessible.\n",
                     message
                 )
             }
-            CliError::Cancelled => "\n\x1b[33mInfo:\x1b[0m Operation cancelled by user\n\n\
+            CliError::Cancelled => format!(
+                "\n{yellow}Info:{reset} Operation cancelled by user\n\n\
                  The operation was interrupted. No changes were made.\n"
-                .to_string(),
+            ),
             CliError::LlmError { message } => {
                 format!(
-                    "\n\x1b[31mError:\x1b[0m LLM execution failed\n\n\
-                     \x1b[33mDetails:\x1b[0m {}\n\n\
-                     \x1b[32mSuggestion:\x1b[0m Check your API key, network connection, and LLM service status.\n\
+                    "\n{red}Error:{reset} LLM execution failed\n\n\
+                     {yellow}Details:{reset} {}\n\n\
+                     {green}Suggestion:{reset} Check your API key, network connection, and LLM service status.\n\
                      • Verify the API key is valid and has sufficient credits\n\
                      • Check if the model name is correct\n\
                      • Ensure you have a stable internet connection\n",
@@ -156,10 +175,10 @@ impl CliError {
             }
             CliError::LlmProviderError { message } => {
                 format!(
-                    "\n\x1b[31mError:\x1b[0m LLM provider configuration failed\n\n\
-                     \x1b[33mDetails:\x1b[0m {}\n\n\
-                     \x1b[32mSuggestion:\x1b[0m Check your provider configuration in the config file.\n\n\
-                     \x1b[36mExample:\x1b[0m Valid providers:\n\
+                    "\n{red}Error:{reset} LLM provider configuration failed\n\n\
+                     {yellow}Details:{reset} {}\n\n\
+                     {green}Suggestion:{reset} Check your provider configuration in the config file.\n\n\
+                     {cyan}Example:{reset} Valid providers:\n\
                      provider:\n\
                        type: openai    # or: deepseek, anthropic\n\
                        model: gpt-4o-mini    # or appropriate model for provider\n",
@@ -168,9 +187,9 @@ impl CliError {
             }
             CliError::ExecutionError { message } => {
                 format!(
-                    "\n\x1b[31mError:\x1b[0m Paladin execution failed\n\n\
-                     \x1b[33mDetails:\x1b[0m {}\n\n\
-                     \x1b[32mSuggestion:\x1b[0m Review the Paladin configuration and input.\n\
+                    "\n{red}Error:{reset} Paladin execution failed\n\n\
+                     {yellow}Details:{reset} {}\n\n\
+                     {green}Suggestion:{reset} Review the Paladin configuration and input.\n\
                      • Check if the system prompt is clear and actionable\n\
                      • Verify that max_loops is set appropriately\n\
                      • Ensure the input is valid for the task\n",
@@ -179,9 +198,9 @@ impl CliError {
             }
             CliError::BattalionError { message } => {
                 format!(
-                    "\n\x1b[31mError:\x1b[0m Battalion execution failed\n\n\
-                     \x1b[33mDetails:\x1b[0m {}\n\n\
-                     \x1b[32mSuggestion:\x1b[0m Review the Battalion configuration.\n\
+                    "\n{red}Error:{reset} Battalion execution failed\n\n\
+                     {yellow}Details:{reset} {}\n\n\
+                     {green}Suggestion:{reset} Review the Battalion configuration.\n\
                      • Check that all Paladin configurations are valid\n\
                      • Verify the Battalion type matches the configuration\n\
                      • Ensure all required Paladins are configured\n",
@@ -190,9 +209,9 @@ impl CliError {
             }
             CliError::ToolError { message } => {
                 format!(
-                    "\n\x1b[31mError:\x1b[0m Tool execution failed\n\n\
-                     \x1b[33mDetails:\x1b[0m {}\n\n\
-                     \x1b[32mSuggestion:\x1b[0m Check the tool configuration and MCP server.\n\
+                    "\n{red}Error:{reset} Tool execution failed\n\n\
+                     {yellow}Details:{reset} {}\n\n\
+                     {green}Suggestion:{reset} Check the tool configuration and MCP server.\n\
                      • Verify the MCP server is running and accessible\n\
                      • Check that the tool parameters are correct\n\
                      • Ensure the tool supports the requested operation\n",
@@ -201,57 +220,57 @@ impl CliError {
             }
             CliError::McpConnectionError { message } => {
                 format!(
-                    "\n\x1b[31mError:\x1b[0m MCP connection failed\n\n\
-                     \x1b[33mDetails:\x1b[0m {}\n\n\
-                     \x1b[32mSuggestion:\x1b[0m Troubleshoot the MCP server connection.\n\
+                    "\n{red}Error:{reset} MCP connection failed\n\n\
+                     {yellow}Details:{reset} {}\n\n\
+                     {green}Suggestion:{reset} Troubleshoot the MCP server connection.\n\
                      • Verify the command exists and is in your PATH\n\
                      • Check that the server implements the MCP protocol\n\
                      • Test the command manually in a terminal\n\
                      • Review server logs for error messages\n\n\
-                     \x1b[36mExample:\x1b[0m Test MCP server:\n  paladin-cli arsenal test --mcp-stdio \"python3 server.py\"\n",
+                     {cyan}Example:{reset} Test MCP server:\n  paladin-cli arsenal test --mcp-stdio \"python3 server.py\"\n",
                     message
                 )
             }
             CliError::SerializationError { message } => {
                 format!(
-                    "\n\x1b[31mError:\x1b[0m Serialization failed\n\n\
-                     \x1b[33mDetails:\x1b[0m {}\n\n\
-                     \x1b[32mSuggestion:\x1b[0m Check that the data format is valid.\n",
+                    "\n{red}Error:{reset} Serialization failed\n\n\
+                     {yellow}Details:{reset} {}\n\n\
+                     {green}Suggestion:{reset} Check that the data format is valid.\n",
                     message
                 )
             }
             CliError::InvalidFilePath { path, message } => {
                 format!(
-                    "\n\x1b[31mError:\x1b[0m Invalid file path\n\n\
-                     \x1b[33mDetails:\x1b[0m The file '{}' is invalid:\n  {}\n\n\
-                     \x1b[32mSuggestion:\x1b[0m Check that the file exists and the path is correct.\n\n\
-                     \x1b[36mExample:\x1b[0m\n  ls -la {}\n",
+                    "\n{red}Error:{reset} Invalid file path\n\n\
+                     {yellow}Details:{reset} The file '{}' is invalid:\n  {}\n\n\
+                     {green}Suggestion:{reset} Check that the file exists and the path is correct.\n\n\
+                     {cyan}Example:{reset}\n  ls -la {}\n",
                     path, message, path
                 )
             }
             CliError::UnsupportedFormat { format, supported } => {
                 format!(
-                    "\n\x1b[31mError:\x1b[0m Unsupported file format\n\n\
-                     \x1b[33mDetails:\x1b[0m The format '{}' is not supported.\n\n\
-                     \x1b[32mSupported formats:\x1b[0m {}\n\n\
-                     \x1b[32mSuggestion:\x1b[0m Convert the file to a supported format or use a different file.\n",
+                    "\n{red}Error:{reset} Unsupported file format\n\n\
+                     {yellow}Details:{reset} The format '{}' is not supported.\n\n\
+                     {green}Supported formats:{reset} {}\n\n\
+                     {green}Suggestion:{reset} Convert the file to a supported format or use a different file.\n",
                     format, supported
                 )
             }
             CliError::FileReadError { path, message } => {
                 format!(
-                    "\n\x1b[31mError:\x1b[0m Failed to read file\n\n\
-                     \x1b[33mDetails:\x1b[0m Could not read '{}':\n  {}\n\n\
-                     \x1b[32mSuggestion:\x1b[0m Check file permissions and ensure the file is not corrupted.\n\n\
-                     \x1b[36mExample:\x1b[0m\n  chmod 644 {}\n  file {}\n",
+                    "\n{red}Error:{reset} Failed to read file\n\n\
+                     {yellow}Details:{reset} Could not read '{}':\n  {}\n\n\
+                     {green}Suggestion:{reset} Check file permissions and ensure the file is not corrupted.\n\n\
+                     {cyan}Example:{reset}\n  chmod 644 {}\n  file {}\n",
                     path, message, path, path
                 )
             }
             CliError::VisionProcessingError { message } => {
                 format!(
-                    "\n\x1b[31mError:\x1b[0m Vision processing failed\n\n\
-                     \x1b[33mDetails:\x1b[0m {}\n\n\
-                     \x1b[32mSuggestion:\x1b[0m Check that:\n\
+                    "\n{red}Error:{reset} Vision processing failed\n\n\
+                     {yellow}Details:{reset} {}\n\n\
+                     {green}Suggestion:{reset} Check that:\n\
                      • The image file is valid and not corrupted\n\
                      • The image format is supported (png, jpg, jpeg, gif, webp)\n\
                      • The LLM model supports vision capabilities\n\
@@ -261,9 +280,9 @@ impl CliError {
             }
             CliError::DocumentProcessingError { message } => {
                 format!(
-                    "\n\x1b[31mError:\x1b[0m Document processing failed\n\n\
-                     \x1b[33mDetails:\x1b[0m {}\n\n\
-                     \x1b[32mSuggestion:\x1b[0m Check that:\n\
+                    "\n{red}Error:{reset} Document processing failed\n\n\
+                     {yellow}Details:{reset} {}\n\n\
+                     {green}Suggestion:{reset} Check that:\n\
                      • The document file is valid and not corrupted\n\
                      • The document format is supported (pdf, txt, md)\n\
                      • The file is not encrypted or password-protected\n\
@@ -273,46 +292,46 @@ impl CliError {
             }
             CliError::NetworkError(message) => {
                 format!(
-                    "\n\x1b[31mError:\x1b[0m Network error\n\n\
-                     \x1b[33mDetails:\x1b[0m {}\n\n\
-                     \x1b[32mSuggestion:\x1b[0m Check your internet connection and try again.\n",
+                    "\n{red}Error:{reset} Network error\n\n\
+                     {yellow}Details:{reset} {}\n\n\
+                     {green}Suggestion:{reset} Check your internet connection and try again.\n",
                     message
                 )
             }
             CliError::UserInputError(message) => {
                 format!(
-                    "\n\x1b[31mError:\x1b[0m Invalid user input\n\n\
-                     \x1b[33mDetails:\x1b[0m {}\n\n\
-                     \x1b[32mSuggestion:\x1b[0m Check the input format and try again.\n",
+                    "\n{red}Error:{reset} Invalid user input\n\n\
+                     {yellow}Details:{reset} {}\n\n\
+                     {green}Suggestion:{reset} Check the input format and try again.\n",
                     message
                 )
             }
             CliError::JsonError(message) => {
                 format!(
-                    "\n\x1b[31mError:\x1b[0m JSON parsing error\n\n\
-                     \x1b[33mDetails:\x1b[0m {}\n\n\
-                     \x1b[32mSuggestion:\x1b[0m Check the JSON format and ensure it's valid.\n",
+                    "\n{red}Error:{reset} JSON parsing error\n\n\
+                     {yellow}Details:{reset} {}\n\n\
+                     {green}Suggestion:{reset} Check the JSON format and ensure it's valid.\n",
                     message
                 )
             }
             CliError::GarrisonConfigError { message } => {
                 format!(
-                    "\n\x1b[31mError:\x1b[0m Garrison configuration error\n\n\
-                     \x1b[33mDetails:\x1b[0m {}\n\n\
-                     \x1b[32mSuggestion:\x1b[0m Check your garrison configuration in the YAML file.\n",
+                    "\n{red}Error:{reset} Garrison configuration error\n\n\
+                     {yellow}Details:{reset} {}\n\n\
+                     {green}Suggestion:{reset} Check your garrison configuration in the YAML file.\n",
                     message
                 )
             }
             CliError::ArsenalConfigError { message } => {
                 format!(
-                    "\n\x1b[31mError:\x1b[0m Arsenal configuration error\n\n\
-                     \x1b[33mDetails:\x1b[0m {}\n\n\
-                     \x1b[32mSuggestion:\x1b[0m Check your arsenal/MCP server configuration in the YAML file.\n",
+                    "\n{red}Error:{reset} Arsenal configuration error\n\n\
+                     {yellow}Details:{reset} {}\n\n\
+                     {green}Suggestion:{reset} Check your arsenal/MCP server configuration in the YAML file.\n",
                     message
                 )
             }
             CliError::Other(message) => {
-                format!("\n\x1b[31mError:\x1b[0m {}\n", message)
+                format!("\n{red}Error:{reset} {}\n", message)
             }
         }
     }
@@ -420,6 +439,27 @@ mod tests {
 
         assert!(formatted.contains("Configuration validation failed"));
         assert!(formatted.contains("Temperature must be between 0 and 1"));
+    }
+
+    #[test]
+    fn escape_codes_are_written_only_when_colour_is_wanted() {
+        let errors = [
+            CliError::configuration("refused"),
+            CliError::Cancelled,
+            CliError::Other("refused".to_string()),
+        ];
+        for error in errors {
+            let plain = error.detailed(false);
+            let coloured = error.detailed(true);
+
+            assert!(!plain.contains('\u{1b}'), "{plain:?}");
+            assert!(coloured.contains("\u{1b}[0m"), "{coloured:?}");
+            let mut stripped = coloured;
+            for code in ["31", "32", "33", "36", "0"] {
+                stripped = stripped.replace(&format!("\x1b[{code}m"), "");
+            }
+            assert_eq!(stripped, plain);
+        }
     }
 
     #[test]

@@ -170,17 +170,12 @@ impl RedisQueueAdapter {
         config: RedisQueueConfig,
         log_port: Option<Arc<dyn LogPort>>,
     ) -> Result<Self, QueueError> {
-        let connection_url = if let Some(password) = &config.redis_password {
-            format!(
-                "redis://:{}@{}:{}/{}",
-                password, config.redis_host, config.redis_port, config.redis_db
-            )
-        } else {
-            format!(
-                "redis://{}:{}/{}",
-                config.redis_host, config.redis_port, config.redis_db
-            )
-        };
+        let connection_url = crate::redis_url::connection_url(
+            &config.redis_host,
+            config.redis_port,
+            config.redis_db,
+            config.redis_password.as_deref(),
+        );
 
         let client = Client::open(connection_url).map_err(|e| {
             QueueError::OperationFailed(format!("Failed to create Redis client: {}", e))
@@ -1627,6 +1622,32 @@ impl RedisQueueAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// IN-03 (70.1-REVIEW): a password is sent as configured, whatever it holds, and no error
+    /// names it.
+    #[tokio::test]
+    async fn the_password_reaches_the_server_as_configured() {
+        use crate::redis_url::auth_stand_in::{PASSWORD, assert_sends_the_password, bind};
+
+        let (listener, port) = bind().await;
+        let config = RedisQueueConfig {
+            redis_host: "127.0.0.1".to_string(),
+            redis_port: port,
+            redis_password: Some(PASSWORD.to_string()),
+            ..RedisQueueConfig::default()
+        };
+
+        let (adapter, ()) = tokio::join!(
+            RedisQueueAdapter::new(config, None),
+            assert_sends_the_password(listener)
+        );
+
+        let error = adapter
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default();
+        assert!(!error.contains("p@ss"), "the error names the password");
+    }
     use paladin_core::base::entity::message::Message;
     use std::collections::HashSet;
 

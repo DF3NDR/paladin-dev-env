@@ -34,9 +34,13 @@ pub mod run_trace;
 /// is added by a later Phase 43 plan behind its own feature.
 pub mod cadence;
 
-/// Redis connection-URL redaction shared by every Redis-backed adapter (the run queue and the
-/// cadence adapter). Crate-private.
-#[cfg(any(feature = "redis-queue", feature = "redis-cadence"))]
+/// Redis connection URLs: how one is built from a configuration, and how one is redacted,
+/// shared by the Redis-backed adapters. Crate-private.
+#[cfg(any(
+    feature = "redis-queue",
+    feature = "redis-cache",
+    feature = "redis-cadence"
+))]
 pub(crate) mod redis_url;
 
 /// The fencing counter's and the node-cache fence marker's time-to-live rules, defined once so the

@@ -153,6 +153,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `paladin-cli battalion new` refuses a name that holds DEL or a C1 control character, with exit code 1 and nothing written, instead of writing a file that does not load.
 
+- `paladin-cli battalion new --help` and `battalion run --help` name all the Battalion types, and say that `run` executes Formation, Phalanx, Conclave and Maneuver.
+
 ### Security
 
 - The Arsenal MCP client moves to rmcp 3.12, closing RUSTSEC-2026-0457 and RUSTSEC-2026-0462; both rows are deleted from `SECURITY-EXCEPTIONS.md`, `deny.toml` and `.cargo/audit.toml`. An MCP response body is now bounded: a JSON body or one SSE event over 16 MiB fails the call, and a non-JSON error body is read only up to a 64 KiB prefix (SEC-08). The caps bound one response or event, not how long a server takes to send it.

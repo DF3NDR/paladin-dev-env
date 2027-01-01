@@ -138,7 +138,8 @@ pub struct BattalionNewArgs {
     #[arg(short, long)]
     pub name: String,
 
-    /// Battalion type (formation, phalanx, campaign, chain-of-command)
+    /// Battalion type: formation, phalanx, campaign, chain-of-command, conclave or maneuver.
+    /// `battalion run` executes formation, phalanx, conclave and maneuver
     #[arg(short, long)]
     pub r#type: String,
 
@@ -154,7 +155,8 @@ pub struct BattalionRunArgs {
     #[arg(short, long)]
     pub config: PathBuf,
 
-    /// Battalion type (formation, phalanx, campaign, chain-of-command)
+    /// Battalion type: formation, phalanx, conclave or maneuver (campaign and chain-of-command
+    /// are not run)
     #[arg(short, long)]
     pub r#type: String,
 

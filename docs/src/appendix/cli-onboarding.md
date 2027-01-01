@@ -110,7 +110,7 @@ Select at least one. With nothing selected the wizard prints
 | Provider | Variable in `.env` | Model in the sample Paladins | How the key is checked |
 |----------|--------------------|------------------------------|------------------------|
 | **OpenAI** | `OPENAI_API_KEY` | `gpt-4o-mini` | Requests the model list |
-| **Anthropic** | `ANTHROPIC_API_KEY` | `claude-3-5-sonnet-20241022` (see [step 6](#step-6-sample-configuration-generation)) | Sends a one-token message |
+| **Anthropic** | `ANTHROPIC_API_KEY` | `claude-haiku-5-5` | Sends a one-token message |
 | **DeepSeek** | `DEEPSEEK_API_KEY` | `deepseek-chat` | Requests the model list |
 
 ### Step 3: API Key Input
@@ -299,9 +299,10 @@ prints `ℹ Skipped sample generation` and writes none.
 "First" follows the order of the list: OpenAI, Anthropic, DeepSeek. The two Battalion samples need
 `OPENAI_API_KEY`: [`battalion run` uses OpenAI only](cli-usage.md#the-provider-battalion-run-supports).
 
-If the first provider you selected is Anthropic, change the `model` line of the two Paladin samples
-before you run them. The wizard writes `claude-3-5-sonnet-20241022`, and Anthropic's API answered
-`404 not_found_error` for that id when this project probed it.
+If the first provider you selected is Anthropic, the two Paladin samples name `claude-haiku-5-5` and
+set `temperature: 1.0`. Keep that line: the model takes no other temperature, and `agent run` refuses
+a file that has another value or no `temperature` at all. `paladin-cli agent new -p anthropic` writes
+the same two values.
 
 ### Step 7: Completion Summary
 

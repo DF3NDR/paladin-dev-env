@@ -1,5 +1,48 @@
 //! Paladin configuration template generator
 
+/// Stand-in for the Anthropic adapter's default model in builds without `llm-anthropic`.
+///
+/// `anthropic_model_is_the_adapters_default` pins it equal to `ANTHROPIC_DEFAULT_MODEL`.
+#[cfg_attr(feature = "llm-anthropic", allow(dead_code))]
+const ANTHROPIC_MODEL_MIRROR: &str = "claude-haiku-5-5";
+
+/// The model a generated Anthropic file names: the Anthropic adapter's default.
+fn anthropic_model() -> &'static str {
+    #[cfg(feature = "llm-anthropic")]
+    {
+        paladin_llm::anthropic::adapter::ANTHROPIC_DEFAULT_MODEL
+    }
+    #[cfg(not(feature = "llm-anthropic"))]
+    {
+        ANTHROPIC_MODEL_MIRROR
+    }
+}
+
+/// The `model` a generated Paladin file names for `provider`.
+pub(crate) fn default_model(provider: &str) -> &'static str {
+    match provider {
+        "deepseek" => "deepseek-chat",
+        "anthropic" => anthropic_model(),
+        _ => "gpt-4o-mini",
+    }
+}
+
+/// The `temperature` line a generated Paladin file holds for `provider`, with the comment it
+/// needs.
+///
+/// The Anthropic default model takes `1.0` only (`registry/seeded.rs`), and `agent run` hands
+/// the builder the file's value, or 0.7 without one, which the builder refuses.
+pub(crate) fn temperature_setting(provider: &str) -> &'static str {
+    match provider {
+        "anthropic" => {
+            "# Anthropic: keep 1.0. The model above takes no other temperature, and `agent run`\n\
+             # refuses the file with another value or without this line.\n\
+             temperature: 1.0"
+        }
+        _ => "temperature: 0.7",
+    }
+}
+
 /// Generate a Paladin YAML configuration template
 ///
 /// # Arguments
@@ -24,14 +67,14 @@ system_prompt: |
   Always be clear, concise, and considerate in your communication.
 
 # Required: Model to use for generation
-# Examples: "gpt-4o-mini", "gpt-5.4-mini", "deepseek-chat", "claude-3-5-sonnet-20241022"
+# Examples: "gpt-4o-mini", "gpt-5.4-mini", "deepseek-chat", "{anthropic_example}"
 model: "{default_model}"
 
 # Optional: Temperature for response generation (0.0 - 2.0)
 # Lower values (0.0-0.7) = more focused and deterministic
 # Higher values (0.7-2.0) = more creative and random
 # Default: 0.7
-temperature: 0.7
+{temperature_setting}
 
 # Optional: Maximum number of reasoning loops
 # The Paladin will iterate up to this many times to refine its response
@@ -113,13 +156,68 @@ provider:
 "#,
         name = name,
         provider = provider,
-        default_model = match provider {
-            "openai" => "gpt-4o-mini",
-            "deepseek" => "deepseek-chat",
-            "anthropic" => "claude-3-5-sonnet-20241022",
-            _ => "gpt-4o-mini",
-        }
+        default_model = default_model(provider),
+        anthropic_example = anthropic_model(),
+        temperature_setting = temperature_setting(provider),
     )
+}
+
+/// What a generated Anthropic Paladin file must satisfy to run, shared with the onboarding
+/// wizard's tests. No request is sent.
+#[cfg(all(test, feature = "llm-anthropic"))]
+pub(crate) mod anthropic_sample {
+    use crate::application::cli::config::load_paladin_config;
+    use crate::application::services::paladin::paladin_builder::PaladinBuilder;
+    use paladin_llm::anthropic::{AnthropicAdapter, AnthropicConfig};
+    use paladin_ports::output::llm_port::LlmPort;
+    use std::sync::Arc;
+
+    /// The real adapter, with a key that is not one.
+    pub(crate) fn adapter() -> Arc<dyn LlmPort> {
+        let config = AnthropicConfig::new(
+            "test-key-not-a-secret".to_string(),
+            paladin_llm::anthropic::adapter::ANTHROPIC_DEFAULT_MODEL.to_string(),
+        );
+        Arc::new(AnthropicAdapter::new(config).expect("adapter"))
+    }
+
+    /// Whether the Anthropic registry has a seeded row for `model`: every seeded row states a
+    /// maximum output, and the fallback profile of an unlisted model states none.
+    pub(crate) fn is_seeded(model: &str) -> bool {
+        adapter()
+            .model_profile(model)
+            .is_some_and(|profile| profile.max_output_tokens.is_some())
+    }
+
+    /// Fails unless `yaml` loads as `agent run` loads it, names a model the registry has a
+    /// row for, and builds with the values `agent run` hands the builder.
+    pub(crate) async fn assert_runnable(yaml: &str) {
+        let dir = tempfile::TempDir::new().expect("temp dir");
+        let path = dir.path().join("paladin.yaml");
+        std::fs::write(&path, yaml).expect("write sample");
+        let config = load_paladin_config(&path).expect("sample loads");
+
+        assert_eq!(config.provider.provider_type, "anthropic");
+        assert!(
+            is_seeded(&config.model),
+            "no seeded Anthropic registry row for '{}'",
+            config.model
+        );
+
+        let mut builder = PaladinBuilder::new(adapter())
+            .system_prompt(&config.system_prompt)
+            .name(&config.name)
+            .model(&config.model)
+            .temperature(config.temperature)
+            .max_loops(config.max_loops.as_u32())
+            .timeout_seconds(config.timeout_seconds);
+        for word in &config.stop_words {
+            builder = builder.add_stop_word(word);
+        }
+        if let Err(error) = builder.build().await {
+            panic!("`agent run` would refuse the generated file: {error}");
+        }
+    }
 }
 
 #[cfg(test)]
@@ -148,7 +246,35 @@ mod tests {
         let template = generate_paladin_template("assistant", "anthropic");
         assert!(template.contains("name: \"assistant\""));
         assert!(template.contains("type: anthropic"));
-        assert!(template.contains("model: \"claude-3-5-sonnet-20241022\""));
+    }
+
+    /// A retirement is caught by the registry: the generated model has to have a row in it,
+    /// and the generated values have to pass the builder `agent run` uses.
+    #[cfg(feature = "llm-anthropic")]
+    #[tokio::test]
+    async fn generated_anthropic_template_is_runnable() {
+        super::anthropic_sample::assert_runnable(&generate_paladin_template(
+            "assistant",
+            "anthropic",
+        ))
+        .await;
+    }
+
+    /// The control for the row check above: a retired id has no row.
+    #[cfg(feature = "llm-anthropic")]
+    #[test]
+    fn the_registry_has_no_row_for_a_retired_anthropic_id() {
+        assert!(!super::anthropic_sample::is_seeded(
+            "claude-3-5-sonnet-20241022"
+        ));
+    }
+
+    #[cfg(feature = "llm-anthropic")]
+    #[test]
+    fn anthropic_model_is_the_adapters_default() {
+        let expected = paladin_llm::anthropic::adapter::ANTHROPIC_DEFAULT_MODEL;
+        assert_eq!(default_model("anthropic"), expected);
+        assert_eq!(ANTHROPIC_MODEL_MIRROR, expected);
     }
 
     #[test]

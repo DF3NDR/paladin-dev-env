@@ -149,7 +149,22 @@ fn generate_sample_configs(provider: &str) -> CliResult<()> {
         .map_err(|e| CliError::execution(format!("Failed to write phalanx.yaml: {}", e)))?;
 
     // Generate paladin_with_rag.yaml - enhanced version with garrison
-    let rag_paladin = format!(
+    let rag_paladin = generate_rag_paladin_sample(provider);
+    let rag_path = examples_dir.join("paladin_with_rag.yaml");
+    fs::write(&rag_path, rag_paladin).map_err(|e| {
+        CliError::execution(format!("Failed to write paladin_with_rag.yaml: {}", e))
+    })?;
+
+    Ok(())
+}
+
+/// The `paladin_with_rag.yaml` sample: one Paladin with a SQLite Garrison.
+fn generate_rag_paladin_sample(provider: &str) -> String {
+    use crate::application::cli::templates::paladin_template::{
+        default_model, temperature_setting,
+    };
+
+    format!(
         r#"# Paladin with RAG Configuration
 # This Paladin includes Garrison (memory) for context retention
 
@@ -162,7 +177,7 @@ system_prompt: |
 
 model: "{model}"
 
-temperature: 0.7
+{temperature_setting}
 max_loops: 3
 timeout_seconds: 300
 
@@ -185,20 +200,10 @@ garrison:
 #       args:
 #         - mcp-web-search
 "#,
-        model = match provider {
-            "openai" => "gpt-4o-mini",
-            "deepseek" => "deepseek-chat",
-            "anthropic" => "claude-3-5-sonnet-20241022",
-            _ => "gpt-4o-mini",
-        },
+        model = default_model(provider),
+        temperature_setting = temperature_setting(provider),
         provider = provider
-    );
-    let rag_path = examples_dir.join("paladin_with_rag.yaml");
-    fs::write(&rag_path, rag_paladin).map_err(|e| {
-        CliError::execution(format!("Failed to write paladin_with_rag.yaml: {}", e))
-    })?;
-
-    Ok(())
+    )
 }
 
 // Welcome Step
@@ -1430,5 +1435,14 @@ mod tests {
         );
         #[cfg(unix)]
         assert_eq!(mode_of(&path), 0o600, "a new .env must be 0600");
+    }
+
+    /// The wizard's second Paladin sample is as runnable for Anthropic as the template one.
+    #[cfg(feature = "llm-anthropic")]
+    #[tokio::test]
+    async fn the_anthropic_rag_sample_is_runnable() {
+        use crate::application::cli::templates::paladin_template::anthropic_sample;
+
+        anthropic_sample::assert_runnable(&generate_rag_paladin_sample("anthropic")).await;
     }
 }

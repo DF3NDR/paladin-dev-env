@@ -252,11 +252,7 @@ pub async fn handle_arsenal_list() -> Result<(), CliError> {
         };
 
         // Truncate long descriptions
-        let description = if tool.description.len() > 47 {
-            format!("{}...", &tool.description[..47])
-        } else {
-            tool.description.clone()
-        };
+        let description = shortened(&tool.description, 47);
 
         println!(
             "{:30} | {:50} | {:10} | {:10} | {}",
@@ -273,6 +269,19 @@ pub async fn handle_arsenal_list() -> Result<(), CliError> {
     );
 
     Ok(())
+}
+
+/// `text`, or, when it is longer than `max` bytes, its start up to the last character that ends
+/// within them, followed by `...`.
+fn shortened(text: &str, max: usize) -> String {
+    if text.len() <= max {
+        return text.to_string();
+    }
+    let end = (0..=max)
+        .rev()
+        .find(|&index| text.is_char_boundary(index))
+        .unwrap_or(0);
+    format!("{}...", &text[..end])
 }
 
 /// Connect to an MCP STDIO server and discover tools
@@ -402,11 +411,7 @@ async fn handle_arsenal_test(args: ArsenalTestArgs) -> Result<(), CliError> {
                             chatter!("{}", "═".repeat(100));
 
                             for tool in &tools {
-                                let description = if tool.description.len() > 65 {
-                                    format!("{}...", &tool.description[..65])
-                                } else {
-                                    tool.description.clone()
-                                };
+                                let description = shortened(&tool.description, 65);
                                 println!("{:30} | {}", tool.name.cyan(), description);
                             }
 
@@ -586,6 +591,15 @@ async fn handle_arsenal_test(args: ArsenalTestArgs) -> Result<(), CliError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_description_is_shortened_between_characters() {
+        assert_eq!(shortened("abcd", 4), "abcd");
+        assert_eq!(shortened("abcde", 4), "abcd...");
+        // Byte 4 is inside the third character.
+        assert_eq!(shortened("a€€", 5), "a€...");
+        assert_eq!(shortened("€€", 2), "...");
+    }
 
     #[test]
     fn test_arsenal_test_args_default_construction() {

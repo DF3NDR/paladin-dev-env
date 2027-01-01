@@ -133,6 +133,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The onboarding wizard no longer empties `.env` when writing it fails (a file another user owns, a full disk): it writes a new owner-only file beside it and renames that over `.env`, and a failed write leaves the old file as it was. A symlinked `.env` keeps its link, and a file that is protected against writing is still refused (MIGRATION 12.1).
 
+- `paladin-cli arsenal list` and `arsenal test` no longer panic on a long tool description that holds non-ASCII text: the description is cut between characters.
+
 ### Security
 
 - The Arsenal MCP client moves to rmcp 3.12, closing RUSTSEC-2026-0457 and RUSTSEC-2026-0462; both rows are deleted from `SECURITY-EXCEPTIONS.md`, `deny.toml` and `.cargo/audit.toml`. An MCP response body is now bounded: a JSON body or one SSE event over 16 MiB fails the call, and a non-JSON error body is read only up to a 64 KiB prefix (SEC-08). The caps bound one response or event, not how long a server takes to send it.

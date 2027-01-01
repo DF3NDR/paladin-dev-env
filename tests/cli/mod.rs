@@ -14,6 +14,7 @@ mod helpers;
 // mod integration_tests;
 
 mod agent_run_temperature_test;
+mod arsenal_description_test;
 #[cfg(unix)]
 mod arsenal_list_env_test;
 mod battalion_provider_test;

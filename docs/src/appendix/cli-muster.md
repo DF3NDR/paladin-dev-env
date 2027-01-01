@@ -87,9 +87,11 @@ Options:
 ```
 
 `--quiet` and `--verbose` are global flags shared by every subcommand. With `--quiet`, standard
-output holds only the configuration under review, which is shown unless `--no-review` is given.
-Prompts, warnings and errors go to standard error. The saved-to line is not printed, so give
-`--output` to know the name of the file. `--verbose` adds nothing to this command.
+output holds the configuration under review, which is shown unless `--no-review` is given, and,
+without `--output`, the path of the file it wrote, alone on the last line. Prompts, warnings and
+errors go to standard error, and the saved-to line is not printed. So
+`file=$(paladin-cli muster --task "..." --no-review --quiet)` gives the name of the new file.
+`--verbose` adds nothing to this command.
 
 The orchestration pattern comes from keywords in the task text rather than from a flag, and output
 is always YAML. The interactive steps are the task prompt (when `--task` is omitted) and the review

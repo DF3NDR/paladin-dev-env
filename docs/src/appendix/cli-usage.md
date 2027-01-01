@@ -114,7 +114,8 @@ Options:
 command:
 
 1. With `--quiet`, standard output carries the requested result and nothing else: no banner,
-   ruler, progress line, timing, hint or "written to" message. With `--output` (`agent run`,
+   ruler, progress line, timing, hint or "written to" message (the one path `muster` prints is its
+   result, see below). With `--output` (`agent run`,
    `battalion run`, `maneuver visualize`) or `--out` (`graph export`, `run export`) the result goes
    to the file, and standard output stays empty.
 2. Errors and warnings go to standard error, and exit codes do not change. So do an input prompt,
@@ -141,7 +142,7 @@ What the result is, where that is not obvious:
 | `agent new`, `battalion new` | Nothing |
 | `council` | The round lines, every statement and the summary, also with `--save` |
 | `features` | The feature table |
-| `muster` | The configuration under review, or nothing with `--no-review`; give `--output` to know the file's name |
+| `muster` | The configuration under review (nothing with `--no-review`), then, without `--output`, the path of the file it wrote, alone on its line |
 | `onboarding` | The record of the files it created, merged or kept; its questions go to standard error |
 
 For example, to capture an answer in a shell variable:

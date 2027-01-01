@@ -125,9 +125,15 @@ pub async fn run_muster(
     };
 
     // Step 6: Save configuration
+    let path_was_given = output.is_some();
     let output_path = determine_output_path(output, &analysis.battalion_name)?;
     save_configuration(&final_config, &output_path).await?;
     formatter.success(&format!("Configuration saved to: {}", output_path));
+    // The default name holds the time, so the caller of a quiet run cannot know it: the path
+    // is then the result, alone on its line.
+    if formatter.is_quiet() && !path_was_given {
+        println!("{output_path}");
+    }
 
     // Step 7: Execute immediately if requested
     if execute {

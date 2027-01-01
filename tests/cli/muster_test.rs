@@ -123,3 +123,57 @@ fn the_run_hint_quotes_a_path_for_the_shell() {
         }
     }
 }
+
+/// The one file in `dir`.
+fn only_file_in(dir: &Path) -> String {
+    let names: Vec<String> = std::fs::read_dir(dir)
+        .expect("read dir")
+        .map(|entry| {
+            entry
+                .expect("entry")
+                .file_name()
+                .into_string()
+                .expect("name")
+        })
+        .collect();
+    assert_eq!(names.len(), 1, "{names:?}");
+    names[0].clone()
+}
+
+/// The default file name holds the time, so under `--quiet` the path is the result: it is all
+/// that standard output holds.
+#[test]
+fn a_quiet_run_without_output_prints_the_path_it_wrote() {
+    let dir = temp_dir();
+
+    let output = muster(dir.path(), &["--quiet"]);
+
+    assert!(output.status.success(), "{}", stderr_of(&output));
+    let name = only_file_in(dir.path());
+    assert!(name.starts_with("muster_"), "{name}");
+    assert_eq!(stdout_of(&output), format!("{name}\n"));
+}
+
+/// The run that stops at `--execute` has written the file too.
+#[test]
+fn a_quiet_run_that_cannot_execute_still_prints_the_path() {
+    let dir = temp_dir();
+
+    let output = muster(dir.path(), &["--quiet", "--execute"]);
+
+    assert_eq!(output.status.code(), Some(2), "{}", stderr_of(&output));
+    assert_eq!(
+        stdout_of(&output),
+        format!("{}\n", only_file_in(dir.path()))
+    );
+}
+
+#[test]
+fn a_quiet_run_with_output_prints_nothing() {
+    let dir = temp_dir();
+
+    let output = muster(dir.path(), &["--quiet", "-o", "team.yaml"]);
+
+    assert!(output.status.success(), "{}", stderr_of(&output));
+    assert_eq!(stdout_of(&output), "");
+}

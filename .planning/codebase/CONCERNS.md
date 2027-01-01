@@ -4,7 +4,7 @@ last_mapped_commit: 948302af0fbc6667cfa49b163086db621044cfaa
 # Codebase Concerns
 
 **Analysis Date:** 2026-12-26
-**Corrected:** 2026-12-27, plan 70-14; 2026-12-31, plan 70.1-11 (`.env` entries and dependency counts); 2026-12-31, plan 70.1-09 (entries that phase 70.1 answered)
+**Corrected:** 2026-12-27, plan 70-14; 2026-12-31, plan 70.1-11 (`.env` entries and dependency counts); 2026-12-31, plan 70.1-09 (entries that phase 70.1 answered); 2027-01-01, the phase 70.1 group A fixes (the NUL-byte entry and most of the CLI-surface entry)
 
 The workspace uses Rust edition 2024 (`.planning/decisions/0009-workspace-rust-edition-2024.md`).
 The one coverage figure is the 82% workspace line floor (`.planning/decisions/0006-coverage-gate.md`),
@@ -84,17 +84,11 @@ for credential-handling code.
 - Trigger: A broken toolchain shim on `PATH`.
 - Workaround: Run `rustc --version` directly.
 
-**A NUL byte in `.env` crashes the debug builds of `paladin` and `paladin-server`:**
-- Symptoms: The binary panics at start, and the panic message prints the variable's name and value.
-- Files: `src/main.rs`, `src/bin/paladin-server.rs`
-- Trigger: A debug build whose `.env`, in the working directory or a parent, holds a NUL byte in a variable that is not already set. Release builds do not read the file. `paladin-cli` refuses such a file (`src/application/cli/env_file.rs`).
-- Workaround: Remove the NUL byte, and treat a value that was printed to a shared log as exposed.
-
 **CLI surface and examples disagree:**
-- Symptoms: `battalion run` does not run a Campaign or a Chain of Command ("not yet implemented in CLI. See Task 7.0"); `battalion new --help` and `battalion run --help` name four of the six types; the help of `maneuver` names an `execute` subcommand that does not exist; `paladin-cli features` prints links to missing pages; `cli-council.md` shows `muster ... --execute`, which ends with an error; some example headers link to missing pages, and `paladin_rag.yaml` is named but does not exist.
-- Files: `src/application/cli/commands/battalion.rs`, `src/bin/paladin-cli.rs`, `src/application/cli/commands/features.rs`, `docs/src/appendix/cli-council.md`, `examples/README.md`, `examples/paladin_with_rag.rs`, `examples/cli_configs/`
-- Trigger: Using the text, or following a link. See `.planning/todos/pending/2026-12-31-battalion-run-does-not-execute-campaign-or-chain-of-command.md` and `.planning/phases/70.1-pre-release-gap-closure-onboarding-merge-config-docs-k8s-man/deferred-items.md`.
-- Workaround: The table in `docs/src/appendix/cli-usage.md` says which types `battalion run` runs.
+- Symptoms: `battalion run` does not run a Campaign or a Chain of Command (it says "not yet implemented in CLI"); the help of `maneuver` names an `execute` subcommand that does not exist; the help of `muster --execute` says "Execute immediately after generation", and the command saves the file and stops with an error; several Rust examples and `examples/README.md` name pages under `docs/` that do not exist (`AUTONOMOUS.md`, `SANCTUM*.md`, `QUICKSTART.md` and others).
+- Files: `src/bin/paladin-cli.rs`, `examples/`
+- Trigger: Using the text, or following a link. See `.planning/todos/pending/2026-12-31-battalion-run-does-not-execute-campaign-or-chain-of-command.md`.
+- Workaround: The table in `docs/src/appendix/cli-usage.md` says which types `battalion run` runs; the book is under `docs/src/`.
 
 **`JsonHerald` omits a Battalion's final output:**
 - Symptoms: The ignored test `test_herald_pipeline_with_consolidated_types` fails. Whether the formatter or the assertion is wrong is undecided.

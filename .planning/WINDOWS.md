@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 8
-waived_count: 52
-fixed_count: 59
+open_count: 4
+waived_count: 55
+fixed_count: 60
 total_count: 119
-last_updated: 2027-01-01T01:26:37.068Z
+last_updated: 2027-01-01T18:44:00.772Z
 ---
 
 # Broken Windows Ledger
@@ -129,10 +129,10 @@ last_updated: 2027-01-01T01:26:37.068Z
 | 112 | 69 | unrun-verify | .planning/phases/69-credential-config-hygiene/69-VALIDATION.md |  | A1: News API acceptance of the X-Api-Key header not checked against the provider (newsapi.org blocked) | open |  | 2026-12-16T22:45:42.170Z |  |
 | 113 | 69 | unrun-verify | k8s/server/worker-deployment.yaml |  | Worker manifests never rendered or applied to a cluster (no kubectl, helm or kustomize); HYG-04 rests on the structural gate | open |  | 2026-12-16T22:45:44.577Z |  |
 | 114 | 69 | unrun-verify | .github/workflows/ci.yml |  | 69-18 (G-69-3): CI jobs Code Quality and Docker Integration Tests not yet read on a commit containing cc4a8a3f (no Docker daemon in the execution environment); Docker Integration Tests is unconfirmed until that run is green | open |  | 2026-12-22T20:14:21.543Z |  |
-| 115 | 70.1 | stub | src/application/cli/commands/muster.rs | 161 | analyze_task_with_llm calls no provider; --provider and --model change nothing (pre-existing; todo 2026-12-31-muster-has-no-llm-analysis-and-no-execute, Phase 71) | open |  | 2026-12-31T16:14:56.916Z |  |
-| 116 | 70.1 | stub | src/application/cli/commands/muster.rs | 467 | execute_battalion runs nothing; --execute saves the file and ends with exit code 2 (pre-existing; todo 2026-12-31-muster-has-no-llm-analysis-and-no-execute, Phase 71) | open |  | 2026-12-31T16:14:57.066Z |  |
-| 117 | 70.1 | stub | src/application/cli/commands/muster.rs | 437 | muster 'Edit configuration?' opens no editor and keeps the generated text (pre-existing; documented in cli-muster.md) | open |  | 2026-12-31T16:14:57.178Z |  |
-| 118 | 70.1 | deviation | src/application/cli/commands/arsenal.rs | 256 | arsenal list and arsenal test panic on a long non-ASCII tool description (pre-existing, found by plan 70.1-07, not fixed) | open |  | 2026-12-31T19:08:48.883Z |  |
+| 115 | 70.1 | stub | src/application/cli/commands/muster.rs | 161 | analyze_task_with_llm calls no provider; --provider and --model change nothing (pre-existing; todo 2026-12-31-muster-has-no-llm-analysis-and-no-execute, Phase 71) | waived | Re-homed: owner=repo maintainer, revisit=Phase 71, basis=owner ruling of 2027-01-01 ("Approve grouping", group B18 of the phase 70.1 open-defect triage: defer to Phase 71); todo .planning/todos/pending/2026-12-31-muster-has-no-llm-analysis-and-no-execute.md. Not accepted as final behaviour. | 2026-12-31T16:14:56.916Z | 2027-01-01T18:44:00.168Z |
+| 116 | 70.1 | stub | src/application/cli/commands/muster.rs | 467 | execute_battalion runs nothing; --execute saves the file and ends with exit code 2 (pre-existing; todo 2026-12-31-muster-has-no-llm-analysis-and-no-execute, Phase 71) | waived | Re-homed: owner=repo maintainer, revisit=Phase 71, basis=owner ruling of 2027-01-01 ("Approve grouping", group B18 of the phase 70.1 open-defect triage: defer to Phase 71); todo .planning/todos/pending/2026-12-31-muster-has-no-llm-analysis-and-no-execute.md. Not accepted as final behaviour. | 2026-12-31T16:14:57.066Z | 2027-01-01T18:44:00.383Z |
+| 117 | 70.1 | stub | src/application/cli/commands/muster.rs | 437 | muster 'Edit configuration?' opens no editor and keeps the generated text (pre-existing; documented in cli-muster.md) | waived | Re-homed: owner=repo maintainer, revisit=Phase 71, basis=owner ruling of 2027-01-01 ("Approve grouping", group B18 of the phase 70.1 open-defect triage: defer to Phase 71); todo .planning/todos/pending/2026-12-31-muster-has-no-llm-analysis-and-no-execute.md. Not accepted as final behaviour. | 2026-12-31T16:14:57.178Z | 2027-01-01T18:44:00.552Z |
+| 118 | 70.1 | deviation | src/application/cli/commands/arsenal.rs | 256 | arsenal list and arsenal test panic on a long non-ASCII tool description (pre-existing, found by plan 70.1-07, not fixed) | fixed |  | 2026-12-31T19:08:48.883Z | 2027-01-01T18:44:00.772Z |
 | 119 | 70.1 | unmet-truth | docs/src/appendix/cli-onboarding.md |  | DOCS-17 left Pending by 70.1-09: the sample screens and prose of steps 1 to 4 still describe what the onboarding wizard does not do | fixed | 70.1 gap closure, gap 1 (2027-01-01): steps 1 to 4 and 6 of the page, the step 5 prompt, the step 7 screen and the troubleshooting section were rewritten from onboarding.rs and from runs of the built binary through a pseudo-terminal. The all-keys-validated lines come from code and unit tests only. DOCS-17 awaits re-verification. | 2026-12-31T20:18:13.123Z | 2027-01-01T01:26:37.068Z |
 
 ````json
@@ -1512,10 +1512,10 @@ last_updated: 2027-01-01T01:26:37.068Z
     "file": "src/application/cli/commands/muster.rs",
     "line": 161,
     "description": "analyze_task_with_llm calls no provider; --provider and --model change nothing (pre-existing; todo 2026-12-31-muster-has-no-llm-analysis-and-no-execute, Phase 71)",
-    "status": "open",
-    "reason": "",
+    "status": "waived",
+    "reason": "Re-homed: owner=repo maintainer, revisit=Phase 71, basis=owner ruling of 2027-01-01 (\"Approve grouping\", group B18 of the phase 70.1 open-defect triage: defer to Phase 71); todo .planning/todos/pending/2026-12-31-muster-has-no-llm-analysis-and-no-execute.md. Not accepted as final behaviour.",
     "recorded_at": "2026-12-31T16:14:56.916Z",
-    "resolved_at": null
+    "resolved_at": "2027-01-01T18:44:00.168Z"
   },
   {
     "id": 116,
@@ -1524,10 +1524,10 @@ last_updated: 2027-01-01T01:26:37.068Z
     "file": "src/application/cli/commands/muster.rs",
     "line": 467,
     "description": "execute_battalion runs nothing; --execute saves the file and ends with exit code 2 (pre-existing; todo 2026-12-31-muster-has-no-llm-analysis-and-no-execute, Phase 71)",
-    "status": "open",
-    "reason": "",
+    "status": "waived",
+    "reason": "Re-homed: owner=repo maintainer, revisit=Phase 71, basis=owner ruling of 2027-01-01 (\"Approve grouping\", group B18 of the phase 70.1 open-defect triage: defer to Phase 71); todo .planning/todos/pending/2026-12-31-muster-has-no-llm-analysis-and-no-execute.md. Not accepted as final behaviour.",
     "recorded_at": "2026-12-31T16:14:57.066Z",
-    "resolved_at": null
+    "resolved_at": "2027-01-01T18:44:00.383Z"
   },
   {
     "id": 117,
@@ -1536,10 +1536,10 @@ last_updated: 2027-01-01T01:26:37.068Z
     "file": "src/application/cli/commands/muster.rs",
     "line": 437,
     "description": "muster 'Edit configuration?' opens no editor and keeps the generated text (pre-existing; documented in cli-muster.md)",
-    "status": "open",
-    "reason": "",
+    "status": "waived",
+    "reason": "Re-homed: owner=repo maintainer, revisit=Phase 71, basis=owner ruling of 2027-01-01 (\"Approve grouping\", group B18 of the phase 70.1 open-defect triage: defer to Phase 71); todo .planning/todos/pending/2026-12-31-muster-has-no-llm-analysis-and-no-execute.md. Not accepted as final behaviour.",
     "recorded_at": "2026-12-31T16:14:57.178Z",
-    "resolved_at": null
+    "resolved_at": "2027-01-01T18:44:00.552Z"
   },
   {
     "id": 118,
@@ -1548,10 +1548,10 @@ last_updated: 2027-01-01T01:26:37.068Z
     "file": "src/application/cli/commands/arsenal.rs",
     "line": 256,
     "description": "arsenal list and arsenal test panic on a long non-ASCII tool description (pre-existing, found by plan 70.1-07, not fixed)",
-    "status": "open",
+    "status": "fixed",
     "reason": "",
     "recorded_at": "2026-12-31T19:08:48.883Z",
-    "resolved_at": null
+    "resolved_at": "2027-01-01T18:44:00.772Z"
   },
   {
     "id": 119,

@@ -47,7 +47,20 @@ repos:
         # 49-REFERENCE-adoption.diff) are excluded too: a blank context line in
         # unified-diff syntax is a single space, and stripping it corrupts the
         # patch.
-        exclude: \.(rs|diff|patch)$
+        # Two kinds of file are also left alone because their trailing spaces
+        # are program output kept byte for byte:
+        #   - insta snapshots (.snap): the CLI prints a line that ends in a
+        #     space and the test compares against it, so stripping fails the
+        #     test;
+        #   - the Phase 70.1 bare-host evidence file, whose fenced blocks are
+        #     the maintainer's terminal output as pasted. Only this one evidence
+        #     file is excluded, by name, so it stays excluded if the phase
+        #     directory is archived.
+        exclude: |
+          (?x)(
+            \.(rs|diff|patch|snap)$|
+            (^|/)70\.1-BARE-HOST-EVIDENCE\.md$
+          )
       - id: end-of-file-fixer
         exclude: \.(rs|diff|patch)$
 

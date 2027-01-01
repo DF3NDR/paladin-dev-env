@@ -15,7 +15,8 @@
 //!
 //! **Note**: This is a conceptual demonstration. For a working example,
 //! see `paladin_with_sanctum.rs` which demonstrates memory operations,
-//! and configure RAG via `config.yml` or `examples/cli_configs/paladin_rag.yaml`.
+//! and configure RAG via `config.yml`. `examples/cli_configs/paladin_with_rag.yaml` shows what
+//! `paladin-cli` itself offers: one document per question, and no vector store.
 //!
 //! Run with: cargo run --example paladin_with_rag
 
@@ -238,7 +239,7 @@ fn main() {
     println!("   Examples:");
     println!("   • examples/paladin_with_sanctum.rs - Memory operations");
     println!("   • examples/sanctum_qdrant_production.rs - Qdrant setup");
-    println!("   • examples/cli_configs/paladin_rag.yaml - Full config\n");
+    println!("   • examples/cli_configs/paladin_with_rag.yaml - CLI document input\n");
 
     println!("   Tests:");
     println!("   • tests/integration/rag_integration_tests.rs - Config validation");

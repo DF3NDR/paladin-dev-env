@@ -165,6 +165,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `paladin-cli features` names documentation pages that are in the repository (under `docs/src/`) in its table and its JSON; before, 21 of its links named files that do not exist. Sentinel has no link.
 
+- The headers of the example CLI configurations and the RAG example name documentation and configuration files that exist.
+
 ### Security
 
 - The Arsenal MCP client moves to rmcp 3.12, closing RUSTSEC-2026-0457 and RUSTSEC-2026-0462; both rows are deleted from `SECURITY-EXCEPTIONS.md`, `deny.toml` and `.cargo/audit.toml`. An MCP response body is now bounded: a JSON body or one SSE event over 16 MiB fails the call, and a non-JSON error body is read only up to a 64 KiB prefix (SEC-08). The caps bound one response or event, not how long a server takes to send it.

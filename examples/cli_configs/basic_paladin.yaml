@@ -4,7 +4,7 @@
 # This is the simplest possible Paladin configuration for getting started.
 # For use with: paladin-cli agent run -c basic_paladin.yaml -i "Your question"
 #
-# Learn more: See docs/CLI_USAGE.md for complete documentation
+# Learn more: See docs/src/appendix/cli-usage.md for complete documentation
 # ============================================================================
 
 # ============================================================================

@@ -7,8 +7,8 @@
 # For use with: paladin-cli agent run -c paladin_with_garrison.yaml -i "Your question"
 #
 # Learn more:
-# - Garrison documentation: docs/GARRISON.md
-# - CLI usage: docs/CLI_USAGE.md
+# - Garrison documentation: docs/src/user-guides/garrison-memory.md
+# - CLI usage: docs/src/appendix/cli-usage.md
 # ============================================================================
 
 # ============================================================================

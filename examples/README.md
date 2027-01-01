@@ -1373,7 +1373,7 @@ cargo run --example paladin_with_rag
 **Key concepts:**
 - `RagRetrievalService` automatic context retrieval
 - `MemoryExtractionService` automatic memory storage
-- RAG configuration via `config.yml` / `examples/cli_configs/paladin_rag.yaml`
+- RAG configuration via `config.yml`; `examples/cli_configs/paladin_with_rag.yaml` shows the CLI's document input, which uses no vector store
 - Building agent knowledge over sessions
 
 ### [sanctum_rag_retrieval.rs](sanctum_rag_retrieval.rs)

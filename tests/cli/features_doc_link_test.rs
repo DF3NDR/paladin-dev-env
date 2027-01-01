@@ -63,3 +63,42 @@ fn every_documentation_link_names_a_file_and_a_heading_that_exist() {
     }
     assert!(missing.is_empty(), "not in the repository: {missing:#?}");
 }
+
+/// The words of `text` that start with `prefix` and end with `extension`.
+fn named<'a>(text: &'a str, prefix: &str, extension: &str) -> Vec<&'a str> {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || "_-./".contains(c)))
+        .map(|word| word.trim_end_matches('.'))
+        .filter(|word| word.starts_with(prefix) && word.ends_with(extension))
+        .collect()
+}
+
+#[test]
+fn the_example_configurations_name_documentation_that_exists() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut missing = Vec::new();
+    for entry in std::fs::read_dir(root.join("examples/cli_configs")).expect("examples") {
+        let path = entry.expect("entry").path();
+        let text = std::fs::read_to_string(&path).expect("read example");
+        for page in named(&text, "docs/", ".md") {
+            if !root.join(page).is_file() {
+                missing.push(format!("{}: {page}", path.display()));
+            }
+        }
+    }
+    assert!(missing.is_empty(), "{missing:#?}");
+}
+
+#[test]
+fn the_examples_name_cli_configurations_that_exist() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut missing = Vec::new();
+    for file in ["examples/README.md", "examples/paladin_with_rag.rs"] {
+        let text = std::fs::read_to_string(root.join(file)).expect("read file");
+        for config in named(&text, "examples/cli_configs/", ".yaml") {
+            if !root.join(config).is_file() {
+                missing.push(format!("{file}: {config}"));
+            }
+        }
+    }
+    assert!(missing.is_empty(), "{missing:#?}");
+}

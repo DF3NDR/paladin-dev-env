@@ -7,9 +7,9 @@
 # For use with: paladin-cli agent run -c paladin_with_arsenal.yaml -i "Your question"
 #
 # Learn more:
-# - Arsenal documentation: docs/ARSENAL.md
+# - Arsenal documentation: docs/src/user-guides/arsenal-tools.md
 # - MCP Protocol: https://modelcontextprotocol.io
-# - CLI usage: docs/CLI_USAGE.md
+# - CLI usage: docs/src/appendix/cli-usage.md
 # ============================================================================
 
 # ============================================================================

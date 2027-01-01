@@ -10,10 +10,10 @@
 # For use with: paladin-cli agent run -c paladin_full_config.yaml -i "Your question"
 #
 # Learn more:
-# - Full documentation: docs/QUICKSTART.md
-# - CLI usage: docs/CLI_USAGE.md
-# - Garrison: docs/GARRISON.md
-# - Arsenal: docs/ARSENAL.md
+# - Full documentation: docs/src/getting-started/quickstart.md
+# - CLI usage: docs/src/appendix/cli-usage.md
+# - Garrison: docs/src/user-guides/garrison-memory.md
+# - Arsenal: docs/src/user-guides/arsenal-tools.md
 # ============================================================================
 
 # ============================================================================

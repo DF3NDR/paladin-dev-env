@@ -43,3 +43,16 @@ On that host, at the current head, with the test stack up and `cargo-llvm-cov` 0
 
 Then decide whether the contract's timeout is too tight for a slow disk or the failure shows a real defect. Do
 not loosen the test before knowing which.
+
+## Resolution (2027-01-01, plan 70.1-10)
+
+The cause is established and the maintainer has decided. **The plain `make coverage` still does not complete on
+that host.**
+
+- Walk of 2026-12-31, commit `24730593eea221bf2f85a39eb29a41d3354c6d3e`, `cargo-llvm-cov` 0.8.7: on disk the two
+  tests failed in every run; with `TMPDIR=/dev/shm` they passed in every run.
+- `TMPDIR=/dev/shm make coverage` measured `Lines: 188590/201775 = 93.47%`.
+- Cause: slow disk commits. Decision: option (b), set SQLite `synchronous` to normal in the test's pool.
+- The change is not made. It is filed as
+  `.planning/todos/pending/2027-01-01-sqlite-writer-contract-synchronous-normal.md`.
+- Record: `.planning/phases/70.1-pre-release-gap-closure-onboarding-merge-config-docs-k8s-man/70.1-BARE-HOST-EVIDENCE.md`.

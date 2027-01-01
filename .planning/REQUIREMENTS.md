@@ -134,7 +134,7 @@ These land before any of them.
 ### CI and Docs (CIREL, DOCS)
 
 - [x] **CIREL-11**: The Codecov upload either authenticates and fails the job on error or is removed, and no longer sweeps non-coverage JSON files (R-72)
-- [ ] **CIREL-12**: The bare-host coverage path (`make services-up`, password-protected Redis) is walked and recorded
+- [x] **CIREL-12**: The bare-host coverage path (`make services-up`, password-protected Redis) is walked and recorded
 - [ ] **DOCS-09**: The testing guide has an `#[ignore]` inventory
 - [ ] **DOCS-10**: Copy-paste Cargo snippets name only features that exist (54 WR-01)
 - [x] **DOCS-11**: Docs name no environment variable that no code reads, and the `paladin-cli` rename is complete, including the CLI's own messages (56 WR-08)
@@ -154,7 +154,7 @@ These land before any of them.
 - [x] **DOCS-16**: Every Paladin configuration shown on the CLI pages or shipped in `examples/cli_configs/` loads through the loader `paladin-cli` uses, with no key the loader ignores, and a CI test holds it
 - [ ] **DOCS-17**: The onboarding page describes only what the wizard does (70 WR-08)
 - [x] **DOCS-18**: Every battalion configuration that is shipped, shown in the documentation, or written by `battalion new`, `muster` or the onboarding wizard loads through the loader `paladin-cli battalion run` uses; the usage page says which types the command runs; and a CI test holds both
-- [ ] **CIREL-13**: A bare-host `make coverage` run has a recorded `Lines:` figure, or the cause of `database is locked` is established and the owner's decision is recorded
+- [x] **CIREL-13**: A bare-host `make coverage` run has a recorded `Lines:` figure, or the cause of `database is locked` is established and the owner's decision is recorded
 
 ### Release (SHIP)
 
@@ -311,7 +311,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | DOCS-16 | Phase 70.1 | Complete |
 | DOCS-17 | Phase 70.1 | Pending |
 | DOCS-18 | Phase 70.1 | Complete |
-| CIREL-13 | Phase 70.1 | Pending |
+| CIREL-13 | Phase 70.1 | Complete |
 | SHIP-11 | Phase 71 | Pending |
 | SHIP-12 | Phase 71 | Pending |
 | SHIP-13 | Phase 71 | Pending |

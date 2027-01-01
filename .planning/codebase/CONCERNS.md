@@ -204,10 +204,10 @@ for credential-handling code.
 
 ## Missing Critical Features
 
-**No bare-host coverage run has completed:**
-- Problem: The maintainer walked the path on their own Linux host on 2026-12-26, on commit `c3621020`. `make services-up` cannot serve `make coverage`. With `redis-test` and `rustfs-test` up, the run found both services and stopped at two tests of `crates/paladin-storage/tests/sqlite_writer_contract.rs` with "database is locked", so no coverage figure was obtained. The cause is not established. Full record: `.planning/phases/70-ci-evidence-documentation-currency/70-CI-EVIDENCE.md`, "Bare-host coverage walk (CIREL-12)".
-- Blocks: Showing that a contributor without the devcontainer can reproduce CI's figure.
-- Files: `scripts/coverage.sh`, `crates/paladin-storage/tests/sqlite_writer_contract.rs`, `docs/src/contributing/testing-guide.md`, `.planning/todos/pending/2026-12-26-bare-host-coverage-run-has-never-completed.md`
+**The plain `make coverage` does not complete on a bare host with a slow disk:**
+- Problem: The maintainer walked the path on their own Linux host on 2026-12-31, on commit `24730593`, with `redis-test` and `rustfs-test` up. The plain `make coverage` stopped at two tests of `crates/paladin-storage/tests/sqlite_writer_contract.rs` with "database is locked". `TMPDIR=/dev/shm make coverage` completed and measured 93.47% line coverage. The cause is slow disk commits (one synchronous write took about 13 ms; the tests wait 5 seconds). The maintainer chose to set SQLite's `synchronous` to normal in the test's pool; that change is not made. Full record: `.planning/phases/70.1-pre-release-gap-closure-onboarding-merge-config-docs-k8s-man/70.1-BARE-HOST-EVIDENCE.md`.
+- Blocks: A contributor without the devcontainer reproducing CI's figure with the documented command on such a disk.
+- Files: `crates/paladin-storage/tests/sqlite_writer_contract.rs`, `scripts/coverage.sh`, `docs/src/contributing/testing-guide.md`, `.planning/todos/pending/2027-01-01-sqlite-writer-contract-synchronous-normal.md`
 
 **Release not yet cut:**
 - Problem: The rehearsal tag, the 12-crate publish and the lockstep `0.12.0` bump (SHIP-13 to SHIP-15) are open.

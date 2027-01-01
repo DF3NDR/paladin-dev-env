@@ -794,9 +794,12 @@ running, Compose warns about orphan containers, because both files share a proje
 When you are done, stop the test stack with
 `docker compose -f docker/docker-compose.test.yml down`.
 
-One bare-host walk is on record (2026-12-26). With the test stack up, `make coverage` found both
-services and ran tests, then stopped at two SQLite tests (see [Troubleshooting](#troubleshooting)).
-No bare-host coverage figure has been obtained yet.
+The latest bare-host walk on record was made on 2026-12-31, on a Linux host, at commit `24730593`,
+with `cargo-llvm-cov` 0.8.7 and the test stack up. The plain `make coverage` did **not** complete
+there: it stopped at two SQLite tests, as an earlier walk on 2026-12-26 had done.
+`TMPDIR=/dev/shm make coverage` completed and measured 93.47% line coverage
+(`Lines: 188590/201775`). That figure was not compared with CI's. See
+[Troubleshooting](#troubleshooting) for the cause.
 
 `make coverage` and the CI `coverage` job both delegate to `scripts/coverage.sh` — that script,
 not this page, not `make coverage`'s recipe body, and not the CI job's inline YAML, is the single
@@ -939,8 +942,14 @@ and RustFS-backed code paths, so keep both up for the whole run: on a bare host,
 **`Permission denied` creating `target/llvm-cov-target`** — your user cannot write to `target/`. Check
 its owner with `ls -ld target` and give your user ownership of the directory.
 
-**`database is locked` in `sqlite_writer_contract`** — seen on the one recorded bare-host walk, in the two
-WAL writer tests; the cause is not established. Run the file alone with
+**`database is locked` in `sqlite_writer_contract`** — seen in the two WAL writer tests on a bare host.
+The cause there was slow disk commits: the tests wait at most 5 seconds for the write lock, and one
+synchronous write on that disk took about 13 ms (walk of 2026-12-31, commit `24730593`). On disk the two
+tests failed in every run; with `TMPDIR=/dev/shm`, which puts their databases on memory-backed storage,
+they passed in every run. On Linux, run `TMPDIR=/dev/shm make coverage`. Every temporary file of the build
+and the tests then goes to `/dev/shm`; the walk had 32 GB free there, and how much a run needs was not
+measured. A change to the test (SQLite `synchronous` set to normal in its pool) is decided and not yet made.
+Run the file alone with
 `cargo test -p paladin-storage --features sqlite --test sqlite_writer_contract -- --test-threads=1`.
 The "to rerun" line cargo prints omits `--features sqlite` and runs no test.
 

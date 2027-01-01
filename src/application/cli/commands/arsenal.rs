@@ -33,7 +33,9 @@
 //! ```
 
 use crate::application::cli::error::CliError;
-use crate::application::cli::formatters::output::{OutputMode, chatter, notice, output_mode};
+use crate::application::cli::formatters::output::{
+    OutputMode, chatter, notice, output_mode, shortened,
+};
 use clap::Subcommand;
 use colored::Colorize;
 
@@ -269,19 +271,6 @@ pub async fn handle_arsenal_list() -> Result<(), CliError> {
     );
 
     Ok(())
-}
-
-/// `text`, or, when it is longer than `max` bytes, its start up to the last character that ends
-/// within them, followed by `...`.
-fn shortened(text: &str, max: usize) -> String {
-    if text.len() <= max {
-        return text.to_string();
-    }
-    let end = (0..=max)
-        .rev()
-        .find(|&index| text.is_char_boundary(index))
-        .unwrap_or(0);
-    format!("{}...", &text[..end])
 }
 
 /// Connect to an MCP STDIO server and discover tools

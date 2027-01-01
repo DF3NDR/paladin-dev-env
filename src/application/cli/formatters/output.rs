@@ -111,6 +111,19 @@ macro_rules! notice {
 }
 pub(crate) use notice;
 
+/// `text`, or, when it is longer than `max` bytes, its start up to the last character that ends
+/// within them, followed by `...`.
+pub(crate) fn shortened(text: &str, max: usize) -> String {
+    if text.len() <= max {
+        return text.to_string();
+    }
+    let end = (0..=max)
+        .rev()
+        .find(|&index| text.is_char_boundary(index))
+        .unwrap_or(0);
+    format!("{}...", &text[..end])
+}
+
 /// Render a `TokenUsage` split as a compact human-readable summary: the
 /// total followed by its prompt/completion split, with cache and reasoning
 /// figures appended only when the provider reported them (D-23).
@@ -661,12 +674,8 @@ impl OutputFormatter {
                     paladin_result.stop_reason
                 ));
 
-                // Show first 200 chars of output
-                let preview = if paladin_result.output.len() > 200 {
-                    format!("{}...", &paladin_result.output[..200])
-                } else {
-                    paladin_result.output.clone()
-                };
+                // Show the first 200 bytes of output, in whole characters
+                let preview = shortened(&paladin_result.output, 200);
                 output.push_str(&format!("   Output: {}\n", preview));
             }
 
@@ -858,5 +867,17 @@ mod tests {
         assert_eq!(first_paladin["usage"]["completion_tokens"], 145);
         assert_eq!(first_paladin["usage"]["total_tokens"], 466);
         assert!(first_paladin.get("token_count").is_none());
+    }
+
+    #[test]
+    fn test_format_battalion_result_cuts_a_paladin_output_between_characters() {
+        // 100 three-byte characters: byte 200 is inside the 67th.
+        let mut result = test_battalion_result(std::collections::HashMap::new());
+        result.paladin_results[0].output = "€".repeat(100);
+
+        let formatted = OutputFormatter::new().format_battalion_result(&result, true);
+
+        let expected = format!("   Output: {}...\n", "€".repeat(66));
+        assert!(formatted.contains(&expected), "{formatted}");
     }
 }

@@ -66,6 +66,8 @@ a usage error exit before the file is read.)
   unset. A variable exported with an empty value is set, so it also wins, and its provider then shows
   as not configured.
 - Only the `.env` in the working directory is read. Parent directories are not searched.
+- The debug builds of `paladin` and `paladin-server` load `./.env` with the same rules and print
+  the same warning line. Release builds of those two read no `.env`.
 - The file can set any variable, not only keys, except a
   [loader variable](#only-run-paladin-cli-in-directories-you-trust). A copy of `.env.example`, for
   example, also sets `RUST_LOG` and several `APP_*` settings. Where a name appears twice, the first

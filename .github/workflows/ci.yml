@@ -1485,6 +1485,21 @@ jobs:
             exit 1
           fi
 
+      # The `.env` loading of the debug `paladin-server` binary (A3, 70.1). The binary needs
+      # `web-server`, so no other job builds this test. The count is checked because a run that
+      # selects nothing exits 0.
+      - name: Run the server_env_file test binary
+        run: |
+          set -o pipefail
+          cargo test --features web-server --test server_env_file \
+            2>&1 | tee /tmp/server-env-file-test.log
+          ACTUAL=$(grep -oP 'test result: ok\. \K[0-9]+(?= passed)' /tmp/server-env-file-test.log | tail -1 || true)
+          echo "Passed: ${ACTUAL:-0}"
+          if [ -z "$ACTUAL" ] || [ "$ACTUAL" -lt 5 ]; then
+            echo "::error::server_env_file passed fewer than 5 tests -- a stale filter, a rename, or a feature-gate change."
+            exit 1
+          fi
+
       - name: Run the v0_9_config_boot test binary (SHIP-02 backward-compat proof)
         run: |
           set -o pipefail

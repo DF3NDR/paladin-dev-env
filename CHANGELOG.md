@@ -135,6 +135,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `paladin-cli arsenal list` and `arsenal test` no longer panic on a long tool description that holds non-ASCII text: the description is cut between characters.
 
+- Debug builds of `paladin` and `paladin-server` load `.env` with the loader of `paladin-cli`: a value with a NUL byte no longer panics and prints the value, and the same refusals (an `LD_` or `DYLD_` name, a `$` that would expand a variable) and warnings apply. Only `./.env` is read; parent directories are no longer searched (MIGRATION 12.1). Release builds read no `.env`, as before.
+
 ### Security
 
 - The Arsenal MCP client moves to rmcp 3.12, closing RUSTSEC-2026-0457 and RUSTSEC-2026-0462; both rows are deleted from `SECURITY-EXCEPTIONS.md`, `deny.toml` and `.cargo/audit.toml`. An MCP response body is now bounded: a JSON body or one SSE event over 16 MiB fails the call, and a non-JSON error body is read only up to a 64 KiB prefix (SEC-08). The caps bound one response or event, not how long a server takes to send it.

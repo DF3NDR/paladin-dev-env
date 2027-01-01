@@ -59,16 +59,34 @@ use paladin_ports::output::run_repository_port::RunRepositoryPort;
 use paladin_ports::output::waypoint_port::WaypointPort;
 use tokio::signal;
 
-#[tokio::main]
-async fn main() {
-    // Load .env in debug builds; production uses real secrets management.
+/// The `.env` loader of `paladin-cli`, compiled into this binary: the library exposes it only
+/// with the `cli` feature, which this binary does not need. It takes [`EnvLookup`] and
+/// [`process_env`] from here.
+#[cfg(debug_assertions)]
+#[path = "../application/cli/env_file/loader.rs"]
+mod env_file;
+
+fn main() {
+    // Load .env in debug builds; production uses real secrets management. Only `./.env` is read,
+    // with the refusals of `paladin-cli`, and before the runtime exists, because writing process
+    // variables while other threads run is unsound.
     #[cfg(debug_assertions)]
-    {
-        let _ = dotenvy::dotenv();
+    if let Some(warning) = env_file::load(std::path::Path::new(".env")).warning() {
+        eprintln!("Warning: .env: {warning}");
     }
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
-    if let Err(e) = run().await {
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(e) => {
+            error!("paladin-server failed to start: {e}");
+            std::process::exit(1);
+        }
+    };
+    if let Err(e) = runtime.block_on(run()) {
         error!("paladin-server failed to start: {e}");
         std::process::exit(1);
     }

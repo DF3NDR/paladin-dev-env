@@ -35,16 +35,28 @@ fn settings_summary(config: &Settings) -> String {
     )
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Load .env file in development (debug builds only)
-    // Production deployments should use proper secrets management
+    // Production deployments should use proper secrets management.
+    // It is the loader of `paladin-cli`, with the same refusals: only `./.env` is read, and
+    // before the runtime exists, because writing process variables while other threads run is
+    // unsound.
     #[cfg(debug_assertions)]
     {
-        // Silently ignore if .env doesn't exist - not all dev setups need it
-        let _ = dotenvy::dotenv();
+        use paladin::application::cli::env_file;
+
+        if let Some(warning) = env_file::load(std::path::Path::new(".env")).warning() {
+            eprintln!("Warning: .env: {warning}");
+        }
     }
 
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?
+        .block_on(run())
+}
+
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
     env_logger::Builder::from_env(Env::default().default_filter_or("debug")).init();
 
     let opt = Opt::parse();

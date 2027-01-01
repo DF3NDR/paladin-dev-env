@@ -39,8 +39,9 @@ provider:
 ```
 
 `name`, `system_prompt`, `model` and `provider.type` are required. `temperature` is optional: without
-it `agent run` uses 0.7, and sends none to a model that does not take 0.7. A value you write is
-refused when the model does not take it.
+it `agent run` and `battalion run` use 0.7, and send none to a model that does not take 0.7. A value
+you write is refused when the model does not take it. The same holds for a Paladin entry of a
+Battalion file.
 
 A `paladin-cli` configuration file
 has no scheduler settings: scheduled runs belong to the

@@ -86,6 +86,45 @@ pub(crate) fn load_paladin_config_noting_temperature(
 /// * `Ok(BattalionYamlConfig)` - Loaded and validated configuration
 /// * `Err(CliError)` - File not found, invalid YAML, or validation error
 pub fn load_battalion_config(path: &Path) -> Result<BattalionYamlConfig, CliError> {
+    load_battalion_config_noting_temperatures(path).map(|(config, _)| config)
+}
+
+/// Which Paladin entries of a Battalion file write `temperature`, for the types that run. The
+/// loaded configuration cannot say, as for a Paladin file.
+pub(crate) struct WrittenTemperatures {
+    /// `paladins`, or a Conclave's `experts`, in file order.
+    entries: Vec<bool>,
+    aggregator: Option<bool>,
+}
+
+impl WrittenTemperatures {
+    /// Whether the entry at 1-based place `index`, or a Conclave's aggregator at 0, writes a
+    /// `temperature` of its own; for a `file:` entry, its file says instead. An entry that
+    /// could not be read counts as writing one, so that no written value is dropped.
+    pub(crate) fn writes(&self, index: usize) -> bool {
+        match index.checked_sub(1) {
+            Some(place) => self.entries.get(place).copied(),
+            None => self.aggregator,
+        }
+        .unwrap_or(true)
+    }
+}
+
+/// Whether an inline entry writes `temperature`, in whichever of its two forms it takes.
+fn entry_writes_temperature(entry: &serde_yaml::Value) -> bool {
+    // The plain form is tried before `inline:`, as `PaladinReference` is read.
+    let fields = if <PaladinYamlConfig as serde::Deserialize>::deserialize(entry).is_ok() {
+        Some(entry)
+    } else {
+        entry.get("inline")
+    };
+    fields.is_some_and(|fields| fields.get("temperature").is_some())
+}
+
+/// [`load_battalion_config`], plus which Paladin entries write `temperature`.
+pub(crate) fn load_battalion_config_noting_temperatures(
+    path: &Path,
+) -> Result<(BattalionYamlConfig, WrittenTemperatures), CliError> {
     // Check if file exists
     if !path.exists() {
         return Err(CliError::ConfigFileNotFound {
@@ -109,7 +148,23 @@ pub fn load_battalion_config(path: &Path) -> Result<BattalionYamlConfig, CliErro
     // Validate configuration
     config.validate()?;
 
-    Ok(config)
+    // Read once and parsed twice: the path may name a pipe. A failure here is not the file's:
+    // it has loaded.
+    let document: serde_yaml::Value = serde_yaml::from_str(&contents).unwrap_or_default();
+    let list = match &config {
+        BattalionYamlConfig::Conclave(_) => "experts",
+        _ => "paladins",
+    };
+    let written = WrittenTemperatures {
+        entries: document
+            .get(list)
+            .and_then(serde_yaml::Value::as_sequence)
+            .map(|entries| entries.iter().map(entry_writes_temperature).collect())
+            .unwrap_or_default(),
+        aggregator: document.get("aggregator").map(entry_writes_temperature),
+    };
+
+    Ok((config, written))
 }
 
 /// Instantiate a garrison adapter from YAML configuration
@@ -439,6 +494,86 @@ provider:
             assert_eq!(noted, written, "{extra:?}");
             assert_eq!(config.temperature, 0.7, "{extra:?}");
         }
+    }
+
+    /// A Paladin's required fields, for an entry of a Battalion file.
+    const ENTRY: &str = "name: p, system_prompt: s, model: m, provider: { type: openai }";
+
+    #[test]
+    fn only_a_temperature_a_battalion_entry_writes_is_noted() {
+        for (entry, written) in [
+            // The plain form.
+            (format!("{{ {ENTRY} }}"), false),
+            (format!("{{ {ENTRY}, temperature: 0.7 }}"), true),
+            (
+                format!("{{ {ENTRY}, other: {{ temperature: 0.2 }} }}"),
+                false,
+            ),
+            // Beside a complete Paladin, `inline:` is not read.
+            (
+                format!("{{ {ENTRY}, inline: {{ temperature: 0.2 }} }}"),
+                false,
+            ),
+            (
+                format!("{{ {ENTRY}, inline: text, temperature: 0.2 }}"),
+                true,
+            ),
+            // The `inline:` form, where a key beside it is not read.
+            (format!("{{ inline: {{ {ENTRY} }} }}"), false),
+            (
+                format!("{{ inline: {{ {ENTRY}, temperature: 0.7 }} }}"),
+                true,
+            ),
+            (
+                format!("{{ temperature: 0.2, inline: {{ {ENTRY} }} }}"),
+                false,
+            ),
+        ] {
+            let yaml = format!("type: formation\nname: t\npaladins:\n  - {entry}\n");
+            let mut file = NamedTempFile::new().unwrap();
+            write!(file, "{yaml}").unwrap();
+            file.flush().unwrap();
+
+            let (_, noted) = load_battalion_config_noting_temperatures(file.path()).unwrap();
+            assert_eq!(noted.writes(1), written, "{entry}");
+        }
+    }
+
+    #[test]
+    fn a_battalion_temperature_is_noted_entry_by_entry() {
+        let yaml = format!(
+            "type: conclave\n\
+             name: t\n\
+             experts:\n  \
+             - {{ {ENTRY} }}\n  \
+             # temperature: 0.2\n  \
+             - {{ {ENTRY}, temperature: 0.2 }}\n\
+             aggregator: {{ {ENTRY}, temperature: 0.2 }}\n"
+        );
+        let mut file = NamedTempFile::new().unwrap();
+        write!(file, "{yaml}").unwrap();
+        file.flush().unwrap();
+
+        let (_, noted) = load_battalion_config_noting_temperatures(file.path()).unwrap();
+        assert_eq!(
+            [noted.writes(1), noted.writes(2), noted.writes(0)],
+            [false, true, true]
+        );
+    }
+
+    /// A repeated key in a part of the file nothing reads loads, and only a second, untyped
+    /// reading objects to it. The temperatures then count as written, as they did before.
+    #[test]
+    fn an_unreadable_note_counts_as_written() {
+        let yaml = format!(
+            "type: formation\nname: t\npaladins:\n  - {{ {ENTRY} }}\nnotes: {{ a: 1, a: 2 }}\n"
+        );
+        let mut file = NamedTempFile::new().unwrap();
+        write!(file, "{yaml}").unwrap();
+        file.flush().unwrap();
+
+        let (_, noted) = load_battalion_config_noting_temperatures(file.path()).unwrap();
+        assert!(noted.writes(1));
     }
 
     #[test]

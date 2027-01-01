@@ -12,14 +12,14 @@ use tempfile::TempDir;
 
 use super::generated_paladin_test::paladin_cli;
 
-const KEY: &str = "test-key-not-a-secret-70-1";
+pub(crate) const KEY: &str = "test-key-not-a-secret-70-1";
 
 /// What a stand-in needs to answer one provider.
-struct Provider {
-    name: &'static str,
-    base_url_var: &'static str,
-    key_var: &'static str,
-    path: &'static str,
+pub(crate) struct Provider {
+    pub(crate) name: &'static str,
+    pub(crate) base_url_var: &'static str,
+    pub(crate) key_var: &'static str,
+    pub(crate) path: &'static str,
 }
 
 const ANTHROPIC: Provider = Provider {
@@ -29,14 +29,14 @@ const ANTHROPIC: Provider = Provider {
     path: "/v1/messages",
 };
 
-const OPENAI: Provider = Provider {
+pub(crate) const OPENAI: Provider = Provider {
     name: "openai",
     base_url_var: "OPENAI_BASE_URL",
     key_var: "OPENAI_API_KEY",
     path: "/v1/chat/completions",
 };
 
-fn reply(provider: &Provider, model: &str) -> Value {
+pub(crate) fn reply(provider: &Provider, model: &str) -> Value {
     if provider.name == "anthropic" {
         json!({
             "id": "msg_1",
@@ -65,7 +65,7 @@ fn reply(provider: &Provider, model: &str) -> Value {
 
 /// Whether the request body's `temperature` is `expected`; `None` means the key is absent. A
 /// body that names `top_p` never matches, because no file here sets it.
-fn sends(request: &mockito::Request, expected: Option<f64>) -> bool {
+pub(crate) fn sends(request: &mockito::Request, expected: Option<f64>) -> bool {
     let Ok(body) = request.utf8_lossy_body() else {
         return false;
     };

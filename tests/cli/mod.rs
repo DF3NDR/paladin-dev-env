@@ -17,6 +17,7 @@ mod agent_run_temperature_test;
 #[cfg(unix)]
 mod arsenal_list_env_test;
 mod battalion_provider_test;
+mod battalion_run_temperature_test;
 mod command_name_test;
 mod doc_yaml_load_test;
 mod env_file_test;

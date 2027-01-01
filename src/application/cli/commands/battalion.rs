@@ -234,10 +234,10 @@ pub fn handle_battalion_new(args: BattalionNewArgs) -> Result<(), CliError> {
 /// `openai`; no request is made. Otherwise the error of loading, validating or running the file.
 pub async fn handle_battalion_run(args: BattalionRunArgs) -> Result<(), CliError> {
     use crate::application::cli::config::battalion_config::BattalionYamlConfig;
-    use crate::application::cli::config::loader::load_battalion_config;
+    use crate::application::cli::config::loader::load_battalion_config_noting_temperatures;
 
     // Load battalion configuration
-    let battalion_config = load_battalion_config(&args.config)?;
+    let (battalion_config, written) = load_battalion_config_noting_temperatures(&args.config)?;
 
     // Validate config type matches the type argument
     let config_type = match &battalion_config {
@@ -272,10 +272,10 @@ pub async fn handle_battalion_run(args: BattalionRunArgs) -> Result<(), CliError
     // Execute based on battalion type
     match battalion_config {
         BattalionYamlConfig::Formation(config) => {
-            execute_formation(config, args.verbose, args.output).await
+            execute_formation(config, &written, args.verbose, args.output).await
         }
         BattalionYamlConfig::Phalanx(config) => {
-            execute_phalanx(config, args.verbose, args.output).await
+            execute_phalanx(config, &written, args.verbose, args.output).await
         }
         BattalionYamlConfig::Campaign(_config) => {
             // Campaign execution - to be implemented
@@ -290,10 +290,10 @@ pub async fn handle_battalion_run(args: BattalionRunArgs) -> Result<(), CliError
             ))
         }
         BattalionYamlConfig::Conclave(config) => {
-            execute_conclave(config, args.verbose, args.output).await
+            execute_conclave(config, &written, args.verbose, args.output).await
         }
         BattalionYamlConfig::Maneuver(config) => {
-            execute_maneuver(config, args.verbose, args.output).await
+            execute_maneuver(config, &written, args.verbose, args.output).await
         }
     }
 }
@@ -355,6 +355,7 @@ fn print_final_output(title: &str, label: &str, text: &str) {
 /// Execute a Formation battalion
 async fn execute_formation(
     config: crate::application::cli::config::battalion_config::FormationConfig,
+    written: &crate::application::cli::config::loader::WrittenTemperatures,
     verbose: bool,
     output: Option<PathBuf>,
 ) -> Result<(), CliError> {
@@ -374,7 +375,7 @@ async fn execute_formation(
     // Build all Paladins
     let mut paladins = Vec::new();
     for (idx, paladin_ref) in config.paladins.iter().enumerate() {
-        let paladin = build_paladin_from_reference(paladin_ref, verbose, idx + 1).await?;
+        let paladin = build_paladin_from_reference(paladin_ref, written, verbose, idx + 1).await?;
         paladins.push(paladin);
     }
 
@@ -513,6 +514,7 @@ async fn execute_formation(
 /// Execute a Phalanx battalion
 async fn execute_phalanx(
     config: crate::application::cli::config::battalion_config::PhalanxConfig,
+    written: &crate::application::cli::config::loader::WrittenTemperatures,
     verbose: bool,
     output: Option<PathBuf>,
 ) -> Result<(), CliError> {
@@ -536,7 +538,7 @@ async fn execute_phalanx(
     // Build all Paladins
     let mut paladins = Vec::new();
     for (idx, paladin_ref) in config.paladins.iter().enumerate() {
-        let paladin = build_paladin_from_reference(paladin_ref, verbose, idx + 1).await?;
+        let paladin = build_paladin_from_reference(paladin_ref, written, verbose, idx + 1).await?;
         paladins.push(paladin);
     }
 
@@ -674,6 +676,7 @@ async fn execute_phalanx(
 /// Execute a Conclave battalion (Mixture of Agents pattern)
 async fn execute_conclave(
     config: crate::application::cli::config::battalion_config::ConclaveConfig,
+    written: &crate::application::cli::config::loader::WrittenTemperatures,
     verbose: bool,
     output: Option<PathBuf>,
 ) -> Result<(), CliError> {
@@ -697,12 +700,12 @@ async fn execute_conclave(
     // Build expert Paladins
     let mut experts = Vec::new();
     for (idx, expert_ref) in config.experts.iter().enumerate() {
-        let expert = build_paladin_from_reference(expert_ref, verbose, idx + 1).await?;
+        let expert = build_paladin_from_reference(expert_ref, written, verbose, idx + 1).await?;
         experts.push(expert);
     }
 
     // Build aggregator Paladin
-    let aggregator = build_paladin_from_reference(&config.aggregator, verbose, 0).await?;
+    let aggregator = build_paladin_from_reference(&config.aggregator, written, verbose, 0).await?;
 
     if verbose {
         chatter!("{} All Paladins built successfully", "✓".green().bold());
@@ -881,6 +884,7 @@ async fn execute_conclave(
 /// Execute a Maneuver battalion (Flow DSL orchestration)
 async fn execute_maneuver(
     config: crate::application::cli::config::battalion_config::ManeuverConfig,
+    written: &crate::application::cli::config::loader::WrittenTemperatures,
     verbose: bool,
     output: Option<PathBuf>,
 ) -> Result<(), CliError> {
@@ -929,7 +933,7 @@ async fn execute_maneuver(
     // Build Paladins
     let mut paladins_map = std::collections::HashMap::new();
     for (idx, paladin_ref) in config.paladins.iter().enumerate() {
-        let paladin = build_paladin_from_reference(paladin_ref, verbose, idx + 1).await?;
+        let paladin = build_paladin_from_reference(paladin_ref, written, verbose, idx + 1).await?;
         let name = paladin.data.name.clone();
         paladins_map.insert(name, paladin);
     }
@@ -1060,23 +1064,25 @@ async fn execute_maneuver(
     Ok(())
 }
 
-/// Build a Paladin from a PaladinReference (inline or file)
+/// Build a Paladin from a PaladinReference (inline or file). `index` is the entry's 1-based
+/// place, or 0 for a Conclave's aggregator, and `written` what the Battalion file says there.
 async fn build_paladin_from_reference(
     reference: &crate::application::cli::config::battalion_config::PaladinReference,
+    written: &crate::application::cli::config::loader::WrittenTemperatures,
     verbose: bool,
     index: usize,
 ) -> Result<crate::core::platform::container::paladin::Paladin, CliError> {
     use crate::application::cli::config::battalion_config::PaladinReference;
-    use crate::application::cli::config::loader::load_paladin_config;
+    use crate::application::cli::config::loader::load_paladin_config_noting_temperature;
     use crate::application::services::paladin::paladin_builder::PaladinBuilder;
     use paladin_llm::provider_factory::LlmProviderFactory;
 
-    let paladin_config = match reference {
+    let (paladin_config, writes_temperature) = match reference {
         PaladinReference::File { file } => {
             if verbose {
                 chatter!("  {} Loading Paladin {} from: {}", "→".cyan(), index, file);
             }
-            load_paladin_config(&std::path::PathBuf::from(file))?
+            load_paladin_config_noting_temperature(&std::path::PathBuf::from(file))?
         }
         PaladinReference::Inline(inline) => {
             if verbose {
@@ -1087,7 +1093,7 @@ async fn build_paladin_from_reference(
                     inline.name
                 );
             }
-            (**inline).clone()
+            ((**inline).clone(), written.writes(index))
         }
     };
 
@@ -1115,9 +1121,15 @@ async fn build_paladin_from_reference(
         .system_prompt(&paladin_config.system_prompt)
         .name(&paladin_config.name)
         .model(&paladin_config.model)
-        .temperature(paladin_config.temperature)
         .max_loops(paladin_config.max_loops.as_u32())
         .timeout_seconds(paladin_config.timeout_seconds);
+
+    // As in `agent run`: only a written temperature is the operator's request, which the
+    // builder refuses when the model does not take it. Without one the builder keeps its own
+    // 0.7, which the adapter leaves out where the model does not take it (ADR-0061).
+    if writes_temperature {
+        builder = builder.temperature(paladin_config.temperature);
+    }
 
     // Add stop words
     for word in &paladin_config.stop_words {

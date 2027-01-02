@@ -1,5 +1,6 @@
 //! Battalion configuration template generator
 
+use super::quoted_name;
 use crate::application::cli::error::CliError;
 
 /// Generate a Battalion YAML configuration template
@@ -17,10 +18,7 @@ use crate::application::cli::error::CliError;
 ///
 /// Returns a formatted YAML string with comprehensive documentation
 pub fn generate_battalion_template(name: &str, battalion_type: &str) -> Result<String, CliError> {
-    // A JSON string is a double-quoted YAML scalar, so a quote or a backslash in the name stays
-    // part of the name.
-    let name = &serde_json::to_string(name)
-        .map_err(|e| CliError::Other(format!("Failed to quote the battalion name: {e}")))?;
+    let name = &quoted_name(name);
 
     match battalion_type {
         "formation" => Ok(generate_formation_template(name)),

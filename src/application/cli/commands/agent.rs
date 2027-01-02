@@ -138,13 +138,6 @@ pub fn handle_agent_new(args: AgentNewArgs) -> Result<(), CliError> {
         });
     }
 
-    // A Paladin file without a name does not load.
-    if args.name.is_empty() {
-        return Err(CliError::InvalidFieldValue {
-            field: "name".to_string(),
-            message: "must not be empty".to_string(),
-        });
-    }
     require_writable_name(&args.name)?;
 
     // Check if output file already exists and prompt for confirmation

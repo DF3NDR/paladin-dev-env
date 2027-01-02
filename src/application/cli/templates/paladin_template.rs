@@ -1,5 +1,7 @@
 //! Paladin configuration template generator
 
+use super::{needs_escape, quoted_name};
+
 /// Stand-in for the Anthropic adapter's default model in builds without `llm-anthropic`.
 ///
 /// `anthropic_model_is_the_adapters_default` pins it equal to `ANTHROPIC_DEFAULT_MODEL`.
@@ -41,28 +43,6 @@ pub(crate) fn temperature_setting(provider: &str) -> &'static str {
         }
         _ => "temperature: 0.7",
     }
-}
-
-/// Whether `c` would end a line of the file, or may not be written in a YAML file as it is.
-///
-/// DEL and the C1 controls are among them; `agent new` refuses a name that holds one.
-fn needs_escape(c: char) -> bool {
-    c.is_control() || matches!(c, '\u{2028}' | '\u{2029}' | '\u{fffe}' | '\u{ffff}')
-}
-
-/// `name` as a double-quoted YAML scalar that loads as `name`.
-fn quoted_name(name: &str) -> String {
-    // A JSON string is such a scalar, but for the characters JSON leaves as they are.
-    let json = serde_json::Value::from(name).to_string();
-    let mut quoted = String::with_capacity(json.len());
-    for c in json.chars() {
-        if needs_escape(c) {
-            quoted.push_str(&format!("\\u{:04x}", u32::from(c)));
-        } else {
-            quoted.push(c);
-        }
-    }
-    quoted
 }
 
 /// `name` for the header comment and the prompt, where nothing can be escaped: a tab stays, and

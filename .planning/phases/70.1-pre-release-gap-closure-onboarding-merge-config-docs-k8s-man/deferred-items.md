@@ -99,9 +99,9 @@ commits are listed in `70.1-GAP-CLOSURE.md`, "Group A defect fixes". The rows un
 
 | Found in | Item | Detail | Disposition |
 |----------|------|--------|-------------|
-| 70.1 N2 | `battalion new -n ""` exits 0 and writes a file that does not load | `agent new` now refuses an empty name; `battalion new` does not. | open |
-| 70.1 N2 | `battalion new` with U+FFFF in the name writes a file that does not load | Exit 0. U+FFFE was not tried. `agent new` escapes both. | open |
-| 70.1 N2 | `battalion new` with U+2028 followed by a space loses the space | The file loads with a different name. | open |
+| 70.1 N2 | `battalion new -n ""` exits 0 and writes a file that does not load | `agent new` now refuses an empty name; `battalion new` does not. | fixed (`9f4e790`), owner 2027-01-02: "Fix then complete" |
+| 70.1 N2 | `battalion new` with U+FFFF in the name writes a file that does not load | Exit 0. U+FFFE was not tried. `agent new` escapes both. | fixed (`9f4e790`), owner 2027-01-02: "Fix then complete" |
+| 70.1 N2 | `battalion new` with U+2028 followed by a space loses the space | The file loads with a different name. | fixed (`9f4e790`), owner 2027-01-02: "Fix then complete" |
 | 70.1 N1 | `battalion run --verbose` can print "(truncated)" for a Maneuver step output that was not cut | Over 100 bytes but not over 100 characters. No panic. | open |
 | 70.1 re-verification | The Redis password tests would miss a leaked URL | They look for `p@ss` in the error text; a URL would hold `p%40ss`. | open |
 | 70.1 re-verification | The wizard refuses a `.env` it cannot replace by rename | From reading the code only: a single-file bind mount, or a directory that cannot be written. The old file stays whole. | open |

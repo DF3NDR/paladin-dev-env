@@ -3184,3 +3184,8 @@ boot, research skipped, smaller decisions per the outline) recorded; new phases 
 Local Embeddings" (`/gsd-new-milestone`): *Next Milestone: not yet defined* replaced by *Current
 Milestone*; Active re-seeded from the pending todos and PR #68; research selected; new phases start
 at Phase 59.*
+
+*Last updated: 2027-01-02 after Phase 70.1 "Pre-release gap closure" completed and verified
+(89/89 must-haves, one by owner override; human UAT 8 of 8): HYG-10..15, DOCS-16..18 and CIREL-13
+validated. Open defects were ruled on by the owner and the deferred ones carried to Phase 71 as
+todos; WINDOWS rows 111-114 stay open and block `/gsd-ship`. Next: Phase 71 "Crate Release".*

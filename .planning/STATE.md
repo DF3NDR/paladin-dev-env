@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v0.12.0
 milestone_name: Hardening, Provider Completion and Local Embeddings (Phases 59-71) — in progress
-current_phase: 70.1
-current_phase_name: pre-release-gap-closure-onboarding-merge-config-docs-k8s-man
-status: verifying
+current_phase: 71
+current_phase_name: Crate Release
+status: planning
 stopped_at: Completed 70.1-10-PLAN.md
-last_updated: "2027-01-01T01:06:29.485Z"
-last_activity: 2026-12-31
-last_activity_desc: Phase 70.1 execution started
+last_updated: "2027-01-02T02:58:49.007Z"
+last_activity: 2027-01-02
+last_activity_desc: Phase 70.1 complete, transitioned to Phase 71
 progress:
   total_phases: 13
-  completed_phases: 12
+  completed_phases: 13
   total_plans: 157
   completed_plans: 157
 ---
@@ -53,10 +53,10 @@ v0.9.0 "Security Tooling" shipped 2026-09-01 (4 phases, 25 plans, 20/20; tag `v0
 
 ## Current Position
 
-Phase: 70.1 (pre-release-gap-closure-onboarding-merge-config-docs-k8s-man) — EXECUTING
-Plan: 14 of 14
-Status: Phase complete — ready for verification
-Last activity: 2026-12-31 — Phase 70.1 execution started
+Phase: 71 — Crate Release
+Plan: Not started
+Status: Ready to plan
+Last activity: 2027-01-02 — Phase 70.1 complete, transitioned to Phase 71
 
 Progress: [████████████████████] 25/25 plans ([██████████] 100%) — v0.12.0: Phases 59-61 of 13 complete
 
@@ -64,7 +64,7 @@ Progress: [████████████████████] 25/25 p
 
 **Velocity:**
 
-- Total plans completed: 802
+- Total plans completed: 816
 - Average duration: —
 - Total execution time: —
 
@@ -143,6 +143,7 @@ Progress: [████████████████████] 25/25 p
 | 67 | 19 | - | - |
 | 68 | 9 | - | - |
 | 69 | 20 | - | - |
+| 70.1 | 14 | - | - |
 
 *Updated after each plan completion*
 

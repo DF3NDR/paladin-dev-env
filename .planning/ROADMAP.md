@@ -922,7 +922,7 @@ Plans:
   5. The image `Dockerfile.server` builds has every backend the shipped worker manifest selects, that manifest satisfies the boot rules, the Deployment passes settings under names the application reads, worker pods hold no admin key, and no documented command removes a Secret key it does not name.
   6. A bare-host `make coverage` run has a recorded `Lines:` figure, or the cause of `database is locked` is established and the owner's decision on it is recorded.
 
-**Plans:** 14 plans
+**Plans:** 14/14 plans complete
 
 Plans:
 
